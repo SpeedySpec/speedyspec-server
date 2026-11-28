@@ -1,8 +1,11 @@
 //! Shared by the tests: the hook API over the memory store, the `Wpdb` test double whose `prepare()` is
-//! WordPress's own (speedyspec-wp-db's port), the recorded compat/meta-query scenarios, the recorder's value
-//! encoding, and the Rust twins of setup.php's two filter callbacks.
+//! WordPress's own (speedyspec-wp-db's port), the recorded compat/meta-query and compat/date-query scenarios, the
+//! recorder's value encoding, and the Rust twins of the setup.php filter callbacks. The date query's own doubles
+//! (options, notices, the date parser) are in [`date`].
 
 #![allow(dead_code)]
+
+pub mod date;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -234,9 +237,10 @@ pub fn decode(value: &serde_json::Value) -> PhpValue {
 
 // ---- the recordings ----
 
-fn compat(file: &str) -> serde_json::Value {
+fn compat(area: &str, file: &str) -> serde_json::Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../compat/meta-query")
+        .join("../../compat")
+        .join(area)
         .join(file);
     serde_json::from_str(&std::fs::read_to_string(&path).expect("the recording")).unwrap()
 }
@@ -249,15 +253,18 @@ pub struct Scenario {
     pub recorded: Vec<serde_json::Value>,
 }
 
-/// The scenarios a recording holds, in `scenarios.json` order: `wordpress-7.2-RC2.json` for the single-site ones,
-/// `wordpress-7.2-RC2-multisite.json` for the multisite ones.
-pub fn scenarios(multisite: bool) -> Vec<Scenario> {
-    let defined = compat("scenarios.json");
-    let recorded = compat(if multisite {
-        "wordpress-7.2-RC2-multisite.json"
-    } else {
-        "wordpress-7.2-RC2.json"
-    });
+/// The scenarios an area's recording holds (`meta-query`, `date-query`), in `scenarios.json` order:
+/// `wordpress-7.2-RC2.json` for the single-site ones, `wordpress-7.2-RC2-multisite.json` for the multisite ones.
+pub fn scenarios(area: &str, multisite: bool) -> Vec<Scenario> {
+    let defined = compat(area, "scenarios.json");
+    let recorded = compat(
+        area,
+        if multisite {
+            "wordpress-7.2-RC2-multisite.json"
+        } else {
+            "wordpress-7.2-RC2.json"
+        },
+    );
     defined["scenarios"]
         .as_array()
         .unwrap()
@@ -343,6 +350,41 @@ fn filter_meta_sql(args: &[HookValue]) -> Result<HookValue, HookError> {
     Ok(to_hook_value(&PhpValue::Array(sql)))
 }
 
+/// `compat_filter_date_columns()` (compat/date-query/setup.php): allows `custom_date` and `registered`.
+fn filter_date_columns(args: &[HookValue]) -> Result<HookValue, HookError> {
+    let PhpValue::Array(mut columns) = php(&args[0]) else {
+        panic!("the columns are an array");
+    };
+    for column in ["custom_date", "registered"] {
+        let next = columns
+            .iter()
+            .filter_map(|(k, _)| match k {
+                PhpKey::Int(i) => Some(i + 1),
+                PhpKey::Str(_) => None,
+            })
+            .max()
+            .unwrap_or(0);
+        columns.push((PhpKey::Int(next), s(column)));
+    }
+    Ok(to_hook_value(&PhpValue::Array(columns)))
+}
+
+/// `compat_filter_date_sql()` (compat/date-query/setup.php): marks the where with the query's `column` property.
+fn filter_date_sql(args: &[HookValue]) -> Result<HookValue, HookError> {
+    let text = |v: &PhpValue| {
+        String::from_utf8_lossy(&speedyspec_php_serialize::semantics::to_php_string(v)).into_owned()
+    };
+    let PhpValue::Object { properties, .. } = php(&args[1]) else {
+        panic!("the owner is the WP_Date_Query object");
+    };
+    let column = get(&properties, "column").expect("a column property");
+    Ok(HookValue::Str(format!(
+        "{} /* filtered {} */",
+        text(&php(&args[0])),
+        text(column)
+    )))
+}
+
 /// `add_filter( $hook, $callback, $priority, $accepted_args )` for setup.php's named callbacks, each run logged.
 pub fn add_named_filter(
     hooks: &WpHookApi,
@@ -355,6 +397,8 @@ pub fn add_named_filter(
     let run: fn(&[HookValue]) -> Result<HookValue, HookError> = match callback {
         "compat_filter_alias" => filter_alias,
         "compat_filter_meta_sql" => filter_meta_sql,
+        "compat_filter_date_columns" => filter_date_columns,
+        "compat_filter_date_sql" => filter_date_sql,
         other => panic!("no Rust twin of {other}"),
     };
     let log = calls.clone();

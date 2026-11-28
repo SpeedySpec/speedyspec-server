@@ -1,7 +1,7 @@
-//! The PHP built-ins `WP_Meta_Query` calls, over [`PhpValue`], with PHP 8's coercions for a non-strict file
-//! (class-wp-meta-query.php declares no `strict_types`) and the `TypeError`s PHP raises where it cannot coerce.
+//! The PHP built-ins `WP_Meta_Query` and `WP_Date_Query` call, over [`PhpValue`], with PHP 8's coercions for a
+//! non-strict file (neither class declares `strict_types`) and the `TypeError`s PHP raises where it cannot coerce.
 
-use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
+use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::QueryError;
 
@@ -166,5 +166,238 @@ pub(crate) fn identical(a: &PhpValue, b: &PhpValue) -> bool {
                     .all(|((kx, vx), (ky, vy))| kx == ky && identical(vx, vy))
         }
         _ => a == b,
+    }
+}
+
+/// A number as PHP 8 reads one: an `int`, or a `float` for a fraction, an exponent or an integer out of range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Number {
+    Int(i64),
+    Float(f64),
+}
+
+impl Number {
+    /// The number as a float.
+    pub(crate) fn as_f64(self) -> f64 {
+        match self {
+            Number::Int(i) => i as f64,
+            Number::Float(f) => f,
+        }
+    }
+
+    /// `$a >= $b` between two numbers: ints compare exactly, anything with a float as floats (NaN is never `>=`).
+    pub(crate) fn ge(self, other: Number) -> bool {
+        match (self, other) {
+            (Number::Int(a), Number::Int(b)) => a >= b,
+            (a, b) => a.as_f64() >= b.as_f64(),
+        }
+    }
+
+    /// `$a <= $b`, as [`Number::ge`].
+    pub(crate) fn le(self, other: Number) -> bool {
+        match (self, other) {
+            (Number::Int(a), Number::Int(b)) => a <= b,
+            (a, b) => a.as_f64() <= b.as_f64(),
+        }
+    }
+}
+
+/// PHP's white space around a numeric string: space, `\t`, `\n`, `\r`, `\v` and `\f`.
+fn numeric_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0B | 0x0C)
+}
+
+/// The length of the longest number at the start of `bytes` (a sign, digits with an optional fraction, an optional
+/// exponent), and whether it is an integer; `None` when no digit starts it.
+fn number_prefix(bytes: &[u8]) -> Option<(usize, bool)> {
+    let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let digits = |from: usize| {
+        bytes[from..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let whole = digits(i);
+    i += whole;
+    let mut integer = true;
+    let mut fraction = 0;
+    if bytes.get(i) == Some(&b'.') {
+        fraction = digits(i + 1);
+        if whole + fraction > 0 {
+            integer = false;
+            i += 1 + fraction;
+        }
+    }
+    if whole + fraction == 0 {
+        return None;
+    }
+    if matches!(bytes.get(i), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(i + 1), Some(b'+' | b'-')));
+        let exponent = digits(i + 1 + sign);
+        if exponent > 0 {
+            integer = false;
+            i += 1 + sign + exponent;
+        }
+    }
+    Some((i, integer))
+}
+
+/// The number a prefix reads as: an integer that fits is an `int`, anything else a `float`.
+fn read_number(text: &[u8], integer: bool) -> Number {
+    let text = std::str::from_utf8(text).expect("a number prefix is ASCII");
+    if integer && let Ok(i) = text.parse::<i64>() {
+        return Number::Int(i);
+    }
+    Number::Float(text.parse::<f64>().unwrap_or(0.0))
+}
+
+/// `is_numeric()` of a string (PHP 8): optional leading and trailing white space around a decimal number, with an
+/// optional sign, fraction and exponent. Hexadecimal and empty strings are not numeric.
+pub(crate) fn numeric_string(bytes: &[u8]) -> Option<Number> {
+    let start = bytes.iter().position(|&b| !numeric_space(b))?;
+    let end = bytes.iter().rposition(|&b| !numeric_space(b))? + 1;
+    let body = &bytes[start..end];
+    match number_prefix(body) {
+        Some((len, integer)) if len == body.len() => Some(read_number(body, integer)),
+        _ => None,
+    }
+}
+
+/// `is_numeric( $value )` with the number it reads as: ints and floats (NaN and the infinities included) and
+/// numeric strings; never booleans, null, arrays or objects.
+pub(crate) fn number(value: &PhpValue) -> Option<Number> {
+    match value {
+        PhpValue::Int(i) => Some(Number::Int(*i)),
+        PhpValue::Float(f) => Some(Number::Float(*f)),
+        PhpValue::Str(s) => numeric_string(s),
+        _ => None,
+    }
+}
+
+/// `is_numeric( $value )`.
+pub(crate) fn is_numeric(value: &PhpValue) -> bool {
+    number(value).is_some()
+}
+
+/// `(float) $value`: a string reads its leading number after white space (`"5.5abc"` is 5.5, `"abc"` 0), null and
+/// false 0, true 1, an array 0 when empty and 1 otherwise, an object 1.
+pub(crate) fn to_float(value: &PhpValue) -> f64 {
+    match value {
+        PhpValue::Float(f) => *f,
+        PhpValue::Str(s) => {
+            let start = s.iter().position(|&b| !numeric_space(b)).unwrap_or(s.len());
+            let body = &s[start..];
+            number_prefix(body).map_or(0.0, |(len, _)| {
+                std::str::from_utf8(&body[..len])
+                    .ok()
+                    .and_then(|t| t.parse::<f64>().ok())
+                    .unwrap_or(0.0)
+            })
+        }
+        other => to_php_int(other) as f64,
+    }
+}
+
+/// A `?int` parameter of an internal function (PHP 8.5, non-strict): null stays null, booleans are 0 and 1, a
+/// float or numeric string that fits truncates toward zero (PHP only deprecates the lost fraction), and anything
+/// else is a `TypeError`: `mktime(): Argument #6 ($year) must be of type ?int, string given`.
+pub(crate) fn nullable_int_arg(
+    function: &str,
+    position: u8,
+    parameter: &str,
+    value: &PhpValue,
+) -> Result<Option<i64>, QueryError> {
+    let fits = |f: f64| {
+        f.is_finite() && (-9.223_372_036_854_776e18..9.223_372_036_854_776e18).contains(&f)
+    };
+    let error = || type_error(function, position, parameter, "?int", value);
+    match value {
+        PhpValue::Null => Ok(None),
+        PhpValue::Bool(b) => Ok(Some(i64::from(*b))),
+        PhpValue::Int(i) => Ok(Some(*i)),
+        PhpValue::Float(f) if fits(*f) => Ok(Some(f.trunc() as i64)),
+        PhpValue::Str(s) => match numeric_string(s) {
+            Some(Number::Int(i)) => Ok(Some(i)),
+            Some(Number::Float(f)) if fits(f) => Ok(Some(f.trunc() as i64)),
+            _ => Err(error()),
+        },
+        _ => Err(error()),
+    }
+}
+
+/// `sprintf( '%02d', $value )`: the value as `(int)` reads it, zero-padded to two characters (the sign counts).
+pub(crate) fn two_digits(value: &PhpValue) -> String {
+    format!("{:02}", to_php_int(value))
+}
+
+/// `(string) $value` where PHP raises an `Error` for an object without `__toString()` (`esc_html()` of one).
+pub(crate) fn string_cast(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
+    match value {
+        PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => Err(QueryError::Type(
+            format!("Object of class {class} could not be converted to string"),
+        )),
+        other => Ok(to_php_string(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_strings_read_as_php_8_reads_them() {
+        for (text, expected) in [
+            (" 5", Some(Number::Int(5))),
+            ("5 ", Some(Number::Int(5))),
+            ("\n5\n", Some(Number::Int(5))),
+            ("+5", Some(Number::Int(5))),
+            ("5.", Some(Number::Float(5.0))),
+            (".5", Some(Number::Float(0.5))),
+            ("1e3", Some(Number::Float(1000.0))),
+            ("99999999999999999999", Some(Number::Float(1e20))),
+            ("0x1A", None),
+            ("", None),
+            (" ", None),
+            (".", None),
+            ("1e", None),
+            ("3abc", None),
+        ] {
+            assert_eq!(numeric_string(text.as_bytes()), expected, "{text:?}");
+        }
+        for (text, expected) in [
+            (" 5.5abc", 5.5),
+            ("abc", 0.0),
+            ("1e2x", 100.0),
+            ("  -.5e1", -5.0),
+        ] {
+            assert_eq!(to_float(&string(text)), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn int_parameters_coerce_as_php_does() {
+        let year = |v: PhpValue| nullable_int_arg("mktime", 6, "year", &v);
+        assert_eq!(year(PhpValue::Null).unwrap(), None);
+        assert_eq!(year(string(" 2026")).unwrap(), Some(2026));
+        assert_eq!(year(string("2026.5")).unwrap(), Some(2026));
+        assert_eq!(year(PhpValue::Float(2026.7)).unwrap(), Some(2026));
+        assert_eq!(year(PhpValue::Bool(true)).unwrap(), Some(1));
+        for (value, given) in [
+            (string("2026abc"), "string"),
+            (PhpValue::Float(1e30), "float"),
+            (PhpValue::Float(f64::NAN), "float"),
+            (list(vec![PhpValue::Int(1)]), "array"),
+        ] {
+            match year(value) {
+                Err(QueryError::Type(m)) => assert_eq!(
+                    m,
+                    format!("mktime(): Argument #6 ($year) must be of type ?int, {given} given")
+                ),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(two_digits(&PhpValue::Int(-5)), "-5");
+        assert_eq!(two_digits(&string("x")), "00");
+        assert_eq!(two_digits(&PhpValue::Float(45.9)), "45");
     }
 }

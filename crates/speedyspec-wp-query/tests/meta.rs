@@ -150,7 +150,7 @@ fn replay(multisite: bool, only_filters: Option<bool>) -> (usize, usize) {
         steps,
         recorded,
         ..
-    } in support::scenarios(multisite)
+    } in support::scenarios("meta-query", multisite)
     {
         let has_filter = steps.iter().any(|st| st["call"] == "add_filter");
         if only_filters.is_some_and(|f| f != has_filter) {
@@ -410,7 +410,7 @@ fn clauses_carry_alias_and_cast() {
     );
 
     // As recorded: clause-keys-and-casts step 0, named clauses with their casts, in WordPress's key order.
-    let scenario = support::scenarios(false)
+    let scenario = support::scenarios("meta-query", false)
         .into_iter()
         .find(|sc| sc.name == "clause-keys-and-casts")
         .unwrap();

@@ -2,7 +2,7 @@
 name = "speedyspec-wp-query"
 version = "0.1.0"
 publish = false
-description = "WordPress's query classes in Rust: WP_Meta_Query's rules over the query contracts."
+description = "WordPress's query classes in Rust: WP_Meta_Query's and WP_Date_Query's rules over the query contracts."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,6 +15,7 @@ role = "implementation"
 speedyspec-php-serialize.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-query-contracts.workspace = true
 
 [dev-dependencies]

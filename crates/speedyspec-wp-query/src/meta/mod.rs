@@ -12,7 +12,7 @@ use std::rc::Rc;
 use speedyspec_php_serialize::semantics::{bytes_truthy, get, set, to_array_key, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_db_contracts::Wpdb;
-use speedyspec_wp_hooks_contracts::{Count, HookApi, HookError, HookName, HookValue};
+use speedyspec_wp_hooks_contracts::{HookApi, HookValue};
 use speedyspec_wp_query_contracts::{
     ClauseSql, MetaQueries, MetaQueryState, MetaSql, MetaTables, QueryError,
 };
@@ -22,9 +22,7 @@ use alias::Slot;
 use sanitize::is_first_order_clause;
 use sql::{NEGATIVE_KEY_OPERATORS, NON_NUMERIC_OPERATORS, NUMERIC_OPERATORS, Negative, Tables};
 
-pub(crate) fn hook_error(e: HookError) -> QueryError {
-    QueryError::Hook(e.message)
-}
+pub(crate) use crate::hooks::hook_error;
 
 pub use tables::WpdbMetaTables;
 
@@ -75,17 +73,7 @@ impl MetaQueryApi {
         value: HookValue,
         args: Vec<HookValue>,
     ) -> Result<HookValue, QueryError> {
-        let hook = HookName::from(hook);
-        if self
-            .hooks
-            .skip_if_empty(&hook, Count::Filters)
-            .map_err(hook_error)?
-        {
-            return Ok(value);
-        }
-        self.hooks
-            .apply_filters(&hook, value, args)
-            .map_err(hook_error)
+        crate::hooks::apply_filters(&*self.hooks, hook, value, args)
     }
 
     /// `sanitize_key( $key )` (formatting.php): lower-cased, all but `[a-z0-9_\-]` removed, then the

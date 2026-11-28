@@ -4,9 +4,13 @@
 //! [`MetaQueries`](speedyspec_wp_query_contracts::MetaQueries) operations over a plain
 //! [`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState); [`WpdbMetaTables`] is `_get_meta_table()`
 //! (meta.php) over wpdb, the Rust default of the [`MetaTables`](speedyspec_wp_query_contracts::MetaTables) port.
+//! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
+//! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
+//! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
+//! functions.php's, over the options contract.
 //!
 //! The SQL is WordPress's, byte for byte: the same joins, aliases, indentation and `wpdb::prepare()`
-//! calls, replayed against the recordings in `compat/meta-query`.
+//! calls, replayed against the recordings in `compat/meta-query` and `compat/date-query`.
 //!
 //! One difference Rust cannot avoid: WordPress keeps a reference to each compiled clause in `$this->clauses`
 //! (`=& $clause`), so a caller who changes a clause after calling `get_sql_for_clause()` directly changes
@@ -15,16 +19,24 @@
 //! ## Patterns
 //!
 //! - **Query Object**: a meta query is data ([`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState))
-//!   that [`MetaQueryApi`] turns into SQL fragments; nothing here runs a query.
+//!   that [`MetaQueryApi`] turns into SQL fragments, and a date query
+//!   ([`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState)) one that [`DateQueryApi`] turns into a
+//!   `WHERE` fragment; nothing here runs a query.
 //! - **Composite**: the clause tree is the sanitized `queries` array itself (a `PhpValue`), first-order clauses as
-//!   leaves and nested queries with their `relation` as branches, walked recursively by `get_sql()`.
+//!   leaves and nested queries with their `relation` as branches, walked recursively by `get_sql()`. The date
+//!   query's tree is walked the same way.
 //! - **Interpreter**: each first-order clause is compiled by its compare family, one function per family for the
 //!   `meta_key` condition (`compare_key`) and one for the `meta_value` condition (`compare`).
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
-//! `prepare()` and the table names, and the query contracts it implements and whose `MetaTables` port it reads.
+//! `prepare()` and the table names, the options contract for the date query's `start_of_week`, time zone and
+//! charset, and the query contracts it implements and whose `MetaTables`, `DateParser` and `Notices` ports it
+//! calls out through (Ports and Adapters: the clock and PHP's date parser stay behind `DateParser`).
 
+mod date;
+mod hooks;
 mod meta;
 mod php;
 
+pub use date::{DateQueryApi, wp_timezone_string};
 pub use meta::{MetaQueryApi, WpdbMetaTables};
