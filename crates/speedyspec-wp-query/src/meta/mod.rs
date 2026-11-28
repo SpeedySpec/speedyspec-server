@@ -6,6 +6,7 @@ mod cast;
 mod sanitize;
 mod sql;
 mod tables;
+mod this;
 
 use std::rc::Rc;
 
@@ -19,12 +20,12 @@ use speedyspec_wp_query_contracts::{
 
 use crate::php::{key, string, strtoupper};
 use alias::Slot;
-use sanitize::is_first_order_clause;
 use sql::{NEGATIVE_KEY_OPERATORS, NON_NUMERIC_OPERATORS, NUMERIC_OPERATORS, Negative, Tables};
 
 pub(crate) use crate::hooks::hook_error;
 
 pub use tables::WpdbMetaTables;
+pub use this::{MetaQueryThis, NativeMeta};
 
 /// `$i ? 'mt' . $i : $this->meta_table` (L594, L658): the alias of the `i`th table joined.
 fn nth_alias(i: usize, meta_table: &str) -> String {
@@ -48,12 +49,6 @@ pub struct MetaQueryApi {
     hooks: Rc<dyn HookApi>,
     wpdb: Rc<dyn Wpdb>,
     tables: Rc<dyn MetaTables>,
-}
-
-/// A clause's key in its parent: `$clause_key`, an int or a string.
-enum ClauseKey<'a> {
-    Php(&'a PhpKey),
-    Text(&'a str),
 }
 
 impl MetaQueryApi {
@@ -93,37 +88,62 @@ impl MetaQueryApi {
         Ok(String::from_utf8_lossy(&to_php_string(&value)).into_owned())
     }
 
-    /// `get_sql_for_query( &$query, $depth )` (L446-L510): each first-order clause compiled, each nested query
-    /// recursed with one more level of indentation, duplicate joins dropped, and the conditions joined by the
-    /// level's relation. `query` is changed as WordPress changes it by reference: each clause gains its `compare`,
-    /// `compare_key`, `alias` and `cast`, which later siblings see.
-    fn sql_for_query(
+    /// The `$this` that runs every step here, in Rust, with `owner` as `$this` for the filters.
+    pub fn native(&self, owner: HookValue) -> NativeMeta<'_> {
+        NativeMeta::new(self, owner)
+    }
+
+    /// `get_sql_clauses()` (L444-L459) with `this` for `$this->get_sql_for_query()`: the walk over a copy of
+    /// `queries` (WordPress walks it by reference, so the property stays as it is), with ` AND ` before a
+    /// non-empty `where`.
+    pub fn get_sql_clauses_with(
         &self,
+        this: &dyn MetaQueryThis,
         state: &mut MetaQueryState,
-        owner: &HookValue,
-        query: &mut [(PhpKey, PhpValue)],
+    ) -> Result<MetaSql, QueryError> {
+        let mut queries = state.queries.clone();
+        let mut sql = this.get_sql_for_query(state, &mut queries, 0)?;
+        if bytes_truthy(sql.where_.as_bytes()) {
+            sql.where_ = format!(" AND {}", sql.where_);
+        }
+        Ok(sql)
+    }
+
+    /// `get_sql_for_query( &$query, $depth )` (L477-L547) with `this` for its `$this->` calls: each first-order
+    /// clause compiled, each nested query recursed with one more level of indentation, duplicate joins dropped, and
+    /// the conditions joined by the level's relation (sanitized: a query that bypassed `sanitize_query()` may carry
+    /// any). `query` is changed as WordPress changes it by reference: each clause gains its `compare`,
+    /// `compare_key`, `alias` and `cast`, which later siblings see.
+    pub fn get_sql_for_query_with(
+        &self,
+        this: &dyn MetaQueryThis,
+        state: &mut MetaQueryState,
+        query: &mut PhpValue,
         depth: usize,
-    ) -> Result<(String, String), QueryError> {
+    ) -> Result<MetaSql, QueryError> {
+        let PhpValue::Array(query) = query else {
+            return Ok(MetaSql::default());
+        };
         let mut joins: Vec<String> = Vec::new();
         let mut wheres: Vec<String> = Vec::new();
-        let mut relation = PhpValue::Null;
+        let mut relation: Option<String> = None;
         let indent = "  ".repeat(depth);
 
         for i in 0..query.len() {
             if query[i].0 == key("relation") {
-                relation = query[i].1.clone();
+                // Clauses that bypassed sanitize_query() may carry an unvalidated relation.
+                let raw = query[i].1.clone();
+                relation = Some(this.sanitize_relation(state, &raw)?);
             } else if matches!(query[i].1, PhpValue::Array(_)) {
-                if is_first_order_clause(&query[i].1) {
+                let first_order = this.is_first_order_clause(state, &query[i].1)?;
+                if first_order {
                     let mut clause = query[i].1.clone();
-                    let clause_key = query[i].0.clone();
-                    let clause_sql = self.clause_sql(
-                        state,
-                        owner,
-                        &mut clause,
-                        query,
-                        Slot::Own(i),
-                        ClauseKey::Php(&clause_key),
-                    )?;
+                    let clause_key = match &query[i].0 {
+                        PhpKey::Int(n) => PhpValue::Int(*n),
+                        PhpKey::Str(s) => PhpValue::Str(s.clone()),
+                    };
+                    let clause_sql =
+                        this.get_sql_for_clause(state, &mut clause, query, Some(i), &clause_key)?;
                     query[i].1 = clause;
                     wheres.push(match clause_sql.where_.len() {
                         0 => String::new(),
@@ -133,12 +153,9 @@ impl MetaQueryApi {
                     joins.extend(clause_sql.join);
                 } else {
                     // This is a subquery, so we recurse.
-                    let PhpValue::Array(nested) = &mut query[i].1 else {
-                        unreachable!("checked to be an array");
-                    };
-                    let (join, where_) = self.sql_for_query(state, owner, nested, depth + 1)?;
-                    wheres.push(where_);
-                    joins.push(join);
+                    let clause_sql = this.get_sql_for_query(state, &mut query[i].1, depth + 1)?;
+                    wheres.push(clause_sql.where_);
+                    joins.push(clause_sql.join);
                 }
             }
         }
@@ -146,11 +163,9 @@ impl MetaQueryApi {
         // Filter to remove empties.
         joins.retain(|j| bytes_truthy(j.as_bytes()));
         wheres.retain(|w| bytes_truthy(w.as_bytes()));
-        let relation = if crate::php::truthy(&relation) {
-            String::from_utf8_lossy(&to_php_string(&relation)).into_owned()
-        } else {
-            "AND".to_owned()
-        };
+        let relation = relation
+            .filter(|r| bytes_truthy(r.as_bytes()))
+            .unwrap_or_else(|| "AND".to_owned());
 
         // Filter duplicate JOIN clauses and combine into a single string.
         let mut unique: Vec<String> = Vec::with_capacity(joins.len());
@@ -168,20 +183,102 @@ impl MetaQueryApi {
             let glue = format!(" \n  {indent}{relation} \n  {indent}");
             format!("( \n  {indent}{}\n{indent})", wheres.join(&glue))
         };
-        Ok((join, where_))
+        Ok(MetaSql { join, where_ })
     }
 
-    /// `get_sql_for_clause( &$clause, $parent_query, $clause_key )` (L533-L794). `slot` says whether `parent`
-    /// holds the clause itself (the walk) or not (a direct call).
-    fn clause_sql(
+    /// `find_compatible_table_alias( $clause, $parent_query )` (L862) with `this` for
+    /// `$this->is_first_order_clause()`; `own` as for [`MetaQueryThis::get_sql_for_clause`].
+    pub fn find_compatible_table_alias_with(
         &self,
+        this: &dyn MetaQueryThis,
         state: &mut MetaQueryState,
-        owner: &HookValue,
+        clause: &PhpValue,
+        parent: &[(PhpKey, PhpValue)],
+        own: Option<usize>,
+    ) -> Result<Option<String>, QueryError> {
+        let slot = own.map_or(Slot::Apart, Slot::Own);
+        alias::find_compatible_table_alias(&*self.hooks, this, state, clause, parent, slot)
+    }
+
+    /// `get_cast_for_type( $type )` (L350).
+    pub fn get_cast_for_type_value(&self, ty: &PhpValue) -> Result<String, QueryError> {
+        cast::cast_for_type(ty)
+    }
+
+    /// `sanitize_relation( $relation )` (L272).
+    pub fn sanitize_relation_value(&self, relation: &PhpValue) -> String {
+        sanitize::sanitize_relation(relation).to_owned()
+    }
+
+    /// `is_first_order_clause( $query )` (L291): a clause with a `key` or a `value` that is not null.
+    pub fn is_first_order_clause_value(&self, query: &PhpValue) -> bool {
+        sanitize::is_first_order_clause(query)
+    }
+
+    /// `get_sql( $type, $primary_table, $primary_id_column, $context )` (L388-L428) with `this` for
+    /// `$this->get_sql_clauses()`: `None` when the type has no meta table; otherwise the joins (all `LEFT JOIN` once
+    /// one is) and the `AND ( … )` condition, through the `get_meta_sql` filter.
+    pub fn get_sql_with(
+        &self,
+        this: &dyn MetaQueryThis,
+        state: &mut MetaQueryState,
+        ty: &str,
+        primary_table: &str,
+        primary_id_column: &str,
+        context: &HookValue,
+    ) -> Result<Option<MetaSql>, QueryError> {
+        let Some(table) = self.tables.meta_table(ty) else {
+            return Ok(None);
+        };
+        state.table_aliases.clear();
+        state.meta_table = Some(table);
+        state.meta_id_column = Some(self.sanitize_key(&format!("{ty}_id"))?);
+        state.primary_table = Some(primary_table.to_owned());
+        state.primary_id_column = Some(primary_id_column.to_owned());
+
+        let MetaSql { mut join, where_ } = this.get_sql_clauses(state)?;
+
+        // If any JOINs are LEFT JOINs (as in the case of NOT EXISTS), then all JOINs should be LEFT. Otherwise
+        // posts with no metadata will be excluded from results.
+        if join.contains("LEFT JOIN") {
+            join = join.replace("INNER JOIN", "LEFT JOIN");
+        }
+
+        let sql = PhpValue::Array(vec![
+            (key("join"), string(&join)),
+            (key("where"), string(&where_)),
+        ]);
+        let filtered = self.filter(
+            "get_meta_sql",
+            to_hook_value(&sql),
+            vec![
+                to_hook_value(&state.queries),
+                HookValue::Str(ty.to_owned()),
+                HookValue::Str(primary_table.to_owned()),
+                HookValue::Str(primary_id_column.to_owned()),
+                context.clone(),
+            ],
+        )?;
+        Ok(meta_sql_from(&filtered))
+    }
+
+    /// `get_sql_for_clause( &$clause, $parent_query, $clause_key )` (L565-L826) with `this` for
+    /// `$this->find_compatible_table_alias()` and `$this->get_cast_for_type()`. `own` says which slot of `parent`
+    /// holds the clause itself (the walk), if any (a direct call: none).
+    ///
+    /// `clause` gains `compare`, `compare_key`, `alias` and `cast`, and is kept in `state.clauses` under its key
+    /// (the alias when the key is an int or empty), made unique with `-1`, `-2`…. That entry is a copy, where
+    /// WordPress keeps a reference (L672); a PHP binding keeps the reference itself.
+    pub fn get_sql_for_clause_with(
+        &self,
+        this: &dyn MetaQueryThis,
+        state: &mut MetaQueryState,
         clause: &mut PhpValue,
         parent: &[(PhpKey, PhpValue)],
-        slot: Slot,
-        clause_key: ClauseKey<'_>,
+        own: Option<usize>,
+        clause_key: &PhpValue,
     ) -> Result<ClauseSql, QueryError> {
+        let slot = own.map_or(Slot::Apart, Slot::Own);
         let mut sql_chunks = ClauseSql::default();
         if matches!(clause, PhpValue::Null) {
             *clause = PhpValue::Array(Vec::new());
@@ -199,7 +296,10 @@ impl MetaQueryApi {
 
         // First build the JOIN clause, if one is required.
         // We prefer to avoid joins if possible. Look for an existing join compatible with this clause.
-        let found = alias::find_compatible_table_alias(&*self.hooks, owner, clause, parent, slot)?;
+        let found = match slot {
+            Slot::Own(i) => this.find_compatible_table_alias(state, clause, parent, Some(i))?,
+            Slot::Apart => this.find_compatible_table_alias(state, clause, parent, None)?,
+        };
         let PhpValue::Array(items) = clause else {
             unreachable!("an array above");
         };
@@ -241,17 +341,20 @@ impl MetaQueryApi {
         set(items, "alias", string(&alias));
 
         // Determine the data type.
-        let meta_type = match get(items, "type") {
-            Some(ty) if !matches!(ty, PhpValue::Null) => cast::cast_for_type(ty)?,
-            _ => cast::cast_for_type(&string(""))?,
+        let ty = match get(items, "type") {
+            Some(ty) if !matches!(ty, PhpValue::Null) => ty.clone(),
+            _ => string(""),
+        };
+        let meta_type = this.get_cast_for_type(state, &ty)?;
+        let PhpValue::Array(items) = clause else {
+            unreachable!("an array above");
         };
         set(items, "cast", string(&meta_type));
 
         // Fallback for clause keys is the table alias. Key must be a string.
         let base: Vec<u8> = match clause_key {
-            ClauseKey::Php(PhpKey::Int(_)) => alias.clone().into_bytes(),
-            ClauseKey::Php(PhpKey::Str(s)) if bytes_truthy(s) => s.clone(),
-            ClauseKey::Text(s) if bytes_truthy(s.as_bytes()) => s.as_bytes().to_vec(),
+            PhpValue::Int(_) => alias.clone().into_bytes(),
+            other if crate::php::truthy(other) => to_php_string(other),
             _ => alias.clone().into_bytes(),
         };
         // Ensure unique clause keys, so none are overwritten.
@@ -350,42 +453,44 @@ fn normalized_operator(
 }
 
 impl MetaQueries for MetaQueryApi {
-    /// `WP_Meta_Query::__construct( $meta_query )` (L168); an array `relation` is `strtoupper()`'s `TypeError`.
+    /// `WP_Meta_Query::__construct( $meta_query )` (L169), every step in Rust.
     fn construct(&self, meta_query: &PhpValue) -> Result<MetaQueryState, QueryError> {
         let mut state = MetaQueryState::default();
-        sanitize::construct_into(&mut state, meta_query)?;
+        self.construct_with(&self.native(HookValue::Null), &mut state, meta_query)?;
         Ok(state)
     }
 
-    /// `sanitize_query( $queries )` (L192); an array `relation` is `strtoupper()`'s `TypeError`.
+    /// `sanitize_query( $queries )` (L193), every step in Rust.
     fn sanitize_query(
         &self,
         state: &mut MetaQueryState,
         queries: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        sanitize::sanitize_query(&mut state.has_or_relation, queries)
+        self.sanitize_query_with(&self.native(HookValue::Null), state, queries)
     }
 
-    /// `parse_query_vars( $qv )` (L271): builds the query and calls the constructor again on `state`, which, as in
+    /// `sanitize_relation( $relation )` (L272).
+    fn sanitize_relation(&self, relation: &PhpValue) -> String {
+        self.sanitize_relation_value(relation)
+    }
+
+    /// `parse_query_vars( $qv )` (L302): builds the query and calls the constructor again on `state`, which, as in
     /// WordPress, leaves `state` as it is when the built query is empty.
     fn parse_query_vars(
         &self,
         state: &mut MetaQueryState,
         qv: &PhpValue,
     ) -> Result<(), QueryError> {
-        let meta_query = sanitize::query_from_vars(qv);
-        sanitize::construct_into(state, &meta_query)
+        self.parse_query_vars_with(&self.native(HookValue::Null), state, qv)
     }
 
-    /// `get_cast_for_type( $type )` (L319); a non-empty array type is `strtoupper()`'s `TypeError`, as in
+    /// `get_cast_for_type( $type )` (L350); a non-empty array type is `strtoupper()`'s `TypeError`, as in
     /// `get_sql()`.
     fn get_cast_for_type(&self, ty: &PhpValue) -> Result<String, QueryError> {
         cast::cast_for_type(ty)
     }
 
-    /// `get_sql( $type, $primary_table, $primary_id_column, $context )` (L357-L396): `None` when the type has no
-    /// meta table; otherwise the joins (all `LEFT JOIN` once one is) and the `AND ( … )` condition, through the
-    /// `get_meta_sql` filter.
+    /// `get_sql( $type, $primary_table, $primary_id_column, $context )`, every step in Rust.
     fn get_sql(
         &self,
         state: &mut MetaQueryState,
@@ -395,52 +500,12 @@ impl MetaQueries for MetaQueryApi {
         primary_id_column: &str,
         context: &HookValue,
     ) -> Result<Option<MetaSql>, QueryError> {
-        let Some(table) = self.tables.meta_table(ty) else {
-            return Ok(None);
-        };
-        state.table_aliases.clear();
-        state.meta_table = Some(table);
-        state.meta_id_column = Some(self.sanitize_key(&format!("{ty}_id"))?);
-        state.primary_table = Some(primary_table.to_owned());
-        state.primary_id_column = Some(primary_id_column.to_owned());
-
-        // get_sql_clauses() (L413): $queries are walked by reference, so walk a copy.
-        let mut queries = state.queries.clone();
-        let (mut join, mut where_) = match &mut queries {
-            PhpValue::Array(items) => self.sql_for_query(state, owner, items, 0)?,
-            _ => (String::new(), String::new()),
-        };
-        if bytes_truthy(where_.as_bytes()) {
-            where_ = format!(" AND {where_}");
-        }
-
-        // If any JOINs are LEFT JOINs (as in the case of NOT EXISTS), then all JOINs should be LEFT. Otherwise
-        // posts with no metadata will be excluded from results.
-        if join.contains("LEFT JOIN") {
-            join = join.replace("INNER JOIN", "LEFT JOIN");
-        }
-
-        let sql = PhpValue::Array(vec![
-            (key("join"), string(&join)),
-            (key("where"), string(&where_)),
-        ]);
-        let filtered = self.filter(
-            "get_meta_sql",
-            to_hook_value(&sql),
-            vec![
-                to_hook_value(&state.queries),
-                HookValue::Str(ty.to_owned()),
-                HookValue::Str(primary_table.to_owned()),
-                HookValue::Str(primary_id_column.to_owned()),
-                context.clone(),
-            ],
-        )?;
-        Ok(meta_sql_from(&filtered))
+        let this = self.native(owner.clone());
+        self.get_sql_with(&this, state, ty, primary_table, primary_id_column, context)
     }
 
-    /// `get_sql_for_clause( &$clause, $parent_query, $clause_key )` (L533): `clause` gains `compare`,
-    /// `compare_key`, `alias` and `cast`, and is kept in `state.clauses` under its key (the alias when the key is
-    /// empty), made unique with `-1`, `-2`…. That entry is a copy, where WordPress keeps a reference (L640).
+    /// `get_sql_for_clause( &$clause, $parent_query, $clause_key )`, every step in Rust: the clause's entry in
+    /// `state.clauses` is a copy, where WordPress keeps a reference (L672).
     fn get_sql_for_clause(
         &self,
         state: &mut MetaQueryState,
@@ -453,20 +518,15 @@ impl MetaQueries for MetaQueryApi {
             PhpValue::Array(items) => items,
             _ => &[],
         };
-        self.clause_sql(
-            state,
-            owner,
-            clause,
-            parent,
-            Slot::Apart,
-            ClauseKey::Text(clause_key),
-        )
+        let this = self.native(owner.clone());
+        let clause_key = string(clause_key);
+        self.get_sql_for_clause_with(&this, state, clause, parent, None, &clause_key)
     }
 
-    /// `find_compatible_table_alias( $clause, $parent_query )` (L830), with its filter.
+    /// `find_compatible_table_alias( $clause, $parent_query )` (L862), with its filter.
     fn find_compatible_table_alias(
         &self,
-        _state: &MetaQueryState,
+        state: &MetaQueryState,
         owner: &HookValue,
         clause: &PhpValue,
         parent_query: &PhpValue,
@@ -475,7 +535,9 @@ impl MetaQueries for MetaQueryApi {
             PhpValue::Array(items) => items,
             _ => &[],
         };
-        alias::find_compatible_table_alias(&*self.hooks, owner, clause, parent, Slot::Apart)
+        let this = self.native(owner.clone());
+        let mut state = state.clone();
+        self.find_compatible_table_alias_with(&this, &mut state, clause, parent, None)
     }
 }
 

@@ -3,9 +3,9 @@
 
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_string};
-use speedyspec_wp_query_contracts::QueryError;
+use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
-use super::{CLASS, DateQueryApi, lossy};
+use super::{CLASS, DateQueryApi, DateQueryThis, lossy};
 use crate::php::{
     identical, is_numeric, list, nullable_int_arg, number, string, truthy, type_error,
 };
@@ -32,9 +32,15 @@ const BLOG_COLUMNS: [&str; 2] = ["registered", "last_updated"];
 const MAX_YEAR: i64 = 292_277_026_596;
 
 impl DateQueryApi {
-    /// `validate_date_values( $date_query )` (L283): every out-of-range value reported through `_doing_it_wrong()`,
-    /// then, when all are in range, the day, month and year checked together (`wp_checkdate()`, with its filter).
-    pub(super) fn validate_values(&self, date_query: &PhpValue) -> Result<bool, QueryError> {
+    /// `validate_date_values( $date_query )` (L283), with `this` for its `$this->validate_date_values()` calls on
+    /// `before` and `after`: every out-of-range value reported through `_doing_it_wrong()`, then, when all are in
+    /// range, the day, month and year checked together (`wp_checkdate()`, with its filter).
+    pub fn validate_date_values_with(
+        &self,
+        this: &dyn DateQueryThis,
+        state: &mut DateQueryState,
+        date_query: &PhpValue,
+    ) -> Result<bool, QueryError> {
         if speedyspec_php_serialize::semantics::is_empty(date_query) {
             return Ok(false);
         }
@@ -52,7 +58,7 @@ impl DateQueryApi {
         let mut valid = true;
         for key in ["before", "after"] {
             if let Some(nested @ PhpValue::Array(_)) = get(query, key) {
-                valid = self.validate_values(nested)?;
+                valid = this.validate_date_values(state, nested)?;
             }
         }
 
@@ -223,7 +229,7 @@ impl DateQueryApi {
 
     /// `validate_column( $column )` (L479) for a value: a string, or a scalar PHP reads as one; an array or object
     /// is `str_contains()`'s `TypeError` (L503).
-    pub(super) fn validate_column_value(&self, column: &PhpValue) -> Result<String, QueryError> {
+    pub fn validate_column_value(&self, column: &PhpValue) -> Result<String, QueryError> {
         match column {
             PhpValue::Array(_)
             | PhpValue::Object { .. }

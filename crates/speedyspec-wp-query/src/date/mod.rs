@@ -10,8 +10,11 @@
 //! - `values.rs`: `build_value()` and `build_mysql_datetime()`.
 
 mod sql;
+mod this;
 mod validate;
 mod values;
+
+pub use this::{DateQueryThis, NativeDate};
 
 use std::rc::Rc;
 
@@ -143,8 +146,13 @@ impl DateQueryApi {
         }
     }
 
-    /// `$this->get_compare( $query )` with `$this->compare` as `fallback` (L261).
-    fn compare_or(&self, query: &PhpValue, fallback: &str) -> String {
+    /// The `$this` that runs every step here, in Rust, with `owner` as `$this` for the filters.
+    pub fn native(&self, owner: HookValue) -> NativeDate<'_> {
+        NativeDate::new(self, owner)
+    }
+
+    /// `get_compare( $query )` (L261) with `$this->compare` as `fallback`.
+    pub fn compare_or(&self, query: &PhpValue, fallback: &str) -> String {
         if let PhpValue::Array(items) = query
             && let Some(PhpValue::Str(compare)) = get(items, "compare")
             && !compare.is_empty()
@@ -153,6 +161,24 @@ impl DateQueryApi {
             return (*valid).to_owned();
         }
         fallback.to_owned()
+    }
+
+    /// `is_first_order_clause( $query )` (L246) of any value: `array_keys()`'s `TypeError` for one that is not an
+    /// array.
+    pub fn is_first_order_clause_value(
+        state: &DateQueryState,
+        query: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        match query {
+            PhpValue::Array(items) => Ok(Self::is_first_order_clause(state, items)),
+            other => Err(crate::php::type_error(
+                "array_keys",
+                1,
+                "array",
+                "array",
+                other,
+            )),
+        }
     }
 
     /// `is_first_order_clause( $query )` (L246): whether any key is a time key (`array_intersect()` compares the
@@ -167,16 +193,17 @@ impl DateQueryApi {
         })
     }
 
-    /// `sanitize_query( $queries, $parent_query )` (L189).
+    /// `sanitize_query( $queries, $parent_query )` (L189), with `this` for its `$this->` calls.
     ///
     /// WordPress never returns for one shape: a nested query (an array `column` or `compare`, L236) that lacks
     /// that key inherits it from its parent (L208), and the inherited value is that same array, so the nested
     /// query is sanitized again with the same input, without end, until PHP's memory runs out. That inherited
     /// key is [`QueryError::Recursion`] here, raised where WordPress would descend into it; every other query,
     /// however deep, is sanitized as WordPress sanitizes it.
-    fn sanitize(
+    pub fn sanitize_query_with(
         &self,
-        state: &DateQueryState,
+        this: &dyn DateQueryThis,
+        state: &mut DateQueryState,
         queries: &PhpValue,
         parent: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
@@ -240,12 +267,13 @@ impl DateQueryApi {
         }
 
         // Validate the dates passed in the query (L213); its notices are what matters, not its answer.
-        if Self::is_first_order_clause(state, &queries) {
-            self.validate_date_values(&PhpValue::Array(queries.clone()))?;
+        let whole = PhpValue::Array(queries.clone());
+        if this.is_first_order_clause(state, &whole)? {
+            this.validate_date_values(state, &whole)?;
         }
 
-        let relation =
-            self.sanitize_relation(get(&queries, "relation").unwrap_or(&PhpValue::Null))?;
+        let raw = get(&queries, "relation").cloned().unwrap_or(PhpValue::Null);
+        let relation = this.sanitize_relation(state, &raw)?;
         set(&mut queries, "relation", string(relation));
 
         let whole = PhpValue::Array(queries.clone());
@@ -267,32 +295,36 @@ impl DateQueryApi {
                         String::from_utf8_lossy(name)
                     )));
                 }
-                cleaned.push((PhpKey::Int(next), self.sanitize(state, q, Some(&whole))?));
+                cleaned.push((
+                    PhpKey::Int(next),
+                    this.sanitize_query(state, q, Some(&whole))?,
+                ));
                 next += 1;
             }
         }
         Ok(PhpValue::Array(cleaned))
     }
-}
 
-impl DateQueries for DateQueryApi {
-    /// `__construct( $date_query, $default_column )` (L148). The column it validates is the property's default,
-    /// `post_date`, as WordPress's does (L176), so `state.column` is `wp_posts.post_date` (or what the
-    /// `date_query_valid_columns` filter makes of it) for every non-empty query.
-    fn construct(
+    /// `__construct( $date_query, $default_column )` (L148) on `state`, with `this` for its `$this->` calls. The
+    /// column it validates is the property (`post_date` by default), as WordPress's does (L170), so `state.column`
+    /// is `wp_posts.post_date` (or what the `date_query_valid_columns` filter makes of it) for every non-empty
+    /// query. An empty or non-array query leaves `state` as it is.
+    pub fn construct_with(
         &self,
+        this: &dyn DateQueryThis,
+        state: &mut DateQueryState,
         date_query: &PhpValue,
         default_column: &str,
-    ) -> Result<DateQueryState, QueryError> {
-        let mut state = DateQueryState::default();
+    ) -> Result<(), QueryError> {
         let PhpValue::Array(items) = date_query else {
-            return Ok(state);
+            return Ok(());
         };
         if items.is_empty() {
-            return Ok(state);
+            return Ok(());
         }
-        state.relation = match isset(items, "relation") {
-            Some(relation) => self.sanitize_relation(relation)?,
+        let relation = isset(items, "relation").cloned();
+        state.relation = match relation {
+            Some(relation) => this.sanitize_relation(state, &relation)?,
             None => "AND".into(),
         };
 
@@ -312,10 +344,40 @@ impl DateQueries for DateQueryApi {
         };
         set(&mut items, "column", column);
 
-        state.column = self.validate_column(&state.column)?;
+        let column = string(&state.column);
+        state.column = this.validate_column(state, &column)?;
         let query = PhpValue::Array(items);
-        state.compare = self.compare_or(&query, &state.compare);
-        state.queries = self.sanitize(&state, &query, None)?;
+        state.compare = this.get_compare(state, &query)?;
+        state.queries = this.sanitize_query(state, &query, None)?;
+        Ok(())
+    }
+
+    /// `sanitize_relation( $relation )` (L1067): `OR` when `strtoupper()` makes it `OR`, `AND` otherwise.
+    pub fn sanitize_relation_value(&self, relation: &PhpValue) -> Result<String, QueryError> {
+        Ok(if strtoupper(relation)? == b"OR" {
+            "OR".into()
+        } else {
+            "AND".into()
+        })
+    }
+}
+
+impl DateQueries for DateQueryApi {
+    /// `__construct( $date_query, $default_column )` (L148). The column it validates is the property's default,
+    /// `post_date`, as WordPress's does (L176), so `state.column` is `wp_posts.post_date` (or what the
+    /// `date_query_valid_columns` filter makes of it) for every non-empty query.
+    fn construct(
+        &self,
+        date_query: &PhpValue,
+        default_column: &str,
+    ) -> Result<DateQueryState, QueryError> {
+        let mut state = DateQueryState::default();
+        self.construct_with(
+            &self.native(HookValue::Null),
+            &mut state,
+            date_query,
+            default_column,
+        )?;
         Ok(state)
     }
 
@@ -325,7 +387,13 @@ impl DateQueries for DateQueryApi {
         queries: &PhpValue,
         parent_query: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
-        self.sanitize(state, queries, parent_query)
+        let mut state = state.clone();
+        self.sanitize_query_with(
+            &self.native(HookValue::Null),
+            &mut state,
+            queries,
+            parent_query,
+        )
     }
 
     fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> String {
@@ -333,7 +401,8 @@ impl DateQueries for DateQueryApi {
     }
 
     fn validate_date_values(&self, date_query: &PhpValue) -> Result<bool, QueryError> {
-        self.validate_values(date_query)
+        let mut state = DateQueryState::default();
+        self.validate_date_values_with(&self.native(HookValue::Null), &mut state, date_query)
     }
 
     fn validate_column(&self, column: &str) -> Result<String, QueryError> {
@@ -341,7 +410,8 @@ impl DateQueries for DateQueryApi {
     }
 
     fn get_sql(&self, state: &DateQueryState, owner: &HookValue) -> Result<String, QueryError> {
-        self.sql(state, owner)
+        let mut state = state.clone();
+        self.get_sql_with(&self.native(owner.clone()), &mut state)
     }
 
     fn build_value(&self, compare: &str, value: &PhpValue) -> Option<PhpValue> {
@@ -364,16 +434,23 @@ impl DateQueries for DateQueryApi {
         minute: &PhpValue,
         second: &PhpValue,
     ) -> Option<String> {
-        self.time_query(column, compare, hour, minute, second)
+        let mut state = DateQueryState::default();
+        self.build_time_query_with(
+            &self.native(HookValue::Null),
+            &mut state,
+            column,
+            compare,
+            hour,
+            minute,
+            second,
+        )
+        .ok()
+        .flatten()
     }
 
     /// `sanitize_relation( $relation )` (L1067): `OR` when `strtoupper()` makes it `OR`, `AND` otherwise.
     fn sanitize_relation(&self, relation: &PhpValue) -> Result<String, QueryError> {
-        Ok(if strtoupper(relation)? == b"OR" {
-            "OR".into()
-        } else {
-            "AND".into()
-        })
+        self.sanitize_relation_value(relation)
     }
 }
 

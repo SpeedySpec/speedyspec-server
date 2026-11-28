@@ -1,13 +1,12 @@
-//! `WP_Meta_Query::find_compatible_table_alias()` (class-wp-meta-query.php L830-L874): a sibling's join this clause
+//! `WP_Meta_Query::find_compatible_table_alias()` (class-wp-meta-query.php L862-L906): a sibling's join this clause
 //! can share, then the `meta_query_find_compatible_table_alias` filter.
 
 use speedyspec_php_serialize::semantics::{get, isset, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{Count, HookApi, HookName, HookValue};
-use speedyspec_wp_query_contracts::QueryError;
+use speedyspec_wp_query_contracts::{MetaQueryState, QueryError};
 
-use super::hook_error;
-use super::sanitize::is_first_order_clause;
+use super::{MetaQueryThis, hook_error};
 use crate::php::{identical, non_word_to_underscore, strtoupper, truthy};
 
 /// The compares clauses joined by `OR` share a join with (L848): the "positive" ones.
@@ -52,9 +51,12 @@ fn field<'a>(value: &'a PhpValue, name: &str) -> &'a PhpValue {
     }
 }
 
-/// The search of L831-L861, before the filter: the first first-order sibling with an alias whose compare and this
-/// clause's are both compatible under the parent's relation, its alias with non-word characters made `_`.
+/// The search of L863-L903, before the filter: the first first-order sibling (`this` decides which are) with an
+/// alias whose compare and this clause's are both compatible under the parent's relation, its alias with non-word
+/// characters made `_`.
 fn sibling_alias(
+    this: &dyn MetaQueryThis,
+    state: &mut MetaQueryState,
     clause: &PhpValue,
     parent: &[(PhpKey, PhpValue)],
     slot: Slot,
@@ -71,7 +73,7 @@ fn sibling_alias(
             continue;
         }
         // We're only interested in siblings that are first-order clauses.
-        if !is_first_order_clause(sibling) {
+        if !matches!(sibling, PhpValue::Array(_)) || !this.is_first_order_clause(state, sibling)? {
             continue;
         }
         let compatible: &[&[u8]] = if relation_is_or {
@@ -98,17 +100,19 @@ fn sibling_alias(
     Ok(None)
 }
 
-/// `find_compatible_table_alias( $clause, $parent_query )` (L830): the sibling search, then
-/// `apply_filters( 'meta_query_find_compatible_table_alias', $alias, $clause, $parent_query, $this )` (L873), with
-/// `owner` as `$this`. `None` where WordPress returns `false`; any other filtered value reads as a string.
+/// `find_compatible_table_alias( $clause, $parent_query )` (L862): the sibling search, then
+/// `apply_filters( 'meta_query_find_compatible_table_alias', $alias, $clause, $parent_query, $this )` (L905), with
+/// `this.owner()` as `$this`. `None` where WordPress returns `false`; any other filtered value reads as a string.
 pub(crate) fn find_compatible_table_alias(
     hooks: &dyn HookApi,
-    owner: &HookValue,
+    this: &dyn MetaQueryThis,
+    state: &mut MetaQueryState,
     clause: &PhpValue,
     parent: &[(PhpKey, PhpValue)],
     slot: Slot,
 ) -> Result<Option<String>, QueryError> {
-    let alias = sibling_alias(clause, parent, slot)?;
+    let alias = sibling_alias(this, state, clause, parent, slot)?;
+    let owner = this.owner();
     let hook = HookName::from("meta_query_find_compatible_table_alias");
     if hooks
         .skip_if_empty(&hook, Count::Filters)
@@ -125,7 +129,7 @@ pub(crate) fn find_compatible_table_alias(
         .apply_filters(
             &hook,
             value,
-            vec![to_hook_value(clause), to_hook_value(&parent), owner.clone()],
+            vec![to_hook_value(clause), to_hook_value(&parent), owner],
         )
         .map_err(hook_error)?;
     Ok(match from_hook_value(&filtered) {

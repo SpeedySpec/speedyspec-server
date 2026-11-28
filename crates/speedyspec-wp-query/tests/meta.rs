@@ -480,6 +480,83 @@ fn meta_tables_are_wpdbs_properties() {
     assert_eq!(state.meta_table, None);
 }
 
+/// WordPress 7.1.5's `sanitize_relation()` (L272): an array, a number or an unknown word is `AND`, never
+/// `strtoupper()`'s `TypeError`, wherever a relation is read: the constructor, `sanitize_query()` at every level, a
+/// first-order clause's own `relation`, `parse_query_vars()`, and the walk of a query that bypassed
+/// `sanitize_query()`.
+#[test]
+fn relations_are_sanitized_as_wordpress_7_2_does() {
+    let (_hooks, _wpdb, api) = support::world(false);
+    let relation = assoc(vec![
+        ("relation", list(vec![s("OR")])),
+        ("0", assoc(vec![("key", s("a"))])),
+        ("1", assoc(vec![("key", s("b"))])),
+    ]);
+    let state = api.construct(&relation).unwrap();
+    assert_eq!(state.relation.as_deref(), Some("AND"));
+    assert!(!state.has_or_relation);
+    let nested = api.construct(&list(vec![relation.clone()])).unwrap();
+    assert!(!nested.has_or_relation, "a nested array relation is AND");
+    let mut vars = MetaQueryState::default();
+    api.parse_query_vars(&mut vars, &assoc(vec![("meta_query", relation.clone())]))
+        .unwrap();
+    assert_eq!(vars.relation.as_deref(), Some("AND"));
+
+    // A first-order clause keeps its own relation, sanitized.
+    let state = api
+        .construct(&list(vec![assoc(vec![
+            ("key", s("a")),
+            ("relation", s("or")),
+        ])]))
+        .unwrap();
+    let PhpValue::Array(items) = &state.queries else {
+        panic!("{:?}", state.queries);
+    };
+    assert_eq!(
+        items[0].1,
+        assoc(vec![("key", s("a")), ("relation", s("OR"))])
+    );
+
+    // A query written to the property without sanitize_query(): its relation is sanitized by the walk, so an
+    // unknown word never reaches the SQL.
+    let mut state = MetaQueryState {
+        queries: assoc(vec![
+            ("0", assoc(vec![("key", s("a"))])),
+            ("1", assoc(vec![("key", s("b"))])),
+            ("relation", s("XOR 1=1 OR")),
+        ]),
+        ..MetaQueryState::default()
+    };
+    let sql = api
+        .get_sql(
+            &mut state,
+            &HookValue::Null,
+            "post",
+            "wp_posts",
+            "ID",
+            &HookValue::Null,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(
+        sql.where_.contains("\n  AND \n") && !sql.where_.contains("XOR"),
+        "{}",
+        sql.where_
+    );
+
+    // An empty value leaves a clause that is no longer first-order: sanitized as a nested query.
+    let state = api
+        .construct(&list(vec![assoc(vec![
+            ("value", list(Vec::new())),
+            ("compare", s("IN")),
+        ])]))
+        .unwrap();
+    assert_eq!(
+        state.queries,
+        assoc(vec![("0", list(Vec::new())), ("relation", s("OR"))])
+    );
+}
+
 /// The `TypeError` a call raises, with PHP's message.
 fn type_error<T: std::fmt::Debug>(outcome: Result<T, QueryError>) -> String {
     match outcome {
@@ -505,29 +582,6 @@ fn type_errors_carry_php_messages() {
             &HookValue::Null,
         )
     };
-
-    // __construct(), sanitize_query() and parse_query_vars(): strtoupper( $relation ) (L173, L229).
-    let relation = assoc(vec![
-        ("relation", list(vec![s("OR")])),
-        ("0", assoc(vec![("key", s("a"))])),
-    ]);
-    assert_eq!(type_error(api.construct(&relation)), strtoupper);
-    let mut state = MetaQueryState::default();
-    assert_eq!(
-        type_error(api.sanitize_query(&mut state, &relation)),
-        strtoupper
-    );
-    let nested = list(vec![relation.clone()]);
-    assert_eq!(
-        type_error(api.construct(&nested)),
-        strtoupper,
-        "a nested relation"
-    );
-    let vars = assoc(vec![("meta_query", relation.clone())]);
-    assert_eq!(
-        type_error(api.parse_query_vars(&mut state, &vars)),
-        strtoupper
-    );
 
     // get_cast_for_type() and get_sql() agree on an array type: strtoupper( $type ) (L324).
     assert_eq!(
