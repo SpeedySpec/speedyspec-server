@@ -1,0 +1,136 @@
+//! `WP_Meta_Query::find_compatible_table_alias()` (class-wp-meta-query.php L830-L874): a sibling's join this clause
+//! can share, then the `meta_query_find_compatible_table_alias` filter.
+
+use speedyspec_php_serialize::semantics::{get, isset, to_php_string};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
+use speedyspec_wp_hooks_contracts::{Count, HookApi, HookName, HookValue};
+use speedyspec_wp_query_contracts::QueryError;
+
+use super::hook_error;
+use super::sanitize::is_first_order_clause;
+use crate::php::{identical, non_word_to_underscore, strtoupper, truthy};
+
+/// The compares clauses joined by `OR` share a join with (L848): the "positive" ones.
+const OR_COMPATIBLE: [&[u8]; 10] = [
+    b"=", b"IN", b"BETWEEN", b"LIKE", b"REGEXP", b"RLIKE", b">", b">=", b"<", b"<=",
+];
+
+/// The compares clauses joined by `AND` share a join with when they share a key (L852): the "negative" ones.
+const AND_SAME_KEY_COMPATIBLE: [&[u8]; 3] = [b"!=", b"NOT IN", b"NOT LIKE"];
+
+/// The clause's parent, as WordPress's reference semantics show it to the clause.
+///
+/// `get_sql_for_query()` walks its query by reference (L462), so the parent `get_sql_for_clause()` receives holds
+/// this very clause as it is being changed: `Own(i)` names the slot that reads as `clause`. A caller of the public
+/// method passes a parent apart from the clause: `Apart`.
+#[derive(Clone, Copy)]
+pub(crate) enum Slot {
+    Own(usize),
+    Apart,
+}
+
+/// The parent's items with `clause` in its own slot.
+pub(crate) fn parent_view(
+    parent: &[(PhpKey, PhpValue)],
+    slot: Slot,
+    clause: &PhpValue,
+) -> Vec<(PhpKey, PhpValue)> {
+    let mut items = parent.to_vec();
+    if let Slot::Own(i) = slot
+        && let Some(entry) = items.get_mut(i)
+    {
+        entry.1 = clause.clone();
+    }
+    items
+}
+
+/// `$value['name']` of an array; null for anything else, as an undefined offset reads.
+fn field<'a>(value: &'a PhpValue, name: &str) -> &'a PhpValue {
+    match value {
+        PhpValue::Array(items) => get(items, name).unwrap_or(&PhpValue::Null),
+        _ => &PhpValue::Null,
+    }
+}
+
+/// The search of L831-L861, before the filter: the first first-order sibling with an alias whose compare and this
+/// clause's are both compatible under the parent's relation, its alias with non-word characters made `_`.
+fn sibling_alias(
+    clause: &PhpValue,
+    parent: &[(PhpKey, PhpValue)],
+    slot: Slot,
+) -> Result<Option<String>, QueryError> {
+    let relation_is_or =
+        get(parent, "relation").is_some_and(|r| *r == PhpValue::Str(b"OR".to_vec()));
+    for (i, (_, sibling)) in parent.iter().enumerate() {
+        let sibling = match slot {
+            Slot::Own(own) if own == i => clause,
+            _ => sibling,
+        };
+        // If the sibling has no alias yet, there's nothing to check.
+        if !truthy(field(sibling, "alias")) {
+            continue;
+        }
+        // We're only interested in siblings that are first-order clauses.
+        if !is_first_order_clause(sibling) {
+            continue;
+        }
+        let compatible: &[&[u8]] = if relation_is_or {
+            &OR_COMPATIBLE
+        } else if let (PhpValue::Array(s), PhpValue::Array(c)) = (sibling, clause)
+            && let (Some(sibling_key), Some(clause_key)) = (isset(s, "key"), isset(c, "key"))
+            && identical(sibling_key, clause_key)
+        {
+            &AND_SAME_KEY_COMPATIBLE
+        } else {
+            &[]
+        };
+        let clause_compare = strtoupper(field(clause, "compare"))?;
+        let sibling_compare = strtoupper(field(sibling, "compare"))?;
+        if compatible.contains(&clause_compare.as_slice())
+            && compatible.contains(&sibling_compare.as_slice())
+        {
+            let alias = to_php_string(field(sibling, "alias"));
+            return Ok(Some(
+                String::from_utf8_lossy(&non_word_to_underscore(&alias)).into_owned(),
+            ));
+        }
+    }
+    Ok(None)
+}
+
+/// `find_compatible_table_alias( $clause, $parent_query )` (L830): the sibling search, then
+/// `apply_filters( 'meta_query_find_compatible_table_alias', $alias, $clause, $parent_query, $this )` (L873), with
+/// `owner` as `$this`. `None` where WordPress returns `false`; any other filtered value reads as a string.
+pub(crate) fn find_compatible_table_alias(
+    hooks: &dyn HookApi,
+    owner: &HookValue,
+    clause: &PhpValue,
+    parent: &[(PhpKey, PhpValue)],
+    slot: Slot,
+) -> Result<Option<String>, QueryError> {
+    let alias = sibling_alias(clause, parent, slot)?;
+    let hook = HookName::from("meta_query_find_compatible_table_alias");
+    if hooks
+        .skip_if_empty(&hook, Count::Filters)
+        .map_err(hook_error)?
+    {
+        return Ok(alias);
+    }
+    let value = match &alias {
+        Some(a) => HookValue::Str(a.clone()),
+        None => HookValue::Bool(false),
+    };
+    let parent = PhpValue::Array(parent_view(parent, slot, clause));
+    let filtered = hooks
+        .apply_filters(
+            &hook,
+            value,
+            vec![to_hook_value(clause), to_hook_value(&parent), owner.clone()],
+        )
+        .map_err(hook_error)?;
+    Ok(match from_hook_value(&filtered) {
+        Ok(PhpValue::Bool(false)) => None,
+        Ok(other) => Some(String::from_utf8_lossy(&to_php_string(&other)).into_owned()),
+        Err(_) => Some(String::new()),
+    })
+}

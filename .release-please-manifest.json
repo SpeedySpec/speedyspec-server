@@ -102,6 +102,7 @@
   "crates/speedyspec-wp-posts-memory": "0.1.0",
   "crates/speedyspec-wp-posts-php": "0.1.0",
   "crates/speedyspec-wp-posts-sql": "0.1.0",
+  "crates/speedyspec-wp-query": "0.1.0",
   "crates/speedyspec-wp-text-corpus": "0.6.1",
   "crates/speedyspec-abilities": "0.1.0",
   "crates/speedyspec-http-message": "0.1.0",
