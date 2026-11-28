@@ -7,6 +7,13 @@
 
 mod support;
 
+use std::rc::Rc;
+
+use speedyspec_php_ext::Value;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_query_contracts::{META_QUERIES, MetaQueries, QueryError};
+
 const PREPARE: &str = "compat_date_options_table(); wp_cache_flush(); \
     $GLOBALS['speedyspec_thrown'] = new RuntimeException('from a callback'); \
     function speedyspec_throw() { throw $GLOBALS['speedyspec_thrown']; } \
@@ -151,5 +158,87 @@ fn main() {
         ),
     );
 
+    rust_caller_drains_what_it_met(&booted, &setup, &mut failures);
+
     support::finish(failures);
+}
+
+/// A Rust caller of the container-bound rules meets a throwing filter: it gets the exception as `QueryError::Thrown`,
+/// nothing stays kept, and a PHP query in the same request then runs as it normally does. A live object a Rust
+/// caller's answer carries stays live after that PHP query.
+fn rust_caller_drains_what_it_met(booted: &support::Booted, setup: &str, failures: &mut usize) {
+    let php = &booted.php;
+    php.restart_request().unwrap();
+    php.eval("speedyspec://query/setup", setup).unwrap();
+    php.eval(
+        "speedyspec://query/case",
+        "add_filter('get_meta_sql', 'speedyspec_throw'); return true;",
+    )
+    .unwrap();
+    let meta: Rc<dyn MetaQueries> = booted.container.make_port(META_QUERIES).unwrap();
+    let query = PhpValue::Array(vec![(
+        PhpKey::Int(0),
+        PhpValue::Array(vec![(
+            PhpKey::Str(b"key".to_vec()),
+            PhpValue::Str(b"a".to_vec()),
+        )]),
+    )]);
+    let mut state = meta.construct(&query).unwrap();
+    let met = meta.get_sql(
+        &mut state,
+        &HookValue::Null,
+        "post",
+        "wp_posts",
+        "ID",
+        &HookValue::Null,
+    );
+    support::check(
+        failures,
+        "rust_caller_gets_the_exception_as_thrown",
+        matches!(&met, Err(QueryError::Thrown { class, message })
+            if class == "RuntimeException" && message == "from a callback"),
+        &met,
+    );
+    let after = php.eval(
+        "speedyspec://query/case",
+        r#"
+        remove_filter('get_meta_sql', 'speedyspec_throw');
+        $sql = (new WP_Meta_Query([['key' => 'a']]))->get_sql('post', 'wp_posts', 'ID');
+        $dq = (new WP_Date_Query([['year' => 2026, 'column' => 'registered']]))->get_sql();
+        return is_array($sql) && str_contains($sql['where'], "wp_postmeta.meta_key = 'a'")
+            && str_contains($dq, 'wp_posts.post_date');
+        "#,
+    );
+    support::check(
+        failures,
+        "a_php_query_after_a_rust_callers_failure_runs_normally",
+        matches!(after, Ok(Value::Bool(true))),
+        &after,
+    );
+    // A live object a Rust caller holds (read outside any native call) still reads as that object after PHP
+    // queries ran and their native calls returned.
+    let object = php
+        .eval(
+            "speedyspec://query/case",
+            "return $GLOBALS['speedyspec_kept'] = new ArrayObject();",
+        )
+        .unwrap();
+    let held = speedyspec_wp_query_php::from_php(&object).unwrap();
+    php.eval(
+        "speedyspec://query/case",
+        "(new WP_Meta_Query([['key' => 'b']]))->get_sql('post', 'wp_posts', 'ID'); \
+         (new WP_Date_Query([['year' => 2026]]))->get_sql(); return true;",
+    )
+    .unwrap();
+    let back = speedyspec_wp_query_php::to_php(&held);
+    let same = back.as_ref().ok().and_then(speedyspec_php::object_id)
+        == speedyspec_php::object_id(&object);
+    support::check(
+        failures,
+        "a_rust_callers_live_object_outlives_php_queries",
+        same && back
+            .as_ref()
+            .is_ok_and(|v| speedyspec_php::object_id(v).is_some()),
+        &back,
+    );
 }

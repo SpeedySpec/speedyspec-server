@@ -11,7 +11,7 @@ use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::to_php_string;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_query::{DateQueryThis, MetaQueryThis};
+use speedyspec_wp_query::{DateQueryThis, Exposure, MetaQueryThis};
 use speedyspec_wp_query_contracts::{
     ClauseSql, DateQueryState, MetaQueryState, MetaSql, QueryError,
 };
@@ -56,38 +56,85 @@ fn unless_false(value: PhpValue) -> Option<PhpValue> {
     }
 }
 
-/// `$sql['join']` and `$sql['where']` of an answer, as strings.
-fn sql_of(value: &PhpValue) -> MetaSql {
-    let part = |name: &str| match value {
-        PhpValue::Array(items) => items
-            .iter()
-            .find(|(k, _)| *k == PhpKey::Str(name.as_bytes().to_vec()))
-            .map(|(_, v)| text(v))
-            .unwrap_or_default(),
-        _ => String::new(),
-    };
-    MetaSql {
-        join: part("join"),
-        where_: part("where"),
+/// How PHP names a value's type in a `TypeError` (`zend_zval_value_name()`).
+fn value_name(value: &PhpValue) -> String {
+    match value {
+        PhpValue::Null | PhpValue::Ref(_) | PhpValue::ObjectRef(_) => "null".into(),
+        PhpValue::Bool(true) => "true".into(),
+        PhpValue::Bool(false) => "false".into(),
+        PhpValue::Int(_) => "int".into(),
+        PhpValue::Float(_) => "float".into(),
+        PhpValue::Str(_) => "string".into(),
+        PhpValue::Array(_) => "array".into(),
+        PhpValue::Object { class, .. }
+        | PhpValue::Custom { class, .. }
+        | PhpValue::Enum { class, .. } => class.clone(),
     }
 }
 
-/// `$sql['join']` and `$sql['where']` of an answer, as lists of strings.
-fn clause_sql_of(value: &PhpValue) -> ClauseSql {
-    let part = |name: &str| match value {
-        PhpValue::Array(items) => match items
+/// `$value['name']` read as PHP reads it: an array's entry (null when missing), null on null and the other
+/// scalars (PHP only warns), PHP's `TypeError` on a string and its `Error` on an object.
+fn offset(value: &PhpValue, name: &str) -> Result<PhpValue, QueryError> {
+    match value {
+        PhpValue::Array(items) => Ok(items
             .iter()
             .find(|(k, _)| *k == PhpKey::Str(name.as_bytes().to_vec()))
-        {
-            Some((_, PhpValue::Array(list))) => list.iter().map(|(_, v)| text(v)).collect(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    };
-    ClauseSql {
-        join: part("join"),
-        where_: part("where"),
+            .map(|(_, v)| v.clone())
+            .unwrap_or(PhpValue::Null)),
+        PhpValue::Str(_) => Err(QueryError::Type(
+            "Cannot access offset of type string on string".into(),
+        )),
+        PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => {
+            Err(QueryError::Thrown {
+                class: "Error".into(),
+                message: format!("Cannot use object of type {class} as array"),
+            })
+        }
+        _ => Ok(PhpValue::Null),
     }
+}
+
+/// An answer's `$sql['join']` and `$sql['where']`, as `get_sql()` and `get_sql_for_query()` read a
+/// `get_sql_clauses()` or `get_sql_for_query()` answer: each read as PHP reads an offset, then used as a string.
+fn sql_of(value: &PhpValue) -> Result<MetaSql, QueryError> {
+    Ok(MetaSql {
+        join: text(&offset(value, "join")?),
+        where_: text(&offset(value, "where")?),
+    })
+}
+
+/// A `get_sql_for_clause()` answer as `get_sql_for_query()` reads it (class-wp-meta-query.php L501-L512,
+/// class-wp-date-query.php L645-L656): `count( $clause_sql['where'] )`, which is `count()`'s `TypeError` for
+/// anything but an array; its first entry (`$clause_sql['where'][0]`) when there is one, all of them otherwise; then
+/// `array_merge( $sql_chunks['join'], $clause_sql['join'] )`, `array_merge()`'s `TypeError` for anything but an array.
+fn clause_sql_of(value: &PhpValue) -> Result<ClauseSql, QueryError> {
+    let where_ = offset(value, "where")?;
+    let PhpValue::Array(wheres) = &where_ else {
+        return Err(QueryError::Type(format!(
+            "count(): Argument #1 ($value) must be of type Countable|array, {} given",
+            value_name(&where_)
+        )));
+    };
+    let where_ = if wheres.len() == 1 {
+        let first = wheres
+            .iter()
+            .find(|(k, _)| *k == PhpKey::Int(0))
+            .map_or(PhpValue::Null, |(_, v)| v.clone());
+        vec![text(&first)]
+    } else {
+        wheres.iter().map(|(_, v)| text(v)).collect()
+    };
+    let join = offset(value, "join")?;
+    let PhpValue::Array(joins) = &join else {
+        return Err(QueryError::Type(format!(
+            "array_merge(): Argument #2 must be of type array, {} given",
+            value_name(&join)
+        )));
+    };
+    Ok(ClauseSql {
+        join: joins.iter().map(|(_, v)| text(v)).collect(),
+        where_,
+    })
 }
 
 /// A clause's parent as WordPress shows it to the clause: its own slot (`own`) holds the clause.
@@ -108,7 +155,7 @@ type StateOf<S> = fn(&[(Key, Value)]) -> Result<S, Thrown>;
 type WritesOf<S> = fn(&S, &S) -> Result<crate::state::Writes, Thrown>;
 
 /// A query object and the state last written to it or read from it.
-struct Synced<'a, S> {
+pub(crate) struct Synced<'a, S> {
     object: &'a Value,
     scope: &'static str,
     last: RefCell<S>,
@@ -116,22 +163,78 @@ struct Synced<'a, S> {
     writes_of: WritesOf<S>,
 }
 
+impl<'a> Synced<'a, MetaQueryState> {
+    /// A `WP_Meta_Query` whose properties `state` holds.
+    pub(crate) fn meta(object: &'a Value, state: &MetaQueryState) -> Self {
+        Synced {
+            object,
+            scope: META_CLASS,
+            last: RefCell::new(state.clone()),
+            state_of: meta_state,
+            writes_of: meta_writes,
+        }
+    }
+}
+
+impl<'a> Synced<'a, DateQueryState> {
+    /// A `WP_Date_Query` whose properties `state` holds.
+    pub(crate) fn date(object: &'a Value, state: &DateQueryState) -> Self {
+        Synced {
+            object,
+            scope: DATE_CLASS,
+            last: RefCell::new(state.clone()),
+            state_of: date_state,
+            writes_of: date_writes,
+        }
+    }
+}
+
+impl<S: Clone> Exposure<S> for Synced<'_, S> {
+    fn expose(
+        &self,
+        state: &mut S,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError> {
+        self.push(state)?;
+        let answer = fire()?;
+        self.pull(state)?;
+        Ok(answer)
+    }
+}
+
 impl<S: Clone> Synced<'_, S> {
+    /// The state last written to the object or read from it.
+    pub(crate) fn last(&self) -> S {
+        self.last.borrow().clone()
+    }
+
+    /// Writes what `state` changed to the object.
+    fn push(&self, state: &S) -> Result<(), QueryError> {
+        (self.writes_of)(&self.last.borrow(), state)
+            .and_then(|w| w.apply(self.object, self.scope))
+            .map_err(thrown_error)?;
+        *self.last.borrow_mut() = state.clone();
+        Ok(())
+    }
+
+    /// Reads the object back into `state`.
+    fn pull(&self, state: &mut S) -> Result<(), QueryError> {
+        let (_, vars) = read(self.object, self.scope).map_err(thrown_error)?;
+        let now = (self.state_of)(&vars).map_err(thrown_error)?;
+        *state = now.clone();
+        *self.last.borrow_mut() = now;
+        Ok(())
+    }
+
     /// Runs `call` on the object with `state` written to it first, and read back after.
     fn around(
         &self,
         state: &mut S,
         call: impl FnOnce() -> Result<Value, Thrown>,
     ) -> Result<Value, QueryError> {
-        (self.writes_of)(&self.last.borrow(), state)
-            .and_then(|w| w.apply(self.object, self.scope))
-            .map_err(thrown_error)?;
-        *self.last.borrow_mut() = state.clone();
+        self.push(state)?;
         let answer = call().map_err(thrown_error)?;
-        let (_, vars) = read(self.object, self.scope).map_err(thrown_error)?;
-        let now = (self.state_of)(&vars).map_err(thrown_error)?;
-        *state = now.clone();
-        *self.last.borrow_mut() = now;
+        self.pull(state)?;
         Ok(answer)
     }
 
@@ -197,19 +300,13 @@ impl<'a> PhpMeta<'a> {
     /// The object, whose properties `state` holds.
     pub(crate) fn new(object: &'a Value, state: &MetaQueryState) -> Self {
         PhpMeta {
-            synced: Synced {
-                object,
-                scope: META_CLASS,
-                last: RefCell::new(state.clone()),
-                state_of: meta_state,
-                writes_of: meta_writes,
-            },
+            synced: Synced::meta(object, state),
         }
     }
 
     /// The state last written to the object or read from it.
     pub(crate) fn last(&self) -> MetaQueryState {
-        self.synced.last.borrow().clone()
+        self.synced.last()
     }
 }
 
@@ -222,11 +319,9 @@ impl MetaQueryThis for PhpMeta<'_> {
         &self,
         state: &mut MetaQueryState,
         relation: &PhpValue,
-    ) -> Result<String, QueryError> {
-        let answer = self
-            .synced
-            .call(state, "sanitize_relation", vec![php_in(relation)?])?;
-        Ok(text(&answer))
+    ) -> Result<PhpValue, QueryError> {
+        self.synced
+            .call(state, "sanitize_relation", vec![php_in(relation)?])
     }
 
     fn is_first_order_clause(
@@ -260,11 +355,7 @@ impl MetaQueryThis for PhpMeta<'_> {
     }
 
     fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<MetaSql, QueryError> {
-        Ok(sql_of(&self.synced.call(
-            state,
-            "get_sql_clauses",
-            Vec::new(),
-        )?))
+        sql_of(&self.synced.call(state, "get_sql_clauses", Vec::new())?)
     }
 
     fn get_sql_for_query(
@@ -280,7 +371,7 @@ impl MetaQueryThis for PhpMeta<'_> {
             vec![Value::Int(depth as i64)],
         )?;
         *query = changed;
-        Ok(sql_of(&answer))
+        sql_of(&answer)
     }
 
     fn get_sql_for_clause(
@@ -299,7 +390,7 @@ impl MetaQueryThis for PhpMeta<'_> {
             vec![php_in(&parent)?, php_in(clause_key)?],
         )?;
         *clause = changed;
-        Ok(clause_sql_of(&answer))
+        clause_sql_of(&answer)
     }
 
     fn find_compatible_table_alias(
@@ -308,25 +399,31 @@ impl MetaQueryThis for PhpMeta<'_> {
         clause: &PhpValue,
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<Option<PhpValue>, QueryError> {
         let parent = parent_value(parent, own, clause);
         let answer = self.synced.call(
             state,
             "find_compatible_table_alias",
             vec![php_in(clause)?, php_in(&parent)?],
         )?;
-        Ok(unless_false(answer).map(|alias| text(&alias)))
+        Ok(unless_false(answer))
     }
 
     fn get_cast_for_type(
         &self,
         state: &mut MetaQueryState,
         ty: &PhpValue,
-    ) -> Result<String, QueryError> {
-        let answer = self
-            .synced
-            .call(state, "get_cast_for_type", vec![php_in(ty)?])?;
-        Ok(text(&answer))
+    ) -> Result<PhpValue, QueryError> {
+        self.synced
+            .call(state, "get_cast_for_type", vec![php_in(ty)?])
+    }
+
+    fn expose(
+        &self,
+        state: &mut MetaQueryState,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError> {
+        self.synced.expose(state, fire)
     }
 }
 
@@ -339,19 +436,13 @@ impl<'a> PhpDate<'a> {
     /// The object, whose properties `state` holds.
     pub(crate) fn new(object: &'a Value, state: &DateQueryState) -> Self {
         PhpDate {
-            synced: Synced {
-                object,
-                scope: DATE_CLASS,
-                last: RefCell::new(state.clone()),
-                state_of: date_state,
-                writes_of: date_writes,
-            },
+            synced: Synced::date(object, state),
         }
     }
 
     /// The state last written to the object or read from it.
     pub(crate) fn last(&self) -> DateQueryState {
-        self.synced.last.borrow().clone()
+        self.synced.last()
     }
 }
 
@@ -368,33 +459,26 @@ impl DateQueryThis for PhpDate<'_> {
         &self,
         state: &mut DateQueryState,
         relation: &PhpValue,
-    ) -> Result<String, QueryError> {
-        let answer = self
-            .synced
-            .call(state, "sanitize_relation", vec![php_in(relation)?])?;
-        Ok(text(&answer))
+    ) -> Result<PhpValue, QueryError> {
+        self.synced
+            .call(state, "sanitize_relation", vec![php_in(relation)?])
     }
 
     fn validate_column(
         &self,
         state: &mut DateQueryState,
         column: &PhpValue,
-    ) -> Result<String, QueryError> {
-        let answer = self
-            .synced
-            .call(state, "validate_column", vec![php_in(column)?])?;
-        Ok(text(&answer))
+    ) -> Result<PhpValue, QueryError> {
+        self.synced
+            .call(state, "validate_column", vec![php_in(column)?])
     }
 
     fn get_compare(
         &self,
         state: &mut DateQueryState,
         query: &PhpValue,
-    ) -> Result<String, QueryError> {
-        let answer = self
-            .synced
-            .call(state, "get_compare", vec![php_in(query)?])?;
-        Ok(text(&answer))
+    ) -> Result<PhpValue, QueryError> {
+        self.synced.call(state, "get_compare", vec![php_in(query)?])
     }
 
     fn sanitize_query(
@@ -434,11 +518,7 @@ impl DateQueryThis for PhpDate<'_> {
     }
 
     fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<MetaSql, QueryError> {
-        Ok(sql_of(&self.synced.call(
-            state,
-            "get_sql_clauses",
-            Vec::new(),
-        )?))
+        sql_of(&self.synced.call(state, "get_sql_clauses", Vec::new())?)
     }
 
     fn get_sql_for_query(
@@ -452,7 +532,7 @@ impl DateQueryThis for PhpDate<'_> {
             "get_sql_for_query",
             vec![php_in(query)?, Value::Int(depth as i64)],
         )?;
-        Ok(sql_of(&answer))
+        sql_of(&answer)
     }
 
     fn get_sql_for_clause(
@@ -466,7 +546,7 @@ impl DateQueryThis for PhpDate<'_> {
             "get_sql_for_clause",
             vec![php_in(query)?, php_in(parent)?],
         )?;
-        Ok(clause_sql_of(&answer))
+        clause_sql_of(&answer)
     }
 
     fn build_mysql_datetime(
@@ -516,5 +596,13 @@ impl DateQueryThis for PhpDate<'_> {
             ],
         )?;
         Ok(unless_false(answer).map(|t| text(&t)))
+    }
+
+    fn expose(
+        &self,
+        state: &mut DateQueryState,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError> {
+        self.synced.expose(state, fire)
     }
 }

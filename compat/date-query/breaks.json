@@ -7,6 +7,14 @@
       "php": "Never returns. sanitize_query() treats the array `column` (or `compare`) as a nested query (L236); that query lacks its own `column`, so it inherits its parent's (L208), which is the same array, and is sanitized as a query again, without end, until PHP's memory runs out (a fatal error nothing can catch).",
       "port": "Raises QueryError::Recursion at the point WordPress would descend into the inherited array for the second time: a nested query whose inherited `column` or `compare` is the query itself. Every other query, however deep, is sanitized as WordPress sanitizes it (300 levels are tested).",
       "why": "No input may make a query run away (design: Security). A request carrying such a date_query would otherwise exhaust a worker's memory."
+    },
+    {
+      "scenario": "date-query:override-answer-shape",
+      "category": "technical",
+      "input": "An override of get_sql_clauses() or get_sql_for_query() answering an array with keys besides join and where, or a where that is not a string",
+      "php": "get_sql() hands $sql['where'] to the get_date_sql filter as it is.",
+      "port": "The where is read as PHP reads the offset (a TypeError for a string answer, an Error for an object) and then as a string. A get_sql_for_clause() answer that is not arrays raises the count() and array_merge() TypeErrors WordPress raises.",
+      "why": "The rules carry each level's SQL as its two strings."
     }
   ]
 }

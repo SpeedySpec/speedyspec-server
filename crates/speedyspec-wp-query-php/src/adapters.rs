@@ -49,6 +49,19 @@ pub(crate) fn take_parked() -> Option<Value> {
     PARKED.with(|p| p.borrow_mut().take())
 }
 
+/// An exception's class and message, as `get_class()` and `getMessage()` give them.
+pub(crate) fn describe(exception: &Value) -> (String, String) {
+    let text = |value: Result<Value, Thrown>| match value {
+        Ok(Value::Str(s)) => s,
+        Ok(Value::Bytes(b)) => String::from_utf8_lossy(&b).into_owned(),
+        _ => String::new(),
+    };
+    (
+        text(php("get_class", std::slice::from_ref(exception))),
+        text(method(exception, "getMessage", &[])),
+    )
+}
+
 /// A PHP failure as the query contracts report it, its exception kept: the exception's class and message, or an
 /// `Error` while PHP is unwinding.
 pub(crate) fn thrown_error(thrown: Thrown) -> QueryError {
@@ -58,13 +71,7 @@ pub(crate) fn thrown_error(thrown: Thrown) -> QueryError {
             message: "PHP is unwinding".into(),
         };
     };
-    let text = |value: Result<Value, Thrown>| match value {
-        Ok(Value::Str(s)) => s,
-        Ok(Value::Bytes(b)) => String::from_utf8_lossy(&b).into_owned(),
-        _ => String::new(),
-    };
-    let class = text(php("get_class", std::slice::from_ref(&exception)));
-    let message = text(method(&exception, "getMessage", &[]));
+    let (class, message) = describe(&exception);
     park(exception);
     QueryError::Thrown { class, message }
 }

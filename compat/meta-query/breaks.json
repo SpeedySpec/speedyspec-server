@@ -1,3 +1,44 @@
 {
-  "breaks": []
+  "breaks": [
+    {
+      "scenario": "meta-query:clause-left-whole-when-get-sql-for-clause-throws",
+      "category": "technical",
+      "input": "$query->get_sql_for_clause( $clause, $parent, $key ) where a meta_query_find_compatible_table_alias callback (or an override it reaches) throws",
+      "php": "$clause is taken by reference and changed in place, so the caller's $clause already holds its upper-cased compare and compare_key when the exception leaves the method (L573-L590).",
+      "port": "The native function cannot take a reference: it hands the changed clause back only when it returns, so a throw leaves the caller's $clause as it was passed. get_clauses() and the SQL are unaffected.",
+      "why": "A PHP native function receives its arguments by value; the by-reference clause is reattached by the shim on the way out, which a throw skips."
+    },
+    {
+      "scenario": "meta-query:get-sql-for-query-returns-copies",
+      "category": "technical",
+      "input": "A subclass calling $this->get_sql_for_query( $query ) itself, then changing $query's clauses",
+      "php": "The walk keeps each clause by reference in $this->clauses (L672 through L493), so a later change to $query's clauses shows in get_clauses().",
+      "port": "The native hands $query back changed, and get_clauses() holds copies of its clauses: the SQL, $query and get_clauses() are equal to WordPress's when the call returns, but a later change to $query does not reach get_clauses(). A direct get_sql_for_clause() call keeps the reference, as WordPress does.",
+      "why": "A native function cannot hold references into an array the caller owns."
+    },
+    {
+      "scenario": "meta-query:parent-slot-before-normalization",
+      "category": "technical",
+      "input": "A subclass whose get_sql_for_clause() override calls parent::get_sql_for_clause() for a clause that arrives with its own alias",
+      "php": "The parent query's own slot is a reference to the clause, so find_compatible_table_alias() sees it with compare already normalized and may match the clause's own preset alias.",
+      "port": "The parent query reaches the native as a copy whose own slot holds the clause as it was before normalization. Clauses without a preset alias (every query WordPress builds) are not affected: find_compatible_table_alias() skips a sibling without an alias.",
+      "why": "The by-reference parent cannot cross into a native function."
+    },
+    {
+      "scenario": "meta-query:override-answer-shape",
+      "category": "technical",
+      "input": "An override of get_sql_clauses() or get_sql_for_query() answering an array with keys besides join and where, or values that are not strings",
+      "php": "The answer travels on as it is: get_sql() hands the whole array to the get_meta_sql filter, and get_sql_for_query() keeps the values until it implodes them.",
+      "port": "Its join and where are read as PHP reads the offsets (a TypeError for a string answer, an Error for an object) and then as strings, and the other keys are dropped. A get_sql_for_clause() answer that is not arrays raises the count() and array_merge() TypeErrors WordPress raises.",
+      "why": "The rules carry each level's SQL as its two strings."
+    },
+    {
+      "scenario": "meta-query:object-in-sql-string",
+      "category": "technical",
+      "input": "A property or clause value that is an object without __toString() where WordPress interpolates it into SQL ($this->meta_table, an alias or cast an override answers)",
+      "php": "The interpolation throws Error: Object of class X could not be converted to string.",
+      "port": "The object reads as an empty string in the SQL.",
+      "why": "The rules build SQL from strings and have no failure at that point; no query WordPress builds holds such an object."
+    }
+  ]
 }

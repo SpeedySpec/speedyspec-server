@@ -3,11 +3,12 @@
 //! The rules read a query's properties and arguments as `PhpValue`s. A PHP object (a `WP_Query` passed as
 //! `$context`, an object a plugin puts in a clause) stays the object itself: a [`PhpValue::Custom`] of the object's
 //! class whose data names a slot in this request's table of live values, so a `TypeError` names the class as PHP
-//! does, `===` between two of them is identity, and handing one back to PHP gives the very object. The table is
-//! emptied when the outermost native function returns (and at each request's end).
+//! does, `===` between two of them is identity, and handing one back to PHP gives the very object. A native function's
+//! markers are forgotten when it returns (each is back in PHP by then); a Rust caller's stay until the request ends,
+//! since what it is given may carry them.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use speedyspec_php_ext::{Key, Value};
@@ -20,40 +21,76 @@ const LIVE: &[u8] = b"\0SpeedySpec\\WpQuery\\Live:";
 /// The PHP helpers the classes' file declares (`query-classes.php`).
 pub(crate) const HELPERS: &str = "SpeedySpec\\WpQuery\\Php\\";
 
+/// The live values of this request, by id, and the scopes that made them.
 #[derive(Default)]
 struct Live {
-    values: Vec<Value>,
-    by_object: HashMap<u64, usize>,
+    values: HashMap<u64, Value>,
+    by_object: HashMap<u64, u64>,
+    next: u64,
+    /// The ids kept until the request ends: those a Rust caller's call made ([`kept`]), or made outside any call.
+    kept: HashSet<u64>,
+    scopes: Vec<Scope>,
+}
+
+/// The ids one call made, and whether they outlive it.
+struct Scope {
+    made: Vec<u64>,
+    keep: bool,
 }
 
 thread_local! {
     static LIVE_VALUES: RefCell<Live> = RefCell::new(Live::default());
-    /// How many native functions are running, one inside another.
-    static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Forgets the live values.
+/// Forgets the live values: the request that made them is over.
 pub(crate) fn clear_live() {
     LIVE_VALUES.with(|l| *l.borrow_mut() = Live::default());
 }
 
-/// Runs a native function's body; the live values are forgotten when the outermost one returns.
-pub(crate) fn entered<T>(body: impl FnOnce() -> T) -> T {
-    DEPTH.with(|d| d.set(d.get() + 1));
-    let out = body();
-    let outermost = DEPTH.with(|d| {
-        d.set(d.get().saturating_sub(1));
-        d.get() == 0
+/// Runs `body` as a scope of live values: those it makes are forgotten when it returns, unless `keep` (or an outer
+/// kept scope uses them).
+fn scoped<T>(keep: bool, body: impl FnOnce() -> T) -> T {
+    LIVE_VALUES.with(|l| {
+        l.borrow_mut().scopes.push(Scope {
+            made: Vec::new(),
+            keep,
+        })
     });
-    if outermost {
-        clear_live();
-    }
+    let out = body();
+    LIVE_VALUES.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some(scope) = l.scopes.pop() else {
+            return;
+        };
+        for id in scope.made {
+            if scope.keep {
+                l.kept.insert(id);
+            } else if !l.kept.contains(&id) {
+                let removed = l.values.remove(&id);
+                if let Some(object) = removed.as_ref().and_then(speedyspec_php::object_id) {
+                    l.by_object.remove(&object);
+                }
+            }
+        }
+    });
     out
 }
 
-/// Forgets how deep the native functions are: the request that ran them is over.
+/// Runs a native function's body: the live values it makes are forgotten when it returns, as each is back in PHP
+/// by then.
+pub(crate) fn entered<T>(body: impl FnOnce() -> T) -> T {
+    scoped(false, body)
+}
+
+/// Runs a Rust caller's call: the live values it makes stay until the request ends, since what it returns may
+/// carry them.
+pub(crate) fn kept<T>(body: impl FnOnce() -> T) -> T {
+    scoped(true, body)
+}
+
+/// Forgets the scopes: the request that ran them is over.
 pub(crate) fn reset_depth() {
-    DEPTH.with(|d| d.set(0));
+    LIVE_VALUES.with(|l| l.borrow_mut().scopes.clear());
 }
 
 /// A PHP failure: the exception PHP threw, or `None` when PHP is unwinding or absent.
@@ -108,30 +145,41 @@ fn keep(value: &Value) -> Result<PhpValue, Thrown> {
         }
         None => "resource".to_owned(),
     };
-    let index = LIVE_VALUES.with(|l| {
+    let id = LIVE_VALUES.with(|l| {
         let mut l = l.borrow_mut();
         let object = speedyspec_php::object_id(value);
-        if let Some(index) = object.and_then(|id| l.by_object.get(&id).copied()) {
-            return index;
+        let keep_here = l.scopes.last().is_none_or(|s| s.keep);
+        if let Some(id) = object.and_then(|o| l.by_object.get(&o).copied()) {
+            if keep_here {
+                l.kept.insert(id);
+            }
+            return id;
         }
-        l.values.push(value.clone());
-        let index = l.values.len() - 1;
-        if let Some(id) = object {
-            l.by_object.insert(id, index);
+        let id = l.next;
+        l.next += 1;
+        l.values.insert(id, value.clone());
+        if let Some(object) = object {
+            l.by_object.insert(object, id);
         }
-        index
+        match l.scopes.last_mut() {
+            Some(scope) => scope.made.push(id),
+            None => {
+                l.kept.insert(id);
+            }
+        }
+        id
     });
     let mut data = LIVE.to_vec();
-    data.extend_from_slice(index.to_string().as_bytes());
+    data.extend_from_slice(id.to_string().as_bytes());
     Ok(PhpValue::Custom { class, data })
 }
 
 fn live(data: &[u8]) -> Option<Value> {
-    let index: usize = std::str::from_utf8(data.strip_prefix(LIVE)?)
+    let id: u64 = std::str::from_utf8(data.strip_prefix(LIVE)?)
         .ok()?
         .parse()
         .ok()?;
-    LIVE_VALUES.with(|l| l.borrow().values.get(index).cloned())
+    LIVE_VALUES.with(|l| l.borrow().values.get(&id).cloned())
 }
 
 /// A PHP value as the rules take it (see the module's docs).

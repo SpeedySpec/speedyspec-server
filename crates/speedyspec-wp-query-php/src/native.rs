@@ -27,7 +27,7 @@ use crate::codec::{Thrown, entered, from_php, string, to_php};
 use crate::state::{
     DATE_CLASS, META_CLASS, date_state, date_writes, meta_state, meta_writes, read,
 };
-use crate::this::{PhpDate, PhpMeta};
+use crate::this::{PhpDate, PhpMeta, Synced};
 
 /// The namespace of the native functions.
 pub const NATIVE: &str = "SpeedySpec\\WpQuery\\Native\\";
@@ -74,12 +74,14 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         .into_iter()
         .map(|(name, body)| {
             native::function(&format!("{NATIVE}{name}"), move |x| {
-                entered(|| match body(x) {
-                    // An exception a port kept while the work went on is what WordPress would have thrown.
-                    Ok(_) if crate::adapters::is_parked() => {
-                        Err(NativeError::Rethrow(take_parked().expect("kept")))
+                entered(|| {
+                    let out = body(x);
+                    // An exception a port kept while the work went on is what WordPress would have thrown, whatever
+                    // the native made of it.
+                    match take_parked() {
+                        Some(exception) => Err(NativeError::Rethrow(exception)),
+                        None => out,
                     }
-                    other => other,
                 })
             })
         })
@@ -213,8 +215,11 @@ fn with_meta<T>(
     let initial = meta_state(&vars).map_err(thrown)?;
     let mut state = initial.clone();
     let (out, last) = if class == META_CLASS {
-        let this = shared.meta.native(object.clone());
-        (body(&shared.meta, &this, &mut state), initial)
+        // Every step in Rust; the state is written to the object only around a filter given `$this`.
+        let synced = Synced::meta(object, &initial);
+        let this = shared.meta.native(object.clone()).exposed(&synced);
+        let out = body(&shared.meta, &this, &mut state);
+        (out, synced.last())
     } else {
         let this = PhpMeta::new(object, &initial);
         let out = body(&shared.meta, &this, &mut state);
@@ -237,8 +242,10 @@ fn with_date<T>(
     let initial = date_state(&vars).map_err(thrown)?;
     let mut state = initial.clone();
     let (out, last) = if class == DATE_CLASS {
-        let this = api.native(object.clone());
-        (body(&api, &this, &mut state), initial)
+        let synced = Synced::date(object, &initial);
+        let this = api.native(object.clone()).exposed(&synced);
+        let out = body(&api, &this, &mut state);
+        (out, synced.last())
     } else {
         let this = PhpDate::new(object, &initial);
         let out = body(&api, &this, &mut state);
@@ -385,7 +392,10 @@ fn meta_find_compatible_table_alias(x: &[Value]) -> R {
     let alias = with_meta(&object, |api, this, state| {
         api.find_compatible_table_alias_with(this, state, &clause, items(&parent), None)
     })?;
-    Ok(or_false(alias.map(|a| word(&a))))
+    match alias {
+        Some(alias) => php_out(&alias),
+        None => Ok(Value::Bool(false)),
+    }
 }
 
 fn date_construct(x: &[Value]) -> R {
@@ -426,7 +436,7 @@ fn date_get_compare(x: &[Value]) -> R {
     let compare = with_date(&object, |api, _, state| {
         Ok(api.compare_or(&query, &state.compare))
     })?;
-    Ok(word(&compare))
+    php_out(&compare)
 }
 
 fn date_validate_date_values(x: &[Value]) -> R {

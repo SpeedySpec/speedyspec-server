@@ -29,13 +29,21 @@
 //! `get_sql_clauses`, `get_sql_for_query`, `get_sql_for_clause`, `build_value`, `build_mysql_datetime`,
 //! `build_time_query`, `validate_column`, `validate_date_values`, `get_compare`, `sanitize_query`,
 //! `sanitize_relation` and `is_first_order_clause`) calls the object's method, with the state written to the object
-//! first and read back after, so the override runs where WordPress runs it.
+//! first and read back after, so the override runs where WordPress runs it. Each such step reads and writes the
+//! object's whole state through PHP, so a subclass's query costs more than the class's own; the exact class runs
+//! in Rust and touches the object only at the start, at the end, and around a filter that is given `$this`
+//! (`meta_query_find_compatible_table_alias`, `get_date_sql`), which sees the properties as WordPress has set them.
+//!
+//! Every property is carried as PHP holds it (a `PhpValue`), so what an override answers and a plugin assigns keeps
+//! its type. The differences Rust cannot avoid are documented breaks in `compat/meta-query/breaks.json` and
+//! `compat/date-query/breaks.json`.
 //!
 //! The area depends on contracts only: the Hook API, `wpdb` and the options API come in as `Rc<dyn …>`. The query
 //! rules' ports are PHP adapters bound in the container ([`PhpDateParser`], [`PhpNotices`], [`PhpEscaper`],
 //! [`PhpMetaTables`]); [`QueryArea::new`] binds the rules themselves at
 //! [`speedyspec_wp_query_contracts::META_QUERIES`] and [`speedyspec_wp_query_contracts::DATE_QUERIES`] for Rust
-//! callers. The PHP classes run on the
+//! callers, guarded ([`GuardedMeta`], [`GuardedDate`]): a PHP exception one of their calls meets is its
+//! `QueryError::Thrown`, and nothing is left kept for what runs after. The PHP classes run on the
 //! area's own `MetaQueryApi` and `DateQueryApi`, whose steps are what a subclass overrides.
 //!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
@@ -44,6 +52,7 @@
 
 mod adapters;
 mod codec;
+mod guarded;
 mod hooks;
 mod native;
 mod release;
@@ -70,6 +79,7 @@ pub use adapters::{
     PhpNotices, Resolved,
 };
 pub use codec::{Thrown, from_php, to_php};
+pub use guarded::{GuardedDate, GuardedMeta};
 pub use hooks::{ParkingOptions, PhpValueHooks};
 pub use native::NATIVE;
 pub use release::{
@@ -118,7 +128,10 @@ impl Shared {
             Some(known) => known,
             None => {
                 let known = adapters::is_multisite();
-                self.multisite.set(Some(known));
+                // An answer read while an exception is kept (no PHP runs then) is not the request's.
+                if !adapters::is_parked() {
+                    self.multisite.set(Some(known));
+                }
                 known
             }
         };
@@ -172,11 +185,12 @@ impl QueryArea {
             )),
         };
         let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables));
-        let bound = meta.clone();
+        // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
+        let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
         container.bind_port::<dyn MetaQueries>(META_QUERIES, move |_, _| Ok(bound.clone()));
         let parts = date.clone();
         container.bind_port::<dyn DateQueries>(DATE_QUERIES, move |_, _| {
-            Ok(Rc::new(parts.api(adapters::is_multisite())))
+            Ok(Rc::new(GuardedDate(parts.api(adapters::is_multisite()))))
         });
         let shared = Rc::new(Shared {
             meta,
@@ -200,9 +214,11 @@ impl NativeArea for QueryArea {
     }
 
     fn request_start(&self) {
+        // A request that ended without its end (a fatal error, an aborted worker) leaves nothing behind.
         codec::clear_live();
         codec::reset_depth();
         self.shared.multisite.set(None);
+        let _ = adapters::take_parked();
         if let Err(err) = speedyspec_php::eval("speedyspec://wp-query-classes", CLASSES) {
             eprintln!("speedyspec_wordpress: installing the query classes failed: {err}");
         }

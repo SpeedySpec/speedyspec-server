@@ -194,5 +194,107 @@ fn main() {
         "#,
     );
 
+    yes(
+        "filters_given_this_see_its_current_state",
+        r#"
+        $GLOBALS['seen'] = [];
+        $aliases = Closure::bind(static fn (WP_Meta_Query $q) => $q->table_aliases, null, WP_Meta_Query::class);
+        add_filter('meta_query_find_compatible_table_alias', function ($alias, $clause, $parent, $query) use ($aliases) {
+            $GLOBALS['seen'][] = [$clause['key'], $query->meta_table, $query->primary_table, $aliases($query), count($query->get_clauses())];
+            return $alias;
+        }, 10, 4);
+        add_filter('get_date_sql', function ($where, $query) {
+            $GLOBALS['seen'][] = [$query->column, array_keys($query->queries)];
+            return $where;
+        }, 10, 2);
+        $mq = new WP_Meta_Query([['key' => 'a', 'value' => '1'], ['key' => 'b', 'value' => '2']]);
+        $mq->get_sql('post', 'wp_posts', 'ID');
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $dq->get_sql();
+        return [
+            ['a', 'wp_postmeta', 'wp_posts', [], 0],
+            ['b', 'wp_postmeta', 'wp_posts', ['wp_postmeta'], 1],
+            ['wp_posts.post_date', [0, 'column', 'compare', 'relation']],
+        ] === $GLOBALS['seen'];
+        "#,
+    );
+
+    yes(
+        "override_answers_are_kept_as_given",
+        r#"
+        class Speedyspec_Relation_Meta_Query extends WP_Meta_Query {
+            public function sanitize_relation($relation) { return is_string($relation) ? 7 : ['kept']; }
+        }
+        $mq = new Speedyspec_Relation_Meta_Query(['relation' => 'or', ['key' => 'a', 'relation' => ['x']], ['key' => 'b']]);
+        class Speedyspec_Typed_Date_Query extends WP_Date_Query {
+            public $column = 5;
+            public $given;
+            public function validate_column($column) { $this->given = get_debug_type($column); return parent::validate_column('post_modified'); }
+            public function get_compare($query) { return 9; }
+        }
+        $dq = new Speedyspec_Typed_Date_Query([['year' => 2026]]);
+        return 7 === $mq->relation
+            && ['kept'] === $mq->queries[0]['relation']
+            && 'AND' === $mq->queries['relation']
+            && 'int' === $dq->given
+            && 'wp_posts.post_modified' === $dq->column
+            && 9 === $dq->compare;
+        "#,
+    );
+
+    yes(
+        "properties_keep_their_types",
+        r#"
+        $set = Closure::bind(static function (WP_Meta_Query $q, $v) { $q->has_or_relation = $v; }, null, WP_Meta_Query::class);
+        $untouched = new WP_Meta_Query();
+        $set($untouched, 1);
+        $untouched->sanitize_query([['key' => 'a'], ['key' => 'b']]);
+        $assigned = new WP_Meta_Query();
+        $set($assigned, 1);
+        $assigned->sanitize_query(['relation' => 'OR', ['key' => 'a'], ['key' => 'b']]);
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $dq->compare = 7;
+        $dq->relation = ['odd'];
+        $dq->get_sql();
+        $mq = new WP_Meta_Query([['key' => 'a']]);
+        $mq->meta_table = 12;
+        $mq->has_or_relation();
+        return 1 === $untouched->has_or_relation()
+            && true === $assigned->has_or_relation()
+            && 7 === $dq->compare && ['odd'] === $dq->relation
+            && 12 === $mq->meta_table;
+        "#,
+    );
+
+    yes(
+        "override_answers_used_as_arrays_raise_php_errors",
+        r#"
+        class Speedyspec_Answer_Meta_Query extends WP_Meta_Query {
+            public $answer;
+            public function get_sql_for_clause(&$clause, $parent_query, $clause_key = '') { return $this->answer; }
+        }
+        class Speedyspec_Answer_Date_Query extends WP_Date_Query {
+            public $answer;
+            protected function get_sql_for_clause($query, $parent_query) { return $this->answer; }
+        }
+        $messages = [];
+        foreach ([null, 'abc', ['where' => []], ['where' => 'x', 'join' => []]] as $answer) {
+            $mq = new Speedyspec_Answer_Meta_Query([['key' => 'a']]);
+            $mq->answer = $answer;
+            try { $mq->get_sql('post', 'wp_posts', 'ID'); $messages[] = 'none'; }
+            catch (TypeError $e) { $messages[] = $e->getMessage(); }
+        }
+        $dq = new Speedyspec_Answer_Date_Query([['year' => 2026]]);
+        try { $dq->get_sql(); $messages[] = 'none'; } catch (TypeError $e) { $messages[] = $e->getMessage(); }
+        return [
+            'count(): Argument #1 ($value) must be of type Countable|array, null given',
+            'Cannot access offset of type string on string',
+            'array_merge(): Argument #2 must be of type array, null given',
+            'count(): Argument #1 ($value) must be of type Countable|array, string given',
+            'count(): Argument #1 ($value) must be of type Countable|array, null given',
+        ] === $messages ? true : $messages;
+        "#,
+    );
+
     support::finish(failures);
 }
