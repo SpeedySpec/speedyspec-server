@@ -40,7 +40,7 @@ jobs:
           --exclude speedyspec-server --exclude speedyspec-php-runtime
           --exclude speedyspec-cqrs-php
           --exclude speedyspec-wp-db-php --exclude speedyspec-wp-object-cache-php --exclude speedyspec-wp-options-php
-          --exclude speedyspec-wp-meta-php --exclude speedyspec-wp-posts-php
+          --exclude speedyspec-wp-meta-php --exclude speedyspec-wp-posts-php --exclude speedyspec-wp-query-php
           --exclude speedyspec-wp-cron-php
           --exclude speedyspec-wp-text-diff-php --exclude speedyspec-wp-shortcode-php
           --exclude speedyspec-data-corpus --exclude speedyspec-data-sqlite --exclude speedyspec-data-postgres
@@ -176,6 +176,8 @@ jobs:
           # Each makes its own database beside speedyspec_test (<db>_metadata for the replay, <db>_metadata_php for
           # the PHP tests), so they never empty the tables another test uses.
           scripts/linux-php.sh cargo test -p speedyspec-wp-meta-php --test compat --test errors --test replacement --test wordpress
+          # <db>_query for the meta and date query replays, <db>_query_classes and <db>_query_errors for the PHP tests.
+          scripts/linux-php.sh cargo test -p speedyspec-wp-query-php --test compat --test errors --test classes --test release
           # <db>_posts_read, as compat/posts-read/setup.php seeds it (the registry and the replay), <db>_posts_write
           # for the post-writing replay, <db>_posts_read_php for the errors and replacement tests (the read and write
           # seeds in turn), and <db>_posts_wordpress for WordPress's own.

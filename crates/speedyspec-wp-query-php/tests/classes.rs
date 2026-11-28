@@ -1,0 +1,198 @@
+//! The native classes as PHP code sees them: declared by the area with WordPress's properties, an override in a
+//! subclass running where WordPress runs it, properties read live and written back without losing a plugin's own,
+//! and the by-reference clause and query.
+//!
+//! Each case runs in a fresh request over compat/date-query/setup.php (WordPress's functions, `wpdb`, an emptied
+//! options table) with the release prepared for the native classes. Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`).
+
+mod support;
+
+const PREPARE: &str = "compat_date_options_table(); wp_cache_flush(); return true;";
+
+fn main() {
+    let Some(url) = support::mysql("query_classes") else {
+        return;
+    };
+    let booted = support::boot(&url);
+    let root = support::prepared();
+    let setup = format!(
+        "{} {PREPARE}",
+        support::setup_code("date-query", &root, false)
+    );
+    let php = &booted.php;
+    let mut failures = 0;
+    let mut yes = |name: &str, code: &str| support::yes(php, &setup, &mut failures, name, code);
+
+    yes(
+        "classes_are_native",
+        r#"
+        foreach (['WP_Meta_Query', 'WP_Date_Query'] as $class) {
+            $reflection = new ReflectionClass($class);
+            if ('speedyspec://wp-query-classes' !== $reflection->getFileName()) { return $reflection->getFileName(); }
+            if (!$reflection->getAttributes('AllowDynamicProperties')) { return "$class allows no dynamic properties"; }
+        }
+        $declared = function (string $class): array {
+            $out = [];
+            foreach ((new ReflectionClass($class))->getProperties() as $p) {
+                $out[$p->getName()] = [$p->isPublic() ? 'public' : 'protected', $p->getDefaultValue()];
+            }
+            return $out;
+        };
+        $meta = [
+            'queries' => ['public', []], 'relation' => ['public', null], 'meta_table' => ['public', null],
+            'meta_id_column' => ['public', null], 'primary_table' => ['public', null],
+            'primary_id_column' => ['public', null], 'table_aliases' => ['protected', []],
+            'clauses' => ['protected', []], 'has_or_relation' => ['protected', false],
+        ];
+        $date = [
+            'queries' => ['public', []], 'relation' => ['public', 'AND'], 'column' => ['public', 'post_date'],
+            'compare' => ['public', '='],
+            'time_keys' => ['public', ['after', 'before', 'year', 'month', 'monthnum', 'week', 'w', 'dayofyear',
+                'day', 'dayofweek', 'dayofweek_iso', 'hour', 'minute', 'second']],
+        ];
+        return $declared('WP_Meta_Query') === $meta && $declared('WP_Date_Query') === $date;
+        "#,
+    );
+
+    yes(
+        "subclass_override_runs",
+        r#"
+        class Speedyspec_Marked_Meta_Query extends WP_Meta_Query {
+            public function get_sql_for_clause(&$clause, $parent_query, $clause_key = '') {
+                $sql = parent::get_sql_for_clause($clause, $parent_query, $clause_key);
+                // The properties get_sql() set are on the object while the walk runs.
+                $sql['where'] = array_map(fn ($w) => "$w /*x {$this->meta_table}*/", $sql['where']);
+                return $sql;
+            }
+        }
+        class Speedyspec_Marked_Date_Query extends WP_Date_Query {
+            public function build_value($compare, $value) {
+                return parent::build_value($compare, $value) . ' /*x*/';
+            }
+        }
+        $mq = new Speedyspec_Marked_Meta_Query([['key' => 'color', 'value' => 'red'], ['key' => 'size']]);
+        $sql = $mq->get_sql('post', 'wp_posts', 'ID');
+        $dq = new Speedyspec_Marked_Date_Query([['year' => 2026, 'monthnum' => 3]]);
+        $where = $dq->get_sql();
+        $clauses = $mq->get_clauses();
+        return 2 === substr_count($sql['where'], '/*x wp_postmeta*/')
+            && 'INNER JOIN wp_postmeta ON ( wp_posts.ID = wp_postmeta.post_id )  INNER JOIN wp_postmeta AS mt1 ON ( wp_posts.ID = mt1.post_id )' === trim($sql['join'])
+            && 'mt1' === $clauses['mt1']['alias']
+            && str_contains($where, 'YEAR( wp_posts.post_date ) = 2026 /*x*/')
+            && str_contains($where, 'MONTH( wp_posts.post_date ) = 3 /*x*/');
+        "#,
+    );
+
+    yes(
+        "subclass_protected_overrides_run",
+        r#"
+        class Speedyspec_Aliased_Meta_Query extends WP_Meta_Query {
+            public $asked = [];
+            protected function find_compatible_table_alias($clause, $parent_query) {
+                $this->asked[] = $clause['key'];
+                return parent::find_compatible_table_alias($clause, $parent_query);
+            }
+            public function get_cast_for_type($type = '') {
+                return 'BINARY';
+            }
+        }
+        class Speedyspec_Column_Date_Query extends WP_Date_Query {
+            public function validate_column($column) {
+                return 'custom.when';
+            }
+            protected function get_sql_for_query($query, $depth = 0) {
+                $sql = parent::get_sql_for_query($query, $depth);
+                $sql['where'] .= " /*depth $depth*/";
+                return $sql;
+            }
+        }
+        $mq = new Speedyspec_Aliased_Meta_Query([['key' => 'a', 'value' => '1'], ['key' => 'b', 'value' => '2']]);
+        $sql = $mq->get_sql('post', 'wp_posts', 'ID');
+        $dq = new Speedyspec_Column_Date_Query([['year' => 2026], [['month' => 3], ['day' => 4]]]);
+        $where = $dq->get_sql();
+        return ['a', 'b'] === $mq->asked
+            && str_contains($sql['where'], "CAST(mt1.meta_value AS BINARY) = '2'")
+            && 'custom.when' === $dq->column
+            && str_contains($where, 'YEAR( custom.when ) = 2026')
+            && str_contains($where, 'MONTH( custom.when ) = 3')
+            && str_contains($where, '/*depth 1*/')
+            && str_ends_with($where, '/*depth 0*/');
+        "#,
+    );
+
+    yes(
+        "live_property_writes",
+        r#"
+        $mq = new WP_Meta_Query([['key' => 'first']]);
+        $mq->queries = [['key' => 'second', 'value' => '2', 'compare' => '='], 'relation' => 'OR'];
+        $sql = $mq->get_sql('post', 'wp_posts', 'ID');
+        // A clause without its own column is compared on the property, as WordPress reads $this->column.
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $dq->queries = [['year' => 2025], 'relation' => 'AND'];
+        $dq->column = 'post_modified';
+        $where = $dq->get_sql();
+        return str_contains($sql['where'], "wp_postmeta.meta_key = 'second'")
+            && !str_contains($sql['where'], 'first')
+            && str_contains($where, 'YEAR( wp_posts.post_modified ) = 2025')
+            && 'post_modified' === $dq->column;
+        "#,
+    );
+
+    yes(
+        "dynamic_properties_survive",
+        r#"
+        $mq = new WP_Meta_Query([['key' => 'a']]);
+        $mq->plugin_flag = ['kept' => true];
+        $mq->relation = 'OR';
+        $mq->get_sql('post', 'wp_posts', 'ID');
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $dq->plugin_flag = 'kept';
+        $dq->get_sql();
+        // get_sql() leaves the relation alone, so it keeps what the plugin wrote.
+        return ['kept' => true] === $mq->plugin_flag && 'kept' === $dq->plugin_flag && 'OR' === $mq->relation;
+        "#,
+    );
+
+    yes(
+        "by_reference_clause",
+        r#"
+        $mq = new WP_Meta_Query();
+        $mq->get_sql('post', 'wp_posts', 'ID');
+        $clause = ['key' => 'price', 'type' => 'NUMERIC', 'value' => '10'];
+        $sql = $mq->get_sql_for_clause($clause, [], 'named');
+        $set = 'wp_postmeta' === $clause['alias'] && 'SIGNED' === $clause['cast'] && '=' === $clause['compare'];
+        $second = ['key' => 'other'];
+        $mq->get_sql_for_clause($second, [], 'named');
+        // WordPress keeps each clause by reference: changing one afterwards changes get_clauses(), the first one
+        // too after the second call wrote its own entry.
+        $clause['later'] = 'seen';
+        $second['also'] = 'seen';
+        $clauses = $mq->get_clauses();
+        return $set
+            && ["( wp_postmeta.meta_key = 'price' AND CAST(wp_postmeta.meta_value AS SIGNED) = '10' )"] === $sql['where']
+            && ['where', 'join'] === array_keys($sql)
+            && ['named', 'named-1'] === array_keys($clauses)
+            && 'seen' === $clauses['named']['later']
+            && 'seen' === $clauses['named-1']['also'];
+        "#,
+    );
+
+    yes(
+        "by_reference_query",
+        r#"
+        class Speedyspec_Walked_Meta_Query extends WP_Meta_Query {
+            public function walk(array $query): array {
+                $sql = $this->get_sql_for_query($query);
+                return [$sql, $query];
+            }
+        }
+        $mq = new Speedyspec_Walked_Meta_Query();
+        $mq->get_sql('post', 'wp_posts', 'ID');
+        [$sql, $query] = $mq->walk([['key' => 'a', 'value' => '1'], 'relation' => 'AND']);
+        return 'wp_postmeta' === $query[0]['alias'] && 'CHAR' === $query[0]['cast']
+            && str_contains($sql['where'], "wp_postmeta.meta_key = 'a'");
+        "#,
+    );
+
+    support::finish(failures);
+}
