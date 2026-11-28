@@ -25,7 +25,12 @@ use sql::{NEGATIVE_KEY_OPERATORS, NON_NUMERIC_OPERATORS, NUMERIC_OPERATORS, Nega
 pub(crate) use crate::hooks::hook_error;
 
 pub use tables::WpdbMetaTables;
-pub use this::{MetaQueryThis, NativeMeta};
+pub use this::{Exposure, MetaQueryThis, NativeMeta};
+
+/// A value as WordPress's string interpolation reads it.
+fn text(value: &PhpValue) -> String {
+    String::from_utf8_lossy(&to_php_string(value)).into_owned()
+}
 
 /// `$i ? 'mt' . $i : $this->meta_table` (L594, L658): the alias of the `i`th table joined.
 fn nth_alias(i: usize, meta_table: &str) -> String {
@@ -126,7 +131,7 @@ impl MetaQueryApi {
         };
         let mut joins: Vec<String> = Vec::new();
         let mut wheres: Vec<String> = Vec::new();
-        let mut relation: Option<String> = None;
+        let mut relation: Option<PhpValue> = None;
         let indent = "  ".repeat(depth);
 
         for i in 0..query.len() {
@@ -163,9 +168,11 @@ impl MetaQueryApi {
         // Filter to remove empties.
         joins.retain(|j| bytes_truthy(j.as_bytes()));
         wheres.retain(|w| bytes_truthy(w.as_bytes()));
-        let relation = relation
-            .filter(|r| bytes_truthy(r.as_bytes()))
-            .unwrap_or_else(|| "AND".to_owned());
+        // `if ( empty( $relation ) ) $relation = 'AND';`, then the relation as the string it is interpolated as.
+        let relation = match relation {
+            Some(r) if crate::php::truthy(&r) => text(&r),
+            _ => "AND".to_owned(),
+        };
 
         // Filter duplicate JOIN clauses and combine into a single string.
         let mut unique: Vec<String> = Vec::with_capacity(joins.len());
@@ -195,7 +202,7 @@ impl MetaQueryApi {
         clause: &PhpValue,
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<Option<PhpValue>, QueryError> {
         let slot = own.map_or(Slot::Apart, Slot::Own);
         alias::find_compatible_table_alias(&*self.hooks, this, state, clause, parent, slot)
     }
@@ -230,11 +237,11 @@ impl MetaQueryApi {
         let Some(table) = self.tables.meta_table(ty) else {
             return Ok(None);
         };
-        state.table_aliases.clear();
-        state.meta_table = Some(table);
-        state.meta_id_column = Some(self.sanitize_key(&format!("{ty}_id"))?);
-        state.primary_table = Some(primary_table.to_owned());
-        state.primary_id_column = Some(primary_id_column.to_owned());
+        state.table_aliases = PhpValue::Array(Vec::new());
+        state.meta_table = string(&table);
+        state.meta_id_column = string(self.sanitize_key(&format!("{ty}_id"))?);
+        state.primary_table = string(primary_table);
+        state.primary_id_column = string(primary_id_column);
 
         let MetaSql { mut join, where_ } = this.get_sql_clauses(state)?;
 
@@ -303,11 +310,12 @@ impl MetaQueryApi {
         let PhpValue::Array(items) = clause else {
             unreachable!("an array above");
         };
+        // The properties as their interpolation in WordPress's strings reads them (null is "").
         let tables_owned = (
-            state.meta_table.clone().unwrap_or_default(),
-            state.meta_id_column.clone().unwrap_or_default(),
-            state.primary_table.clone().unwrap_or_default(),
-            state.primary_id_column.clone().unwrap_or_default(),
+            text(&state.meta_table),
+            text(&state.meta_id_column),
+            text(&state.primary_table),
+            text(&state.primary_id_column),
         );
         let tables = Tables {
             meta_table: &tables_owned.0,
@@ -319,7 +327,7 @@ impl MetaQueryApi {
         let alias = match found {
             Some(alias) => alias,
             None => {
-                let i = state.table_aliases.len();
+                let i = crate::php::count(&state.table_aliases)?;
                 let alias = nth_alias(i, tables.meta_table);
                 let key_value = get(items, "key").cloned().unwrap_or(PhpValue::Null);
                 let join = sql::join(
@@ -331,25 +339,27 @@ impl MetaQueryApi {
                     &compare_key,
                     &key_value,
                 )?;
-                state.table_aliases.push(alias.clone());
+                crate::php::append(&mut state.table_aliases, string(&alias))?;
                 sql_chunks.join.push(join);
-                alias
+                string(&alias)
             }
         };
 
-        // Save the alias to this clause, for future siblings to find.
-        set(items, "alias", string(&alias));
+        // Save the alias to this clause, for future siblings to find (as the step answered it).
+        set(items, "alias", alias.clone());
+        let alias = text(&alias);
 
         // Determine the data type.
         let ty = match get(items, "type") {
             Some(ty) if !matches!(ty, PhpValue::Null) => ty.clone(),
             _ => string(""),
         };
-        let meta_type = this.get_cast_for_type(state, &ty)?;
+        let cast = this.get_cast_for_type(state, &ty)?;
         let PhpValue::Array(items) = clause else {
             unreachable!("an array above");
         };
-        set(items, "cast", string(&meta_type));
+        set(items, "cast", cast.clone());
+        let meta_type = text(&cast);
 
         // Fallback for clause keys is the table alias. Key must be a string.
         let base: Vec<u8> = match clause_key {
@@ -398,8 +408,9 @@ impl MetaQueryApi {
                 // avoid returning records with matching post IDs but different meta keys.
                 let negative = if NEGATIVE_KEY_OPERATORS.contains(&compare_key.as_str()) {
                     // Negative clauses may be reused.
-                    let subquery_alias = nth_alias(state.table_aliases.len(), tables.meta_table);
-                    state.table_aliases.push(subquery_alias.clone());
+                    let subquery_alias =
+                        nth_alias(crate::php::count(&state.table_aliases)?, tables.meta_table);
+                    crate::php::append(&mut state.table_aliases, string(&subquery_alias))?;
                     Some(Negative::new(&tables.postmeta, subquery_alias, &alias))
                 } else {
                     None
@@ -537,7 +548,9 @@ impl MetaQueries for MetaQueryApi {
         };
         let this = self.native(owner.clone());
         let mut state = state.clone();
-        self.find_compatible_table_alias_with(&this, &mut state, clause, parent, None)
+        Ok(self
+            .find_compatible_table_alias_with(&this, &mut state, clause, parent, None)?
+            .map(|alias| text(&alias)))
     }
 }
 

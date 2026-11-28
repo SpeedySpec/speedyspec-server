@@ -24,13 +24,10 @@ fn owner(state: &DateQueryState) -> HookValue {
         class: "WP_Date_Query".into(),
         properties: vec![
             (PhpKey::Str(b"queries".to_vec()), state.queries.clone()),
-            (PhpKey::Str(b"relation".to_vec()), s(&state.relation)),
-            (PhpKey::Str(b"column".to_vec()), s(&state.column)),
-            (PhpKey::Str(b"compare".to_vec()), s(&state.compare)),
-            (
-                PhpKey::Str(b"time_keys".to_vec()),
-                list(state.time_keys.iter().map(|k| s(k)).collect()),
-            ),
+            (PhpKey::Str(b"relation".to_vec()), state.relation.clone()),
+            (PhpKey::Str(b"column".to_vec()), state.column.clone()),
+            (PhpKey::Str(b"compare".to_vec()), state.compare.clone()),
+            (PhpKey::Str(b"time_keys".to_vec()), state.time_keys.clone()),
         ],
     })
 }
@@ -95,9 +92,9 @@ fn run_step(
             let sql = api.get_sql(&state, &owner(&state))?;
             Ok(with_notices(vec![
                 ("queries", state.queries.clone()),
-                ("relation", s(&state.relation)),
-                ("column", s(&state.column)),
-                ("compare", s(&state.compare)),
+                ("relation", state.relation.clone()),
+                ("column", state.column.clone()),
+                ("compare", state.compare.clone()),
                 ("sql", s(&sql)),
             ]))
         }

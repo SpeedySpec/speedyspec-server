@@ -151,46 +151,58 @@ impl DateQueryApi {
         NativeDate::new(self, owner)
     }
 
-    /// `get_compare( $query )` (L261) with `$this->compare` as `fallback`.
-    pub fn compare_or(&self, query: &PhpValue, fallback: &str) -> String {
+    /// `get_compare( $query )` (L261) with `$this->compare` as `fallback`, which is answered as it is.
+    pub fn compare_or(&self, query: &PhpValue, fallback: &PhpValue) -> PhpValue {
         if let PhpValue::Array(items) = query
             && let Some(PhpValue::Str(compare)) = get(items, "compare")
             && !compare.is_empty()
             && let Some(valid) = COMPARES.iter().find(|c| c.as_bytes() == compare.as_slice())
         {
-            return (*valid).to_owned();
+            return string(valid);
         }
-        fallback.to_owned()
+        fallback.clone()
     }
 
-    /// `is_first_order_clause( $query )` (L246) of any value: `array_keys()`'s `TypeError` for one that is not an
-    /// array.
-    pub fn is_first_order_clause_value(
-        state: &DateQueryState,
-        query: &PhpValue,
-    ) -> Result<bool, QueryError> {
-        match query {
-            PhpValue::Array(items) => Ok(Self::is_first_order_clause(state, items)),
+    /// `$this->time_keys` as `array_intersect()` and `in_array()` read it; anything but an array is their
+    /// `TypeError`.
+    fn time_keys<'s>(
+        state: &'s DateQueryState,
+        function: &str,
+        position: u8,
+        parameter: &str,
+    ) -> Result<&'s [(PhpKey, PhpValue)], QueryError> {
+        match &state.time_keys {
+            PhpValue::Array(items) => Ok(items),
             other => Err(crate::php::type_error(
-                "array_keys",
-                1,
-                "array",
-                "array",
-                other,
+                function, position, parameter, "array", other,
             )),
         }
     }
 
-    /// `is_first_order_clause( $query )` (L246): whether any key is a time key (`array_intersect()` compares the
-    /// keys as strings).
-    fn is_first_order_clause(state: &DateQueryState, query: &[(PhpKey, PhpValue)]) -> bool {
-        query.iter().any(|(k, _)| match k {
-            PhpKey::Str(name) => state
-                .time_keys
-                .iter()
-                .any(|t| t.as_bytes() == name.as_slice()),
-            PhpKey::Int(i) => state.time_keys.iter().any(|t| *t == i.to_string()),
-        })
+    /// `is_first_order_clause( $query )` (L246) of any value: whether any key is a time key (`array_intersect()`
+    /// compares them as strings); `array_keys()`'s `TypeError` for a query that is not an array, and
+    /// `array_intersect()`'s for `time_keys` that are not.
+    pub fn is_first_order_clause_value(
+        state: &DateQueryState,
+        query: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        let time_keys = Self::time_keys(state, "array_intersect", 1, "array")?;
+        let PhpValue::Array(items) = query else {
+            return Err(crate::php::type_error(
+                "array_keys",
+                1,
+                "array",
+                "array",
+                query,
+            ));
+        };
+        Ok(items.iter().any(|(k, _)| {
+            let key = match k {
+                PhpKey::Str(name) => name.clone(),
+                PhpKey::Int(i) => i.to_string().into_bytes(),
+            };
+            time_keys.iter().any(|(_, t)| to_php_string(t) == key)
+        }))
     }
 
     /// `sanitize_query( $queries, $parent_query )` (L189), with `this` for its `$this->` calls.
@@ -274,14 +286,20 @@ impl DateQueryApi {
 
         let raw = get(&queries, "relation").cloned().unwrap_or(PhpValue::Null);
         let relation = this.sanitize_relation(state, &raw)?;
-        set(&mut queries, "relation", string(relation));
+        set(&mut queries, "relation", relation);
 
         let whole = PhpValue::Array(queries.clone());
         let mut cleaned: Vec<(PhpKey, PhpValue)> = Vec::new();
         let mut next = 0;
         for (key, q) in &queries {
-            let time_key = matches!(key, PhpKey::Str(name)
-                if state.time_keys.iter().any(|t| t.as_bytes() == name.as_slice()));
+            // `in_array( $key, $this->time_keys, true )`: identical, so a string key only matches a string.
+            let key_value = match key {
+                PhpKey::Str(name) => PhpValue::Str(name.clone()),
+                PhpKey::Int(i) => PhpValue::Int(*i),
+            };
+            let time_key = Self::time_keys(state, "in_array", 2, "haystack")?
+                .iter()
+                .any(|(_, t)| identical(t, &key_value));
             if !matches!(q, PhpValue::Array(_)) || time_key {
                 // A first-order value: trusted here, sanitized when the SQL is built (L232).
                 cleaned.push((key.clone(), q.clone()));
@@ -325,7 +343,7 @@ impl DateQueryApi {
         let relation = isset(items, "relation").cloned();
         state.relation = match relation {
             Some(relation) => this.sanitize_relation(state, &relation)?,
-            None => "AND".into(),
+            None => string("AND"),
         };
 
         // Support for passing time-based keys in the top level of the $date_query array (L160).
@@ -344,7 +362,7 @@ impl DateQueryApi {
         };
         set(&mut items, "column", column);
 
-        let column = string(&state.column);
+        let column = state.column.clone();
         state.column = this.validate_column(state, &column)?;
         let query = PhpValue::Array(items);
         state.compare = this.get_compare(state, &query)?;
@@ -397,7 +415,7 @@ impl DateQueries for DateQueryApi {
     }
 
     fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> String {
-        self.compare_or(query, &state.compare)
+        lossy(&to_php_string(&self.compare_or(query, &state.compare)))
     }
 
     fn validate_date_values(&self, date_query: &PhpValue) -> Result<bool, QueryError> {

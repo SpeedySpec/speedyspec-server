@@ -47,4 +47,4 @@ mod meta;
 mod php;
 
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
-pub use meta::{MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
+pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};

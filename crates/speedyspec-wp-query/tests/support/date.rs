@@ -447,7 +447,17 @@ fn datetime_literals(sql: &str) -> Vec<String> {
 /// directly, and those of each query's `after` and `before`, paired with the datetimes its SQL compares with.
 /// `"now"` is left out: the double answers it from the clock, so those steps check the time zone independently.
 pub fn date_table(scenarios: &[Scenario]) -> DateTable {
-    let time_keys = speedyspec_wp_query_contracts::DateQueryState::default().time_keys;
+    let time_keys: Vec<String> =
+        match speedyspec_wp_query_contracts::DateQueryState::default().time_keys {
+            PhpValue::Array(items) => items
+                .iter()
+                .map(|(_, k)| match k {
+                    PhpValue::Str(s) => String::from_utf8_lossy(s).into_owned(),
+                    _ => String::new(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
     let mut table = DateTable::new();
     for scenario in scenarios {
         let options = TestOptions::default();

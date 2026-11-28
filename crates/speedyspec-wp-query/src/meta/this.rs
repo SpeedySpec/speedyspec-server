@@ -20,12 +20,12 @@ pub trait MetaQueryThis {
     /// `$this`, as the `meta_query_find_compatible_table_alias` filter receives it.
     fn owner(&self) -> HookValue;
 
-    /// `$this->sanitize_relation( $relation )` (L272).
+    /// `$this->sanitize_relation( $relation )` (L272), its answer as given: WordPress stores it as it is.
     fn sanitize_relation(
         &self,
         state: &mut MetaQueryState,
         relation: &PhpValue,
-    ) -> Result<String, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// `$this->is_first_order_clause( $query )` (L291).
     fn is_first_order_clause(
@@ -73,33 +73,64 @@ pub trait MetaQueryThis {
     ) -> Result<ClauseSql, QueryError>;
 
     /// `$this->find_compatible_table_alias( $clause, $parent_query )` (L862); `own` as for
-    /// [`get_sql_for_clause`](MetaQueryThis::get_sql_for_clause).
+    /// [`get_sql_for_clause`](MetaQueryThis::get_sql_for_clause). `None` for `false`, else the answer as given.
     fn find_compatible_table_alias(
         &self,
         state: &mut MetaQueryState,
         clause: &PhpValue,
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
-    ) -> Result<Option<String>, QueryError>;
+    ) -> Result<Option<PhpValue>, QueryError>;
 
-    /// `$this->get_cast_for_type( $type )` (L350).
+    /// `$this->get_cast_for_type( $type )` (L350), its answer as given (stored as the clause's `cast`).
     fn get_cast_for_type(
         &self,
         state: &mut MetaQueryState,
         ty: &PhpValue,
-    ) -> Result<String, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
+
+    /// Hands `$this` to a filter (`meta_query_find_compatible_table_alias`): `fire` runs it. A `$this` whose state
+    /// lives apart from the object writes the state to the object first and reads it back after, so the callback
+    /// sees the properties as WordPress has set them by then.
+    fn expose(
+        &self,
+        state: &mut MetaQueryState,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError>;
+}
+
+/// What hands a query object's state to PHP around a filter given `$this` ([`MetaQueryThis::expose`],
+/// [`DateQueryThis::expose`](crate::DateQueryThis::expose)).
+pub trait Exposure<S> {
+    /// Runs `fire` with `state` written to the object, and reads the object back into `state` after.
+    fn expose(
+        &self,
+        state: &mut S,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError>;
 }
 
 /// The `$this` of a `WP_Meta_Query` no subclass changes: each step is WordPress's own body, in Rust.
 pub struct NativeMeta<'a> {
     api: &'a MetaQueryApi,
     owner: HookValue,
+    exposure: Option<&'a dyn Exposure<MetaQueryState>>,
 }
 
 impl<'a> NativeMeta<'a> {
     /// `api`'s steps, with `owner` as `$this` for the filters.
     pub fn new(api: &'a MetaQueryApi, owner: HookValue) -> Self {
-        NativeMeta { api, owner }
+        NativeMeta {
+            api,
+            owner,
+            exposure: None,
+        }
+    }
+
+    /// The same, with `exposure` handing the state to the object around each filter given `$this`.
+    pub fn exposed(mut self, exposure: &'a dyn Exposure<MetaQueryState>) -> Self {
+        self.exposure = Some(exposure);
+        self
     }
 }
 
@@ -112,8 +143,10 @@ impl MetaQueryThis for NativeMeta<'_> {
         &self,
         _state: &mut MetaQueryState,
         relation: &PhpValue,
-    ) -> Result<String, QueryError> {
-        Ok(sanitize::sanitize_relation(relation).to_owned())
+    ) -> Result<PhpValue, QueryError> {
+        Ok(PhpValue::Str(
+            sanitize::sanitize_relation(relation).as_bytes().to_vec(),
+        ))
     }
 
     fn is_first_order_clause(
@@ -171,7 +204,7 @@ impl MetaQueryThis for NativeMeta<'_> {
         clause: &PhpValue,
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<Option<PhpValue>, QueryError> {
         self.api
             .find_compatible_table_alias_with(self, state, clause, parent, own)
     }
@@ -180,7 +213,20 @@ impl MetaQueryThis for NativeMeta<'_> {
         &self,
         _state: &mut MetaQueryState,
         ty: &PhpValue,
-    ) -> Result<String, QueryError> {
-        self.api.get_cast_for_type_value(ty)
+    ) -> Result<PhpValue, QueryError> {
+        Ok(PhpValue::Str(
+            self.api.get_cast_for_type_value(ty)?.into_bytes(),
+        ))
+    }
+
+    fn expose(
+        &self,
+        state: &mut MetaQueryState,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError> {
+        match self.exposure {
+            Some(exposure) => exposure.expose(state, fire),
+            None => fire(),
+        }
     }
 }

@@ -65,7 +65,7 @@ impl MetaQueryApi {
                     let raw = clause[own].1.clone();
                     let sanitized = this.sanitize_relation(state, &raw)?;
                     if let PhpValue::Array(clause) = &mut query {
-                        clause[own].1 = string(&sanitized);
+                        clause[own].1 = sanitized;
                     }
                 }
                 clean.push((k.clone(), query));
@@ -80,11 +80,14 @@ impl MetaQueryApi {
             return Ok(PhpValue::Array(clean));
         }
         let or = match relation {
-            Some(r) if !matches!(r, PhpValue::Null) => this.sanitize_relation(state, r)? == "OR",
+            // `'OR' === $this->sanitize_relation( $relation )`: identical, so only the string `OR`.
+            Some(r) if !matches!(r, PhpValue::Null) => {
+                this.sanitize_relation(state, r)? == PhpValue::Str(b"OR".to_vec())
+            }
             _ => false,
         };
         let relation = if or {
-            state.has_or_relation = true;
+            state.has_or_relation = PhpValue::Bool(true);
             "OR"
         } else if clean.len() == 1 {
             // A single clause is called `OR`: the value joins nothing, and it simplifies combining key-only queries.
@@ -112,10 +115,10 @@ impl MetaQueryApi {
             PhpValue::Array(items) => isset(items, "relation").cloned(),
             _ => None,
         };
-        state.relation = Some(match relation {
+        state.relation = match relation {
             Some(relation) => this.sanitize_relation(state, &relation)?,
-            None => "AND".into(),
-        });
+            None => string("AND"),
+        };
         state.queries = this.sanitize_query(state, meta_query)?;
         Ok(())
     }

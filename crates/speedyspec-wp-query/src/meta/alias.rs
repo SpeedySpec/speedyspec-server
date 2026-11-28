@@ -102,7 +102,8 @@ fn sibling_alias(
 
 /// `find_compatible_table_alias( $clause, $parent_query )` (L862): the sibling search, then
 /// `apply_filters( 'meta_query_find_compatible_table_alias', $alias, $clause, $parent_query, $this )` (L905), with
-/// `this.owner()` as `$this`. `None` where WordPress returns `false`; any other filtered value reads as a string.
+/// `this.owner()` as `$this`. `None` where WordPress returns `false`; any other answer as the filter gave it, as
+/// WordPress stores it in the clause.
 pub(crate) fn find_compatible_table_alias(
     hooks: &dyn HookApi,
     this: &dyn MetaQueryThis,
@@ -110,7 +111,7 @@ pub(crate) fn find_compatible_table_alias(
     clause: &PhpValue,
     parent: &[(PhpKey, PhpValue)],
     slot: Slot,
-) -> Result<Option<String>, QueryError> {
+) -> Result<Option<PhpValue>, QueryError> {
     let alias = sibling_alias(this, state, clause, parent, slot)?;
     let owner = this.owner();
     let hook = HookName::from("meta_query_find_compatible_table_alias");
@@ -118,23 +119,26 @@ pub(crate) fn find_compatible_table_alias(
         .skip_if_empty(&hook, Count::Filters)
         .map_err(hook_error)?
     {
-        return Ok(alias);
+        return Ok(alias.map(|a| PhpValue::Str(a.into_bytes())));
     }
     let value = match &alias {
         Some(a) => HookValue::Str(a.clone()),
         None => HookValue::Bool(false),
     };
     let parent = PhpValue::Array(parent_view(parent, slot, clause));
-    let filtered = hooks
-        .apply_filters(
-            &hook,
-            value,
-            vec![to_hook_value(clause), to_hook_value(&parent), owner],
-        )
-        .map_err(hook_error)?;
+    let mut value = Some(value);
+    let filtered = this.expose(state, &mut || {
+        hooks
+            .apply_filters(
+                &hook,
+                value.take().unwrap_or(HookValue::Null),
+                vec![to_hook_value(clause), to_hook_value(&parent), owner.clone()],
+            )
+            .map_err(hook_error)
+    })?;
     Ok(match from_hook_value(&filtered) {
         Ok(PhpValue::Bool(false)) => None,
-        Ok(other) => Some(String::from_utf8_lossy(&to_php_string(&other)).into_owned()),
-        Err(_) => Some(String::new()),
+        Ok(other) => Some(other),
+        Err(_) => Some(PhpValue::Null),
     })
 }

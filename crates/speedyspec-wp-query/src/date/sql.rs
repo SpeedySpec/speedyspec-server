@@ -51,12 +51,16 @@ impl DateQueryApi {
         state: &mut DateQueryState,
     ) -> Result<String, QueryError> {
         let sql = this.get_sql_clauses(state)?;
-        let filtered = apply_filters(
-            &*self.hooks,
-            "get_date_sql",
-            HookValue::Str(sql.where_),
-            vec![this.owner()],
-        )?;
+        let owner = this.owner();
+        let mut where_ = Some(sql.where_);
+        let filtered = this.expose(state, &mut || {
+            apply_filters(
+                &*self.hooks,
+                "get_date_sql",
+                HookValue::Str(where_.take().unwrap_or_default()),
+                vec![owner.clone()],
+            )
+        })?;
         Ok(lossy(&to_php_string(&super::php(&filtered))))
     }
 
@@ -167,10 +171,11 @@ impl DateQueryApi {
         };
         let column = match get(fields, "column") {
             Some(column) if !is_empty(column) => self.esc_sql(column),
-            _ => string(&state.column),
+            _ => state.column.clone(),
         };
-        let column = this.validate_column(state, &column)?;
-        let compare = this.get_compare(state, query)?;
+        // Both are interpolated into the SQL, so they are read as the strings they are interpolated as.
+        let column = lossy(&to_php_string(&this.validate_column(state, &column)?));
+        let compare = lossy(&to_php_string(&this.get_compare(state, query)?));
         let inclusive = get(fields, "inclusive").is_some_and(|v| !is_empty(v));
         let (lt, gt) = if inclusive { ("<=", ">=") } else { ("<", ">") };
 

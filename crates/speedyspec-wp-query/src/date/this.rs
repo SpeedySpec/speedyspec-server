@@ -6,6 +6,7 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query_contracts::{ClauseSql, DateQueryState, MetaSql, QueryError};
 
 use super::DateQueryApi;
+use crate::meta::Exposure;
 
 /// `$this` as `WP_Date_Query`'s methods see it (Template Method): every method WordPress calls as `$this->method()`,
 /// so a subclass's override runs where WordPress would run it.
@@ -21,26 +22,26 @@ pub trait DateQueryThis {
     /// `$this`, as the `get_date_sql` filter receives it.
     fn owner(&self) -> HookValue;
 
-    /// `$this->sanitize_relation( $relation )` (L1067).
+    /// `$this->sanitize_relation( $relation )` (L1067), its answer as given: WordPress stores it as it is.
     fn sanitize_relation(
         &self,
         state: &mut DateQueryState,
         relation: &PhpValue,
-    ) -> Result<String, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
-    /// `$this->validate_column( $column )` (L479).
+    /// `$this->validate_column( $column )` (L479), its answer as given (the constructor stores it).
     fn validate_column(
         &self,
         state: &mut DateQueryState,
         column: &PhpValue,
-    ) -> Result<String, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
-    /// `$this->get_compare( $query )` (L261).
+    /// `$this->get_compare( $query )` (L261), its answer as given (the constructor stores it).
     fn get_compare(
         &self,
         state: &mut DateQueryState,
         query: &PhpValue,
-    ) -> Result<String, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// `$this->sanitize_query( $queries, $parent_query )` (L189).
     fn sanitize_query(
@@ -109,18 +110,37 @@ pub trait DateQueryThis {
         minute: &PhpValue,
         second: &PhpValue,
     ) -> Result<Option<String>, QueryError>;
+
+    /// Hands `$this` to a filter (`get_date_sql`): `fire` runs it. A `$this` whose state lives apart from the
+    /// object writes the state to the object first and reads it back after.
+    fn expose(
+        &self,
+        state: &mut DateQueryState,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError>;
 }
 
 /// The `$this` of a `WP_Date_Query` no subclass changes: each step is WordPress's own body, in Rust.
 pub struct NativeDate<'a> {
     api: &'a DateQueryApi,
     owner: HookValue,
+    exposure: Option<&'a dyn Exposure<DateQueryState>>,
 }
 
 impl<'a> NativeDate<'a> {
     /// `api`'s steps, with `owner` as `$this` for the filters.
     pub fn new(api: &'a DateQueryApi, owner: HookValue) -> Self {
-        NativeDate { api, owner }
+        NativeDate {
+            api,
+            owner,
+            exposure: None,
+        }
+    }
+
+    /// The same, with `exposure` handing the state to the object around each filter given `$this`.
+    pub fn exposed(mut self, exposure: &'a dyn Exposure<DateQueryState>) -> Self {
+        self.exposure = Some(exposure);
+        self
     }
 }
 
@@ -133,23 +153,27 @@ impl DateQueryThis for NativeDate<'_> {
         &self,
         _state: &mut DateQueryState,
         relation: &PhpValue,
-    ) -> Result<String, QueryError> {
-        self.api.sanitize_relation_value(relation)
+    ) -> Result<PhpValue, QueryError> {
+        Ok(PhpValue::Str(
+            self.api.sanitize_relation_value(relation)?.into_bytes(),
+        ))
     }
 
     fn validate_column(
         &self,
         _state: &mut DateQueryState,
         column: &PhpValue,
-    ) -> Result<String, QueryError> {
-        self.api.validate_column_value(column)
+    ) -> Result<PhpValue, QueryError> {
+        Ok(PhpValue::Str(
+            self.api.validate_column_value(column)?.into_bytes(),
+        ))
     }
 
     fn get_compare(
         &self,
         state: &mut DateQueryState,
         query: &PhpValue,
-    ) -> Result<String, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         Ok(self.api.compare_or(query, &state.compare))
     }
 
@@ -229,5 +253,16 @@ impl DateQueryThis for NativeDate<'_> {
     ) -> Result<Option<String>, QueryError> {
         self.api
             .build_time_query_with(self, state, column, compare, hour, minute, second)
+    }
+
+    fn expose(
+        &self,
+        state: &mut DateQueryState,
+        fire: &mut dyn FnMut() -> Result<HookValue, QueryError>,
+    ) -> Result<HookValue, QueryError> {
+        match self.exposure {
+            Some(exposure) => exposure.expose(state, fire),
+            None => fire(),
+        }
     }
 }

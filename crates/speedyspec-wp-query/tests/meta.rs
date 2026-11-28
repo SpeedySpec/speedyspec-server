@@ -16,10 +16,6 @@ use speedyspec_wp_query_contracts::MetaTables;
 use speedyspec_wp_query_contracts::{MetaQueries, MetaQueryState, MetaSql, QueryError};
 use support::{Calls, Scenario, TestWpdb, add_named_filter, assoc, decode, list, s};
 
-fn opt(value: &Option<String>) -> PhpValue {
-    value.as_deref().map_or(PhpValue::Null, s)
-}
-
 fn sql_value(sql: &Option<MetaSql>) -> PhpValue {
     match sql {
         None => PhpValue::Bool(false),
@@ -62,18 +58,15 @@ fn run_step(
             let sql = api.get_sql(&mut state, &owner, &ty, &table, &column, &context)?;
             Ok(assoc(vec![
                 ("queries", state.queries.clone()),
-                ("relation", opt(&state.relation)),
+                ("relation", state.relation.clone()),
                 ("sql", sql_value(&sql)),
                 ("clauses", state.clauses.clone()),
-                ("has_or_relation", PhpValue::Bool(state.has_or_relation)),
-                ("meta_table", opt(&state.meta_table)),
-                ("meta_id_column", opt(&state.meta_id_column)),
-                ("primary_table", opt(&state.primary_table)),
-                ("primary_id_column", opt(&state.primary_id_column)),
-                (
-                    "table_aliases",
-                    list(state.table_aliases.iter().map(|a| s(a)).collect()),
-                ),
+                ("has_or_relation", state.has_or_relation.clone()),
+                ("meta_table", state.meta_table.clone()),
+                ("meta_id_column", state.meta_id_column.clone()),
+                ("primary_table", state.primary_table.clone()),
+                ("primary_id_column", state.primary_id_column.clone()),
+                ("table_aliases", state.table_aliases.clone()),
                 ("notices", wpdb.take_notices()),
             ]))
         }
@@ -90,8 +83,8 @@ fn run_step(
             )?;
             Ok(assoc(vec![
                 ("queries", state.queries.clone()),
-                ("relation", opt(&state.relation)),
-                ("has_or_relation", PhpValue::Bool(state.has_or_relation)),
+                ("relation", state.relation.clone()),
+                ("has_or_relation", state.has_or_relation.clone()),
                 ("sql", sql_value(&sql)),
                 ("clauses", state.clauses.clone()),
                 ("notices", wpdb.take_notices()),
@@ -390,7 +383,7 @@ fn clauses_carry_alias_and_cast() {
             ),
         ])
     );
-    assert_eq!(state.table_aliases, ["wp_postmeta", "mt1"]);
+    assert_eq!(state.table_aliases, list(vec![s("wp_postmeta"), s("mt1")]));
     assert_eq!(
         sql.join,
         " INNER JOIN wp_postmeta ON ( wp_posts.ID = wp_postmeta.post_id )  \
@@ -477,7 +470,7 @@ fn meta_tables_are_wpdbs_properties() {
         &HookValue::Null,
     );
     assert!(matches!(sql, Ok(None)), "{sql:?}");
-    assert_eq!(state.meta_table, None);
+    assert_eq!(state.meta_table, PhpValue::Null);
 }
 
 /// WordPress 7.1.5's `sanitize_relation()` (L272): an array, a number or an unknown word is `AND`, never
@@ -493,14 +486,18 @@ fn relations_are_sanitized_as_wordpress_7_2_does() {
         ("1", assoc(vec![("key", s("b"))])),
     ]);
     let state = api.construct(&relation).unwrap();
-    assert_eq!(state.relation.as_deref(), Some("AND"));
-    assert!(!state.has_or_relation);
+    assert_eq!(state.relation, s("AND"));
+    assert_eq!(state.has_or_relation, PhpValue::Bool(false));
     let nested = api.construct(&list(vec![relation.clone()])).unwrap();
-    assert!(!nested.has_or_relation, "a nested array relation is AND");
+    assert_eq!(
+        nested.has_or_relation,
+        PhpValue::Bool(false),
+        "a nested array relation is AND"
+    );
     let mut vars = MetaQueryState::default();
     api.parse_query_vars(&mut vars, &assoc(vec![("meta_query", relation.clone())]))
         .unwrap();
-    assert_eq!(vars.relation.as_deref(), Some("AND"));
+    assert_eq!(vars.relation, s("AND"));
 
     // A first-order clause keeps its own relation, sanitized.
     let state = api

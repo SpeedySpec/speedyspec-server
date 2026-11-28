@@ -91,6 +91,39 @@ pub(crate) fn count(value: &PhpValue) -> Result<usize, QueryError> {
     }
 }
 
+/// `$list[] = $value`: an unset (null) list becomes an array, an array gains the next int key; a string is PHP's
+/// `[] operator not supported for strings` and any other scalar `Cannot use a scalar value as an array`.
+pub(crate) fn append(list: &mut PhpValue, value: PhpValue) -> Result<(), QueryError> {
+    let thrown = |message: &str| QueryError::Thrown {
+        class: "Error".into(),
+        message: message.into(),
+    };
+    match list {
+        PhpValue::Null | PhpValue::Bool(false) => {
+            *list = PhpValue::Array(vec![(PhpKey::Int(0), value)]);
+            Ok(())
+        }
+        PhpValue::Array(items) => {
+            let next = items
+                .iter()
+                .filter_map(|(k, _)| match k {
+                    PhpKey::Int(i) => Some(*i + 1),
+                    PhpKey::Str(_) => None,
+                })
+                .max()
+                .unwrap_or(0)
+                .max(0);
+            items.push((PhpKey::Int(next), value));
+            Ok(())
+        }
+        PhpValue::Str(_) => Err(thrown("[] operator not supported for strings")),
+        PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => Err(thrown(&format!(
+            "Cannot use object of type {class} as array"
+        ))),
+        _ => Err(thrown("Cannot use a scalar value as an array")),
+    }
+}
+
 /// `preg_split( '/[,\s]+/', $subject )`: split at runs of commas and ASCII white space (`\s` is space, `\t`, `\n`,
 /// `\v`, `\f` and `\r` in PCRE2), keeping the empty pieces at either end, as a list.
 pub(crate) fn split_list(value: &PhpValue) -> Result<PhpValue, QueryError> {
