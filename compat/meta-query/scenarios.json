@@ -10485,6 +10485,1071 @@
           ]
         }
       ]
+    },
+    {
+      "name": "relation-sanitize",
+      "steps": [
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  {
+                    "array": [
+                      [
+                        "0",
+                        "OR"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  1
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  0
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  1.5
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  true
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  "nope"
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  "or"
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  "Or"
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  null
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ],
+                      [
+                        "value",
+                        "2"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "relation",
+                        {
+                          "array": [
+                            [
+                              "0",
+                              "OR"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "0",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "a"
+                            ],
+                            [
+                              "value",
+                              "1"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "1",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "b"
+                            ],
+                            [
+                              "value",
+                              "2"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "c"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "relation",
+                        "or"
+                      ],
+                      [
+                        "0",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "a"
+                            ],
+                            [
+                              "value",
+                              "1"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "1",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "b"
+                            ],
+                            [
+                              "value",
+                              "2"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "c"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ],
+                      [
+                        "relation",
+                        {
+                          "array": [
+                            [
+                              "0",
+                              "OR"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ],
+                      [
+                        "relation",
+                        5
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ],
+                      [
+                        "relation",
+                        "nope"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ],
+                      [
+                        "relation",
+                        "or"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ],
+                      [
+                        "relation",
+                        "OR"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "a"
+                      ],
+                      [
+                        "value",
+                        "1"
+                      ],
+                      [
+                        "relation",
+                        null
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "value",
+                        {
+                          "array": []
+                        }
+                      ],
+                      [
+                        "compare",
+                        "IN"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "value",
+                        {
+                          "array": []
+                        }
+                      ],
+                      [
+                        "0",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "c"
+                            ],
+                            [
+                              "value",
+                              "1"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "b"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "value",
+                        {
+                          "array": []
+                        }
+                      ],
+                      [
+                        "relation",
+                        "OR"
+                      ],
+                      [
+                        "0",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "c"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "1",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "d"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "named",
+                  {
+                    "array": [
+                      [
+                        "key",
+                        "k"
+                      ],
+                      [
+                        "value",
+                        {
+                          "array": []
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "value",
+                        {
+                          "array": []
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            },
+            "post",
+            "wp_posts",
+            "ID"
+          ]
+        },
+        {
+          "call": "compat_meta_query_vars",
+          "args": [
+            {
+              "array": [
+                [
+                  "meta_key",
+                  "k"
+                ],
+                [
+                  "meta_query",
+                  {
+                    "array": [
+                      [
+                        "relation",
+                        {
+                          "array": [
+                            [
+                              "0",
+                              "OR"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "0",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "a"
+                            ],
+                            [
+                              "value",
+                              "1"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "1",
+                        {
+                          "array": [
+                            [
+                              "key",
+                              "b"
+                            ],
+                            [
+                              "value",
+                              "2"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }
