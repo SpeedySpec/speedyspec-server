@@ -5,6 +5,7 @@ mod alias;
 mod cast;
 mod sanitize;
 mod sql;
+mod tables;
 
 use std::rc::Rc;
 
@@ -12,7 +13,9 @@ use speedyspec_php_serialize::semantics::{bytes_truthy, get, set, to_array_key, 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::{Count, HookApi, HookError, HookName, HookValue};
-use speedyspec_wp_query_contracts::{ClauseSql, MetaQueries, MetaQueryState, MetaSql, QueryError};
+use speedyspec_wp_query_contracts::{
+    ClauseSql, MetaQueries, MetaQueryState, MetaSql, MetaTables, QueryError,
+};
 
 use crate::php::{key, string, strtoupper};
 use alias::Slot;
@@ -23,21 +26,30 @@ pub(crate) fn hook_error(e: HookError) -> QueryError {
     QueryError::Hook(e.message)
 }
 
-/// `_get_meta_table( $type )` (meta.php L1353): `$wpdb->{$type}meta`, `None` where it is empty (WordPress's
-/// `false`), as for a type with no meta table.
-pub fn meta_table(wpdb: &dyn Wpdb, ty: &str) -> Option<String> {
-    let name = wpdb.table_name(&format!("{ty}meta"));
-    bytes_truthy(name.as_bytes()).then_some(name)
+pub use tables::WpdbMetaTables;
+
+/// `$i ? 'mt' . $i : $this->meta_table` (L594, L658): the alias of the `i`th table joined.
+fn nth_alias(i: usize, meta_table: &str) -> String {
+    if i > 0 {
+        format!("mt{i}")
+    } else {
+        meta_table.to_owned()
+    }
 }
 
 /// `WP_Meta_Query`'s operations (Query Object): the clause tree is the sanitized `queries` array itself, walked
 /// recursively (Composite), and each first-order clause is compiled to SQL by its compare family (Interpreter).
 ///
 /// Calls out through the hooks contract (`get_meta_sql`, `meta_query_find_compatible_table_alias`,
-/// `sanitize_key`) and the wpdb contract (`prepare()`, the table names).
+/// `sanitize_key`), the wpdb contract (`prepare()`, `$wpdb->postmeta`) and the [`MetaTables`] port
+/// (`_get_meta_table()`).
+///
+/// A direct [`get_sql_for_clause`](MetaQueries::get_sql_for_clause) keeps a copy of the clause in
+/// `state.clauses`, where WordPress keeps a reference (L640); a PHP binding keeps the reference itself.
 pub struct MetaQueryApi {
     hooks: Rc<dyn HookApi>,
     wpdb: Rc<dyn Wpdb>,
+    tables: Rc<dyn MetaTables>,
 }
 
 /// A clause's key in its parent: `$clause_key`, an int or a string.
@@ -47,9 +59,13 @@ enum ClauseKey<'a> {
 }
 
 impl MetaQueryApi {
-    /// The operations over `hooks` and `wpdb`.
-    pub fn new(hooks: Rc<dyn HookApi>, wpdb: Rc<dyn Wpdb>) -> Self {
-        MetaQueryApi { hooks, wpdb }
+    /// The operations over `hooks`, `wpdb` and the meta `tables` (the Rust default is [`WpdbMetaTables`]).
+    pub fn new(hooks: Rc<dyn HookApi>, wpdb: Rc<dyn Wpdb>, tables: Rc<dyn MetaTables>) -> Self {
+        MetaQueryApi {
+            hooks,
+            wpdb,
+            tables,
+        }
     }
 
     /// `apply_filters( $hook, $value, ...$args )`, skipped when nothing is hooked.
@@ -73,7 +89,7 @@ impl MetaQueryApi {
     }
 
     /// `sanitize_key( $key )` (formatting.php): lower-cased, all but `[a-z0-9_\-]` removed, then the
-    /// `sanitize_key` filter.
+    /// `sanitize_key` filter. A local copy until a formatting port exists; it moves there then.
     fn sanitize_key(&self, raw: &str) -> Result<String, QueryError> {
         let sanitized: String = raw
             .to_ascii_lowercase()
@@ -216,11 +232,7 @@ impl MetaQueryApi {
             Some(alias) => alias,
             None => {
                 let i = state.table_aliases.len();
-                let alias = if i > 0 {
-                    format!("mt{i}")
-                } else {
-                    tables.meta_table.to_owned()
-                };
+                let alias = nth_alias(i, tables.meta_table);
                 let key_value = get(items, "key").cloned().unwrap_or(PhpValue::Null);
                 let join = sql::join(
                     &*self.wpdb,
@@ -295,12 +307,7 @@ impl MetaQueryApi {
                 // avoid returning records with matching post IDs but different meta keys.
                 let negative = if NEGATIVE_KEY_OPERATORS.contains(&compare_key.as_str()) {
                     // Negative clauses may be reused.
-                    let i = state.table_aliases.len();
-                    let subquery_alias = if i > 0 {
-                        format!("mt{i}")
-                    } else {
-                        tables.meta_table.to_owned()
-                    };
+                    let subquery_alias = nth_alias(state.table_aliases.len(), tables.meta_table);
                     state.table_aliases.push(subquery_alias.clone());
                     Some(Negative::new(&tables.postmeta, subquery_alias, &alias))
                 } else {
@@ -355,30 +362,37 @@ fn normalized_operator(
 }
 
 impl MetaQueries for MetaQueryApi {
-    /// `WP_Meta_Query::__construct( $meta_query )` (L168). A `relation` that is an array reads as not `OR` (where
-    /// WordPress's `strtoupper()` raises a `TypeError` the infallible contract cannot carry).
-    fn construct(&self, meta_query: &PhpValue) -> MetaQueryState {
+    /// `WP_Meta_Query::__construct( $meta_query )` (L168); an array `relation` is `strtoupper()`'s `TypeError`.
+    fn construct(&self, meta_query: &PhpValue) -> Result<MetaQueryState, QueryError> {
         let mut state = MetaQueryState::default();
-        sanitize::construct_into(&mut state, meta_query);
-        state
+        sanitize::construct_into(&mut state, meta_query)?;
+        Ok(state)
     }
 
-    /// `sanitize_query( $queries )` (L192).
-    fn sanitize_query(&self, state: &mut MetaQueryState, queries: &PhpValue) -> PhpValue {
+    /// `sanitize_query( $queries )` (L192); an array `relation` is `strtoupper()`'s `TypeError`.
+    fn sanitize_query(
+        &self,
+        state: &mut MetaQueryState,
+        queries: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
         sanitize::sanitize_query(&mut state.has_or_relation, queries)
     }
 
     /// `parse_query_vars( $qv )` (L271): builds the query and calls the constructor again on `state`, which, as in
     /// WordPress, leaves `state` as it is when the built query is empty.
-    fn parse_query_vars(&self, state: &mut MetaQueryState, qv: &PhpValue) {
+    fn parse_query_vars(
+        &self,
+        state: &mut MetaQueryState,
+        qv: &PhpValue,
+    ) -> Result<(), QueryError> {
         let meta_query = sanitize::query_from_vars(qv);
-        sanitize::construct_into(state, &meta_query);
+        sanitize::construct_into(state, &meta_query)
     }
 
-    /// `get_cast_for_type( $type )` (L319). An array type is `CHAR` here, where WordPress's `strtoupper()` raises a
-    /// `TypeError` the infallible contract cannot carry; `get_sql()` raises it as [`QueryError::Type`].
-    fn get_cast_for_type(&self, ty: &PhpValue) -> String {
-        cast::cast_for_type(ty).unwrap_or_else(|_| "CHAR".into())
+    /// `get_cast_for_type( $type )` (L319); a non-empty array type is `strtoupper()`'s `TypeError`, as in
+    /// `get_sql()`.
+    fn get_cast_for_type(&self, ty: &PhpValue) -> Result<String, QueryError> {
+        cast::cast_for_type(ty)
     }
 
     /// `get_sql( $type, $primary_table, $primary_id_column, $context )` (L357-L396): `None` when the type has no
@@ -393,7 +407,7 @@ impl MetaQueries for MetaQueryApi {
         primary_id_column: &str,
         context: &HookValue,
     ) -> Result<Option<MetaSql>, QueryError> {
-        let Some(table) = meta_table(&*self.wpdb, ty) else {
+        let Some(table) = self.tables.meta_table(ty) else {
             return Ok(None);
         };
         state.table_aliases.clear();
@@ -438,7 +452,7 @@ impl MetaQueries for MetaQueryApi {
 
     /// `get_sql_for_clause( &$clause, $parent_query, $clause_key )` (L533): `clause` gains `compare`,
     /// `compare_key`, `alias` and `cast`, and is kept in `state.clauses` under its key (the alias when the key is
-    /// empty), made unique with `-1`, `-2`….
+    /// empty), made unique with `-1`, `-2`…. That entry is a copy, where WordPress keeps a reference (L640).
     fn get_sql_for_clause(
         &self,
         state: &mut MetaQueryState,

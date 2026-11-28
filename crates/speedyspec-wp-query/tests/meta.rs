@@ -9,8 +9,10 @@ use std::rc::Rc;
 
 use speedyspec_php_serialize::semantics::get;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_query::{MetaQueryApi, meta_table};
+use speedyspec_wp_query::{MetaQueryApi, WpdbMetaTables};
+use speedyspec_wp_query_contracts::MetaTables;
 use speedyspec_wp_query_contracts::{MetaQueries, MetaQueryState, MetaSql, QueryError};
 use support::{Calls, Scenario, TestWpdb, add_named_filter, assoc, decode, list, s};
 
@@ -56,7 +58,7 @@ fn run_step(
         ))),
         "compat_meta_query" => {
             let (ty, table, column, context) = sql_args(args);
-            let mut state = api.construct(&decode(&args[0]));
+            let mut state = api.construct(&decode(&args[0]))?;
             let sql = api.get_sql(&mut state, &owner, &ty, &table, &column, &context)?;
             Ok(assoc(vec![
                 ("queries", state.queries.clone()),
@@ -77,7 +79,7 @@ fn run_step(
         }
         "compat_meta_query_vars" => {
             let mut state = MetaQueryState::default();
-            api.parse_query_vars(&mut state, &decode(&args[0]));
+            api.parse_query_vars(&mut state, &decode(&args[0]))?;
             let sql = api.get_sql(
                 &mut state,
                 &owner,
@@ -98,14 +100,14 @@ fn run_step(
         "compat_get_meta_sql" => {
             // get_meta_sql() (meta.php L1337): a new WP_Meta_Query's get_sql().
             let (ty, table, column, context) = sql_args(args);
-            let mut state = api.construct(&decode(&args[0]));
+            let mut state = api.construct(&decode(&args[0]))?;
             let sql = api.get_sql(&mut state, &owner, &ty, &table, &column, &context)?;
             Ok(assoc(vec![
                 ("sql", sql_value(&sql)),
                 ("notices", wpdb.take_notices()),
             ]))
         }
-        "compat_cast" => Ok(s(&api.get_cast_for_type(&decode(&args[0])))),
+        "compat_cast" => Ok(s(&api.get_cast_for_type(&decode(&args[0]))?)),
         other => panic!("an unknown step {other}"),
     }
 }
@@ -154,9 +156,7 @@ fn replay(multisite: bool, only_filters: Option<bool>) -> (usize, usize) {
         if only_filters.is_some_and(|f| f != has_filter) {
             continue;
         }
-        let hooks = support::hooks();
-        let wpdb = Rc::new(TestWpdb::new(multisite));
-        let api = MetaQueryApi::new(hooks.clone(), wpdb.clone());
+        let (hooks, wpdb, api) = support::world(multisite);
         let calls: Calls = Rc::new(RefCell::new(Vec::new()));
         assert_eq!(steps.len(), recorded.len(), "{name}: a result per step");
         for (i, (step, record)) in steps.iter().zip(&recorded).enumerate() {
@@ -238,9 +238,7 @@ fn filters_fire_in_order() {
 
     // And the hooks run as WordPress runs them: the alias filter once per first-order clause, in order, then
     // get_meta_sql once with the query's other arguments.
-    let hooks = support::hooks();
-    let wpdb = Rc::new(TestWpdb::new(false));
-    let api = MetaQueryApi::new(hooks.clone(), wpdb.clone());
+    let (hooks, _wpdb, api) = support::world(false);
     let calls: Calls = Rc::new(RefCell::new(Vec::new()));
     add_named_filter(
         &hooks,
@@ -263,11 +261,11 @@ fn filters_fire_in_order() {
         ("0", assoc(vec![("key", s("a")), ("value", s("x"))])),
         ("1", assoc(vec![("key", s("force")), ("value", s("y"))])),
     ]);
-    let mut state = api.construct(&query);
+    let mut state = api.construct(&query).unwrap();
     let sql = api
         .get_sql(
             &mut state,
-            &HookValue::Null,
+            &HookValue::Str("the WP_Meta_Query".into()),
             "post",
             "wp_posts",
             "ID",
@@ -315,8 +313,8 @@ fn filters_fire_in_order() {
     );
     assert_eq!(
         first[3],
-        PhpValue::Null,
-        "the owner, as a Rust-only caller passes it"
+        s("the WP_Meta_Query"),
+        "the owner is passed on as $this"
     );
 
     // The second clause shares the first's join (OR, both '='), and sees the first with its alias and cast.
@@ -346,9 +344,7 @@ fn filters_fire_in_order() {
 
 #[test]
 fn clauses_carry_alias_and_cast() {
-    let hooks = support::hooks();
-    let wpdb = Rc::new(TestWpdb::new(false));
-    let api = MetaQueryApi::new(hooks, wpdb.clone());
+    let (_hooks, _wpdb, api) = support::world(false);
     let query = PhpValue::Array(vec![
         (
             PhpKey::Str(b"a".to_vec()),
@@ -356,7 +352,7 @@ fn clauses_carry_alias_and_cast() {
         ),
         (PhpKey::Int(0), assoc(vec![("key", s("k2"))])),
     ]);
-    let mut state = api.construct(&query);
+    let mut state = api.construct(&query).unwrap();
     let sql = api
         .get_sql(
             &mut state,
@@ -418,7 +414,9 @@ fn clauses_carry_alias_and_cast() {
         .into_iter()
         .find(|sc| sc.name == "clause-keys-and-casts")
         .unwrap();
-    let mut state = api.construct(&decode(&scenario.steps[0]["args"][0]));
+    let mut state = api
+        .construct(&decode(&scenario.steps[0]["args"][0]))
+        .unwrap();
     api.get_sql(
         &mut state,
         &HookValue::Null,
@@ -435,22 +433,186 @@ fn clauses_carry_alias_and_cast() {
 }
 
 #[test]
-fn meta_table_is_get_meta_table() {
-    let wpdb = TestWpdb::new(false);
-    assert_eq!(meta_table(&wpdb, "post").as_deref(), Some("wp_postmeta"));
-    assert_eq!(meta_table(&wpdb, "thing").as_deref(), Some("wp_thingmeta"));
-    assert_eq!(meta_table(&wpdb, "Post"), None);
-    assert_eq!(meta_table(&wpdb, "blog"), None);
+fn meta_tables_are_wpdbs_properties() {
+    // The wpdb double names any table, as speedyspec-wp-db does: whether a type has one is the port's answer.
+    let wpdb = Rc::new(TestWpdb::new());
+    assert_eq!(wpdb.table_name("foometa"), "wp_foometa");
+    let mut single = WpdbMetaTables::new(wpdb.clone(), false);
+    single.register("thing", "wp_thingmeta");
+    for (ty, table) in [
+        ("post", Some("wp_postmeta")),
+        ("comment", Some("wp_commentmeta")),
+        ("term", Some("wp_termmeta")),
+        ("user", Some("wp_usermeta")),
+        ("thing", Some("wp_thingmeta")),
+        ("blog", None),
+        ("site", None),
+        ("foo", None),
+        ("Post", None),
+        ("", None),
+        ("my-type", None),
+    ] {
+        assert_eq!(
+            single.meta_table(ty).as_deref(),
+            table,
+            "single site: {ty:?}"
+        );
+    }
+    let multisite = WpdbMetaTables::new(wpdb.clone(), true);
+    assert_eq!(multisite.meta_table("blog").as_deref(), Some("wp_blogmeta"));
+    assert_eq!(multisite.meta_table("site").as_deref(), Some("wp_sitemeta"));
+    assert_eq!(multisite.meta_table("thing"), None, "not registered here");
+
+    // get_sql() for a type without a meta table is WordPress's false, though wpdb would name `wp_foometa`.
+    let (_hooks, _wpdb, api) = support::world(false);
+    let mut state = api
+        .construct(&list(vec![assoc(vec![("key", s("a"))])]))
+        .unwrap();
+    let sql = api.get_sql(
+        &mut state,
+        &HookValue::Null,
+        "foo",
+        "wp_foo",
+        "ID",
+        &HookValue::Null,
+    );
+    assert!(matches!(sql, Ok(None)), "{sql:?}");
+    assert_eq!(state.meta_table, None);
+}
+
+/// The `TypeError` a call raises, with PHP's message.
+fn type_error<T: std::fmt::Debug>(outcome: Result<T, QueryError>) -> String {
+    match outcome {
+        Err(QueryError::Type(message)) => message,
+        other => panic!("expected a TypeError, got {other:?}"),
+    }
+}
+
+#[test]
+fn type_errors_carry_php_messages() {
+    let (_hooks, _wpdb, api) = support::world(false);
+    let strtoupper = "strtoupper(): Argument #1 ($string) must be of type string, array given";
+    let ab = || list(vec![s("a"), s("b")]);
+    let one = |clause: Vec<(&str, PhpValue)>| list(vec![assoc(clause)]);
+    let sql = |query: PhpValue| {
+        let mut state = api.construct(&query).unwrap();
+        api.get_sql(
+            &mut state,
+            &HookValue::Null,
+            "post",
+            "wp_posts",
+            "ID",
+            &HookValue::Null,
+        )
+    };
+
+    // __construct(), sanitize_query() and parse_query_vars(): strtoupper( $relation ) (L173, L229).
+    let relation = assoc(vec![
+        ("relation", list(vec![s("OR")])),
+        ("0", assoc(vec![("key", s("a"))])),
+    ]);
+    assert_eq!(type_error(api.construct(&relation)), strtoupper);
+    let mut state = MetaQueryState::default();
     assert_eq!(
-        meta_table(&TestWpdb::new(true), "blog").as_deref(),
-        Some("wp_blogmeta")
+        type_error(api.sanitize_query(&mut state, &relation)),
+        strtoupper
+    );
+    let nested = list(vec![relation.clone()]);
+    assert_eq!(
+        type_error(api.construct(&nested)),
+        strtoupper,
+        "a nested relation"
+    );
+    let vars = assoc(vec![("meta_query", relation.clone())]);
+    assert_eq!(
+        type_error(api.parse_query_vars(&mut state, &vars)),
+        strtoupper
+    );
+
+    // get_cast_for_type() and get_sql() agree on an array type: strtoupper( $type ) (L324).
+    assert_eq!(
+        type_error(api.get_cast_for_type(&list(vec![s("DATE")]))),
+        strtoupper
+    );
+    assert_eq!(
+        api.get_cast_for_type(&list(Vec::new())).unwrap(),
+        "CHAR",
+        "empty() first"
+    );
+    assert_eq!(
+        type_error(sql(one(vec![
+            ("key", s("a")),
+            ("type", list(vec![s("DATE")]))
+        ]))),
+        strtoupper
+    );
+
+    // strtoupper( $clause['compare'] ), strtoupper( $clause['compare_key'] ) (L542, L575), and the type_key test
+    // of the REGEXP families (L684).
+    assert_eq!(
+        type_error(sql(one(vec![("key", s("a")), ("compare", ab())]))),
+        strtoupper
+    );
+    assert_eq!(
+        type_error(sql(one(vec![("key", s("a")), ("compare_key", ab())]))),
+        strtoupper
+    );
+    assert_eq!(
+        type_error(sql(one(vec![
+            ("key", s("a")),
+            ("compare_key", s("REGEXP")),
+            ("type_key", ab())
+        ]))),
+        strtoupper
+    );
+
+    // trim( $clause['key'] ) (L671), count( $clause['key'] ) (L678), addcslashes() in esc_like() (L755).
+    assert_eq!(
+        type_error(sql(one(vec![("key", ab()), ("compare_key", s("="))]))),
+        "trim(): Argument #1 ($string) must be of type string, array given"
+    );
+    assert_eq!(
+        type_error(sql(one(vec![("key", s("k")), ("compare_key", s("IN"))]))),
+        "count(): Argument #1 ($value) must be of type Countable|array, string given"
+    );
+    assert_eq!(
+        type_error(sql(one(vec![
+            ("key", s("k")),
+            ("value", ab()),
+            ("compare", s("LIKE"))
+        ]))),
+        "addcslashes(): Argument #1 ($string) must be of type string, array given"
+    );
+    // addcslashes() of an array key in the NOT EXISTS ... LIKE join (L602).
+    assert_eq!(
+        type_error(sql(one(vec![
+            ("key", ab()),
+            ("compare", s("NOT EXISTS")),
+            ("compare_key", s("LIKE"))
+        ]))),
+        "addcslashes(): Argument #1 ($string) must be of type string, array given"
+    );
+    // preg_split() of an object value under IN (L735).
+    let object = PhpValue::Object {
+        class: "stdClass".into(),
+        properties: Vec::new(),
+    };
+    assert_eq!(
+        type_error(sql(one(vec![
+            ("key", s("k")),
+            ("value", object),
+            ("compare", s("IN"))
+        ]))),
+        "preg_split(): Argument #2 ($subject) must be of type string, stdClass given"
     );
 }
 
 #[test]
 fn get_sql_for_clause_called_directly() {
-    let api = MetaQueryApi::new(support::hooks(), Rc::new(TestWpdb::new(false)));
-    let mut state = api.construct(&list(vec![assoc(vec![("key", s("a"))])]));
+    let (_hooks, _wpdb, api) = support::world(false);
+    let mut state = api
+        .construct(&list(vec![assoc(vec![("key", s("a"))])]))
+        .unwrap();
     api.get_sql(
         &mut state,
         &HookValue::Null,
@@ -492,6 +654,6 @@ fn get_sql_for_clause_called_directly() {
 
 #[test]
 fn conformance() {
-    let api = MetaQueryApi::new(support::hooks(), Rc::new(TestWpdb::new(false)));
+    let (_hooks, _wpdb, api) = support::world(false);
     speedyspec_wp_query_contracts::conformance::meta_queries_suite(&api);
 }

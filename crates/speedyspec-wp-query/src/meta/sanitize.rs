@@ -3,7 +3,7 @@
 
 use speedyspec_php_serialize::semantics::{get, isset, unset};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::MetaQueryState;
+use speedyspec_wp_query_contracts::{MetaQueryState, QueryError};
 
 use crate::php::{key, string, strtoupper, truthy};
 
@@ -15,17 +15,19 @@ pub(crate) fn is_first_order_clause(query: &PhpValue) -> bool {
     }
 }
 
-/// `'OR' === strtoupper( $relation )`. A relation `strtoupper()` cannot take (an array) is not `OR`; WordPress
-/// raises its `TypeError` there, which the contract's infallible constructor cannot carry.
-fn is_or(relation: &PhpValue) -> bool {
-    strtoupper(relation).is_ok_and(|upper| upper == b"OR")
+/// `'OR' === strtoupper( $relation )`; a relation `strtoupper()` cannot take (an array) is its `TypeError`.
+fn is_or(relation: &PhpValue) -> Result<bool, QueryError> {
+    Ok(strtoupper(relation)? == b"OR")
 }
 
 /// `sanitize_query( $queries )` (L192-L247): empty groups and non-array items dropped, empty `value` arrays unset,
 /// and a `relation` on every non-empty level. An `OR` relation anywhere sets `has_or_relation`.
-pub(crate) fn sanitize_query(has_or_relation: &mut bool, queries: &PhpValue) -> PhpValue {
+pub(crate) fn sanitize_query(
+    has_or_relation: &mut bool,
+    queries: &PhpValue,
+) -> Result<PhpValue, QueryError> {
     let PhpValue::Array(items) = queries else {
-        return PhpValue::Array(Vec::new());
+        return Ok(PhpValue::Array(Vec::new()));
     };
     let mut clean: Vec<(PhpKey, PhpValue)> = Vec::new();
     let mut relation: Option<&PhpValue> = None;
@@ -43,40 +45,51 @@ pub(crate) fn sanitize_query(has_or_relation: &mut bool, queries: &PhpValue) -> 
             }
             clean.push((k.clone(), query));
         } else {
-            let cleaned = sanitize_query(has_or_relation, query);
+            let cleaned = sanitize_query(has_or_relation, query)?;
             if truthy(&cleaned) {
                 clean.push((k.clone(), cleaned));
             }
         }
     }
     if clean.is_empty() {
-        return PhpValue::Array(clean);
+        return Ok(PhpValue::Array(clean));
     }
-    let relation = match relation {
-        Some(r) if !matches!(r, PhpValue::Null) && is_or(r) => {
-            *has_or_relation = true;
-            "OR"
-        }
+    let or = match relation {
+        Some(r) if !matches!(r, PhpValue::Null) => is_or(r)?,
+        _ => false,
+    };
+    let relation = if or {
+        *has_or_relation = true;
+        "OR"
+    } else if clean.len() == 1 {
         // A single clause is called `OR`: the value joins nothing, and it simplifies combining key-only queries.
-        _ if clean.len() == 1 => "OR",
-        _ => "AND",
+        "OR"
+    } else {
+        "AND"
     };
     clean.push((key("relation"), string(relation)));
-    PhpValue::Array(clean)
+    Ok(PhpValue::Array(clean))
 }
 
 /// `__construct( $meta_query )` (L168-L180) on `state`: nothing for a falsy query, otherwise `relation` and the
 /// sanitized `queries`. On a fresh state this is the constructor; `parse_query_vars()` calls it again on its own.
-pub(crate) fn construct_into(state: &mut MetaQueryState, meta_query: &PhpValue) {
+pub(crate) fn construct_into(
+    state: &mut MetaQueryState,
+    meta_query: &PhpValue,
+) -> Result<(), QueryError> {
     if !truthy(meta_query) {
-        return;
+        return Ok(());
     }
     let or = match meta_query {
-        PhpValue::Array(items) => isset(items, "relation").is_some_and(is_or),
+        PhpValue::Array(items) => match isset(items, "relation") {
+            Some(relation) => is_or(relation)?,
+            None => false,
+        },
         _ => false,
     };
     state.relation = Some(if or { "OR" } else { "AND" }.into());
-    state.queries = sanitize_query(&mut state.has_or_relation, meta_query);
+    state.queries = sanitize_query(&mut state.has_or_relation, meta_query)?;
+    Ok(())
 }
 
 /// `parse_query_vars( $qv )` (L271-L309): the primary clause from `meta_key`, `meta_compare`, `meta_type`,

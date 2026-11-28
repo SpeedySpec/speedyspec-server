@@ -16,6 +16,18 @@ use speedyspec_wp_db_contracts::{Field, QueryOutcome, WpDbError, WpValue, Wpdb};
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_wp_query::{MetaQueryApi, WpdbMetaTables};
+
+/// setup.php's world: the hooks, the wpdb, and the API over them, with the meta tables wpdb sets (the network
+/// ones on multisite) and the plugin's `$wpdb->thingmeta = 'wp_thingmeta'`.
+pub fn world(multisite: bool) -> (Rc<WpHookApi>, Rc<TestWpdb>, MetaQueryApi) {
+    let hooks = hooks();
+    let wpdb = Rc::new(TestWpdb::new());
+    let mut tables = WpdbMetaTables::new(wpdb.clone(), multisite);
+    tables.register("thing", "wp_thingmeta");
+    let api = MetaQueryApi::new(hooks.clone(), wpdb.clone(), Rc::new(tables));
+    (hooks, wpdb, api)
+}
 
 /// A fresh hook API over the memory store.
 pub fn hooks() -> Rc<WpHookApi> {
@@ -25,20 +37,18 @@ pub fn hooks() -> Rc<WpHookApi> {
     ))
 }
 
-/// The `Wpdb` test double: setup.php's `wpdb` (prefix `wp_`, blog 1, and the plugin's `thingmeta`), with
+/// The `Wpdb` test double: setup.php's `wpdb` (prefix `wp_`, blog 1), with
 /// WordPress's own `prepare()`. Its placeholder escape is reported as `{placeholder}`, as the recorder reports
 /// the random one, and each `_doing_it_wrong()` notice `prepare()` raises is kept for the step to report.
 pub struct TestWpdb {
     escape: PlaceholderEscape,
-    multisite: bool,
     pub notices: RefCell<Vec<DoingItWrong>>,
 }
 
 impl TestWpdb {
-    pub fn new(multisite: bool) -> TestWpdb {
+    pub fn new() -> TestWpdb {
         TestWpdb {
             escape: PlaceholderEscape::new(None),
-            multisite,
             notices: RefCell::new(Vec::new()),
         }
     }
@@ -66,39 +76,10 @@ fn unused<T>() -> T {
 }
 
 impl Wpdb for TestWpdb {
-    /// `$wpdb->{logical}`: the blog tables and `users`/`usermeta`; `blogmeta` and `sitemeta` only on multisite,
-    /// where wpdb sets the global multisite tables; the plugin's `thingmeta`; empty for any other name.
+    /// `$wpdb->{logical}` as speedyspec-wp-db answers it: the prefixed name for any name, declared or not. Which
+    /// meta tables exist is the `MetaTables` port's answer, not this one.
     fn table_name(&self, logical: &str) -> String {
-        let blog = [
-            "posts",
-            "postmeta",
-            "comments",
-            "commentmeta",
-            "terms",
-            "termmeta",
-            "users",
-            "usermeta",
-            "options",
-            "links",
-            "term_taxonomy",
-            "term_relationships",
-        ];
-        let network = [
-            "blogs",
-            "blogmeta",
-            "site",
-            "sitemeta",
-            "signups",
-            "registration_log",
-            "blog_versions",
-        ];
-        if blog.contains(&logical) || (self.multisite && network.contains(&logical)) {
-            format!("wp_{logical}")
-        } else if logical == "thingmeta" {
-            "wp_thingmeta".into()
-        } else {
-            String::new()
-        }
+        format!("wp_{logical}")
     }
 
     fn query_statement(&self, _stmt: Statement) -> Result<QueryOutcome, WpDbError> {
