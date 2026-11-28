@@ -5,9 +5,9 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_string};
 use speedyspec_wp_query_contracts::QueryError;
 
-use super::{CLASS, DateQueryApi, bound, lossy};
+use super::{CLASS, DateQueryApi, lossy};
 use crate::php::{
-    Number, identical, is_numeric, list, nullable_int_arg, number, string, truthy, type_error,
+    identical, is_numeric, list, nullable_int_arg, number, string, truthy, type_error,
 };
 
 /// The columns WordPress knows (L482-L490), by table, in its order.
@@ -76,41 +76,47 @@ impl DateQueryApi {
             None => 366,
         };
 
-        // Weeks per year: the given year's ISO weeks (`gmdate( 'W' )` of 28 December), or 53 (L345-L357).
+        // Weeks per year: the given year's ISO weeks, `gmdate( 'W' )` of 28 December as the two-digit string it
+        // is (`"01"` when mktime() is false and the date is the epoch's), or the int 53 (L345-L357).
         let week_count = match &year {
             Some(year) if !matches!(year, PhpValue::Null) => match self.mktime_year(year)? {
-                Some(y) => iso_weeks(y),
-                None => 1,
+                Some(y) => string(format!("{:02}", iso_weeks(y))),
+                None => string("01"),
             },
-            _ => 53,
+            _ => PhpValue::Int(53),
         };
 
-        let checks: [(&str, i64, i64); 9] = [
-            ("dayofyear", 1, max_days_of_year),
-            ("dayofweek", 1, 7),
-            ("dayofweek_iso", 1, 7),
-            ("month", 1, 12),
+        let int = PhpValue::Int;
+        let checks: [(&str, i64, PhpValue); 9] = [
+            ("dayofyear", 1, int(max_days_of_year)),
+            ("dayofweek", 1, int(7)),
+            ("dayofweek_iso", 1, int(7)),
+            ("month", 1, int(12)),
             ("week", 1, week_count),
-            ("day", 1, 31),
-            ("hour", 0, 23),
-            ("minute", 0, 59),
-            ("second", 0, 59),
+            ("day", 1, int(31)),
+            ("hour", 0, int(23)),
+            ("minute", 0, int(59)),
+            ("second", 0, int(59)),
         ];
         // A notice for each invalid value (L397-L413).
         for (key, min, max) in checks {
             let Some(value) = get(query, key) else {
                 continue;
             };
+            let (min_n, max_n) = (number(&int(min)), number(&max));
             for (_, value) in to_array(value.clone()) {
-                let between =
-                    number(&value).is_some_and(|n: Number| n.ge(bound(min)) && n.le(bound(max)));
+                let between = match (number(&value), min_n, max_n) {
+                    (Some(n), Some(lo), Some(hi)) => n.ge(lo) && n.le(hi),
+                    _ => false,
+                };
                 if !between {
+                    // esc_html() of each value as WordPress passes it (L404-L407).
                     let error = format!(
                         "Invalid value {} for {}. Expected value should be between {} and {}.",
-                        code(&self.esc_html(&value)?),
-                        code(&self.esc_html(&string(key))?),
-                        code(&self.esc_html(&PhpValue::Int(min))?),
-                        code(&self.esc_html(&PhpValue::Int(max))?),
+                        code(&self.escaper.esc_html(&value)?),
+                        code(&self.escaper.esc_html(&string(key))?),
+                        code(&self.escaper.esc_html(&int(min))?),
+                        code(&self.escaper.esc_html(&max)?),
                     );
                     self.notices.doing_it_wrong(CLASS, &error, "4.1.0");
                     valid = false;
@@ -136,9 +142,9 @@ impl DateQueryApi {
                 if !self.wp_checkdate(month, day, year, &source)? {
                     message = format!(
                         "The following values do not describe a valid date: year {}, month {}, day {}.",
-                        code(&self.esc_html(year)?),
-                        code(&self.esc_html(month)?),
-                        code(&self.esc_html(day)?),
+                        code(&self.escaper.esc_html(year)?),
+                        code(&self.escaper.esc_html(month)?),
+                        code(&self.escaper.esc_html(day)?),
                     );
                     valid = false;
                 }
@@ -153,8 +159,8 @@ impl DateQueryApi {
                 if !self.wp_checkdate(month, day, &PhpValue::Int(2012), &source)? {
                     message = format!(
                         "The following values do not describe a valid date: month {}, day {}.",
-                        code(&self.esc_html(month)?),
-                        code(&self.esc_html(day)?),
+                        code(&self.escaper.esc_html(month)?),
+                        code(&self.escaper.esc_html(day)?),
                     );
                     valid = false;
                 }
@@ -173,15 +179,21 @@ impl DateQueryApi {
     fn mktime_year(&self, year: &PhpValue) -> Result<Option<i64>, QueryError> {
         let year = match nullable_int_arg("mktime", 6, "year", year)? {
             Some(year) => year,
-            None => self.current_year("UTC"),
+            None => self.current_year("UTC")?,
         };
         Ok(Some(mktime_century(year)).filter(|y| y.abs() <= MAX_YEAR))
     }
 
-    /// The year of `new DateTime( 'now', $timezone )`, from [`DateParser`](speedyspec_wp_query_contracts::DateParser)
-    /// (1970 should it fail, as the epoch).
-    pub(super) fn current_year(&self, timezone: &str) -> i64 {
-        let now = self.dates.parse("now", timezone).unwrap_or_default();
+    /// The year of `new DateTime( 'now', new DateTimeZone( $timezone ) )`, from
+    /// [`DateParser`](speedyspec_wp_query_contracts::DateParser): a bad zone is the exception PHP throws.
+    pub(super) fn current_year(&self, timezone: &str) -> Result<i64, QueryError> {
+        let now = self
+            .dates
+            .parse("now", timezone)?
+            .ok_or_else(|| QueryError::Thrown {
+                class: "Exception".into(),
+                message: "DateTime::__construct(): Failed to parse time string (now)".into(),
+            })?;
         let digits = now.strip_prefix('-').unwrap_or(&now);
         let year = digits.split('-').next().unwrap_or("");
         let year = if now.starts_with('-') {
@@ -189,7 +201,10 @@ impl DateQueryApi {
         } else {
             year.to_owned()
         };
-        year.parse().unwrap_or(1970)
+        year.parse().map_err(|_| QueryError::Thrown {
+            class: "Exception".into(),
+            message: format!("the date parser's answer for now is not Y-m-d H:i:s: {now}"),
+        })
     }
 
     /// `wp_checkdate( $month, $day, $year, $source_date )` (functions.php L7678): `checkdate()` of the three as

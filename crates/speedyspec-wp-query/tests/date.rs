@@ -35,16 +35,6 @@ fn owner(state: &DateQueryState) -> HookValue {
     })
 }
 
-/// `build_value()`'s answer as PHP returns it: `false`, a string for the list and range operators, an int
-/// otherwise.
-fn built_value(compare: &str, value: Option<String>) -> PhpValue {
-    match value {
-        None => PhpValue::Bool(false),
-        Some(v) if ["IN", "NOT IN", "BETWEEN", "NOT BETWEEN"].contains(&compare) => s(&v),
-        Some(v) => PhpValue::Int(v.parse().expect("an int")),
-    }
-}
-
 fn text_arg(value: &serde_json::Value) -> String {
     value.as_str().expect("a string argument").to_owned()
 }
@@ -113,7 +103,9 @@ fn run_step(
         }
         "compat_date_build_value" => {
             let compare = text_arg(&args[0]);
-            let value = built_value(&compare, api.build_value(&compare, &arg(1)));
+            let value = api
+                .build_value(&compare, &arg(1))
+                .unwrap_or(PhpValue::Bool(false));
             Ok(with_notices(vec![("value", value)]))
         }
         "compat_date_build_mysql_datetime" => {
@@ -450,12 +442,12 @@ fn type_errors_carry_php_messages() {
         "str_contains(): Argument #1 ($haystack) must be of type string, array given"
     );
     // Through the constructor WordPress never gets there: the array column is a nested query that inherits it,
-    // without end, until PHP's memory runs out. The port stops.
+    // without end, until PHP's memory runs out (compat/date-query/breaks.json). The port raises Recursion.
     for key in ["column", "compare"] {
-        let message = type_error(sql(one(vec![("month", PhpValue::Int(3)), (key, ab())])));
+        let outcome = sql(one(vec![("month", PhpValue::Int(3)), (key, ab())]));
         assert!(
-            message.starts_with("Allowed memory size exhausted"),
-            "{key}: {message}"
+            matches!(&outcome, Err(QueryError::Recursion(m)) if m.contains(key)),
+            "{key}: {outcome:?}"
         );
     }
 
@@ -475,10 +467,16 @@ fn type_errors_carry_php_messages() {
         type_error(api.sanitize_query(&state, &s("x"), None)),
         "Cannot access offset of type string on string"
     );
-    assert_eq!(
-        type_error(api.sanitize_query(&state, &PhpValue::Int(5), None)),
-        "Cannot use a scalar value as an array"
-    );
+    // An Error, not a TypeError.
+    match api.sanitize_query(&state, &PhpValue::Int(5), None) {
+        Err(QueryError::Thrown { class, message }) => {
+            assert_eq!(
+                (class.as_str(), message.as_str()),
+                ("Error", "Cannot use a scalar value as an array")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
     assert_eq!(
         api.sanitize_query(&state, &PhpValue::Null, None).unwrap(),
         assoc(vec![
@@ -567,4 +565,143 @@ fn conformance() {
             .collect()
     };
     speedyspec_wp_query_contracts::conformance::date_queries_suite(&world.api, &notices);
+}
+
+#[test]
+fn runaway_is_detected_where_it_starts_and_deep_queries_pass() {
+    let world = date_world(false, Rc::default());
+    let api = &world.api;
+
+    // 300 levels of nesting, as WordPress 7.2-RC2 builds them (PHP 8.5: 181536 bytes of SQL).
+    let mut deep = assoc(vec![("month", PhpValue::Int(3))]);
+    for _ in 0..300 {
+        deep = list(vec![deep]);
+    }
+    let state = api.construct(&deep, "post_date").unwrap();
+    let sql = api.get_sql(&state, &HookValue::Null).unwrap();
+    assert_eq!(sql.len(), 181_536);
+    assert_eq!(sql.matches("MONTH( wp_posts.post_date ) = 3").count(), 1);
+
+    // An array column with its own column is a nested query that ends, as in WordPress: the clause keeps the
+    // query's column.
+    let ends = list(vec![assoc(vec![
+        ("month", PhpValue::Int(3)),
+        (
+            "column",
+            assoc(vec![("column", s("comment_date")), ("x", PhpValue::Int(1))]),
+        ),
+    ])]);
+    let state = api.construct(&ends, "post_date").unwrap();
+    assert_eq!(
+        api.get_sql(&state, &HookValue::Null).unwrap(),
+        " AND ( \n  MONTH( wp_posts.post_date ) = 3\n)"
+    );
+
+    // The endless case, a level down: the nested array lacks its own compare.
+    let endless = list(vec![assoc(vec![
+        ("month", PhpValue::Int(3)),
+        (
+            "column",
+            assoc(vec![
+                ("column", s("comment_date")),
+                ("compare", list(vec![])),
+            ]),
+        ),
+    ])]);
+    assert!(matches!(
+        api.construct(&endless, "post_date"),
+        Err(QueryError::Recursion(_))
+    ));
+}
+
+#[test]
+fn esc_html_is_given_the_raw_values() {
+    let world = date_world(false, Rc::default());
+    world
+        .api
+        .validate_date_values(&assoc(vec![
+            ("month", PhpValue::Int(13)),
+            ("year", PhpValue::Int(2026)),
+            ("week", PhpValue::Int(54)),
+        ]))
+        .unwrap();
+    let asked = world.escaper.asked.borrow().clone();
+    assert_eq!(
+        asked,
+        [
+            // month 13: the value, the key, then the int bounds.
+            PhpValue::Int(13),
+            s("month"),
+            PhpValue::Int(1),
+            PhpValue::Int(12),
+            // week 54: its maximum is gmdate( 'W' )'s string.
+            PhpValue::Int(54),
+            s("week"),
+            PhpValue::Int(1),
+            s("53"),
+        ]
+    );
+}
+
+#[test]
+fn a_bad_timezone_throws_as_date_time_zone_does() {
+    let world = date_world(false, Rc::default());
+    world
+        .options
+        .force("timezone_string", HookValue::Str("Not/AZone".into()));
+    let expected = "DateTimeZone::__construct(): Unknown or bad timezone (Not/AZone)";
+    for outcome in [
+        world
+            .api
+            .build_mysql_datetime(&s("2026-03-15 yesterday"), false),
+        // current_time( 'Y' ) for a partial array.
+        world
+            .api
+            .build_mysql_datetime(&assoc(vec![("month", PhpValue::Int(3))]), false),
+    ] {
+        match outcome {
+            Err(QueryError::Thrown { class, message }) => {
+                assert_eq!(
+                    (class.as_str(), message.as_str()),
+                    ("DateInvalidTimeZoneException", expected)
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    // The forms WordPress reads itself never ask for the zone.
+    assert_eq!(
+        world
+            .api
+            .build_mysql_datetime(&s("2026-03"), false)
+            .unwrap()
+            .as_deref(),
+        Some("2026-03-01 00:00:00")
+    );
+}
+
+#[test]
+fn option_failures_propagate() {
+    let world = date_world(false, Rc::default());
+    let options_error = |outcome: Result<String, QueryError>| match outcome {
+        Err(QueryError::Options(message)) => message,
+        other => panic!("expected an options failure, got {other:?}"),
+    };
+    *world.options.failing.borrow_mut() = Some("start_of_week".into());
+    let state = world
+        .api
+        .construct(&assoc(vec![("week", PhpValue::Int(12))]), "post_date")
+        .unwrap();
+    assert!(options_error(world.api.get_sql(&state, &HookValue::Null)).contains("start_of_week"));
+    *world.options.failing.borrow_mut() = Some("timezone_string".into());
+    assert!(
+        options_error(
+            world
+                .api
+                .build_mysql_datetime(&s("2026-03-15 yesterday"), false)
+                .map(Option::unwrap_or_default)
+        )
+        .contains("timezone_string")
+    );
+    assert!(options_error(wp_timezone_string(&*world.options)).contains("timezone_string"));
 }

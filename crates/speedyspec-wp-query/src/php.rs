@@ -330,16 +330,6 @@ pub(crate) fn two_digits(value: &PhpValue) -> String {
     format!("{:02}", to_php_int(value))
 }
 
-/// `(string) $value` where PHP raises an `Error` for an object without `__toString()` (`esc_html()` of one).
-pub(crate) fn string_cast(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
-    match value {
-        PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => Err(QueryError::Type(
-            format!("Object of class {class} could not be converted to string"),
-        )),
-        other => Ok(to_php_string(other)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

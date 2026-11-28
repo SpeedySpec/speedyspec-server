@@ -7,18 +7,15 @@ use speedyspec_wp_query_contracts::QueryError;
 
 use super::validate::days_of_mktime_month;
 use super::{DateQueryApi, wp_timezone_string};
-use crate::php::{is_numeric, type_error};
+use crate::php::{is_numeric, string, type_error};
 
 /// What `build_mysql_datetime()` returns when `date_create()` fails: `gmdate( 'Y-m-d H:i:s', 0 )` (L942).
 const EPOCH: &str = "1970-01-01 00:00:00";
 
-/// `build_value( $compare, $value )` (L823): a list for `IN`/`NOT IN` (its numeric values as ints), `a AND b` for
-/// `BETWEEN`/`NOT BETWEEN` (a scalar or a list not of two is used twice; any non-numeric value is `false`), and the
-/// value as an int for every other operator. `None` where WordPress returns `false`.
-///
-/// WordPress returns the last form as an int; here every form is its SQL text, so `0` is `"0"`, which PHP's
-/// `if ( $value )` (L770) reads as false, as it reads the int.
-pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<String> {
+/// `build_value( $compare, $value )` (L823): a list string for `IN`/`NOT IN` (its numeric values as ints), an
+/// `a AND b` string for `BETWEEN`/`NOT BETWEEN` (a scalar or a list not of two is used twice; any non-numeric value
+/// is `false`), and the value as an int for every other operator. `None` where WordPress returns `false`.
+pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<PhpValue> {
     if matches!(value, PhpValue::Null) {
         return None;
     }
@@ -29,7 +26,7 @@ pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<String> {
                 .filter(|(_, v)| is_numeric(v))
                 .map(|(_, v)| to_php_int(&v).to_string())
                 .collect();
-            (!values.is_empty()).then(|| format!("({})", values.join(",")))
+            (!values.is_empty()).then(|| string(format!("({})", values.join(","))))
         }
         "BETWEEN" | "NOT BETWEEN" => {
             let pair = match value {
@@ -41,13 +38,13 @@ pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<String> {
             if !pair.iter().all(is_numeric) {
                 return None;
             }
-            Some(format!(
+            Some(string(format!(
                 "{} AND {}",
                 to_php_int(&pair[0]),
                 to_php_int(&pair[1])
-            ))
+            )))
         }
-        _ => is_numeric(value).then(|| to_php_int(value).to_string()),
+        _ => is_numeric(value).then(|| PhpValue::Int(to_php_int(value))),
     }
 }
 
@@ -125,7 +122,7 @@ impl DateQueryApi {
                         let text = String::from_utf8_lossy(&text);
                         return Ok(self
                             .dates
-                            .parse(&text, &timezone)
+                            .parse(&text, &timezone)?
                             .unwrap_or_else(|| EPOCH.to_owned()));
                     }
                 }
@@ -145,7 +142,7 @@ impl DateQueryApi {
         let part = |name: &str| get(&parts, name).map(to_php_int);
         let year = match part("year") {
             Some(year) => year,
-            None => self.current_year(&wp_timezone_string(&*self.options)?),
+            None => self.current_year(&wp_timezone_string(&*self.options)?)?,
         };
         let month = part("month").unwrap_or(if default_to_max { 12 } else { 1 });
         let day = part("day").unwrap_or_else(|| {
@@ -203,10 +200,10 @@ mod tests {
     #[test]
     fn values_build_as_wordpress_builds_them() {
         let s = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
-        assert_eq!(build_value("=", &s(" 3")), Some("3".into()));
+        assert_eq!(build_value("=", &s(" 3")), Some(PhpValue::Int(3)));
         assert_eq!(build_value("=", &s("3abc")), None);
         assert_eq!(build_value("!=", &PhpValue::Bool(true)), None);
-        assert_eq!(build_value("BETWEEN", &s("4")), Some("4 AND 4".into()));
+        assert_eq!(build_value("BETWEEN", &s("4")), Some(s("4 AND 4")));
         assert_eq!(build_value("IN", &PhpValue::Null), None);
     }
 }

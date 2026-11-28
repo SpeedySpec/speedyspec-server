@@ -23,15 +23,16 @@
 //!   ([`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState)) one that [`DateQueryApi`] turns into a
 //!   `WHERE` fragment; nothing here runs a query.
 //! - **Composite**: the clause tree is the sanitized `queries` array itself (a `PhpValue`), first-order clauses as
-//!   leaves and nested queries with their `relation` as branches, walked recursively by `get_sql()`. The date
-//!   query's tree is walked the same way.
+//!   leaves and nested queries with their `relation` as branches, walked recursively by `get_sql()`. (The date
+//!   query is a plain recursive walk over its sanitized array.)
 //! - **Interpreter**: each first-order clause is compiled by its compare family, one function per family for the
 //!   `meta_key` condition (`compare_key`) and one for the `meta_value` condition (`compare`).
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
-//! `prepare()` and the table names, the options contract for the date query's `start_of_week`, time zone and
-//! charset, and the query contracts it implements and whose `MetaTables`, `DateParser` and `Notices` ports it
-//! calls out through (Ports and Adapters: the clock and PHP's date parser stay behind `DateParser`).
+//! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
+//! the query contracts it implements and whose `MetaTables`, `DateParser`, `Escaper` and `Notices` ports it calls
+//! out through (Ports and Adapters: the clock and PHP's date parser stay behind `DateParser`, `esc_html()` behind
+//! `Escaper`).
 
 mod date;
 mod hooks;

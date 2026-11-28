@@ -2,7 +2,7 @@
 //! `wp_timezone_string()` ([`wp_timezone_string`]).
 //!
 //! - `mod.rs`: the operations' entry points, `__construct()`, `sanitize_query()`, `get_compare()`,
-//!   `sanitize_relation()`, and the WordPress functions they lean on (`esc_sql()`, `esc_html()`, `get_option()`).
+//!   `sanitize_relation()`, and the WordPress functions they lean on (`esc_sql()`, `get_option()`).
 //! - `validate.rs`: `validate_date_values()`, `validate_column()` and the calendar arithmetic PHP's `mktime()`,
 //!   `gmdate()` and `checkdate()` do for them.
 //! - `sql.rs`: `get_sql()`, the recursive `get_sql_for_query()`, `get_sql_for_clause()`, `build_time_query()` and
@@ -20,10 +20,12 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value}
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::{HookApi, HookValue};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
-use speedyspec_wp_query_contracts::{DateParser, DateQueries, DateQueryState, Notices, QueryError};
+use speedyspec_wp_query_contracts::{
+    DateParser, DateQueries, DateQueryState, Escaper, Notices, QueryError,
+};
 
 use crate::hooks::{apply_filters, hook_error};
-use crate::php::{Number, numeric_string, string, string_cast, strtoupper, to_float};
+use crate::php::{identical, numeric_string, string, strtoupper, to_float};
 
 /// The comparison operators `get_compare()` accepts (L263).
 const COMPARES: [&str; 10] = [
@@ -39,31 +41,29 @@ const COMPARES: [&str; 10] = [
     "NOT BETWEEN",
 ];
 
-/// How deep `sanitize_query()` recurses before it stops: WordPress itself never stops when a clause's `column` or
-/// `compare` is an array, because each nested query inherits it from its parent and is sanitized as a query again,
-/// until PHP runs out of memory (a fatal error). No real query nests this deep.
-const MAX_DEPTH: usize = 256;
-
-/// The error for [`MAX_DEPTH`]: PHP's fatal error, which nothing can catch there.
-const RECURSION: &str = "Allowed memory size exhausted: WP_Date_Query::sanitize_query() recursed without end (an array column or compare is inherited by its own nested query)";
+/// The default keys whose array value `sanitize_query()` recurses into as a nested query (`relation` is a string
+/// by then, L229).
+const INHERITED_QUERY_KEYS: [&str; 2] = ["column", "compare"];
 
 /// `__CLASS__`, the function every date query notice names.
 const CLASS: &str = "WP_Date_Query";
 
 /// `WP_Date_Query`'s operations (Query Object): a date query is the plain [`DateQueryState`], and this turns it
-/// into a `WHERE` fragment. The clause tree is the sanitized `queries` array itself, nested queries as branches
-/// and first-order clauses as leaves (Composite), walked recursively by `get_sql()`; each first-order clause is
-/// compiled unit by unit (`YEAR()`, `MONTH()`, `WEEK()`, … and the `DATE_FORMAT()` time comparison).
+/// into a `WHERE` fragment by a recursive walk over the sanitized `queries` array (nested queries and first-order
+/// clauses); each first-order clause is compiled unit by unit (`YEAR()`, `MONTH()`, `WEEK()`, … and the
+/// `DATE_FORMAT()` time comparison).
 ///
-/// It calls out through ports only: the hooks contract (`date_query_valid_columns`, `get_date_sql`,
-/// `wp_checkdate`, `esc_html`), the wpdb contract (`prepare()` and the `posts`, `comments`, `users` and `blogs`
-/// table names), the options contract (`start_of_week`, `timezone_string`, `gmt_offset`, `blog_charset`),
-/// [`DateParser`] (`date_create()`, and the clock through `"now"`) and [`Notices`] (`_doing_it_wrong()`).
+/// It calls out through ports only (Ports and Adapters): the hooks contract (`date_query_valid_columns`,
+/// `get_date_sql`, `wp_checkdate`), the wpdb contract (`prepare()` and the `posts`, `comments`, `users` and
+/// `blogs` table names), the options contract (`start_of_week`, `timezone_string`, `gmt_offset`), [`DateParser`]
+/// (`date_create()`, and the clock through `"now"`), [`Escaper`] (`esc_html()`) and [`Notices`]
+/// (`_doing_it_wrong()`).
 pub struct DateQueryApi {
     hooks: Rc<dyn HookApi>,
     wpdb: Rc<dyn Wpdb>,
     options: Rc<dyn Options>,
     dates: Rc<dyn DateParser>,
+    escaper: Rc<dyn Escaper>,
     notices: Rc<dyn Notices>,
     multisite: bool,
 }
@@ -76,6 +76,7 @@ impl DateQueryApi {
         wpdb: Rc<dyn Wpdb>,
         options: Rc<dyn Options>,
         dates: Rc<dyn DateParser>,
+        escaper: Rc<dyn Escaper>,
         notices: Rc<dyn Notices>,
         multisite: bool,
     ) -> Self {
@@ -84,6 +85,7 @@ impl DateQueryApi {
             wpdb,
             options,
             dates,
+            escaper,
             notices,
             multisite,
         }
@@ -129,11 +131,9 @@ impl DateQueryApi {
             | PhpValue::Ref(_)
             | PhpValue::ObjectRef(_) => string(""),
             scalar => {
-                let text = String::from_utf8_lossy(&to_php_string(scalar)).into_owned();
-                let quoted = self
-                    .wpdb
-                    .prepare(Some(b"%s"), &[HookValue::Str(text)])
-                    .unwrap_or_default();
+                // The bytes as they are: a value that is not UTF-8 travels as bytes, unchanged.
+                let text = to_hook_value(&PhpValue::Str(to_php_string(scalar)));
+                let quoted = self.wpdb.prepare(Some(b"%s"), &[text]).unwrap_or_default();
                 let inner = quoted
                     .strip_prefix(b"'")
                     .and_then(|q| q.strip_suffix(b"'"))
@@ -141,28 +141,6 @@ impl DateQueryApi {
                 PhpValue::Str(inner.to_vec())
             }
         }
-    }
-
-    /// `esc_html( $text )` (formatting.php L4800): `wp_check_invalid_utf8()` (`''` for invalid UTF-8 when
-    /// `blog_charset` is UTF-8, L1130), `_wp_specialchars( $text, ENT_QUOTES )` (L948), then the `esc_html` filter.
-    ///
-    /// A local copy until a formatting port exists; it moves there then. `_wp_specialchars()` normalizes entities
-    /// with kses before `htmlspecialchars()`; this keeps any `&name;`, `&#NN;` or `&#xHH;` already in the text and
-    /// encodes every other `&`, which is the same for the values a date query reports (numbers and words).
-    fn esc_html(&self, value: &PhpValue) -> Result<String, QueryError> {
-        let text = string_cast(value)?;
-        let mut safe = text.clone();
-        if !safe.is_empty() {
-            let charset = self.option("blog_charset")?;
-            let utf8 = matches!(&charset, PhpValue::Str(c)
-                if c.eq_ignore_ascii_case(b"UTF-8") || c.eq_ignore_ascii_case(b"UTF8"));
-            if utf8 && std::str::from_utf8(&safe).is_err() {
-                safe.clear();
-            }
-            safe = special_chars(&safe);
-        }
-        let filtered = self.filter("esc_html", &PhpValue::Str(safe), &[PhpValue::Str(text)])?;
-        Ok(lossy(&to_php_string(&filtered)))
     }
 
     /// `$this->get_compare( $query )` with `$this->compare` as `fallback` (L261).
@@ -189,18 +167,24 @@ impl DateQueryApi {
         })
     }
 
-    /// `sanitize_query( $queries, $parent_query )` (L189), `depth` levels down. Where WordPress recurses without
-    /// end (an array `column` or `compare`), this stops at [`MAX_DEPTH`] with [`QueryError::Type`].
+    /// `sanitize_query( $queries, $parent_query )` (L189).
+    ///
+    /// WordPress never returns for one shape: a nested query (an array `column` or `compare`, L236) that lacks
+    /// that key inherits it from its parent (L208), and the inherited value is that same array, so the nested
+    /// query is sanitized again with the same input, without end, until PHP's memory runs out. That inherited
+    /// key is [`QueryError::Recursion`] here, raised where WordPress would descend into it; every other query,
+    /// however deep, is sanitized as WordPress sanitizes it.
     fn sanitize(
         &self,
         state: &DateQueryState,
         queries: &PhpValue,
         parent: Option<&PhpValue>,
-        depth: usize,
     ) -> Result<PhpValue, QueryError> {
-        if depth > MAX_DEPTH {
-            return Err(QueryError::Type(RECURSION.into()));
-        }
+        let source = queries;
+        let error = |message: &str| QueryError::Thrown {
+            class: "Error".into(),
+            message: message.into(),
+        };
         let mut queries = match queries {
             PhpValue::Array(items) => items.clone(),
             // `$queries[ $dkey ] = …` on null or false makes an array (false only with a deprecation).
@@ -211,15 +195,11 @@ impl DateQueryApi {
                 ));
             }
             PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => {
-                return Err(QueryError::Type(format!(
+                return Err(error(&format!(
                     "Cannot use object of type {class} as array"
                 )));
             }
-            _ => {
-                return Err(QueryError::Type(
-                    "Cannot use a scalar value as an array".into(),
-                ));
-            }
+            _ => return Err(error("Cannot use a scalar value as an array")),
         };
 
         // Numeric keys should always have array values (L197).
@@ -231,7 +211,9 @@ impl DateQueryApi {
             !numeric || matches!(v, PhpValue::Array(_))
         });
 
-        // Each query has a value for each default key, inherited from the parent when it has one (L204).
+        // Each query has a value for each default key, inherited from the parent when it has one (L204). An
+        // inherited array that is this query itself is the endless case.
+        let mut runaway: Vec<&str> = Vec::new();
         for (key, default) in [
             ("column", "post_date"),
             ("compare", "="),
@@ -244,6 +226,12 @@ impl DateQueryApi {
                 Some(PhpValue::Array(p)) => isset(p, key).cloned(),
                 _ => None,
             };
+            if let Some(value @ PhpValue::Array(_)) = &inherited
+                && INHERITED_QUERY_KEYS.contains(&key)
+                && identical(value, source)
+            {
+                runaway.push(key);
+            }
             set(
                 &mut queries,
                 key,
@@ -271,10 +259,15 @@ impl DateQueryApi {
                 cleaned.push((key.clone(), q.clone()));
             } else {
                 // Any array without a time key is another query (L236).
-                cleaned.push((
-                    PhpKey::Int(next),
-                    self.sanitize(state, q, Some(&whole), depth + 1)?,
-                ));
+                if let PhpKey::Str(name) = key
+                    && runaway.iter().any(|k| k.as_bytes() == name.as_slice())
+                {
+                    return Err(QueryError::Recursion(format!(
+                        "WP_Date_Query::sanitize_query(): the nested query `{}` inherits itself as its own `{0}`",
+                        String::from_utf8_lossy(name)
+                    )));
+                }
+                cleaned.push((PhpKey::Int(next), self.sanitize(state, q, Some(&whole))?));
                 next += 1;
             }
         }
@@ -322,7 +315,7 @@ impl DateQueries for DateQueryApi {
         state.column = self.validate_column(&state.column)?;
         let query = PhpValue::Array(items);
         state.compare = self.compare_or(&query, &state.compare);
-        state.queries = self.sanitize(&state, &query, None, 0)?;
+        state.queries = self.sanitize(&state, &query, None)?;
         Ok(state)
     }
 
@@ -332,7 +325,7 @@ impl DateQueries for DateQueryApi {
         queries: &PhpValue,
         parent_query: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
-        self.sanitize(state, queries, parent_query, 0)
+        self.sanitize(state, queries, parent_query)
     }
 
     fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> String {
@@ -351,7 +344,7 @@ impl DateQueries for DateQueryApi {
         self.sql(state, owner)
     }
 
-    fn build_value(&self, compare: &str, value: &PhpValue) -> Option<String> {
+    fn build_value(&self, compare: &str, value: &PhpValue) -> Option<PhpValue> {
         values::build_value(compare, value)
     }
 
@@ -424,46 +417,4 @@ fn lossy(bytes: &[u8]) -> String {
 /// `(int) $float`: truncation toward zero, 0 for NaN and the infinities.
 fn float_to_int(f: f64) -> i64 {
     speedyspec_php_serialize::semantics::to_php_int(&PhpValue::Float(f))
-}
-
-/// `htmlspecialchars( $text, ENT_QUOTES )` keeping the entities the text already has (`$double_encode` false):
-/// `&`, `<`, `>`, `"` and `'` (as `&#039;`).
-fn special_chars(text: &[u8]) -> Vec<u8> {
-    if !text
-        .iter()
-        .any(|b| matches!(b, b'&' | b'<' | b'>' | b'"' | b'\''))
-    {
-        return text.to_vec();
-    }
-    let mut out = Vec::with_capacity(text.len() + 16);
-    for (i, &b) in text.iter().enumerate() {
-        match b {
-            b'&' if entity_at(&text[i..]) => out.push(b'&'),
-            b'&' => out.extend_from_slice(b"&amp;"),
-            b'<' => out.extend_from_slice(b"&lt;"),
-            b'>' => out.extend_from_slice(b"&gt;"),
-            b'"' => out.extend_from_slice(b"&quot;"),
-            b'\'' => out.extend_from_slice(b"&#039;"),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-/// Whether `text` starts with an entity: `&name;`, `&#NN;` or `&#xHH;`.
-fn entity_at(text: &[u8]) -> bool {
-    let rest = &text[1..];
-    let (body, digit): (&[u8], fn(&u8) -> bool) = match rest {
-        [b'#', b'x' | b'X', tail @ ..] => (tail, u8::is_ascii_hexdigit),
-        [b'#', tail @ ..] => (tail, u8::is_ascii_digit),
-        [first, ..] if first.is_ascii_alphabetic() => (rest, u8::is_ascii_alphanumeric),
-        _ => return false,
-    };
-    let len = body.iter().take_while(|b| digit(b)).count();
-    len > 0 && body.get(len) == Some(&b';')
-}
-
-/// A number as PHP's `>=`/`<=` read a check's bound.
-fn bound(value: i64) -> Number {
-    Number::Int(value)
 }

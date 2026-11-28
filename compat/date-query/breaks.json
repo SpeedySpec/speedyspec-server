@@ -1,3 +1,12 @@
 {
-  "breaks": []
+  "breaks": [
+    {
+      "scenario": "date-query:inherited-array-query",
+      "category": "technical",
+      "input": "new WP_Date_Query( array( array( 'month' => 3, 'column' => array( 'a', 'b' ) ) ) ), or the same with 'compare'",
+      "php": "Never returns. sanitize_query() treats the array `column` (or `compare`) as a nested query (L236); that query lacks its own `column`, so it inherits its parent's (L208), which is the same array, and is sanitized as a query again, without end, until PHP's memory runs out (a fatal error nothing can catch).",
+      "port": "Raises QueryError::Recursion at the point WordPress would descend into the inherited array for the second time: a nested query whose inherited `column` or `compare` is the query itself. Every other query, however deep, is sanitized as WordPress sanitizes it (300 levels are tested).",
+      "why": "No input may make a query run away (design: Security). A request carrying such a date_query would otherwise exhaust a worker's memory."
+    }
+  ]
 }

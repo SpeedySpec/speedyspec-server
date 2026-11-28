@@ -1,5 +1,5 @@
-//! The date query's test doubles: compat/date-query/setup.php's options table, a recording `Notices`, and a
-//! `DateParser` answering from the recording, plus the world the replays run in.
+//! The date query's test doubles: compat/date-query/setup.php's options table, a recording `Notices`, a recording
+//! `Escaper`, and a `DateParser` answering from the recording, plus the world the replays run in.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_query::{DateQueryApi, wp_timezone_string};
-use speedyspec_wp_query_contracts::{DateParser, Notices};
+use speedyspec_wp_query_contracts::{DateParser, Escaper, Notices, QueryError};
 
 use super::{Scenario, TestWpdb, assoc, decode, list, s};
 
@@ -38,6 +38,7 @@ pub struct DateWorld {
     pub options: Rc<TestOptions>,
     pub notices: Rc<TestNotices>,
     pub dates: Rc<TestDates>,
+    pub escaper: Rc<TestEscaper>,
     pub api: DateQueryApi,
 }
 
@@ -48,11 +49,13 @@ pub fn date_world(multisite: bool, table: Rc<DateTable>) -> DateWorld {
     let options = Rc::new(TestOptions::default());
     let notices = Rc::new(TestNotices::default());
     let dates = Rc::new(TestDates::new(table));
+    let escaper = Rc::new(TestEscaper::default());
     let api = DateQueryApi::new(
         hooks.clone(),
         wpdb.clone(),
         options.clone(),
         dates.clone(),
+        escaper.clone(),
         notices.clone(),
         multisite,
     );
@@ -62,6 +65,7 @@ pub fn date_world(multisite: bool, table: Rc<DateTable>) -> DateWorld {
         options,
         notices,
         dates,
+        escaper,
         api,
     }
 }
@@ -73,9 +77,18 @@ pub fn date_world(multisite: bool, table: Rc<DateTable>) -> DateWorld {
 #[derive(Default)]
 pub struct TestOptions {
     values: RefCell<Vec<(String, HookValue)>>,
+    /// When set, `get_option()` of this option fails, as a database failure would.
+    pub failing: RefCell<Option<String>>,
 }
 
 impl TestOptions {
+    /// Stores `value` as it is, without `sanitize_option()`: a row written behind WordPress's back.
+    pub fn force(&self, name: &str, value: HookValue) {
+        let mut values = self.values.borrow_mut();
+        values.retain(|(n, _)| n != name);
+        values.push((name.to_owned(), value));
+    }
+
     fn stored(&self, name: &str) -> Option<HookValue> {
         self.values
             .borrow()
@@ -129,6 +142,9 @@ impl Options for TestOptions {
         name: &str,
         default: Option<HookValue>,
     ) -> Result<HookValue, OptionsError> {
+        if self.failing.borrow().as_deref() == Some(name) {
+            return Err(OptionsError::Db(format!("no connection reading {name}")));
+        }
         Ok(self
             .stored(name)
             .or(default)
@@ -278,29 +294,66 @@ fn format_time(t: i64) -> String {
 }
 
 impl DateParser for TestDates {
-    fn parse(&self, text: &str, timezone: &str) -> Option<String> {
+    fn parse(&self, text: &str, timezone: &str) -> Result<Option<String>, QueryError> {
+        // new DateTimeZone( $timezone ) first: a zone it does not know is its exception.
+        let Some(offset) = fixed_offset(timezone).or_else(|| {
+            ZONE_OFFSETS
+                .iter()
+                .find(|(z, _)| *z == timezone)
+                .map(|(_, o)| *o)
+        }) else {
+            return Err(QueryError::Thrown {
+                class: "DateInvalidTimeZoneException".into(),
+                message: format!(
+                    "DateTimeZone::__construct(): Unknown or bad timezone ({timezone})"
+                ),
+            });
+        };
         if text == "now" {
-            let offset = fixed_offset(timezone)
-                .or_else(|| {
-                    ZONE_OFFSETS
-                        .iter()
-                        .find(|(z, _)| *z == timezone)
-                        .map(|(_, o)| *o)
-                })
-                .unwrap_or_else(|| panic!("no offset for the zone {timezone:?}"));
-            return Some(format_time(self.clock.get() + offset));
+            return Ok(Some(format_time(self.clock.get() + offset)));
         }
         match self.table.get(&(text.to_owned(), timezone.to_owned())) {
-            Some(answer) => Some(answer.clone()),
+            Some(answer) => Ok(Some(answer.clone())),
             None => panic!("no recorded answer for date_create( {text:?}, {timezone:?} )"),
         }
+    }
+}
+
+// ---- escaping ----
+
+/// `esc_html()` for the values the corpus reports (numbers and plain words): `(string)` then the five HTML
+/// special characters, `'` as `&#039;`. Every value it is asked to escape is logged as given, so a test can see the
+/// raw `$text` WordPress's `esc_html` filter would receive. The PHP adapter calls WordPress's own function.
+#[derive(Default)]
+pub struct TestEscaper {
+    pub asked: RefCell<Vec<PhpValue>>,
+}
+
+impl Escaper for TestEscaper {
+    fn esc_html(&self, text: &PhpValue) -> Result<String, QueryError> {
+        self.asked.borrow_mut().push(text.clone());
+        if let PhpValue::Object { class, .. } = text {
+            return Err(QueryError::Thrown {
+                class: "Error".into(),
+                message: format!("Object of class {class} could not be converted to string"),
+            });
+        }
+        let raw = String::from_utf8_lossy(&to_php_string(text)).into_owned();
+        Ok(raw
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&#039;"))
     }
 }
 
 // ---- the table from the recordings ----
 
 /// Whether `build_mysql_datetime()` reads `text` itself (one of its four `preg_match()` forms) rather than hand
-/// it to `date_create()`.
+/// it to `date_create()`. A test twin of the crate's own matcher, written apart from it: only strings it rejects go
+/// into the table, so a string both wrongly read as a form would pass unnoticed (the forms' unit test and the
+/// replay of every form step guard the crate's side).
 fn read_by_wordpress(text: &str) -> bool {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let shape = match text.len() {

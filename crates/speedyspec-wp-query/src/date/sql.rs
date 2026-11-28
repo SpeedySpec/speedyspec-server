@@ -11,17 +11,28 @@ use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 use super::values::build_value;
 use super::{DateQueryApi, lossy};
 use crate::hooks::apply_filters;
-use crate::php::{string, two_digits};
+use crate::php::{string, truthy as php_truthy, two_digits};
 
-/// The SQL function of each date unit and the clause keys that ask for it, in WordPress's order (L756-L764).
-const DATE_UNITS: [(&str, &[&str]); 7] = [
-    ("YEAR", &["year"]),
-    ("MONTH", &["month", "monthnum"]),
-    ("_wp_mysql_week", &["week", "w"]),
-    ("DAYOFYEAR", &["dayofyear"]),
-    ("DAYOFMONTH", &["day"]),
-    ("DAYOFWEEK", &["dayofweek"]),
-    ("WEEKDAY", &["dayofweek_iso"]),
+/// How a date unit is compared (L771-L781).
+#[derive(Clone, Copy)]
+enum Unit {
+    /// `FUNCTION( $column ) $compare $value`.
+    Function(&'static str),
+    /// `_wp_mysql_week( $column ) $compare $value`.
+    Week,
+    /// `WEEKDAY( $column ) + 1 $compare $value`: ISO days count from 1.
+    IsoWeekday,
+}
+
+/// Each date unit and the clause keys that ask for it, in WordPress's order (L756-L764).
+const DATE_UNITS: [(Unit, &[&str]); 7] = [
+    (Unit::Function("YEAR"), &["year"]),
+    (Unit::Function("MONTH"), &["month", "monthnum"]),
+    (Unit::Week, &["week", "w"]),
+    (Unit::Function("DAYOFYEAR"), &["dayofyear"]),
+    (Unit::Function("DAYOFMONTH"), &["day"]),
+    (Unit::Function("DAYOFWEEK"), &["dayofweek"]),
+    (Unit::IsoWeekday, &["dayofweek_iso"]),
 ];
 
 /// The operators whose values are lists, which `build_time_query()` cannot combine into one time (L991).
@@ -53,7 +64,8 @@ impl DateQueryApi {
         Ok(lossy(&to_php_string(&super::php(&filtered))))
     }
 
-    /// `get_sql_for_query( $query, $depth )` (L622): each first-order clause compiled, each nested query recursed
+    /// `get_sql_for_query( $query, $depth )` (L622), recursing once per nesting level of the (finite) `queries`
+    /// array, so as deep as the state a caller gives it: each first-order clause compiled, each nested query recursed
     /// one level deeper, the empty ones dropped, and the rest joined by the level's relation with WordPress's
     /// line breaks and two-space indentation. The `join` half is always empty for date queries, so only the
     /// `where` half is built.
@@ -133,13 +145,15 @@ impl DateQueryApi {
                 let Some(value) = isset(query, key) else {
                     continue;
                 };
-                let Some(value) = build_value(&compare, value).filter(|v| truthy(v)) else {
+                // `if ( $value )` (L770): an int 0 builds nothing.
+                let Some(value) = build_value(&compare, value).filter(php_truthy) else {
                     continue;
                 };
+                let value = lossy(&to_php_string(&value));
                 parts.push(match unit {
-                    "_wp_mysql_week" => format!("{} {compare} {value}", self.mysql_week(&column)?),
-                    "WEEKDAY" => format!("{unit}( {column} ) + 1 {compare} {value}"),
-                    _ => format!("{unit}( {column} ) {compare} {value}"),
+                    Unit::Week => format!("{} {compare} {value}", self.mysql_week(&column)?),
+                    Unit::IsoWeekday => format!("WEEKDAY( {column} ) + 1 {compare} {value}"),
+                    Unit::Function(f) => format!("{f}( {column} ) {compare} {value}"),
                 });
                 break;
             }
@@ -189,8 +203,12 @@ impl DateQueryApi {
             let parts: Vec<String> = units
                 .iter()
                 .filter_map(|(unit, v)| {
-                    build_value(compare, v)
-                        .map(|value| format!("{unit}( {column} ) {compare} {value}"))
+                    build_value(compare, v).map(|value| {
+                        format!(
+                            "{unit}( {column} ) {compare} {}",
+                            lossy(&to_php_string(&value))
+                        )
+                    })
                 })
                 .collect();
             return Some(parts.join(" AND "));
@@ -201,6 +219,7 @@ impl DateQueryApi {
         if let [(unit, value)] = only.as_slice()
             && let Some(value) = build_value(compare, value)
         {
+            let value = lossy(&to_php_string(&value));
             return Some(format!("{unit}( {column} ) {compare} {value}"));
         }
 
