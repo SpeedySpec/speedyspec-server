@@ -19,6 +19,24 @@ if (!defined('SPEEDYSPEC_COMPAT_MULTISITE'))
 {
     define('SPEEDYSPEC_COMPAT_MULTISITE', false);
 }
+if (SPEEDYSPEC_COMPAT_MULTISITE)
+{
+    // wp-config.php and ms-settings.php's constants, so is_multisite() is true and wpdb knows the global tables.
+    foreach ([
+        'MULTISITE' => true,
+        'SUBDOMAIN_INSTALL' => false,
+        'DOMAIN_CURRENT_SITE' => 'example.org',
+        'PATH_CURRENT_SITE' => '/',
+        'SITE_ID_CURRENT_SITE' => 1,
+        'BLOG_ID_CURRENT_SITE' => 1,
+    ] as $speedyspec_name => $speedyspec_value)
+    {
+        if (!defined($speedyspec_name))
+        {
+            define($speedyspec_name, $speedyspec_value);
+        }
+    }
+}
 
 $speedyspec_url = getenv('SPEEDYSPEC_TEST_MYSQL_URL');
 if (!$speedyspec_url)
@@ -118,7 +136,18 @@ if (!SPEEDYSPEC_COMPAT_PORT)
     require ABSPATH . WPINC . '/class-wpdb.php';
     $GLOBALS['wpdb'] = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
 }
+if (SPEEDYSPEC_COMPAT_MULTISITE)
+{
+    // ms-settings.php: the current site, before the object cache reads the blog id.
+    $GLOBALS['blog_id'] = 1;
+    $GLOBALS['site_id'] = 1;
+}
 $GLOBALS['wpdb']->set_prefix('wp_');
+if (SPEEDYSPEC_COMPAT_MULTISITE)
+{
+    // ms-settings.php: on multisite, set_prefix() leaves the blog tables to set_blog_id().
+    $GLOBALS['wpdb']->set_blog_id(1, 1);
+}
 // The custom meta type's table, as a plugin declares it.
 $GLOBALS['wpdb']->thingmeta = 'wp_thingmeta';
 wp_cache_init();

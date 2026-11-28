@@ -9644,6 +9644,1047 @@
       ]
     },
     {
+      "name": "start-of-week",
+      "steps": [
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            0
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            1
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            2
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            3
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            4
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            5
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            6
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "compare",
+                  ">="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  [
+                    10,
+                    20
+                  ]
+                ],
+                [
+                  "compare",
+                  "BETWEEN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  [
+                    1,
+                    2,
+                    3
+                  ]
+                ],
+                [
+                  "compare",
+                  "IN"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "week",
+                  53
+                ],
+                [
+                  "compare",
+                  "!="
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            },
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            0
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            9
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            ""
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            "abc"
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            "-1"
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        }
+      ]
+    },
+    {
       "name": "relations-and-nesting",
       "steps": [
         {
@@ -10955,6 +11996,1217 @@
                       ]
                     ]
                   }
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        }
+      ]
+    },
+    {
+      "name": "ms-columns-in-query",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post_date"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post_date_gmt"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post_modified"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post_modified_gmt"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "comment_date"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "comment_date_gmt"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "user_registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "wp_posts.post_date"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "wp_comments.comment_date_gmt"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "wp_users.user_registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "foo.bar"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "bogus"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "last_updated"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  ""
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post_date; DROP TABLE x"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post_date'"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "custom_date"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "POST_DATE"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "post-date"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "t.a$b_c"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "a.b.c"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "`post_date`"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "wp_posts.post_date AND 1=1"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "last_updated"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "wp_blogs.registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "wp_blogs.last_updated"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "blogs.registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "REGISTERED"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        }
+      ]
+    },
+    {
+      "name": "ms-columns-validate",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post_date_gmt"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post_modified"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post_modified_gmt"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "comment_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "comment_date_gmt"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "user_registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "wp_posts.post_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "wp_comments.comment_date_gmt"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "wp_users.user_registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "foo.bar"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "bogus"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "last_updated"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            ""
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post_date; DROP TABLE x"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post_date'"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "custom_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "POST_DATE"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "post-date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "t.a$b_c"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "a.b.c"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "`post_date`"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "wp_posts.post_date AND 1=1"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "last_updated"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "wp_blogs.registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "wp_blogs.last_updated"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "blogs.registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "REGISTERED"
+          ],
+          "clock": 1795867200
+        }
+      ]
+    },
+    {
+      "name": "ms-columns-default-argument",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            "registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            "last_updated"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            "user_registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            "bogus"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            "wp_blogs.last_updated"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            ""
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "last_updated"
+                ]
+              ]
+            },
+            "registered"
+          ],
+          "clock": 1795867200
+        }
+      ]
+    },
+    {
+      "name": "ms-column-filtered",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "date_query_valid_columns",
+            "compat_filter_date_columns",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "custom_date"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_validate_column",
+          "args": [
+            "registered"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "custom_date"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        }
+      ]
+    },
+    {
+      "name": "ms-blog-queries",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "after",
+                  "2026-01-01"
+                ],
+                [
+                  "before",
+                  "2026-12-31"
+                ],
+                [
+                  "inclusive",
+                  true
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "relation",
+                  "OR"
+                ],
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "month",
+                        3
+                      ],
+                      [
+                        "column",
+                        "registered"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "month",
+                        4
+                      ],
+                      [
+                        "column",
+                        "last_updated"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "2",
+                  {
+                    "array": [
+                      [
+                        "year",
+                        2026
+                      ],
+                      [
+                        "column",
+                        "post_date"
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "0",
+                  {
+                    "array": [
+                      [
+                        "hour",
+                        5
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "1",
+                  {
+                    "array": [
+                      [
+                        "week",
+                        12
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "column",
+                  "last_updated"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ],
+                [
+                  "month",
+                  13
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "year",
+                  2026
+                ]
+              ]
+            },
+            "last_updated"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "after",
+                  {
+                    "array": [
+                      [
+                        "year",
+                        2026
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_set_timezone",
+          "args": [
+            "America/Chicago",
+            "0"
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "after",
+                  "2026-03-15 08:30"
+                ],
+                [
+                  "column",
+                  "registered"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            1
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "week",
+                  12
+                ],
+                [
+                  "column",
+                  "last_updated"
+                ]
+              ]
+            }
+          ],
+          "clock": 1795867200
+        },
+        {
+          "call": "update_option",
+          "args": [
+            "start_of_week",
+            6
+          ]
+        },
+        {
+          "call": "compat_date_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "w",
+                  12
+                ],
+                [
+                  "column",
+                  "registered"
+                ],
+                [
+                  "compare",
+                  ">"
                 ]
               ]
             }

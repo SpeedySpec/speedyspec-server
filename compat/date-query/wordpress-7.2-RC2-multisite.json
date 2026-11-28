@@ -1,0 +1,5075 @@
+{
+  "wordpress": "7.2-RC2",
+  "results": {
+    "ms-blog-queries": [
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "after",
+                          "2026-01-01"
+                        ],
+                        [
+                          "before",
+                          "2026-12-31"
+                        ],
+                        [
+                          "inclusive",
+                          true
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( wp_blogs.registered >= '2026-01-01 00:00:00' AND wp_blogs.registered <= '2026-12-31 23:59:59' )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    "relation",
+                    "OR"
+                  ],
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "month",
+                          3
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "OR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "month",
+                          4
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "OR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "OR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "OR"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  MONTH( wp_blogs.registered ) = 3 \n  OR \n  MONTH( wp_blogs.last_updated ) = 4 \n  OR \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "hour",
+                          5
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "last_updated"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  HOUR( wp_blogs.last_updated ) = 5 \n  AND \n  WEEK( wp_blogs.last_updated, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "month",
+                          13
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_blogs.registered ) = 2026 AND MONTH( wp_blogs.registered ) = 13 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "function",
+                          "WP_Date_Query"
+                        ],
+                        [
+                          "message",
+                          "Invalid value <code>13</code> for <code>month</code>. Expected value should be between <code>1</code> and <code>12</code>."
+                        ],
+                        [
+                          "version",
+                          "4.1.0"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "last_updated"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "after",
+                          {
+                            "array": [
+                              [
+                                "year",
+                                2026
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  wp_blogs.registered > '2026-12-31 23:59:59'\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "after",
+                          "2026-03-15 08:30"
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  wp_blogs.registered > '2026-03-15 08:30:59'\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_blogs.last_updated, 1 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          ">"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_blogs.registered, INTERVAL 6 DAY ), 0 ) > 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-column-filtered": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "custom_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "custom_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( custom_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-columns-default-argument": [
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "registered"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "last_updated"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "user_registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "user_registered"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_users.user_registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "bogus"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "bogus"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_blogs.last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "wp_blogs.last_updated"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          ""
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    ""
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "registered"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-columns-in-query": [
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_date_gmt"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date_gmt ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_modified"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_modified ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_modified_gmt"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_modified_gmt ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_comments.comment_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "comment_date_gmt"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_comments.comment_date_gmt ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "user_registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_users.user_registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_posts.post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_comments.comment_date_gmt"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_comments.comment_date_gmt ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_users.user_registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_users.user_registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "foo.bar"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( foo.bar ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "bogus"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          ""
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_date; DROP TABLE x"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post_date'"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "custom_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "POST_DATE"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "post-date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "t.a$b_c"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( t.a$b_c ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "a.b.c"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( a.b.c ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "`post_date`"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_posts.post_date AND 1=1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_dateAND11 ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_blogs.registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "wp_blogs.last_updated"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_blogs.last_updated ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "blogs.registered"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( blogs.registered ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "column",
+                          "REGISTERED"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  YEAR( wp_posts.post_date ) = 2026\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-columns-validate": [
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date_gmt"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_modified"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_modified_gmt"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_comments.comment_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_comments.comment_date_gmt"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_users.user_registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_comments.comment_date_gmt"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_users.user_registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "foo.bar"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.last_updated"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "t.a$b_c"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "a.b.c"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_dateAND11"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.last_updated"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_blogs.last_updated"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "blogs.registered"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "value",
+              "wp_posts.post_date"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ]
+  }
+}

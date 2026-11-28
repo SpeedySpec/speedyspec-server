@@ -27473,6 +27473,18 @@
             [
               "relation",
               "OR"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27494,6 +27506,18 @@
             [
               "relation",
               "OR"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27515,6 +27539,18 @@
             [
               "relation",
               "AND"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27536,6 +27572,18 @@
             [
               "relation",
               "AND"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27557,6 +27605,18 @@
             [
               "relation",
               "OR"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27578,6 +27638,18 @@
             [
               "relation",
               "AND"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27599,6 +27671,18 @@
             [
               "relation",
               "AND"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
             ]
           ]
         },
@@ -27620,6 +27704,34 @@
             [
               "relation",
               "AND"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "level",
+                          8192
+                        ],
+                        [
+                          "message",
+                          "strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ]
           ]
         },
@@ -43346,6 +43458,4820 @@
             [
               "sql",
               " AND ( \n  ( YEAR( wp_posts.post_date ) = 2026 AND MONTH( wp_posts.post_date ) = 3 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "start-of-week": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( wp_posts.post_date, 0 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_comments.comment_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 1 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 1 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 1 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 1 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 1 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( wp_posts.post_date, 1 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_comments.comment_date, 1 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 2 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 2 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 2 DAY ), 0 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 2 DAY ), 0 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 2 DAY ), 0 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 2 DAY ), 0 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_comments.comment_date, INTERVAL 2 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 3 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 3 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 3 DAY ), 0 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 3 DAY ), 0 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 3 DAY ), 0 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 3 DAY ), 0 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_comments.comment_date, INTERVAL 3 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 4 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 4 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 4 DAY ), 0 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 4 DAY ), 0 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 4 DAY ), 0 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 4 DAY ), 0 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_comments.comment_date, INTERVAL 4 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 5 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 5 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 5 DAY ), 0 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 5 DAY ), 0 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 5 DAY ), 0 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 5 DAY ), 0 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_comments.comment_date, INTERVAL 5 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 6 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 6 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "compare",
+                          ">="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 6 DAY ), 0 ) >= 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "w",
+                          {
+                            "array": [
+                              [
+                                0,
+                                10
+                              ],
+                              [
+                                1,
+                                20
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "BETWEEN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 6 DAY ), 0 ) BETWEEN 10 AND 20\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ],
+                              [
+                                1,
+                                2
+                              ],
+                              [
+                                2,
+                                3
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "compare",
+                          "IN"
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 6 DAY ), 0 ) IN (1,2,3)\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "year",
+                          2026
+                        ],
+                        [
+                          "week",
+                          53
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  ( YEAR( wp_posts.post_date ) != 2026 AND WEEK( DATE_SUB( wp_posts.post_date, INTERVAL 6 DAY ), 0 ) != 53 )\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "comment_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "comment_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( DATE_SUB( wp_comments.comment_date, INTERVAL 6 DAY ), 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": false,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 0 ) = 12\n)"
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "week",
+                          12
+                        ],
+                        [
+                          "column",
+                          "post_date"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "relation",
+                          "AND"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "column",
+                    "post_date"
+                  ],
+                  [
+                    "compare",
+                    "="
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "column",
+              "wp_posts.post_date"
+            ],
+            [
+              "compare",
+              "="
+            ],
+            [
+              "sql",
+              " AND ( \n  WEEK( wp_posts.post_date, 1 ) = 12\n)"
             ],
             [
               "notices",
