@@ -309,11 +309,30 @@ fn object_container(vars: &PhpValue) -> Option<QueryError> {
     }
 }
 
-/// The byte of `bytes` a string offset `name` reads, `None` where it reads none (out of range, or not an offset).
-fn string_byte(bytes: &[u8], name: &PhpValue) -> Option<u8> {
-    string_offset(name)
+/// The byte of `bytes` at `offset`, `None` out of range.
+fn byte_at(bytes: &[u8], offset: Option<i64>) -> Option<u8> {
+    offset
         .and_then(|offset| byte_index(bytes.len(), offset))
         .and_then(|i| bytes.get(i).copied())
+}
+
+/// The byte of `bytes` a string offset `name` reads, `None` where it reads none (out of range, or not an offset).
+fn string_byte(bytes: &[u8], name: &PhpValue) -> Option<u8> {
+    byte_at(bytes, string_offset(name))
+}
+
+/// The int offset `isset()` and `empty()` take on a string: a string only when it is an integer numeric string
+/// (white space around it allowed: `"1 "`, `" -1"`, `"+1"`; not `"1x"`, `"1e"`, `"0x"`, `"1e0"` or `"1.0"`, for
+/// which `isset()` is false), any other scalar or null as a read takes it.
+fn isset_offset(name: &PhpValue) -> Option<i64> {
+    match name {
+        PhpValue::Str(s) => match crate::php::numeric_string(s) {
+            Some(crate::php::Number::Int(i)) => Some(i),
+            _ => None,
+        },
+        PhpValue::Array(_) => None,
+        other => string_offset(other),
+    }
 }
 
 /// `$vars[ $name ]` read as PHP reads it: an array's entry (null when missing, which PHP only warns of; an array or
@@ -355,9 +374,7 @@ pub(crate) fn isset(vars: &PhpValue, name: &PhpValue) -> Result<bool, QueryError
                 .iter()
                 .any(|(k, v)| *k == key && !matches!(v, PhpValue::Null))
         }),
-        PhpValue::Str(bytes) => {
-            !matches!(name, PhpValue::Array(_)) && string_byte(bytes, name).is_some()
-        }
+        PhpValue::Str(bytes) => byte_at(bytes, isset_offset(name)).is_some(),
         _ => false,
     })
 }
@@ -374,10 +391,7 @@ pub(crate) fn empty(vars: &PhpValue, name: &PhpValue) -> Result<bool, QueryError
                 .find(|(k, _)| *k == key)
                 .is_none_or(|(_, v)| is_empty(v))
         }),
-        PhpValue::Str(bytes) => match matches!(name, PhpValue::Array(_)) {
-            true => true,
-            false => string_byte(bytes, name).is_none_or(|b| b == b'0'),
-        },
+        PhpValue::Str(bytes) => byte_at(bytes, isset_offset(name)).is_none_or(|b| b == b'0'),
         _ => true,
     })
 }
@@ -551,6 +565,43 @@ mod tests {
                     "write {offset:?}: {outcome:?}"
                 ),
             }
+        }
+    }
+
+    #[test]
+    fn isset_and_empty_of_string_offsets_as_php_does() {
+        // PHP 8.5.12: `$s = "a0c"; isset( $s[ $offset ] ); empty( $s[ $offset ] );`. Only an integer numeric string
+        // is an offset here; a leading-int string that a read takes (with a warning) is not.
+        let vars = string("a0c");
+        for (offset, set, is_empty) in [
+            (string("1"), true, true),
+            (string(" 1"), true, true),
+            (string("1 "), true, true),
+            (string("01"), true, true),
+            (string("+1"), true, true),
+            (string("-1"), true, false),
+            (string(" -1"), true, false),
+            (string("-3"), true, false),
+            (string("-4"), false, true),
+            (string("9"), false, true),
+            (string("1e"), false, true),
+            (string("1x"), false, true),
+            (string("0x"), false, true),
+            (string("1e0"), false, true),
+            (string("1.0"), false, true),
+            (string("1.5"), false, true),
+            (string("x"), false, true),
+            (string(""), false, true),
+            (PhpValue::Int(1), true, true),
+            (PhpValue::Int(-1), true, false),
+            (PhpValue::Int(9), false, true),
+            (PhpValue::Float(1.7), true, true),
+            (PhpValue::Bool(true), true, true),
+            (PhpValue::Bool(false), true, false),
+            (PhpValue::Null, true, false),
+        ] {
+            assert_eq!(isset(&vars, &offset).unwrap(), set, "isset {offset:?}");
+            assert_eq!(empty(&vars, &offset).unwrap(), is_empty, "empty {offset:?}");
         }
     }
 }

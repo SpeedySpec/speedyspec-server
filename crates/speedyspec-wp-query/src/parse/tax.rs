@@ -92,7 +92,7 @@ impl QueryParserApi {
             .into_iter()
             .map(|(k, v)| Ok((k, map(&v)?)))
             .collect::<Result<Vec<(PhpKey, PhpValue)>, QueryError>>()?;
-        Ok(php_sort(&PhpValue::Array(mapped)))
+        php_sort(&*self.ports.strings, &PhpValue::Array(mapped))
     }
 
     /// `$query_vars[ $name ] = sort( array_map( 'absint', array_unique( (array) … ) ) )` when not empty, and its
@@ -232,7 +232,7 @@ impl QueryParserApi {
                             .collect(),
                     );
                 }
-                let term = self.implode(&php_sort(&term))?;
+                let term = self.implode(&php_sort(strings, &term)?)?;
                 let PhpValue::Str(text) = &term else {
                     unreachable!("implode() answers a string")
                 };
@@ -283,7 +283,7 @@ impl QueryParserApi {
                     .map(|(_, piece)| PhpValue::Int(int_cast(piece)))
                     .collect(),
             );
-            let sorted = php_sort(&ints);
+            let sorted = php_sort(strings, &ints)?;
             write(strings, query_vars, &var("cat"), self.implode(&sorted)?)?;
             let (mut cat_in, mut cat_not_in) = (Vec::new(), Vec::new());
             if let PhpValue::Array(items) = &sorted {
@@ -379,7 +379,7 @@ impl QueryParserApi {
         }
         let slug = |value: &PhpValue| self.ports.terms.sanitize_term_slug(value, b"post_tag");
         let sort_in = |query_vars: &mut PhpValue| -> Result<(), QueryError> {
-            let sorted = php_sort(&read(query_vars, &var("tag_slug__in"))?);
+            let sorted = php_sort(strings, &read(query_vars, &var("tag_slug__in"))?)?;
             write(strings, query_vars, &var("tag_slug__in"), sorted)
         };
         if str_contains_checked(strings, &tag, b",")? {

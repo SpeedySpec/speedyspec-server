@@ -67,8 +67,9 @@ impl QueryParserApi {
         Ok(())
     }
 
-    /// The posts page and the privacy page, for the page `id` is (L1116-L1130 and L1121-L1131).
-    fn special_pages(&self, state: &mut QueryState, id: &PhpValue) -> Result<(), QueryError> {
+    /// The posts page, when the page `id` is it on a site showing a page on the front (L1116-L1120 for the `pagename`
+    /// page, L1128-L1132 for `page_id`); each caller checks the privacy page after it.
+    fn posts_page(&self, state: &mut QueryState, id: &PhpValue) -> Result<(), QueryError> {
         if self.shows_page_on_front()? && loose_eq(&self.option("page_for_posts")?, id) {
             state.flags.is_page = no();
             state.flags.is_home = yes();
@@ -118,7 +119,7 @@ impl QueryParserApi {
             .clone()
             .filter(|v| !matches!(v, PhpValue::Null))
         {
-            self.special_pages(state, &id)?;
+            self.posts_page(state, &id)?;
             if loose_eq(&self.option("wp_page_for_privacy_policy")?, &id) {
                 state.flags.is_privacy_policy = yes();
             }
@@ -132,7 +133,7 @@ impl QueryParserApi {
         if !truthy(&page_id) {
             return Ok(());
         }
-        self.special_pages(state, &page_id)?;
+        self.posts_page(state, &page_id)?;
         if loose_eq(&self.option("wp_page_for_privacy_policy")?, &page_id) {
             state.flags.is_privacy_policy = yes();
         }

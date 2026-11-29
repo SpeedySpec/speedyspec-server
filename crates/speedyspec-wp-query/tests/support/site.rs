@@ -588,9 +588,11 @@ impl Request for SiteRequest {
     }
 }
 
-/// The taxonomy API: the seed's taxonomies, and `new WP_Tax_Query()` answering the step's recorded `tax_query`
-/// (its class, `queries`, `relation` and `queried_terms`) after checking it is given as many clauses, each with the
-/// recorded terms in the recorded order.
+/// The taxonomy API: the seed's taxonomies, and `new WP_Tax_Query()` as RC2's constructor builds it from what the
+/// parser gives (`sanitize_relation()`, `sanitize_query()` and `queried_terms`, class-wp-tax-query.php L116-L201).
+/// When the step recorded a tax query, every clause is checked against it by position, every key and value in order
+/// (`array_merge( $defaults, $query )` with `(array)` terms), and so are `relation` and `queried_terms`. The object
+/// answered is the one built here, so the flags parse_query() sets come from what the parser produced.
 #[derive(Default)]
 pub struct SiteTaxQuery {
     pub recorded: RefCell<Option<PhpValue>>,
@@ -603,62 +605,146 @@ impl SiteTaxQuery {
     }
 }
 
+/// `WP_Tax_Query::sanitize_relation()`: `OR` for a string that upper-cases to it, else `AND`.
+fn sanitize_relation(relation: &PhpValue) -> PhpValue {
+    match relation {
+        PhpValue::Str(r) if r.eq_ignore_ascii_case(b"OR") => s("OR"),
+        _ => s("AND"),
+    }
+}
+
+/// `WP_Tax_Query::is_first_order_clause()`.
+fn is_first_order_clause(query: &PhpValue) -> bool {
+    match query {
+        PhpValue::Array(items) => {
+            items.is_empty()
+                || ["terms", "taxonomy", "include_children", "field", "operator"]
+                    .iter()
+                    .any(|n| items.iter().any(|(k, _)| *k == php_key(n)))
+        }
+        _ => false,
+    }
+}
+
+/// `WP_Tax_Query::sanitize_query( $queries )`, collecting `queried_terms` as it goes.
+fn sanitize_query(queries: &PhpValue, queried_terms: &mut Vec<(PhpKey, PhpValue)>) -> PhpValue {
+    use speedyspec_php_serialize::semantics::{array_merge, isset, set, to_array, to_array_key};
+    let defaults = || {
+        vec![
+            (php_key("taxonomy"), s("")),
+            (php_key("terms"), PhpValue::Array(Vec::new())),
+            (php_key("field"), s("term_id")),
+            (php_key("operator"), s("IN")),
+            (php_key("include_children"), PhpValue::Bool(true)),
+        ]
+    };
+    let mut cleaned: Vec<(PhpKey, PhpValue)> = Vec::new();
+    let mut next = 0;
+    let mut push = |cleaned: &mut Vec<(PhpKey, PhpValue)>, value: PhpValue| {
+        cleaned.push((PhpKey::Int(next), value));
+        next += 1;
+    };
+    for (key, query) in entries(queries) {
+        if *key == php_key("relation") {
+            set(&mut cleaned, "relation", sanitize_relation(query));
+        } else if is_first_order_clause(query) {
+            let mut clause = array_merge(defaults(), entries(query).to_vec());
+            let terms = field(&PhpValue::Array(clause.clone()), "terms")
+                .cloned()
+                .unwrap();
+            set(&mut clause, "terms", PhpValue::Array(to_array(terms)));
+            let get = |n: &str| field(&PhpValue::Array(clause.clone()), n).cloned().unwrap();
+            let taxonomy = get("taxonomy");
+            if !speedyspec_php_serialize::semantics::is_empty(&taxonomy)
+                && get("operator") != s("NOT IN")
+            {
+                let tax_key = to_array_key(&taxonomy).expect("a taxonomy key");
+                let at = match queried_terms.iter().position(|(k, _)| *k == tax_key) {
+                    Some(at) => at,
+                    None => {
+                        queried_terms.push((tax_key, PhpValue::Array(Vec::new())));
+                        queried_terms.len() - 1
+                    }
+                };
+                let PhpValue::Array(entry) = &mut queried_terms[at].1 else {
+                    panic!("queried_terms holds arrays")
+                };
+                let terms = get("terms");
+                if !speedyspec_php_serialize::semantics::is_empty(&terms)
+                    && isset(entry, "terms").is_none()
+                {
+                    set(entry, "terms", terms);
+                }
+                let field_name = get("field");
+                if !speedyspec_php_serialize::semantics::is_empty(&field_name)
+                    && isset(entry, "field").is_none()
+                {
+                    set(entry, "field", field_name);
+                }
+            }
+            push(&mut cleaned, PhpValue::Array(clause));
+        } else if matches!(query, PhpValue::Array(_)) {
+            let PhpValue::Array(mut sub) = sanitize_query(query, queried_terms) else {
+                unreachable!()
+            };
+            if !sub.is_empty() {
+                if isset(&sub, "relation").is_none() {
+                    set(&mut sub, "relation", s("AND"));
+                }
+                push(&mut cleaned, PhpValue::Array(sub));
+            }
+        }
+    }
+    PhpValue::Array(cleaned)
+}
+
 impl TaxQuery for SiteTaxQuery {
     fn query_var_taxonomies(&self) -> Result<Vec<QueryVarTaxonomy>, QueryError> {
         Ok(taxonomies())
     }
 
     fn build(&self, tax_query: &PhpValue) -> Result<Option<ParsedTaxQuery>, QueryError> {
-        let recorded = self
-            .recorded
-            .borrow()
-            .clone()
-            .expect("the step records a tax_query");
-        let prop = |n: &str| field(&recorded, n).cloned().unwrap_or(PhpValue::Null);
-        let clauses = |v: &PhpValue| {
-            entries(v)
-                .iter()
-                .filter(|(k, _)| *k != php_key("relation"))
-                .count()
-        };
-        let queries = prop("queries");
-        assert_eq!(
-            clauses(tax_query),
-            clauses(&queries),
-            "new WP_Tax_Query() is given the recorded query's clauses: {tax_query:?}"
-        );
-        // sanitize_query() keeps each clause's terms as `(array) $terms` (class-wp-tax-query.php L155), so the terms
-        // the parser gives are the recorded ones, in their order (parse_tax_query()'s `sort( $term )` included).
-        for (key, clause) in entries(tax_query) {
-            let Some((_, kept)) = entries(&queries).iter().find(|(k, _)| k == key) else {
-                continue;
-            };
-            if let (Some(given), Some(recorded)) = (field(clause, "terms"), field(kept, "terms")) {
-                let as_array =
-                    PhpValue::Array(speedyspec_php_serialize::semantics::to_array(given.clone()));
-                assert_eq!(
-                    super::parse::plain(&as_array),
-                    *recorded,
-                    "new WP_Tax_Query() is given clause {key:?}'s recorded terms, in order"
-                );
+        let relation = field(tax_query, "relation").map_or(s("AND"), sanitize_relation);
+        let mut queried = Vec::new();
+        let queries = sanitize_query(tax_query, &mut queried);
+        let queried_terms = PhpValue::Array(queried);
+        if let Some(recorded) = self.recorded.borrow().as_ref() {
+            let prop = |n: &str| field(recorded, n).cloned().unwrap_or(PhpValue::Null);
+            let built = super::parse::plain(&queries);
+            let want = prop("queries");
+            assert_eq!(
+                entries(&built).len(),
+                entries(&want).len(),
+                "new WP_Tax_Query( {tax_query:?} ) has the recorded clauses"
+            );
+            for (i, ((bk, bv), (wk, wv))) in entries(&built).iter().zip(entries(&want)).enumerate()
+            {
+                assert_eq!(bk, wk, "clause {i}'s key");
+                assert_eq!(bv, wv, "clause {i}: every key and value, in order");
             }
+            assert_eq!(relation, prop("relation"), "the relation");
+            assert_eq!(
+                super::parse::plain(&queried_terms),
+                prop("queried_terms"),
+                "queried_terms"
+            );
         }
         let object = PhpValue::Object {
             class: "WP_Tax_Query".into(),
             properties: vec![
                 (PhpKey::Str(b"queries".to_vec()), queries.clone()),
-                (PhpKey::Str(b"relation".to_vec()), prop("relation")),
+                (PhpKey::Str(b"relation".to_vec()), relation.clone()),
                 (
                     PhpKey::Str(b"queried_terms".to_vec()),
-                    prop("queried_terms"),
+                    queried_terms.clone(),
                 ),
             ],
         };
         Ok(Some(ParsedTaxQuery {
             object,
             queries,
-            relation: prop("relation"),
-            queried_terms: prop("queried_terms"),
+            relation,
+            queried_terms,
         }))
     }
 

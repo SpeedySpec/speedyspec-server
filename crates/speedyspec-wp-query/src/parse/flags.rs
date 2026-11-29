@@ -3,7 +3,7 @@
 //! term flags its clauses set, the author, the post type archive, and `is_archive`.
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{is_empty, loose_eq, to_php_string};
+use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::query::{no, on, yes};
@@ -84,7 +84,7 @@ impl QueryParserApi {
 
         let monthnum = self.qv(state, "monthnum")?;
         if truthy(&monthnum) && !on(&state.flags.is_date) {
-            if spaceship(&PhpValue::Int(12), &monthnum).is_lt() {
+            if spaceship(&*self.ports.strings, &PhpValue::Int(12), &monthnum)?.is_lt() {
                 self.set_qv(state, "error", string("404"))?;
             } else {
                 state.flags.is_month = yes();
@@ -181,9 +181,10 @@ impl QueryParserApi {
                 && !identical(&read(tax_query, &string("operator"))?, &string("NOT IN"))
             {
                 let taxonomy = read(tax_query, &string("taxonomy"))?;
-                if loose_eq(&taxonomy, &string("category")) {
+                let strings = &*self.ports.strings;
+                if loosely_equal(strings, &taxonomy, &string("category"))? {
                     state.flags.is_category = yes();
-                } else if loose_eq(&taxonomy, &string("post_tag")) {
+                } else if loosely_equal(strings, &taxonomy, &string("post_tag"))? {
                     state.flags.is_tag = yes();
                 } else {
                     state.flags.is_tax = yes();

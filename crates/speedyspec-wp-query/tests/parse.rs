@@ -1497,3 +1497,82 @@ fn rest_main_query_not_home() {
         "every compat/query-parse-rest step: {counts:?}"
     );
 }
+
+/// A [`QueryExposure`] that counts its writes and reads.
+#[derive(Default)]
+struct CountingObject {
+    writes: std::cell::Cell<usize>,
+    reads: std::cell::Cell<usize>,
+}
+
+impl QueryExposure for CountingObject {
+    fn write(&self, _state: &QueryState, _given: Option<&PhpValue>) -> Result<(), QueryError> {
+        self.writes.set(self.writes.get() + 1);
+        Ok(())
+    }
+
+    fn read(&self, _state: &mut QueryState) -> Result<(), QueryError> {
+        self.reads.set(self.reads.get() + 1);
+        Ok(())
+    }
+}
+
+#[test]
+fn unhooked_actions_skip_the_object() {
+    // `cat=5` reaches both the parse_tax_query and the parse_query action.
+    let counted = |world: &World| {
+        let object = CountingObject::default();
+        let mut state = QueryState::default();
+        world
+            .api
+            .parse_query_with(
+                &world.api.native(owner()).exposed(&object),
+                &mut state,
+                &assoc(vec![("cat", s("5"))]),
+            )
+            .unwrap();
+        (object.writes.get(), object.reads.get())
+    };
+    let world = World::new();
+    assert_eq!(counted(&world), (0, 0), "nothing hooked: no write, no read");
+    world.setup_step(&serde_json::json!({
+        "call": "add_action", "args": ["parse_tax_query", "compat_action_record", 10, 1]
+    }));
+    assert_eq!(counted(&world), (1, 1), "parse_tax_query hooked");
+    world.setup_step(&serde_json::json!({
+        "call": "add_action", "args": ["all", "compat_action_record", 10, 1]
+    }));
+    assert_eq!(counted(&world), (2, 2), "`all` hooked: both actions");
+}
+
+#[test]
+fn stringable_query_var_terms_sort_as_php() {
+    // PHP 8.5.12: `sort( [ 'z', S('m'), 'a' ] )` is `a, m, z`, so a taxonomy query var given that array becomes
+    // the terms `a`, `m`, `z` (`implode()`, then `preg_split( '/[,]+/' )`).
+    let world = World::new();
+    world.tax.expect(None);
+    let mut state = QueryState::default();
+    let query = assoc(vec![(
+        "testtax",
+        list(vec![s("z"), support::parse::stringable("m"), s("a")]),
+    )]);
+    world
+        .api
+        .parse_query_with(&world.this(), &mut state, &query)
+        .unwrap();
+    let PhpValue::Object { properties, .. } = state.tax_query.unwrap() else {
+        panic!("the tax query is built");
+    };
+    let queries = &properties
+        .iter()
+        .find(|(k, _)| *k == php_key("queries"))
+        .unwrap()
+        .1;
+    let clause = &entries(queries)[0].1;
+    assert_eq!(field(clause, "taxonomy"), Some(&s("testtax")));
+    assert_eq!(
+        field(clause, "terms"),
+        Some(&list(vec![s("a"), s("m"), s("z")]))
+    );
+    assert_eq!(state.flags.is_tax, Some(PhpValue::Bool(true)));
+}

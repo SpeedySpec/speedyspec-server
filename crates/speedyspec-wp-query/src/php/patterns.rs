@@ -93,6 +93,9 @@ impl Pattern {
 /// `'|[^0-9,-]|'`: what `parse_query()` strips from `cat` (class-wp-query.php L897).
 pub(crate) static CAT: Pattern = Pattern::new("|[^0-9,-]|", "[^0-9,-]");
 
+/// `'/[,\s]+/'`: a comma or white space separated list (class-wp-meta-query.php L767, class-wp-query.php L1272).
+pub(crate) static LIST: Pattern = Pattern::new("/[,\\s]+/", "[,\\s]+");
+
 /// `'|[^0-9]|'`: what `parse_query()` strips from `m` (L895).
 pub(crate) static DIGITS: Pattern = Pattern::new("|[^0-9]|", "[^0-9]");
 

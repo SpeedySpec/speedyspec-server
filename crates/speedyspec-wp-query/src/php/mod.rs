@@ -95,7 +95,7 @@ pub fn call_builtin(function: &str, args: &[PhpValue]) -> Result<PhpValue, Query
     let strings = crate::walk::NoObjectStrings;
     let arg = |i: usize| args.get(i).cloned().unwrap_or(PhpValue::Null);
     Ok(match function {
-        "sort" => sort::php_sort(&arg(0)),
+        "sort" => sort::php_sort(&strings, &arg(0))?,
         "array_unique" => match arg(0) {
             PhpValue::Array(items) => PhpValue::Array(sort::array_unique(&strings, &items)?),
             other => return Err(type_error("array_unique", 1, "array", "array", &other)),
@@ -111,25 +111,24 @@ pub fn call_builtin(function: &str, args: &[PhpValue]) -> Result<PhpValue, Query
     })
 }
 
-/// `$a == $b` with a `Stringable` object against a string compared as its `__toString()`, as PHP 8 compares one;
-/// an object without `__toString()` equals no string.
+/// PHP 8.5's `$a == $b`: as [`loose_eq`](speedyspec_php_serialize::semantics::loose_eq) compares two values that
+/// are not objects, and with an object on one side as [`sort::spaceship`] compares it, `__toString()` included (a
+/// `Stringable` equals a string with its text, a `stdClass` equals `1` and `true`, and no string).
 pub(crate) fn loosely_equal(
     strings: &dyn ObjectStrings,
     a: &PhpValue,
     b: &PhpValue,
 ) -> Result<bool, QueryError> {
-    let object = |v: &PhpValue| matches!(v, PhpValue::Object { .. } | PhpValue::Custom { .. });
-    match (a, b) {
-        (o, s @ PhpValue::Str(_)) | (s @ PhpValue::Str(_), o) if object(o) => {
-            Ok(match strings.to_string(o)? {
-                Some(text) => {
-                    speedyspec_php_serialize::semantics::loose_eq(&PhpValue::Str(text), s)
-                }
-                None => false,
-            })
-        }
-        _ => Ok(speedyspec_php_serialize::semantics::loose_eq(a, b)),
+    let object = |v: &PhpValue| {
+        matches!(
+            v,
+            PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. }
+        )
+    };
+    if object(a) != object(b) {
+        return Ok(sort::spaceship(strings, a, b)? == std::cmp::Ordering::Equal);
     }
+    Ok(speedyspec_php_serialize::semantics::loose_eq(a, b))
 }
 
 /// `count( $value )`: an array's length; anything else is a `TypeError` in PHP 8.
@@ -172,30 +171,14 @@ pub(crate) fn append(list: &mut PhpValue, value: PhpValue) -> Result<(), QueryEr
     }
 }
 
-/// `preg_split( '/[,\s]+/', $subject )`: split at runs of commas and ASCII white space (`\s` is space, `\t`, `\n`,
-/// `\v`, `\f` and `\r` in PCRE2), keeping the empty pieces at either end, as a list.
+/// `preg_split( '/[,\s]+/', $subject )` with the subject as PHP reads a `string` parameter: the pieces between the
+/// runs of commas and white space, the empty ones at either end kept, as a list.
 pub(crate) fn split_list(
     strings: &dyn ObjectStrings,
     value: &PhpValue,
 ) -> Result<PhpValue, QueryError> {
     let subject = string_arg(strings, "preg_split", 2, "subject", value)?;
-    let separator = |b: u8| matches!(b, b',' | b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r');
-    let mut pieces = Vec::new();
-    let mut piece = Vec::new();
-    let mut i = 0;
-    while i < subject.len() {
-        if separator(subject[i]) {
-            while i < subject.len() && separator(subject[i]) {
-                i += 1;
-            }
-            pieces.push(std::mem::take(&mut piece));
-        } else {
-            piece.push(subject[i]);
-            i += 1;
-        }
-    }
-    pieces.push(piece);
-    Ok(list(pieces.into_iter().map(PhpValue::Str).collect()))
+    patterns::LIST.split(&subject)
 }
 
 /// `preg_replace( '/\W/', '_', $subject )`: every byte but `[A-Za-z0-9_]` becomes `_` (no `u` flag, C locale).

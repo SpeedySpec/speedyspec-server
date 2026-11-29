@@ -51,15 +51,106 @@ fn as_number(value: &PhpValue) -> Option<Number> {
     }
 }
 
-/// PHP 8's `$a <=> $b` (`zend_compare()`) for the values a query var holds: null against a string is `""`
+/// Whether a value is an object, for `<=>`.
+fn is_object(value: &PhpValue) -> bool {
+    matches!(
+        value,
+        PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. }
+    )
+}
+
+/// What `zend_std_compare_objects()` casts an object to when the other operand is not an object: `None` where the
+/// cast fails and the object is greater either way round.
+///
+/// Against a string an object is its `__toString()` (through `strings`; one without it fails); against an int or a
+/// float it is `1` (PHP notices that it cannot convert one); against a bool its truth (always true); against null
+/// or an array the cast fails.
+fn cast_object(
+    strings: &dyn ObjectStrings,
+    object: &PhpValue,
+    other: &PhpValue,
+) -> Result<Option<PhpValue>, QueryError> {
+    Ok(match other {
+        PhpValue::Str(_) => match object {
+            PhpValue::Enum { .. } => None,
+            _ => strings.to_string(object)?.map(PhpValue::Str),
+        },
+        PhpValue::Int(_) => Some(PhpValue::Int(1)),
+        PhpValue::Float(_) => Some(PhpValue::Float(1.0)),
+        PhpValue::Bool(_) => Some(PhpValue::Bool(true)),
+        _ => None,
+    })
+}
+
+/// Two arrays (or two objects' properties) under `<=>`: by size, then key by key; a key the other lacks makes them
+/// uncomparable, which PHP reads as greater, as it does NaN (`ZEND_UNCOMPARABLE`).
+fn compare_tables(
+    strings: &dyn ObjectStrings,
+    x: &[(PhpKey, PhpValue)],
+    y: &[(PhpKey, PhpValue)],
+) -> Result<Ordering, QueryError> {
+    if x.len() != y.len() {
+        return Ok(x.len().cmp(&y.len()));
+    }
+    for (key, value) in x {
+        let Some((_, other)) = y.iter().find(|(k, _)| k == key) else {
+            return Ok(Ordering::Greater);
+        };
+        let order = spaceship(strings, value, other)?;
+        if order != Ordering::Equal {
+            return Ok(order);
+        }
+    }
+    Ok(Ordering::Equal)
+}
+
+/// PHP 8.5's `$a <=> $b` (`zend_compare()`) for the values a query var holds: null against a string is `""`
 /// against it, a bool or null against anything else compares truth; numbers numerically; a number against a
 /// string numerically when the string is numeric, else as strings; two strings numerically when both are numeric,
-/// else by bytes; arrays by size, then key by key (a key the other lacks makes them uncomparable, which PHP reads
-/// as greater, as it does NaN: `ZEND_UNCOMPARABLE`); an array is greater than any other value but a bool or null.
-/// Object comparison is not ported: an object is always greater.
-pub(crate) fn spaceship(a: &PhpValue, b: &PhpValue) -> Ordering {
-    use PhpValue::{Array, Bool, Null, Str};
-    match (a, b) {
+/// else by bytes; arrays as [`compare_tables`] compares them, and an array is greater than any other value but a
+/// bool, null or an object.
+///
+/// An object against a value that is not one is compared as [`cast_object`] casts it (a `Stringable` against a
+/// string through its `__toString()`, so `__toString()` throwing is the error), and is greater where the cast fails;
+/// two objects of one class compare their properties, of two classes they are uncomparable (greater either way).
+pub(crate) fn spaceship(
+    strings: &dyn ObjectStrings,
+    a: &PhpValue,
+    b: &PhpValue,
+) -> Result<Ordering, QueryError> {
+    use PhpValue::{Array, Bool, Null, Object, Str};
+    match (is_object(a), is_object(b)) {
+        (true, true) => {
+            return Ok(match (a, b) {
+                (
+                    Object {
+                        class: c1,
+                        properties: p1,
+                    },
+                    Object {
+                        class: c2,
+                        properties: p2,
+                    },
+                ) if c1 == c2 => compare_tables(strings, p1, p2)?,
+                _ if a == b => Ordering::Equal,
+                _ => Ordering::Greater,
+            });
+        }
+        (true, false) => {
+            return match cast_object(strings, a, b)? {
+                Some(cast) => spaceship(strings, &cast, b),
+                None => Ok(Ordering::Greater),
+            };
+        }
+        (false, true) => {
+            return match cast_object(strings, b, a)? {
+                Some(cast) => spaceship(strings, a, &cast),
+                None => Ok(Ordering::Less),
+            };
+        }
+        (false, false) => {}
+    }
+    Ok(match (a, b) {
         (Null, Null) => Ordering::Equal,
         (Null, Str(s)) => {
             if s.is_empty() {
@@ -87,45 +178,48 @@ pub(crate) fn spaceship(a: &PhpValue, b: &PhpValue) -> Ordering {
             as_number(x).expect("checked"),
             as_number(y).expect("checked"),
         ),
-        (Array(x), Array(y)) => {
-            if x.len() != y.len() {
-                return x.len().cmp(&y.len());
-            }
-            for (key, value) in x {
-                let Some((_, other)) = y.iter().find(|(k, _)| k == key) else {
-                    return Ordering::Greater;
-                };
-                let order = spaceship(value, other);
-                if order != Ordering::Equal {
-                    return order;
-                }
-            }
-            Ordering::Equal
-        }
+        (Array(x), Array(y)) => compare_tables(strings, x, y)?,
         (Array(_), _) => Ordering::Greater,
         (_, Array(_)) => Ordering::Less,
         _ => Ordering::Greater,
-    }
+    })
 }
 
 /// `sort( $array )` (PHP 8.5, `SORT_REGULAR`): the values ordered as `zend_hash_sort()` orders them, and re-keyed
-/// `0, 1, …`. The comparison is `<=>` with PHP 8's stable tiebreak (equal values by their original position,
+/// `0, 1, …`. The comparison is [`spaceship`] with PHP 8's stable tiebreak (equal values by their original position,
 /// `stable_sort_fallback()`), and the algorithm is `zend_sort()`'s own (Zend/zend_sort.c), so where `<=>` is not
 /// transitive (`"9" < "1e1" < "1f" < "9"`) the order is PHP's exact one, not just some valid one. A value that is not
-/// an array is answered as it is (PHP's `TypeError` is the caller's to raise where WordPress could reach it).
-pub(crate) fn php_sort(value: &PhpValue) -> PhpValue {
+/// an array is answered as it is (PHP's `TypeError` is the caller's to raise where WordPress could reach it). An
+/// object's `__toString()` that throws is the error (the first one; the sort stops comparing after it).
+pub(crate) fn php_sort(
+    strings: &dyn ObjectStrings,
+    value: &PhpValue,
+) -> Result<PhpValue, QueryError> {
     let PhpValue::Array(items) = value else {
-        return value.clone();
+        return Ok(value.clone());
     };
     let mut entries: Vec<(usize, PhpValue)> =
         items.iter().map(|(_, v)| v.clone()).enumerate().collect();
-    let greater = |a: &(usize, PhpValue), b: &(usize, PhpValue)| match spaceship(&a.1, &b.1) {
-        Ordering::Greater => true,
-        Ordering::Less => false,
-        Ordering::Equal => a.0 > b.0,
+    let failed: std::cell::RefCell<Option<QueryError>> = std::cell::RefCell::new(None);
+    let greater = |a: &(usize, PhpValue), b: &(usize, PhpValue)| {
+        if failed.borrow().is_some() {
+            return false;
+        }
+        match spaceship(strings, &a.1, &b.1) {
+            Ok(Ordering::Greater) => true,
+            Ok(Ordering::Less) => false,
+            Ok(Ordering::Equal) => a.0 > b.0,
+            Err(e) => {
+                *failed.borrow_mut() = Some(e);
+                false
+            }
+        }
     };
     zend_sort(&mut entries, &greater);
-    super::list(entries.into_iter().map(|(_, v)| v).collect())
+    if let Some(e) = failed.into_inner() {
+        return Err(e);
+    }
+    Ok(super::list(entries.into_iter().map(|(_, v)| v).collect()))
 }
 
 /// `cmp( a, b ) > 0` over two slots of the slice.
@@ -537,7 +631,7 @@ mod tests {
         ];
         for (given, sorted) in cases {
             assert_eq!(
-                php_sort(&list(given.clone())),
+                php_sort(&NoObjectStrings, &list(given.clone())).unwrap(),
                 list(sorted),
                 "sort({given:?})"
             );
@@ -593,7 +687,7 @@ mod tests {
         .filter(|t| !t.is_empty())
         .map(|t| t.parse().unwrap())
         .collect();
-        let PhpValue::Array(sorted) = php_sort(&list(given)) else {
+        let PhpValue::Array(sorted) = php_sort(&NoObjectStrings, &list(given)).unwrap() else {
             panic!("an array");
         };
         let got: Vec<usize> = sorted
@@ -605,7 +699,7 @@ mod tests {
 
     #[test]
     fn sort_orders_mixed_strings_as_php_8() {
-        let sorted = |values: Vec<PhpValue>| php_sort(&list(values));
+        let sorted = |values: Vec<PhpValue>| php_sort(&NoObjectStrings, &list(values)).unwrap();
         assert_eq!(
             sorted(vec![string("b"), string("a"), string("10"), string("9")]),
             list(vec![string("9"), string("10"), string("a"), string("b")])
@@ -642,5 +736,173 @@ mod tests {
             array_unique(&NoObjectStrings, &two),
             Err(QueryError::Thrown { message, .. }) if message == "Object of class stdClass could not be converted to string"
         ));
+    }
+
+    /// `class S { function __toString(): string { return $this->t; } }`, and one whose `__toString()` throws.
+    struct Stringables;
+
+    impl ObjectStrings for Stringables {
+        fn to_string(&self, object: &PhpValue) -> Result<Option<Vec<u8>>, QueryError> {
+            match object {
+                PhpValue::Object { class, properties } if class == "S" => {
+                    Ok(Some(to_php_string(&properties[0].1)))
+                }
+                PhpValue::Object { class, .. } if class == "Throws" => Err(QueryError::Thrown {
+                    class: "RuntimeException".into(),
+                    message: "no string".into(),
+                }),
+                _ => Ok(None),
+            }
+        }
+    }
+
+    fn stringable(text: &str) -> PhpValue {
+        PhpValue::Object {
+            class: "S".into(),
+            properties: vec![(PhpKey::Str(b"t".to_vec()), string(text))],
+        }
+    }
+
+    fn object(class: &str, properties: Vec<(&str, PhpValue)>) -> PhpValue {
+        PhpValue::Object {
+            class: class.into(),
+            properties: properties
+                .into_iter()
+                .map(|(k, v)| (PhpKey::Str(k.as_bytes().to_vec()), v))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn objects_compare_as_php_8_5_does() {
+        // PHP 8.5.12: `$o <=> $v`, `$v <=> $o` and `$o == $v` for a stdClass, S("m") and S("5").
+        let values = [
+            ("a", string("a")),
+            ("z", string("z")),
+            ("5", string("5")),
+            ("''", string("")),
+            ("0", PhpValue::Int(0)),
+            ("1", PhpValue::Int(1)),
+            ("2", PhpValue::Int(2)),
+            ("1.5", PhpValue::Float(1.5)),
+            ("null", PhpValue::Null),
+            ("true", PhpValue::Bool(true)),
+            ("false", PhpValue::Bool(false)),
+            ("[]", list(vec![])),
+            ("[1]", list(vec![PhpValue::Int(1)])),
+        ];
+        let objects = [
+            (
+                "std",
+                object("stdClass", vec![]),
+                [1, 1, 1, 1, 1, 0, -1, -1, 1, 0, 1, 1, 1],
+            ),
+            (
+                "S(m)",
+                stringable("m"),
+                [1, -1, 1, 1, 1, 0, -1, -1, 1, 0, 1, 1, 1],
+            ),
+            (
+                "S(5)",
+                stringable("5"),
+                [-1, -1, 0, 1, 1, 0, -1, -1, 1, 0, 1, 1, 1],
+            ),
+        ];
+        let int = |o: Ordering| o as i8;
+        for (name, object, want) in &objects {
+            for ((value_name, value), want) in values.iter().zip(want) {
+                let forward = spaceship(&Stringables, object, value).unwrap();
+                let back = spaceship(&Stringables, value, object).unwrap();
+                assert_eq!(int(forward), *want, "{name} <=> {value_name}");
+                assert_eq!(int(back), -*want, "{value_name} <=> {name}");
+                assert_eq!(
+                    crate::php::loosely_equal(&Stringables, object, value).unwrap(),
+                    *want == 0,
+                    "{name} == {value_name}"
+                );
+            }
+        }
+        assert!(crate::php::loosely_equal(&Stringables, &stringable("5"), &string("05")).unwrap());
+        // Two objects: of one class by their properties, of two classes uncomparable (1 both ways).
+        let a = object("stdClass", vec![("a", PhpValue::Int(1))]);
+        let b = object("stdClass", vec![("a", PhpValue::Int(2))]);
+        let c = object("stdClass", vec![("b", PhpValue::Int(1))]);
+        let d = object(
+            "stdClass",
+            vec![("a", PhpValue::Int(1)), ("b", PhpValue::Int(2))],
+        );
+        let cmp = |x: &PhpValue, y: &PhpValue| int(spaceship(&Stringables, x, y).unwrap());
+        assert_eq!(
+            [
+                cmp(&a, &b),
+                cmp(&b, &a),
+                cmp(&a, &c),
+                cmp(&c, &a),
+                cmp(&a, &d),
+                cmp(&d, &a)
+            ],
+            [-1, 1, 1, 1, -1, 1]
+        );
+        assert_eq!(cmp(&stringable("a"), &stringable("b")), -1);
+        let std = object("stdClass", vec![]);
+        assert_eq!(
+            (cmp(&stringable("m"), &std), cmp(&std, &stringable("m"))),
+            (1, 1)
+        );
+        // An array holding a Stringable compares it the same way: `[ S("m") ] <=> [ "a" ]` is 1.
+        assert_eq!(
+            cmp(&list(vec![stringable("m")]), &list(vec![string("a")])),
+            1
+        );
+        assert_eq!(
+            cmp(&list(vec![string("a")]), &list(vec![stringable("m")])),
+            -1
+        );
+    }
+
+    #[test]
+    fn sort_with_objects_is_php_8_5s() {
+        // PHP 8.5.12: `sort( $a )` of each.
+        let sorted = |values: Vec<PhpValue>| php_sort(&Stringables, &list(values)).unwrap();
+        assert_eq!(
+            sorted(vec![string("z"), stringable("m"), string("a")]),
+            list(vec![string("a"), stringable("m"), string("z")])
+        );
+        let std = object("stdClass", vec![]);
+        assert_eq!(
+            sorted(vec![
+                string("z"),
+                std.clone(),
+                string("a"),
+                PhpValue::Int(1)
+            ]),
+            list(vec![string("a"), string("z"), std, PhpValue::Int(1)])
+        );
+        assert_eq!(
+            sorted(vec![
+                PhpValue::Int(3),
+                stringable("2"),
+                string("10"),
+                stringable("b"),
+                PhpValue::Null,
+                string("a"),
+            ]),
+            list(vec![
+                PhpValue::Null,
+                stringable("2"),
+                PhpValue::Int(3),
+                string("10"),
+                string("a"),
+                stringable("b"),
+            ])
+        );
+        // A `__toString()` that throws is the sort's error.
+        let thrown = php_sort(
+            &Stringables,
+            &list(vec![string("a"), object("Throws", vec![])]),
+        );
+        assert!(
+            matches!(thrown, Err(QueryError::Thrown { message, .. }) if message == "no string")
+        );
     }
 }

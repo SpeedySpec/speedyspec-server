@@ -330,7 +330,7 @@ impl QueryParserApi {
                         .into_iter()
                         .map(|(k, v)| Ok((k, sanitize_key_value(hooks, &v)?)))
                         .collect::<Result<Vec<_>, QueryError>>()?;
-                    php_sort(&PhpValue::Array(mapped))
+                    php_sort(strings, &PhpValue::Array(mapped))?
                 }
                 _ if name == "post_type" => sanitize_key_value(hooks, &value)?,
                 _ => preg_replace(strings, &POST_STATUS, b"", &value)?,
