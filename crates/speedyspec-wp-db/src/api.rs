@@ -350,18 +350,21 @@ impl NativeWpdb {
     }
 
     /// The Rust-only `speedyspec_query_statement` filter.
+    ///
+    /// It runs only its own callbacks, never the `all` hook's: WordPress has no such hook, and its value is a
+    /// statement tree no PHP callback can take (an `all` callback, as Query Monitor adds, would get it and fail).
+    /// The run is counted and on `$wp_current_filter` as `apply_filters()` keeps it.
     fn filter_statement(&self, stmt: Statement) -> Result<Statement, WpDbError> {
-        if self
-            .hooks
-            .skip_if_empty(&self.statement_hook, Count::Filters)?
-        {
+        let store = self.hooks.store();
+        let key = self.statement_hook.key()?;
+        store.increment_did(Count::Filters, key);
+        let Some(hook) = store.hook(key) else {
             return Ok(stmt);
-        }
-        let filtered = self.hooks.apply_filters(
-            &self.statement_hook,
-            WpValue::Opaque(Rc::new(stmt)),
-            Vec::new(),
-        )?;
+        };
+        store.push_current(self.statement_hook.value().clone());
+        let filtered = hook.apply_filters(WpValue::Opaque(Rc::new(stmt)), Vec::new());
+        store.pop_current();
+        let filtered = filtered?;
         match &filtered {
             WpValue::Opaque(any) => any.downcast_ref::<Statement>().cloned().ok_or_else(|| {
                 WpDbError::Hook(HookError::message(

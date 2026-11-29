@@ -248,6 +248,36 @@ fn statement_hook_replaces_tree() {
     assert_eq!(r.store.texts(), vec!["SELECT 42"]);
 }
 
+/// An `all` callback (Query Monitor adds one) sees WordPress's own `query` filter, never the Rust-only statement
+/// filter: its value is a statement tree no PHP callback can take. The statement filter still runs and is counted.
+#[test]
+fn all_hook_never_sees_statement_filter() {
+    let r = rig();
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    filter(&r.hooks, "all", "log", move |args| {
+        log.borrow_mut().push(args.to_vec());
+        Ok(WpValue::Null)
+    });
+    filter(&r.hooks, "speedyspec_query_statement", "swap", |_| {
+        Ok(WpValue::Opaque(Rc::new(parse_one("SELECT 42").unwrap())))
+    });
+    r.db.query("SELECT 1").unwrap();
+    assert_eq!(r.store.texts(), vec!["SELECT 42"]);
+    let seen = seen.borrow();
+    let names: Vec<_> = seen.iter().map(|args| args[0].clone()).collect();
+    assert_eq!(names, vec![WpValue::Str("query".into())]);
+    assert!(
+        seen.iter()
+            .flatten()
+            .all(|arg| !matches!(arg, WpValue::Opaque(_))),
+        "{seen:?}"
+    );
+    let hook = HookName::from("speedyspec_query_statement");
+    assert_eq!(r.hooks.did_filter(&hook).unwrap(), 1);
+    assert!(r.hooks.current_filter().is_none());
+}
+
 #[test]
 fn connection_error_retries_once() {
     let r = rig();

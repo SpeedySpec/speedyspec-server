@@ -383,4 +383,32 @@ fn main() {
         $r = get_options(['a', 'q']); $r['q2'] = 3;
         return $r['a'] === '1' && $r['q'] === '2' && count($r) === 3;",
     );
+    // A callback on `all` (Query Monitor hooks one) sees every hook's arguments as WordPress passes them: get_option()
+    // and update_option() run with it registered and nothing Rust-only, such as the no-default marker, reaches PHP.
+    yes(
+        "all_hook_sees_wordpress_arguments",
+        "$GLOBALS['speedyspec_all'] = [];
+        function speedyspec_test_all(...$args) { $GLOBALS['speedyspec_all'][] = $args; }
+        add_action('all', 'speedyspec_test_all');
+        $missing = get_option('all_missing');
+        $given = get_option('all_missing', 'fallback');
+        $updated = update_option('all_updated', 'new');
+        $again = update_option('all_updated', 'newer');
+        remove_action('all', 'speedyspec_test_all');
+        $find = function ($name) {
+            return array_values(array_map(fn ($a) => array_slice($a, 1),
+                array_filter($GLOBALS['speedyspec_all'], fn ($a) => $a[0] === $name)));
+        };
+        $want = [
+            'pre_option_all_missing' => [[false, 'all_missing', false], [false, 'all_missing', 'fallback']],
+            'default_option_all_missing' => [[false, 'all_missing', false], ['fallback', 'all_missing', true]],
+            'pre_update_option_all_updated' => [['new', false, 'all_updated'], ['newer', 'new', 'all_updated']],
+            'pre_update_option' => [['new', 'all_updated', false], ['newer', 'all_updated', 'new']],
+            'update_option_all_updated' => [['new', 'newer', 'all_updated']],
+        ];
+        $got = [];
+        foreach ($want as $name => $args) { $got[$name] = $find($name); }
+        if ($got !== $want) { return $got; }
+        return false === $missing && 'fallback' === $given && $updated && $again;",
+    );
 }
