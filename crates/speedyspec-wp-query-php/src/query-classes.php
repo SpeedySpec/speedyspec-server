@@ -787,32 +787,18 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
-     * `wp_parse_args( $args )`, or where functions.php is not loaded, what it does without defaults: an object's
-     * public properties, an array as it is, else PHP's own `parse_str()` with the `wp_parse_str` filter
-     * (`wp_parse_str()`).
+     * `wp_parse_args( $args )`, or where functions.php is not loaded, `$args` unchanged: the `Formatting` port's
+     * neutral answer.
      *
-     * @return array<int|string, mixed>
+     * @return mixed
      */
-    function query_parse_args($args): array
+    function query_parse_args($args)
     {
         if (\function_exists('wp_parse_args'))
         {
             return \wp_parse_args($args);
         }
-        if (\is_object($args))
-        {
-            return \get_object_vars($args);
-        }
-        if (\is_array($args))
-        {
-            return $args;
-        }
-        \parse_str((string) $args, $parsed);
-        if (\function_exists('apply_filters'))
-        {
-            $parsed = \apply_filters('wp_parse_str', $parsed);
-        }
-        return $parsed;
+        return $args;
     }
 
     /**

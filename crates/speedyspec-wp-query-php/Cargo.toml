@@ -75,3 +75,11 @@ harness = false
 [[test]]
 name = "query_this"
 harness = false
+
+[[test]]
+name = "fallbacks"
+harness = false
+
+[[test]]
+name = "twins"
+harness = false

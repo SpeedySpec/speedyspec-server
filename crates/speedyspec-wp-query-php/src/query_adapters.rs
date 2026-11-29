@@ -10,9 +10,8 @@
 //!   `get_userdata()`;
 //! - [`PhpPostObjects`]: `get_page_by_path()`, `get_post()` and `get_post_type_object()`;
 //! - [`PhpRequest`]: `is_admin()`, `wp_is_serving_rest_request()`, `$_GET` and `$GLOBALS['wp_the_query']`'s identity;
-//! - [`PhpFormatting`]: `wp_parse_args()` (PHP's own `parse_str()` and the `wp_parse_str` filter without
-//!   functions.php), `sanitize_title_for_query()`, `wp_basename()`, and the search terms' lowercasing, which is PHP's
-//!   own `mb_strtolower()` always;
+//! - [`PhpFormatting`]: `wp_parse_args()`, `sanitize_title_for_query()`, `wp_basename()`, and the search terms'
+//!   lowercasing, which is PHP's own `mb_strtolower()` always;
 //! - [`PhpTranslator`]: WordPress's `_x()`;
 //! - [`PhpObjectValues`]: property reads, `instanceof`, `serialize()`, and `foreach`, `reset()` and `(array)` of a live object,
 //!   in `WP_Query`'s scope as its methods read and walk them.

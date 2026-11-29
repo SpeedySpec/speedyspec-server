@@ -167,6 +167,18 @@ pub fn setup_code(area: &str, root: &std::path::Path, multisite: bool) -> String
     )
 }
 
+/// The code that loads only stock `class-wp-query.php` from `root`: no taxonomy, user, pluggable, formatting, post or
+/// l10n file, so each port to unported code meets its PHP target undeclared. The Hook API, `wpdb`, the object cache
+/// and the options API are the booted native areas.
+pub fn bare_code(root: &std::path::Path) -> String {
+    format!(
+        "define('ABSPATH', {}); define('WPINC', 'wp-includes'); \
+         require ABSPATH . WPINC . '/class-wp-query.php'; \
+         $GLOBALS['wpdb']->set_prefix('wp_'); wp_cache_init(); return true;",
+        literal(&format!("{}/", root.display()))
+    )
+}
+
 /// A runner of the scenarios through the native classes: those of `area`, single site while `multisite` holds
 /// false.
 pub fn runner(

@@ -3,7 +3,12 @@
 //! query's options run); so does one an override throws; WordPress's `TypeError`s and other throwables carry PHP's
 //! class and message; and the documented recursion break is an `Error`.
 //!
-//! Each case runs in a fresh request over compat/date-query/setup.php. Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`).
+//! The same holds for every hook `WP_Query`'s parse natives fire (`parse_query`, `parse_tax_query`, `set_404`,
+//! `post_search_columns`, `wp_search_stopwords`, `wp_query_search_exclusion_prefix`, `sanitize_key`, `wp_parse_str`,
+//! `gettext_with_context`), and nothing is left kept after one throws.
+//!
+//! Each case runs in a fresh request over compat/date-query/setup.php, the parse cases over
+//! compat/query-parse/setup.php. Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`).
 
 mod support;
 
@@ -160,10 +165,68 @@ fn main() {
         ),
     );
 
+    parse_hooks_rethrow(&booted, &root, &mut failures);
     rust_caller_drains_what_it_met(&booted, &setup, &mut failures);
     build_value_drains_what_was_kept(&booted, &setup, &mut failures);
 
     support::finish(failures);
+}
+
+/// The parse natives' hooks, over compat/query-parse/setup.php: a callback that throws on any of them reaches the
+/// caller as the same object, and nothing stays kept, so the same call then runs normally in the same request.
+fn parse_hooks_rethrow(booted: &support::Booted, root: &std::path::Path, failures: &mut usize) {
+    let setup = format!(
+        "{} $GLOBALS['speedyspec_thrown'] = new RuntimeException('from a callback'); \
+         function speedyspec_throw() {{ throw $GLOBALS['speedyspec_thrown']; }} \
+         function speedyspec_same(callable $run): bool {{ \
+             try {{ $run(); }} catch (RuntimeException $e) {{ return $e === $GLOBALS['speedyspec_thrown']; }} \
+             return false; \
+         }} \
+         return true;",
+        support::setup_code("query-parse", root, false)
+    );
+    let search = "N\\query_parse_search(new WP_Query(), \
+        ['s' => 'the foo -bar', 'sentence' => '', 'exact' => '', 'search_columns' => []], null)";
+    let cases = [
+        (
+            "parse_query",
+            "N\\query_parse_query(new WP_Query(), ['p' => '1'])".to_owned(),
+        ),
+        (
+            "parse_tax_query",
+            "N\\query_parse_query(new WP_Query(), ['cat' => '5'])".to_owned(),
+        ),
+        ("set_404", "N\\query_set_404(new WP_Query())".to_owned()),
+        ("post_search_columns", search.to_owned()),
+        ("wp_search_stopwords", search.to_owned()),
+        ("wp_query_search_exclusion_prefix", search.to_owned()),
+        ("gettext_with_context", search.to_owned()),
+        (
+            "sanitize_key",
+            "N\\query_parse_query(new WP_Query(), ['post_type' => 'post'])".to_owned(),
+        ),
+        (
+            "wp_parse_str",
+            "N\\query_parse_query(new WP_Query(), 'cat=5')".to_owned(),
+        ),
+    ];
+    for (hook, call) in cases {
+        support::yes(
+            &booted.php,
+            &setup,
+            failures,
+            &format!("parse_hook_exception_is_the_same_object: {hook}"),
+            &format!(
+                "use SpeedySpec\\WpQuery\\Native as N; \
+                 if (!function_exists('wp_parse_args') || !function_exists('_x')) {{ return 'WordPress is not loaded'; }} \
+                 add_filter('{hook}', 'speedyspec_throw'); \
+                 $same = speedyspec_same(fn () => {call}); \
+                 remove_filter('{hook}', 'speedyspec_throw'); \
+                 try {{ {call}; }} catch (Throwable $e) {{ return 'still failing: ' . $e->getMessage(); }} \
+                 return $same ?: 'not the same exception';"
+            ),
+        );
+    }
 }
 
 /// A Rust caller of the container-bound rules meets a throwing filter: it gets the exception as `QueryError::Thrown`,

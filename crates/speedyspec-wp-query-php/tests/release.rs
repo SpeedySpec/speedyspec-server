@@ -1,5 +1,5 @@
 //! The release copy the native classes run beside: `class-wp-meta-query.php` and `class-wp-date-query.php` declare
-//! nothing, and every other file is the release's own.
+//! nothing, and every other file is the release's own, `class-wp-query.php` (and its `class WP_Query`) included.
 
 use speedyspec_wp_query_php::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
@@ -58,6 +58,17 @@ fn main() {
             String::from_utf8_lossy(&lint.stdout),
         );
     }
+    // WP_Query is not native yet (phase 4 declares it), so the copy keeps stock's class.
+    let query = std::fs::read_to_string(root.join("wp-includes/class-wp-query.php"))
+        .expect("class-wp-query.php");
+    check(
+        &mut failures,
+        "prepare_release_keeps_class_WP_Query",
+        query.contains("class WP_Query")
+            && query
+                == std::fs::read_to_string(release.join("wp-includes/class-wp-query.php")).unwrap(),
+        "class-wp-query.php differs",
+    );
     // Every other file is the release's own.
     let settings = std::fs::read_to_string(root.join("wp-settings.php")).expect("wp-settings.php");
     check(
