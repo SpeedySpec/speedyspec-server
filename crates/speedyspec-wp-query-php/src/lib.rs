@@ -40,7 +40,7 @@
 //!
 //! The area depends on contracts only: the Hook API, `wpdb` and the options API come in as `Rc<dyn …>`. The query
 //! rules' ports are PHP adapters bound in the container ([`PhpDateParser`], [`PhpNotices`], [`PhpEscaper`],
-//! [`PhpMetaTables`]); [`QueryArea::new`] binds the rules themselves at
+//! [`PhpMetaTables`], [`PhpObjectStrings`]); [`QueryArea::new`] binds the rules themselves at
 //! [`speedyspec_wp_query_contracts::META_QUERIES`] and [`speedyspec_wp_query_contracts::DATE_QUERIES`] for Rust
 //! callers, guarded ([`GuardedMeta`], [`GuardedDate`]): a PHP exception one of their calls meets is its
 //! `QueryError::Thrown`, and nothing is left kept for what runs after. The PHP classes run on the
@@ -72,11 +72,12 @@ use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_query::{DateQueryApi, MetaQueryApi};
 use speedyspec_wp_query_contracts::{
     DATE_QUERIES, DateParser, DateQueries, Escaper, META_QUERIES, MetaQueries, MetaTables, Notices,
+    ObjectStrings,
 };
 
 pub use adapters::{
-    DATE_PARSER, ESCAPER, META_TABLES, NOTICES, PhpDateParser, PhpEscaper, PhpMetaTables,
-    PhpNotices, Resolved,
+    DATE_PARSER, ESCAPER, META_TABLES, NOTICES, OBJECT_STRINGS, PhpDateParser, PhpEscaper,
+    PhpMetaTables, PhpNotices, PhpObjectStrings, Resolved,
 };
 pub use codec::{Thrown, from_php, to_php};
 pub use guarded::{GuardedDate, GuardedMeta};
@@ -97,6 +98,7 @@ struct DateParts {
     dates: Rc<dyn DateParser>,
     escaper: Rc<dyn Escaper>,
     notices: Rc<dyn Notices>,
+    strings: Rc<dyn ObjectStrings>,
 }
 
 impl DateParts {
@@ -110,6 +112,7 @@ impl DateParts {
             self.notices.clone(),
             multisite,
         )
+        .with_strings(self.strings.clone())
     }
 }
 
@@ -164,7 +167,13 @@ impl QueryArea {
             META_TABLES,
             Rc::new(PhpMetaTables),
         ));
+        let strings: Rc<dyn ObjectStrings> = Rc::new(Resolved::<dyn ObjectStrings>::bind(
+            &container,
+            OBJECT_STRINGS,
+            Rc::new(PhpObjectStrings),
+        ));
         let date = DateParts {
+            strings: strings.clone(),
             hooks: hooks.clone(),
             wpdb: wpdb.clone(),
             options,
@@ -184,7 +193,7 @@ impl QueryArea {
                 Rc::new(PhpNotices),
             )),
         };
-        let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables));
+        let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables).with_strings(strings));
         // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
         let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
         container.bind_port::<dyn MetaQueries>(META_QUERIES, move |_, _| Ok(bound.clone()));

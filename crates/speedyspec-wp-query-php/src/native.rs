@@ -18,9 +18,7 @@ use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::{to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query::{DateQueryApi, DateQueryThis, MetaQueryApi, MetaQueryThis};
-use speedyspec_wp_query_contracts::{
-    ClauseSql, DateQueries, DateQueryState, MetaQueryState, MetaSql, QueryError,
-};
+use speedyspec_wp_query_contracts::{DateQueries, DateQueryState, MetaQueryState, QueryError};
 
 use crate::adapters::take_parked;
 use crate::codec::{Thrown, entered, from_php, string, to_php};
@@ -155,32 +153,6 @@ fn depth(value: &Value) -> Result<usize, NativeError> {
 
 fn word(text: &str) -> Value {
     string(text.as_bytes())
-}
-
-fn list(items: &[String]) -> Value {
-    Value::Array(
-        items
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (Key::Int(i as i64), word(s)))
-            .collect(),
-    )
-}
-
-/// `array( 'join' => …, 'where' => … )`, as `get_sql()`, `get_sql_clauses()` and `get_sql_for_query()` return it.
-fn sql_value(sql: MetaSql) -> Value {
-    Value::Array(vec![
-        (Key::Str("join".into()), word(&sql.join)),
-        (Key::Str("where".into()), word(&sql.where_)),
-    ])
-}
-
-/// `array( 'where' => array( … ), 'join' => array( … ) )`, as `get_sql_for_clause()` returns it.
-fn clause_value(sql: ClauseSql) -> Value {
-    Value::Array(vec![
-        (Key::Str("where".into()), list(&sql.where_)),
-        (Key::Str("join".into()), list(&sql.join)),
-    ])
 }
 
 fn pair(values: Vec<Value>) -> Value {
@@ -344,7 +316,7 @@ fn meta_get_sql(x: &[Value]) -> R {
             &context,
         )
     })?;
-    Ok(or_false(sql.map(sql_value)))
+    php_out(&sql)
 }
 
 fn meta_get_sql_clauses(x: &[Value]) -> R {
@@ -352,7 +324,7 @@ fn meta_get_sql_clauses(x: &[Value]) -> R {
     let sql = with_meta(&object, |api, this, state| {
         api.get_sql_clauses_with(this, state)
     })?;
-    Ok(sql_value(sql))
+    php_out(&sql)
 }
 
 fn meta_get_sql_for_query(x: &[Value]) -> R {
@@ -362,7 +334,7 @@ fn meta_get_sql_for_query(x: &[Value]) -> R {
     let sql = with_meta(&object, |api, this, state| {
         api.get_sql_for_query_with(this, state, &mut query, depth)
     })?;
-    Ok(pair(vec![sql_value(sql), php_out(&query)?]))
+    Ok(pair(vec![php_out(&sql)?, php_out(&query)?]))
 }
 
 fn meta_get_sql_for_clause(x: &[Value]) -> R {
@@ -382,7 +354,7 @@ fn meta_get_sql_for_clause(x: &[Value]) -> R {
         )?;
         Ok((sql, stored_key(&before, &state.clauses)))
     })?;
-    Ok(pair(vec![clause_value(sql), php_out(&clause)?, stored]))
+    Ok(pair(vec![php_out(&sql)?, php_out(&clause)?, stored]))
 }
 
 fn meta_find_compatible_table_alias(x: &[Value]) -> R {
@@ -460,7 +432,7 @@ fn date_validate_column(x: &[Value]) -> R {
 fn date_get_sql(x: &[Value]) -> R {
     let object = object(x)?;
     let sql = with_date(&object, |api, this, state| api.get_sql_with(this, state))?;
-    Ok(word(&sql))
+    php_out(&sql)
 }
 
 fn date_get_sql_clauses(x: &[Value]) -> R {
@@ -468,7 +440,7 @@ fn date_get_sql_clauses(x: &[Value]) -> R {
     let sql = with_date(&object, |api, this, state| {
         api.get_sql_clauses_with(this, state)
     })?;
-    Ok(sql_value(sql))
+    php_out(&sql)
 }
 
 fn date_get_sql_for_query(x: &[Value]) -> R {
@@ -478,7 +450,7 @@ fn date_get_sql_for_query(x: &[Value]) -> R {
     let sql = with_date(&object, |api, this, state| {
         api.get_sql_for_query_with(this, state, &query, depth)
     })?;
-    Ok(sql_value(sql))
+    php_out(&sql)
 }
 
 fn date_get_sql_for_subquery(x: &[Value]) -> R {
@@ -487,7 +459,7 @@ fn date_get_sql_for_subquery(x: &[Value]) -> R {
     let sql = with_date(&object, |api, this, state| {
         api.get_sql_for_subquery_with(this, state, &query)
     })?;
-    Ok(clause_value(sql))
+    php_out(&sql)
 }
 
 fn date_get_sql_for_clause(x: &[Value]) -> R {
@@ -497,7 +469,7 @@ fn date_get_sql_for_clause(x: &[Value]) -> R {
     let sql = with_date(&object, |api, this, state| {
         api.get_sql_for_clause_with(this, state, &query, &parent)
     })?;
-    Ok(clause_value(sql))
+    php_out(&sql)
 }
 
 fn date_build_value(x: &[Value]) -> R {
@@ -526,7 +498,7 @@ fn date_build_time_query(x: &[Value]) -> R {
     let time = with_date(&object, |api, this, state| {
         api.build_time_query_with(this, state, &column, &compare, &hour, &minute, &second)
     })?;
-    Ok(or_false(time.map(|t| word(&t))))
+    php_out(&time)
 }
 
 fn date_sanitize_relation(x: &[Value]) -> R {

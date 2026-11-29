@@ -5,6 +5,7 @@
 //! from `$wpdb`'s table properties, which is how a plugin registers a meta table of its own. Each is bound in the
 //! container as its port's default ([`Resolved`], resolved on every call), so another Rust implementation may
 //! replace it. They have no PHP twins: each already is PHP, which plugins change through WordPress's own hooks.
+//! [`PhpObjectStrings`] is `(string) $object`, for an object WordPress would interpolate into the SQL.
 //!
 //! A PHP exception a port meets is kept ([`park`]) for the native function to rethrow as the same object; once one is
 //! kept no more PHP runs through the ports, as WordPress stops where the exception is thrown.
@@ -15,7 +16,9 @@ use std::rc::{Rc, Weak};
 use speedyspec_container::Container;
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_wp_query_contracts::{DateParser, Escaper, MetaTables, Notices, QueryError};
+use speedyspec_wp_query_contracts::{
+    DateParser, Escaper, MetaTables, Notices, ObjectStrings, QueryError,
+};
 
 use crate::codec::{Thrown, helper, method, php, string, to_php};
 
@@ -27,6 +30,8 @@ pub const NOTICES: &str = "SpeedySpec\\WpQuery\\Notices";
 pub const ESCAPER: &str = "SpeedySpec\\WpQuery\\Escaper";
 /// The key the meta tables port is bound at.
 pub const META_TABLES: &str = "SpeedySpec\\WpQuery\\MetaTables";
+/// The key the object string conversion port is bound at.
+pub const OBJECT_STRINGS: &str = "SpeedySpec\\WpQuery\\ObjectStrings";
 
 thread_local! {
     static PARKED: RefCell<Option<Value>> = const { RefCell::new(None) };
@@ -171,6 +176,24 @@ impl MetaTables for PhpMetaTables {
     }
 }
 
+/// `(string) $object`, PHP's own: the object's `__toString()`, or the `Error` PHP throws for one without it.
+pub struct PhpObjectStrings;
+
+impl ObjectStrings for PhpObjectStrings {
+    fn to_string(&self, object: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        if is_parked() {
+            return Err(stopped());
+        }
+        let value = to_php(object).map_err(thrown_error)?;
+        let answer = helper("to_string", &[value]).map_err(thrown_error)?;
+        Ok(match &*answer.read() {
+            Value::Str(s) => s.as_bytes().to_vec(),
+            Value::Bytes(b) => b.clone(),
+            _ => Vec::new(),
+        })
+    }
+}
+
 /// `is_multisite()`, when it is declared (load.php); `false` otherwise.
 pub(crate) fn is_multisite() -> bool {
     !is_parked()
@@ -226,6 +249,12 @@ impl Notices for Resolved<dyn Notices> {
 impl Escaper for Resolved<dyn Escaper> {
     fn esc_html(&self, text: &PhpValue) -> Result<String, QueryError> {
         self.port()?.esc_html(text)
+    }
+}
+
+impl ObjectStrings for Resolved<dyn ObjectStrings> {
+    fn to_string(&self, object: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        self.port()?.to_string(object)
     }
 }
 

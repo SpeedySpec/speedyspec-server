@@ -8,13 +8,10 @@
 use std::cell::RefCell;
 
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_php_serialize::semantics::to_php_string;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::{DateQueryThis, Exposure, MetaQueryThis};
-use speedyspec_wp_query_contracts::{
-    ClauseSql, DateQueryState, MetaQueryState, MetaSql, QueryError,
-};
+use speedyspec_wp_query_contracts::{DateQueryState, MetaQueryState, QueryError};
 
 use crate::adapters::thrown_error;
 use crate::codec::{Thrown, from_php, helper, string, to_php};
@@ -40,10 +37,6 @@ fn php_out(value: &Value) -> Result<PhpValue, QueryError> {
     from_php(value).map_err(thrown_error)
 }
 
-fn text(value: &PhpValue) -> String {
-    String::from_utf8_lossy(&to_php_string(value)).into_owned()
-}
-
 fn truthy(value: &PhpValue) -> bool {
     !speedyspec_php_serialize::semantics::is_empty(value)
 }
@@ -54,87 +47,6 @@ fn unless_false(value: PhpValue) -> Option<PhpValue> {
         PhpValue::Bool(false) => None,
         other => Some(other),
     }
-}
-
-/// How PHP names a value's type in a `TypeError` (`zend_zval_value_name()`).
-fn value_name(value: &PhpValue) -> String {
-    match value {
-        PhpValue::Null | PhpValue::Ref(_) | PhpValue::ObjectRef(_) => "null".into(),
-        PhpValue::Bool(true) => "true".into(),
-        PhpValue::Bool(false) => "false".into(),
-        PhpValue::Int(_) => "int".into(),
-        PhpValue::Float(_) => "float".into(),
-        PhpValue::Str(_) => "string".into(),
-        PhpValue::Array(_) => "array".into(),
-        PhpValue::Object { class, .. }
-        | PhpValue::Custom { class, .. }
-        | PhpValue::Enum { class, .. } => class.clone(),
-    }
-}
-
-/// `$value['name']` read as PHP reads it: an array's entry (null when missing), null on null and the other
-/// scalars (PHP only warns), PHP's `TypeError` on a string and its `Error` on an object.
-fn offset(value: &PhpValue, name: &str) -> Result<PhpValue, QueryError> {
-    match value {
-        PhpValue::Array(items) => Ok(items
-            .iter()
-            .find(|(k, _)| *k == PhpKey::Str(name.as_bytes().to_vec()))
-            .map(|(_, v)| v.clone())
-            .unwrap_or(PhpValue::Null)),
-        PhpValue::Str(_) => Err(QueryError::Type(
-            "Cannot access offset of type string on string".into(),
-        )),
-        PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => {
-            Err(QueryError::Thrown {
-                class: "Error".into(),
-                message: format!("Cannot use object of type {class} as array"),
-            })
-        }
-        _ => Ok(PhpValue::Null),
-    }
-}
-
-/// An answer's `$sql['join']` and `$sql['where']`, as `get_sql()` and `get_sql_for_query()` read a
-/// `get_sql_clauses()` or `get_sql_for_query()` answer: each read as PHP reads an offset, then used as a string.
-fn sql_of(value: &PhpValue) -> Result<MetaSql, QueryError> {
-    Ok(MetaSql {
-        join: text(&offset(value, "join")?),
-        where_: text(&offset(value, "where")?),
-    })
-}
-
-/// A `get_sql_for_clause()` answer as `get_sql_for_query()` reads it (class-wp-meta-query.php L501-L512,
-/// class-wp-date-query.php L645-L656): `count( $clause_sql['where'] )`, which is `count()`'s `TypeError` for
-/// anything but an array; its first entry (`$clause_sql['where'][0]`) when there is one, all of them otherwise; then
-/// `array_merge( $sql_chunks['join'], $clause_sql['join'] )`, `array_merge()`'s `TypeError` for anything but an array.
-fn clause_sql_of(value: &PhpValue) -> Result<ClauseSql, QueryError> {
-    let where_ = offset(value, "where")?;
-    let PhpValue::Array(wheres) = &where_ else {
-        return Err(QueryError::Type(format!(
-            "count(): Argument #1 ($value) must be of type Countable|array, {} given",
-            value_name(&where_)
-        )));
-    };
-    let where_ = if wheres.len() == 1 {
-        let first = wheres
-            .iter()
-            .find(|(k, _)| *k == PhpKey::Int(0))
-            .map_or(PhpValue::Null, |(_, v)| v.clone());
-        vec![text(&first)]
-    } else {
-        wheres.iter().map(|(_, v)| text(v)).collect()
-    };
-    let join = offset(value, "join")?;
-    let PhpValue::Array(joins) = &join else {
-        return Err(QueryError::Type(format!(
-            "array_merge(): Argument #2 must be of type array, {} given",
-            value_name(&join)
-        )));
-    };
-    Ok(ClauseSql {
-        join: joins.iter().map(|(_, v)| text(v)).collect(),
-        where_,
-    })
 }
 
 /// A clause's parent as WordPress shows it to the clause: its own slot (`own`) holds the clause.
@@ -354,8 +266,8 @@ impl MetaQueryThis for PhpMeta<'_> {
             .map(|_| ())
     }
 
-    fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<MetaSql, QueryError> {
-        sql_of(&self.synced.call(state, "get_sql_clauses", Vec::new())?)
+    fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<PhpValue, QueryError> {
+        self.synced.call(state, "get_sql_clauses", Vec::new())
     }
 
     fn get_sql_for_query(
@@ -363,7 +275,7 @@ impl MetaQueryThis for PhpMeta<'_> {
         state: &mut MetaQueryState,
         query: &mut PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let (answer, changed) = self.synced.call_by_reference(
             state,
             "get_sql_for_query",
@@ -371,7 +283,7 @@ impl MetaQueryThis for PhpMeta<'_> {
             vec![Value::Int(depth as i64)],
         )?;
         *query = changed;
-        sql_of(&answer)
+        Ok(answer)
     }
 
     fn get_sql_for_clause(
@@ -381,7 +293,7 @@ impl MetaQueryThis for PhpMeta<'_> {
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
         clause_key: &PhpValue,
-    ) -> Result<ClauseSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let parent = parent_value(parent, own, clause);
         let (answer, changed) = self.synced.call_by_reference(
             state,
@@ -390,7 +302,7 @@ impl MetaQueryThis for PhpMeta<'_> {
             vec![php_in(&parent)?, php_in(clause_key)?],
         )?;
         *clause = changed;
-        clause_sql_of(&answer)
+        Ok(answer)
     }
 
     fn find_compatible_table_alias(
@@ -517,8 +429,8 @@ impl DateQueryThis for PhpDate<'_> {
         Ok(truthy(&answer))
     }
 
-    fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<MetaSql, QueryError> {
-        sql_of(&self.synced.call(state, "get_sql_clauses", Vec::new())?)
+    fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<PhpValue, QueryError> {
+        self.synced.call(state, "get_sql_clauses", Vec::new())
     }
 
     fn get_sql_for_query(
@@ -526,13 +438,12 @@ impl DateQueryThis for PhpDate<'_> {
         state: &mut DateQueryState,
         query: &PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError> {
-        let answer = self.synced.call(
+    ) -> Result<PhpValue, QueryError> {
+        self.synced.call(
             state,
             "get_sql_for_query",
             vec![php_in(query)?, Value::Int(depth as i64)],
-        )?;
-        sql_of(&answer)
+        )
     }
 
     fn get_sql_for_clause(
@@ -540,13 +451,12 @@ impl DateQueryThis for PhpDate<'_> {
         state: &mut DateQueryState,
         query: &PhpValue,
         parent: &PhpValue,
-    ) -> Result<ClauseSql, QueryError> {
-        let answer = self.synced.call(
+    ) -> Result<PhpValue, QueryError> {
+        self.synced.call(
             state,
             "get_sql_for_clause",
             vec![php_in(query)?, php_in(parent)?],
-        )?;
-        clause_sql_of(&answer)
+        )
     }
 
     fn build_mysql_datetime(
@@ -554,13 +464,12 @@ impl DateQueryThis for PhpDate<'_> {
         state: &mut DateQueryState,
         datetime: &PhpValue,
         default_to_max: bool,
-    ) -> Result<Option<String>, QueryError> {
-        let answer = self.synced.call(
+    ) -> Result<PhpValue, QueryError> {
+        self.synced.call(
             state,
             "build_mysql_datetime",
             vec![php_in(datetime)?, Value::Bool(default_to_max)],
-        )?;
-        Ok(unless_false(answer).map(|d| text(&d)))
+        )
     }
 
     fn build_value(
@@ -583,7 +492,7 @@ impl DateQueryThis for PhpDate<'_> {
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let answer = self.synced.call(
             state,
             "build_time_query",
@@ -595,7 +504,7 @@ impl DateQueryThis for PhpDate<'_> {
                 php_in(second)?,
             ],
         )?;
-        Ok(unless_false(answer).map(|t| text(&t)))
+        Ok(answer)
     }
 
     fn expose(

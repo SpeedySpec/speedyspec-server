@@ -296,5 +296,88 @@ fn main() {
         "#,
     );
 
+    yes(
+        "step_answers_flow_on_as_given",
+        r#"
+        class Speedyspec_Shaped_Meta_Query extends WP_Meta_Query {
+            public $clauses_answer;
+            protected function get_sql_clauses() { return $this->clauses_answer ?? parent::get_sql_clauses(); }
+            protected function get_sql_for_query(&$query, $depth = 0) {
+                // A nested level answers empty arrays, which array_filter() drops.
+                return $depth > 0 ? ['join' => [], 'where' => []] : parent::get_sql_for_query($query, $depth);
+            }
+        }
+        $GLOBALS['seen'] = null;
+        $mq = new Speedyspec_Shaped_Meta_Query();
+        $mq->clauses_answer = ['join' => '', 'where' => ' AND 1=1', 'extra' => 5];
+        add_filter('get_meta_sql', function ($sql) { $GLOBALS['seen'] = array_keys($sql); return $sql; });
+        $extra = $mq->get_sql('post', 'wp_posts', 'ID');
+        remove_all_filters('get_meta_sql');
+        $mq->clauses_answer = ['join' => ['x'], 'where' => ''];
+        try { $mq->get_sql('post', 'wp_posts', 'ID'); $type_error = 'none'; } catch (TypeError $e) { $type_error = $e->getMessage(); }
+        $mq = new Speedyspec_Shaped_Meta_Query([['key' => 'a'], [['key' => 'b'], ['key' => 'c']]]);
+        $nested = $mq->get_sql('post', 'wp_posts', 'ID');
+        class Speedyspec_Shaped_Date_Query extends WP_Date_Query {
+            protected function get_sql_clauses() { return ['where' => ['kept']]; }
+        }
+        $dq = new Speedyspec_Shaped_Date_Query([['year' => 2026]]);
+        return ['join' => '', 'where' => ' AND 1=1', 'extra' => 5] === $extra
+            && ['join', 'where', 'extra'] === $GLOBALS['seen']
+            && 'str_contains(): Argument #1 ($haystack) must be of type string, array given' === $type_error
+            && " AND ( \n  wp_postmeta.meta_key = 'a'\n)" === $nested['where']
+            && ['kept'] === $dq->get_sql();
+        "#,
+    );
+
+    yes(
+        "filtered_sql_is_returned_as_the_filter_answered",
+        r#"
+        add_filter('get_meta_sql', fn ($sql) => 'plain');
+        $plain = (new WP_Meta_Query([['key' => 'a']]))->get_sql('post', 'wp_posts', 'ID');
+        remove_all_filters('get_meta_sql');
+        add_filter('get_meta_sql', fn ($sql) => $sql + ['extra' => [1]]);
+        $extra = (new WP_Meta_Query([['key' => 'a']]))->get_sql('post', 'wp_posts', 'ID');
+        add_filter('get_date_sql', fn ($where) => ['where' => $where, 'n' => 2]);
+        $date = (new WP_Date_Query([['year' => 2026]]))->get_sql();
+        return 'plain' === $plain
+            && [1] === $extra['extra'] && str_contains($extra['where'], "meta_key = 'a'")
+            && 2 === $date['n'] && str_contains($date['where'], 'YEAR( wp_posts.post_date ) = 2026');
+        "#,
+    );
+
+    yes(
+        "objects_in_sql_convert_as_php_does",
+        r#"
+        class Speedyspec_Sql_Word { public function __construct(private string $word) {} public function __toString(): string { return $this->word; } }
+        class Speedyspec_Object_Cast_Meta_Query extends WP_Meta_Query {
+            public $cast;
+            public function get_cast_for_type($type = '') { return $this->cast; }
+        }
+        class Speedyspec_Object_Column_Date_Query extends WP_Date_Query {
+            public function validate_column($column) { return new Speedyspec_Sql_Word('custom.when'); }
+        }
+        $mq = new Speedyspec_Object_Cast_Meta_Query([['key' => 'a', 'value' => '1']]);
+        $mq->cast = new Speedyspec_Sql_Word('DECIMAL');
+        $stringable = $mq->get_sql('post', 'wp_posts', 'ID')['where'];
+        $mq->cast = new stdClass();
+        try { $mq->get_sql('post', 'wp_posts', 'ID'); $error = 'none'; } catch (Error $e) { $error = get_class($e) . ': ' . $e->getMessage(); }
+        $date = (new Speedyspec_Object_Column_Date_Query([['year' => 2026]]))->get_sql();
+        // The class's own path: a property a plugin set to an object, interpolated by a direct call.
+        $exact = new WP_Meta_Query();
+        $exact->get_sql('post', 'wp_posts', 'ID');
+        $exact->primary_table = new Speedyspec_Sql_Word('wp_custom');
+        $clause = ['key' => 'k'];
+        $direct = $exact->get_sql_for_clause($clause, [], 'x');
+        $exact->primary_id_column = new ArrayObject();
+        $other = ['key' => 'j'];
+        try { $exact->get_sql_for_clause($other, [], 'y'); $exact_error = 'none'; } catch (Error $e) { $exact_error = $e->getMessage(); }
+        return str_contains($stringable, 'CAST(wp_postmeta.meta_value AS DECIMAL)')
+            && 'Error: Object of class stdClass could not be converted to string' === $error
+            && str_contains($date, 'YEAR( custom.when ) = 2026')
+            && str_contains($direct['join'][0], 'ON ( wp_custom.ID = wp_postmeta.post_id )')
+            && 'Object of class ArrayObject could not be converted to string' === $exact_error;
+        "#,
+    );
+
     support::finish(failures);
 }

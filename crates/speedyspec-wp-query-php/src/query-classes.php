@@ -412,6 +412,15 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
+     * Converts a value to a string as WordPress's string interpolation does: an object through `__toString()`, or
+     * PHP's own `Error` for one without it.
+     */
+    function to_string($value): string
+    {
+        return (string) $value;
+    }
+
+    /**
      * Parses a date as `WP_Date_Query::build_mysql_datetime()` does, in the given time zone.
      *
      * @return string|false

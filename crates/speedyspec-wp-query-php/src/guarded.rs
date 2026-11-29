@@ -12,7 +12,7 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::DateQueryApi;
 use speedyspec_wp_query::MetaQueryApi;
 use speedyspec_wp_query_contracts::{
-    ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, MetaSql, QueryError,
+    ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, QueryError,
 };
 
 use crate::adapters::{describe, take_parked};
@@ -70,7 +70,7 @@ impl MetaQueries for GuardedMeta {
         primary_table: &str,
         primary_id_column: &str,
         context: &HookValue,
-    ) -> Result<Option<MetaSql>, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         guarded(|| {
             self.0
                 .get_sql(state, owner, ty, primary_table, primary_id_column, context)
@@ -138,7 +138,7 @@ impl DateQueries for GuardedDate {
         guarded(|| self.0.validate_column(column))
     }
 
-    fn get_sql(&self, state: &DateQueryState, owner: &HookValue) -> Result<String, QueryError> {
+    fn get_sql(&self, state: &DateQueryState, owner: &HookValue) -> Result<PhpValue, QueryError> {
         guarded(|| self.0.get_sql(state, owner))
     }
 

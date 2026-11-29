@@ -23,22 +23,6 @@
       "php": "The parent query's own slot is a reference to the clause, so find_compatible_table_alias() sees it with compare already normalized and may match the clause's own preset alias.",
       "port": "The parent query reaches the native as a copy whose own slot holds the clause as it was before normalization. Clauses without a preset alias (every query WordPress builds) are not affected: find_compatible_table_alias() skips a sibling without an alias.",
       "why": "The by-reference parent cannot cross into a native function."
-    },
-    {
-      "scenario": "meta-query:override-answer-shape",
-      "category": "technical",
-      "input": "An override of get_sql_clauses() or get_sql_for_query() answering an array with keys besides join and where, or values that are not strings",
-      "php": "The answer travels on as it is: get_sql() hands the whole array to the get_meta_sql filter, and get_sql_for_query() keeps the values until it implodes them.",
-      "port": "Its join and where are read as PHP reads the offsets (a TypeError for a string answer, an Error for an object) and then as strings, and the other keys are dropped. A get_sql_for_clause() answer that is not arrays raises the count() and array_merge() TypeErrors WordPress raises.",
-      "why": "The rules carry each level's SQL as its two strings."
-    },
-    {
-      "scenario": "meta-query:object-in-sql-string",
-      "category": "technical",
-      "input": "A property or clause value that is an object without __toString() where WordPress interpolates it into SQL ($this->meta_table, an alias or cast an override answers)",
-      "php": "The interpolation throws Error: Object of class X could not be converted to string.",
-      "port": "The object reads as an empty string in the SQL.",
-      "why": "The rules build SQL from strings and have no failure at that point; no query WordPress builds holds such an object."
     }
   ]
 }
