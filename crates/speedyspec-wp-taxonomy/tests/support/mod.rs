@@ -190,7 +190,7 @@ pub struct Step {
     pub returned: Json,
 }
 
-/// Every step of `compat/taxonomy-registry`, with its single-site answer, in order.
+/// Every single-site step of `compat/taxonomy-registry`, with its answer, in order.
 pub fn steps() -> Vec<Step> {
     let scenarios: Json = serde_json::from_str(
         &std::fs::read_to_string(format!("{DIR}scenarios.json")).expect("scenarios.json"),
@@ -202,6 +202,10 @@ pub fn steps() -> Vec<Step> {
     .expect("recording JSON");
     let mut out = Vec::new();
     for scenario in scenarios["scenarios"].as_array().expect("scenarios") {
+        // The multisite scenarios are recorded in the multisite file only.
+        if scenario["multisite"].as_bool().unwrap_or(false) {
+            continue;
+        }
         let name = scenario["name"].as_str().expect("a name").to_string();
         let results = recorded["results"][&name]
             .as_array()
