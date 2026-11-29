@@ -43,7 +43,7 @@ impl Terms for NoTerms {
 
     fn get_term_by(
         &self,
-        _field: &[u8],
+        _field: &PhpValue,
         _value: &PhpValue,
         _taxonomy: &[u8],
     ) -> Result<PhpValue, QueryError> {

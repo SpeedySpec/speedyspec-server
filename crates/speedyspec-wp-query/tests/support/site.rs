@@ -562,6 +562,22 @@ pub fn wp_error(code: &str, message: &str) -> PhpValue {
     )
 }
 
+/// PHP 8's `$field == $case` for a `switch` case that is a non-numeric string: a string by its bytes, `true`
+/// always, null and `false` never (the cases are not empty), a number never (it compares as its own string), a
+/// `Compat_Stringable` by its text, and anything else never.
+fn loosely_is(field: &PhpValue, case: &str) -> bool {
+    match field {
+        PhpValue::Str(s) => s.as_slice() == case.as_bytes(),
+        PhpValue::Bool(b) => *b,
+        PhpValue::Object { .. } => SiteStrings
+            .to_string(field)
+            .ok()
+            .flatten()
+            .is_some_and(|text| text == case.as_bytes()),
+        _ => false,
+    }
+}
+
 /// The term functions over the seed, as WordPress 7.2-RC2's answer for it. `get_term()`, `get_term_by()` and
 /// `_make_cat_compat()` note each call in `lookups`.
 #[derive(Default)]
@@ -597,39 +613,56 @@ impl Terms for SiteTerms {
         Ok(Self::term(term, taxonomy))
     }
 
-    /// `get_term_by( $field, $value, $taxonomy )` (taxonomy.php L1127): `false` for an unregistered taxonomy
-    /// (but for `term_taxonomy_id`), an empty slug or name, an unknown field, or no match; an ID field is
-    /// `get_term( (int) $value )` with null and errors made `false`.
+    /// `get_term_by( $field, $value, $taxonomy )` (taxonomy.php L1127-L1188), `$field` as the caller holds it:
+    ///
+    /// - unless `$field` is the string `term_taxonomy_id`, `false` for an unregistered taxonomy;
+    /// - for the string `slug` or `name`, `false` for an empty `(string) $value`;
+    /// - for the string `id`, `ID` or `term_id`, `get_term( (int) $value )` with null and errors made `false`;
+    /// - then the loose `switch` ([`loosely_is`]): `slug` and `name` find the term in the taxonomy (`get_terms()`
+    ///   ignores an empty one, so the first term of the taxonomy in the seed's order), `term_taxonomy_id` the term
+    ///   by ID in any taxonomy, and any other field `false`.
     fn get_term_by(
         &self,
-        field_name: &[u8],
+        field: &PhpValue,
         value: &PhpValue,
         taxonomy: &[u8],
     ) -> Result<PhpValue, QueryError> {
         self.lookups.note(
             "get_term_by",
-            vec![bytes(field_name), value.clone(), bytes(taxonomy)],
+            vec![field.clone(), value.clone(), bytes(taxonomy)],
         );
-        if field_name != b"term_taxonomy_id" && !taxonomy_exists(taxonomy) {
+        let strictly =
+            |name: &str| matches!(field, PhpValue::Str(s) if s.as_slice() == name.as_bytes());
+        if !strictly("term_taxonomy_id") && !taxonomy_exists(taxonomy) {
             return Ok(PhpValue::Bool(false));
         }
         let wanted = text(value);
-        if matches!(field_name, b"slug" | b"name") && wanted.is_empty() {
+        if (strictly("slug") || strictly("name")) && wanted.is_empty() {
             return Ok(PhpValue::Bool(false));
         }
-        if matches!(field_name, b"id" | b"ID" | b"term_id") {
+        if strictly("id") || strictly("ID") || strictly("term_id") {
             let term = Self::term(&PhpValue::Int(to_php_int(value)), taxonomy);
             return Ok(match term {
                 PhpValue::Object { ref class, .. } if class == "WP_Term" => term,
                 _ => PhpValue::Bool(false),
             });
         }
-        let found = TERMS.iter().find(|t| match field_name {
-            b"slug" => t.taxonomy.as_bytes() == taxonomy && t.slug.as_bytes() == wanted.as_slice(),
-            b"name" => t.taxonomy.as_bytes() == taxonomy && t.name.as_bytes() == wanted.as_slice(),
-            b"term_taxonomy_id" => t.id == to_php_int(value),
-            _ => false,
-        });
+        let in_taxonomy = |t: &&SeedTerm| t.taxonomy.as_bytes() == taxonomy;
+        let found = if loosely_is(field, "slug") {
+            TERMS
+                .iter()
+                .filter(in_taxonomy)
+                .find(|t| wanted.is_empty() || t.slug.as_bytes() == wanted.as_slice())
+        } else if loosely_is(field, "name") {
+            TERMS
+                .iter()
+                .filter(in_taxonomy)
+                .find(|t| wanted.is_empty() || t.name.as_bytes() == wanted.as_slice())
+        } else if loosely_is(field, "term_taxonomy_id") {
+            TERMS.iter().find(|t| t.id == to_php_int(value))
+        } else {
+            return Ok(PhpValue::Bool(false));
+        };
         Ok(found.map_or(PhpValue::Bool(false), wp_term))
     }
 

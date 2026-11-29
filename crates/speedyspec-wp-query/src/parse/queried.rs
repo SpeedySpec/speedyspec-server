@@ -7,7 +7,7 @@
 //! read of `$this->tax_query->queried_terms` go through `$this`, so a subclass's `get()` runs where WordPress calls
 //! it.
 
-use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
+use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
 use speedyspec_wp_hooks_contracts::{Count, HookName};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
@@ -27,9 +27,6 @@ fn taxonomy_name(key: &PhpKey) -> Vec<u8> {
         PhpKey::Str(s) => s.clone(),
     }
 }
-
-/// The cases of `get_term_by()`'s loose `switch ( $field )` (taxonomy.php L1160-L1173).
-const SWITCH_CASES: [&[u8]; 3] = [b"slug", b"name", b"term_taxonomy_id"];
 
 impl QueryParserApi {
     /// `$value->$name` as PHP reads it from outside the object: the property where `isset()` holds, else null (PHP
@@ -68,33 +65,6 @@ impl QueryParserApi {
         Ok(true)
     }
 
-    /// `get_term_by( $field, … )`'s `$field`, which the port takes as bytes: a string as it is, any other value as
-    /// the string get_term_by() compares it as (taxonomy.php L1127-L1173). Its `slug`, `name` and ID tests are
-    /// strict (`'id' === $field || 'ID' === $field || 'term_id' === $field`), so only a string takes them; its
-    /// loose `switch` then matches `slug`, `name` and `term_taxonomy_id`, and answers `false` for anything else.
-    ///
-    /// - `true` is `'slug'`, the first case the `switch` matches.
-    /// - A `Stringable` is its text where the `switch` matches it (`slug`, `name`, `term_taxonomy_id`), and `''`
-    ///   otherwise. An ID text (`term_id`, `id`, `ID`) is `''` too: it passes no strict test and no `case`, so
-    ///   WordPress answers `false`, as `''` does, where the string would look the term up by ID.
-    /// - Every other non-string matches none of its fields, as `''` does.
-    fn term_field(&self, field: &PhpValue) -> Result<Vec<u8>, QueryError> {
-        Ok(match field {
-            PhpValue::Str(s) => s.clone(),
-            PhpValue::Bool(true) => b"slug".to_vec(),
-            PhpValue::Object { .. } | PhpValue::Custom { .. } => {
-                let text = self.ports.strings.to_string(field)?.unwrap_or_default();
-                if SWITCH_CASES.contains(&text.as_slice()) {
-                    text
-                } else {
-                    Vec::new()
-                }
-            }
-            PhpValue::Int(_) | PhpValue::Float(_) => to_php_string(field),
-            _ => Vec::new(),
-        })
-    }
-
     /// L4030-L4072: the term a category, tag or taxonomy query is for, `None` where WordPress leaves `$term` unset.
     fn queried_term(
         &self,
@@ -111,7 +81,7 @@ impl QueryParserApi {
                 return Ok(Some(terms.get_term(&cat, b"category")?));
             } else if truthy(&category_name) {
                 return Ok(Some(terms.get_term_by(
-                    b"slug",
+                    &string("slug"),
                     &category_name,
                     b"category",
                 )?));
@@ -123,7 +93,11 @@ impl QueryParserApi {
             if truthy(&tag_id) {
                 return Ok(Some(terms.get_term(&tag_id, b"post_tag")?));
             } else if truthy(&tag) {
-                return Ok(Some(terms.get_term_by(b"slug", &tag, b"post_tag")?));
+                return Ok(Some(terms.get_term_by(
+                    &string("slug"),
+                    &tag,
+                    b"post_tag",
+                )?));
             }
         } else {
             // For other tax queries, grab the first term from the first clause.
@@ -144,7 +118,7 @@ impl QueryParserApi {
                     if identical(&string("term_id"), &field) {
                         return Ok(Some(terms.get_term(&first, &taxonomy)?));
                     }
-                    let field = self.term_field(&field)?;
+                    // `$query['field']` as it is: get_term_by() compares it strictly and loosely itself.
                     return Ok(Some(terms.get_term_by(&field, &first, &taxonomy)?));
                 }
             }
