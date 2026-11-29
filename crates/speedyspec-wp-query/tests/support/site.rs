@@ -619,7 +619,8 @@ impl Terms for SiteTerms {
     /// - for the string `slug` or `name`, `false` for an empty `(string) $value`;
     /// - for the string `id`, `ID` or `term_id`, `get_term( (int) $value )` with null and errors made `false`;
     /// - then the loose `switch` ([`loosely_is`]): `slug` and `name` find the term in the taxonomy (`get_terms()`
-    ///   ignores an empty one, so the first term of the taxonomy in the seed's order), `term_taxonomy_id` the term
+    ///   ignores an empty one, so the taxonomy's first term as `WP_Term_Query` orders them: `ORDER BY name ASC`, case-insensitively, the lower ID
+    ///   first on a tie), `term_taxonomy_id` the term
     ///   by ID in any taxonomy, and any other field `false`.
     fn get_term_by(
         &self,
@@ -648,16 +649,31 @@ impl Terms for SiteTerms {
             });
         }
         let in_taxonomy = |t: &&SeedTerm| t.taxonomy.as_bytes() == taxonomy;
+        // `get_terms()` orders by `name ASC` (class-wp-term-query.php L200-L201) under a case-insensitive collation.
+        let first_by_name = || {
+            TERMS
+                .iter()
+                .filter(in_taxonomy)
+                .min_by_key(|t| (t.name.to_lowercase(), t.id))
+        };
         let found = if loosely_is(field, "slug") {
-            TERMS
-                .iter()
-                .filter(in_taxonomy)
-                .find(|t| wanted.is_empty() || t.slug.as_bytes() == wanted.as_slice())
+            if wanted.is_empty() {
+                first_by_name()
+            } else {
+                TERMS
+                    .iter()
+                    .filter(in_taxonomy)
+                    .find(|t| t.slug.as_bytes() == wanted.as_slice())
+            }
         } else if loosely_is(field, "name") {
-            TERMS
-                .iter()
-                .filter(in_taxonomy)
-                .find(|t| wanted.is_empty() || t.name.as_bytes() == wanted.as_slice())
+            if wanted.is_empty() {
+                first_by_name()
+            } else {
+                TERMS
+                    .iter()
+                    .filter(in_taxonomy)
+                    .find(|t| t.name.as_bytes() == wanted.as_slice())
+            }
         } else if loosely_is(field, "term_taxonomy_id") {
             TERMS.iter().find(|t| t.id == to_php_int(value))
         } else {
@@ -1044,8 +1060,8 @@ impl ObjectValues for SiteObjects {
         PlainObjects.serialize(value)
     }
 
-    /// `foreach` from outside the class: the public properties (no NUL byte in the name), keyed by name, a
-    /// numeric name an int.
+    /// `foreach` from outside the class: the public properties (no NUL byte in the name), keyed by name; `foreach`
+    /// gives a numeric name as the string (`"5"`), not an int.
     fn public_properties(&self, value: &PhpValue) -> Result<Vec<(PhpValue, PhpValue)>, QueryError> {
         Ok(self
             .held(value)
@@ -1054,7 +1070,7 @@ impl ObjectValues for SiteObjects {
             .filter_map(|(k, v)| match k {
                 PhpKey::Str(name) if name.first() == Some(&0) => None,
                 PhpKey::Str(name) => Some((PhpValue::Str(name), v)),
-                PhpKey::Int(i) => Some((PhpValue::Int(i), v)),
+                PhpKey::Int(i) => Some((PhpValue::Str(i.to_string().into_bytes()), v)),
             })
             .collect())
     }

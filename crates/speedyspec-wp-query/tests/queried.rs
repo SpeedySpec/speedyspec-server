@@ -808,7 +808,7 @@ fn get_term_by_field_compares_as_php_does() {
     }
 
     // A slug or name: the string rejects an empty one, a Stringable or `true` reaches get_terms(), which ignores
-    // it and answers the taxonomy's first term (8, `parent`).
+    // it and answers the taxonomy's first term by `name ASC` (9, `Child`, before `Parent`).
     for field in ["slug", "name"] {
         assert_eq!(
             ask("wptests_tax", s(field), s("")),
@@ -817,13 +817,13 @@ fn get_term_by_field_compares_as_php_does() {
         );
         assert_eq!(
             ask("wptests_tax", stringable(field), s("")),
-            term(8),
+            term(9),
             "Stringable {field}"
         );
     }
     assert_eq!(
         ask("wptests_tax", PhpValue::Bool(true), s("")),
-        term(8),
+        term(9),
         "true"
     );
     assert_eq!(
