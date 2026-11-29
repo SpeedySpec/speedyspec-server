@@ -9,7 +9,8 @@ use speedyspec_data_query::{PassContext, Rewrite, RewritePass};
 use speedyspec_data_translate::TypeFamily;
 use sqlparser::ast::{
     BinaryOperator, CastKind, DataType, Expr, Ident, InTarget, JoinConstraint, JoinOperator,
-    ObjectName, Select, Statement as Ast, UnaryOperator, Value, VisitMut, VisitorMut,
+    ObjectName, Select, Statement as Ast, UnaryOperator, Value, ValueWithSpan, VisitMut,
+    VisitorMut,
 };
 
 use super::functions::{rewrite_call, template, unsupported};
@@ -273,6 +274,29 @@ fn is_binary_cast(expr: &Expr) -> bool {
     )
 }
 
+/// `X'..'`.
+fn is_hex_literal(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Value(ValueWithSpan {
+            value: Value::HexStringLiteral(_),
+            ..
+        })
+    )
+}
+
+/// `X'..'` as `decode('..', 'hex')`, the bytes it spells; any other expression is left alone.
+fn hex_bytea(expr: &mut Expr) {
+    if let Expr::Value(ValueWithSpan {
+        value: Value::HexStringLiteral(hex),
+        ..
+    }) = expr
+    {
+        let digits = Expr::value(Value::SingleQuotedString(std::mem::take(hex)));
+        *expr = template("decode(__a0, 'hex')", vec![digits]);
+    }
+}
+
 /// `BINARY x` (or `CAST(x AS BINARY)`) compared or matched: a byte-order comparison of the text.
 fn binary_operand(expr: &mut Expr) {
     if is_binary_cast(expr)
@@ -314,6 +338,18 @@ impl VisitorMut for Exprs<'_> {
     fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
         use BinaryOperator as B;
         match expr {
+            // `CAST(x AS BINARY) = X'..'`: PostgreSQL reads `X'..'` as a bit string, so the literal becomes the bytea
+            // it spells and the cast stays a cast (`convert_to(x::text, 'UTF8')`, below): bytea against bytea.
+            Expr::BinaryOp {
+                left,
+                op: B::Eq | B::NotEq | B::Lt | B::LtEq | B::Gt | B::GtEq,
+                right,
+            } if (is_binary_cast(left) && is_hex_literal(right))
+                || (is_hex_literal(left) && is_binary_cast(right)) =>
+            {
+                hex_bytea(left);
+                hex_bytea(right);
+            }
             Expr::BinaryOp {
                 left,
                 op: B::Eq | B::NotEq | B::Lt | B::LtEq | B::Gt | B::GtEq,
