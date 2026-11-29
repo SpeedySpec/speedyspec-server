@@ -43,9 +43,9 @@
     {
       "scenario": "meta-query:non-utf8-array-keys",
       "category": "technical",
-      "input": "A query, clause or parent array with a string key that is not valid UTF-8, passed to any WP_Meta_Query method: new WP_Meta_Query( array( \"caf\\xE9\" => array( 'key' => 'a' ) ) )",
+      "input": "A query, clause or parent array (or a property such as queries) with a string key that is not valid UTF-8, reaching any WP_Meta_Query method: new WP_Meta_Query( array( \"caf\\xE9\" => array( 'key' => 'a' ) ) )",
       "php": "Array keys are bytes; the clause is named \"caf\\xE9\" in get_clauses().",
-      "port": "The native call raises TypeError 'Argument #2 cannot be passed to Rust: an array key is not valid UTF-8': the platform's PHP-to-Rust value (speedyspec-hooks Key) carries string keys as UTF-8. Values are bytes, so a non-UTF-8 key or value inside a clause reaches the SQL unchanged; only array keys are affected.",
+      "port": "The native call raises an error instead: a TypeError naming the native function and the argument when the key arrives as one (SpeedySpec\\WpQuery\\Native\\meta_construct(): Argument #2 cannot be passed to Rust: an array key is not valid UTF-8; a $parent_query is Argument #3), or, when a native reads it from a property, the call layer's 'the result cannot reach Rust: an array key is not valid UTF-8'. The platform's PHP-to-Rust value (speedyspec-hooks Key) carries string keys as UTF-8. Values are bytes, so a non-UTF-8 meta `key` or `value` reaches the SQL unchanged; only array keys are affected.",
       "why": "The key type belongs to the platform's hooks value, shared by every area; carrying byte keys is a change there, not in the query classes. A latin1 named clause key is rare (named keys are code, normally ASCII)."
     }
   ],

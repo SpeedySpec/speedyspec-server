@@ -27,10 +27,18 @@
     {
       "scenario": "date-query:non-utf8-array-keys",
       "category": "technical",
-      "input": "A query array with a string key that is not valid UTF-8, passed to any WP_Date_Query method: new WP_Date_Query( array( \"caf\\xE9\" => array( 'year' => 2026 ) ) )",
+      "input": "A query array (or a property such as queries) with a string key that is not valid UTF-8, reaching any WP_Date_Query method: new WP_Date_Query( array( \"caf\\xE9\" => array( 'year' => 2026 ) ) )",
       "php": "Array keys are bytes; such a key names a nested query, which sanitize_query() renumbers.",
-      "port": "The native call raises TypeError 'Argument #2 cannot be passed to Rust: an array key is not valid UTF-8': the platform's PHP-to-Rust value (speedyspec-hooks Key) carries string keys as UTF-8. Values are bytes, so a non-UTF-8 date string or compare reaches date_create() and the SQL unchanged; only array keys are affected.",
+      "port": "The native call raises an error instead: a TypeError naming the native function and the argument when the key arrives as one (SpeedySpec\\WpQuery\\Native\\meta_construct(): Argument #2 cannot be passed to Rust: an array key is not valid UTF-8; a $parent_query is Argument #3), or, when a native reads it from a property, the call layer's 'the result cannot reach Rust: an array key is not valid UTF-8'. The platform's PHP-to-Rust value (speedyspec-hooks Key) carries string keys as UTF-8. Values are bytes, so a non-UTF-8 date string, time zone or compare reaches date_create() and the SQL unchanged; only array keys are affected.",
       "why": "The key type belongs to the platform's hooks value, shared by every area; carrying byte keys is a change there, not in the query classes. No date query key WordPress reads is anything but ASCII."
+    },
+    {
+      "scenario": "date-query:stringable-to-string-calls",
+      "category": "technical",
+      "input": "build_mysql_datetime( $datetime ) with a Stringable object whose __toString() has side effects (a counter, a log)",
+      "php": "Each of the four preg_match() calls (L903-L924) converts the object, until one matches, and date_create() (L940) converts it once more: __toString() runs up to five times.",
+      "port": "The object is converted once for the four patterns and once more for date_create() when none matches: __toString() runs at most twice. The string, and so the date and the SQL, are the same.",
+      "why": "The four patterns are matched by one reader over one conversion; repeating the conversion only to repeat a side effect has no value, and a __toString() with side effects in a date value is not known in any plugin."
     }
   ],
   "wordpress_tests": []
