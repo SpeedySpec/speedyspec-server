@@ -251,6 +251,8 @@ pub type DateTable = HashMap<(String, String), String>;
 pub struct TestDates {
     table: Rc<DateTable>,
     pub clock: Cell<i64>,
+    /// Every text that is not UTF-8 the parser was asked for, byte for byte (PHP's parser fails on them).
+    pub asked_bytes: RefCell<Vec<Vec<u8>>>,
 }
 
 impl TestDates {
@@ -258,6 +260,7 @@ impl TestDates {
         TestDates {
             table,
             clock: Cell::new(CLOCK),
+            asked_bytes: RefCell::new(Vec::new()),
         }
     }
 }
@@ -294,7 +297,7 @@ fn format_time(t: i64) -> String {
 }
 
 impl DateParser for TestDates {
-    fn parse(&self, text: &str, timezone: &str) -> Result<Option<String>, QueryError> {
+    fn parse(&self, text: &[u8], timezone: &str) -> Result<Option<String>, QueryError> {
         // new DateTimeZone( $timezone ) first: a zone it does not know is its exception.
         let Some(offset) = fixed_offset(timezone).or_else(|| {
             ZONE_OFFSETS
@@ -308,6 +311,10 @@ impl DateParser for TestDates {
                     "DateTimeZone::__construct(): Unknown or bad timezone ({timezone})"
                 ),
             });
+        };
+        let Ok(text) = std::str::from_utf8(text) else {
+            self.asked_bytes.borrow_mut().push(text.to_vec());
+            return Ok(None);
         };
         if text == "now" {
             return Ok(Some(format_time(self.clock.get() + offset)));

@@ -15,7 +15,7 @@ use std::rc::Rc;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_php_serialize::semantics::{to_php_int, to_php_string};
+use speedyspec_php_serialize::semantics::to_php_int;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query::{DateQueryApi, DateQueryThis, MetaQueryApi, MetaQueryThis};
 use speedyspec_wp_query_contracts::{DateQueries, DateQueryState, MetaQueryState, QueryError};
@@ -132,11 +132,6 @@ fn php_in(value: &Value) -> Result<PhpValue, NativeError> {
 
 fn php_out(value: &PhpValue) -> R {
     to_php(value).map_err(thrown)
-}
-
-/// PHP's string of an argument.
-fn text(value: &Value) -> Result<String, NativeError> {
-    Ok(String::from_utf8_lossy(&to_php_string(&php_in(value)?)).into_owned())
 }
 
 /// PHP's truth of an argument.
@@ -303,8 +298,9 @@ fn meta_get_cast_for_type(x: &[Value]) -> R {
 
 fn meta_get_sql(x: &[Value]) -> R {
     let object = object(x)?;
+    // As given: WordPress interpolates `$type` and stores the tables in the properties as they are.
     let (ty, primary_table, primary_id_column) =
-        (text(&a(x, 1))?, text(&a(x, 2))?, text(&a(x, 3))?);
+        (php_in(&a(x, 1))?, php_in(&a(x, 2))?, php_in(&a(x, 3))?);
     let context = a(x, 4);
     let sql = with_meta(&object, |api, this, state| {
         api.get_sql_with(
@@ -373,7 +369,7 @@ fn meta_find_compatible_table_alias(x: &[Value]) -> R {
 fn date_construct(x: &[Value]) -> R {
     let object = object(x)?;
     let date_query = php_in(&a(x, 1))?;
-    let default_column = text(&a(x, 2))?;
+    let default_column = php_in(&a(x, 2))?;
     with_date(&object, |api, this, state| {
         api.construct_with(this, state, &date_query, &default_column)
     })?;
@@ -473,9 +469,13 @@ fn date_get_sql_for_clause(x: &[Value]) -> R {
 }
 
 fn date_build_value(x: &[Value]) -> R {
-    let compare = text(&a(x, 1))?;
+    let compare = php_in(&a(x, 1))?;
     let value = php_in(&a(x, 2))?;
-    match shared()?.date().build_value(&compare, &value) {
+    let built = shared()?
+        .date()
+        .build_value_of(&compare, &value)
+        .map_err(fail)?;
+    match built {
         Some(value) => php_out(&value),
         None => Ok(Value::Bool(false)),
     }
@@ -493,7 +493,7 @@ fn date_build_mysql_datetime(x: &[Value]) -> R {
 
 fn date_build_time_query(x: &[Value]) -> R {
     let object = object(x)?;
-    let (column, compare) = (text(&a(x, 1))?, text(&a(x, 2))?);
+    let (column, compare) = (php_in(&a(x, 1))?, php_in(&a(x, 2))?);
     let (hour, minute, second) = (php_in(&a(x, 3))?, php_in(&a(x, 4))?, php_in(&a(x, 5))?);
     let time = with_date(&object, |api, this, state| {
         api.build_time_query_with(this, state, &column, &compare, &hour, &minute, &second)

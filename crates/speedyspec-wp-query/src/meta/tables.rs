@@ -43,8 +43,9 @@ impl WpdbMetaTables {
 
 impl MetaTables for WpdbMetaTables {
     /// `$wpdb->{$type}meta` when it is set and not empty (`empty()`: `""` and `"0"` are not tables).
-    fn meta_table(&self, ty: &str) -> Option<String> {
-        let property = format!("{ty}meta");
+    fn meta_table(&self, ty: &[u8]) -> Option<Vec<u8>> {
+        // wpdb's property names are ASCII; a type that is not names no property wpdb sets.
+        let property = format!("{}meta", std::str::from_utf8(ty).ok()?);
         let table = match self.registered.iter().find(|(p, _)| *p == property) {
             Some((_, table)) => table.clone(),
             None if META_TABLES.contains(&property.as_str())
@@ -54,6 +55,6 @@ impl MetaTables for WpdbMetaTables {
             }
             None => return None,
         };
-        (!matches!(table.as_str(), "" | "0")).then_some(table)
+        (!matches!(table.as_str(), "" | "0")).then(|| table.into_bytes())
     }
 }

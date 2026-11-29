@@ -3,7 +3,7 @@
 
 use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::QueryError;
+use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
 
 /// `zend_zval_value_name()`: how a `TypeError` names the value it was given.
 pub(crate) fn value_name(value: &PhpValue) -> String {
@@ -36,31 +36,37 @@ pub(crate) fn type_error(
     ))
 }
 
-/// A `string` parameter of an internal function: scalars and null coerce as `(string)` does (null with a
-/// deprecation PHP only reports), arrays and objects are a `TypeError`.
+/// A `string` parameter of an internal function in a file without `strict_types`: scalars and null coerce as
+/// `(string)` does (null with a deprecation PHP only reports), a `Stringable` object is its `__toString()`
+/// (through `strings`), and an array or any other object is the function's `TypeError`.
 pub(crate) fn string_arg(
+    strings: &dyn ObjectStrings,
     function: &str,
     position: u8,
     parameter: &str,
     value: &PhpValue,
 ) -> Result<Vec<u8>, QueryError> {
+    let error = || type_error(function, position, parameter, "string", value);
     match value {
-        PhpValue::Array(_)
-        | PhpValue::Object { .. }
-        | PhpValue::Custom { .. }
-        | PhpValue::Enum { .. } => Err(type_error(function, position, parameter, "string", value)),
+        PhpValue::Array(_) | PhpValue::Enum { .. } => Err(error()),
+        PhpValue::Object { .. } | PhpValue::Custom { .. } => {
+            strings.to_string(value)?.ok_or_else(error)
+        }
         other => Ok(to_php_string(other)),
     }
 }
 
 /// `strtoupper( $string )`: ASCII only, as PHP 8.2+ is.
-pub(crate) fn strtoupper(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
-    Ok(string_arg("strtoupper", 1, "string", value)?.to_ascii_uppercase())
+pub(crate) fn strtoupper(
+    strings: &dyn ObjectStrings,
+    value: &PhpValue,
+) -> Result<Vec<u8>, QueryError> {
+    Ok(string_arg(strings, "strtoupper", 1, "string", value)?.to_ascii_uppercase())
 }
 
 /// `trim( $string )` with its default characters, `" \t\n\r\0\x0B"`.
-pub(crate) fn trim(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
-    let bytes = string_arg("trim", 1, "string", value)?;
+pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
+    let bytes = string_arg(strings, "trim", 1, "string", value)?;
     let strip = |b: &u8| b" \t\n\r\0\x0B".contains(b);
     let start = bytes.iter().position(|b| !strip(b)).unwrap_or(bytes.len());
     let end = bytes
@@ -71,8 +77,11 @@ pub(crate) fn trim(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
 }
 
 /// `wpdb::esc_like( $text )`: `addcslashes( $text, '_%\\' )`.
-pub(crate) fn esc_like(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
-    let bytes = string_arg("addcslashes", 1, "string", value)?;
+pub(crate) fn esc_like(
+    strings: &dyn ObjectStrings,
+    value: &PhpValue,
+) -> Result<Vec<u8>, QueryError> {
+    let bytes = string_arg(strings, "addcslashes", 1, "string", value)?;
     let mut out = Vec::with_capacity(bytes.len() + 4);
     for b in bytes {
         if matches!(b, b'_' | b'%' | b'\\') {
@@ -125,8 +134,11 @@ pub(crate) fn append(list: &mut PhpValue, value: PhpValue) -> Result<(), QueryEr
 
 /// `preg_split( '/[,\s]+/', $subject )`: split at runs of commas and ASCII white space (`\s` is space, `\t`, `\n`,
 /// `\v`, `\f` and `\r` in PCRE2), keeping the empty pieces at either end, as a list.
-pub(crate) fn split_list(value: &PhpValue) -> Result<PhpValue, QueryError> {
-    let subject = string_arg("preg_split", 2, "subject", value)?;
+pub(crate) fn split_list(
+    strings: &dyn ObjectStrings,
+    value: &PhpValue,
+) -> Result<PhpValue, QueryError> {
+    let subject = string_arg(strings, "preg_split", 2, "subject", value)?;
     let separator = |b: u8| matches!(b, b',' | b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r');
     let mut pieces = Vec::new();
     let mut piece = Vec::new();

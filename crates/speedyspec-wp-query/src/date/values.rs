@@ -3,7 +3,7 @@
 
 use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::QueryError;
+use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
 
 use super::validate::days_of_mktime_month;
 use super::{DateQueryApi, wp_timezone_string};
@@ -12,15 +12,55 @@ use crate::php::{is_numeric, string, type_error};
 /// What `build_mysql_datetime()` returns when `date_create()` fails: `gmdate( 'Y-m-d H:i:s', 0 )` (L942).
 const EPOCH: &str = "1970-01-01 00:00:00";
 
+/// The branch `switch ( $compare )` takes in `build_value()` (L828): the first `case` that `$compare` equals
+/// loosely (`==`), in WordPress's order.
+#[derive(Clone, Copy)]
+pub(super) enum Branch {
+    List,
+    Range,
+    Single,
+}
+
+impl Branch {
+    /// The branch for a compare string.
+    pub(super) fn of(compare: &[u8]) -> Branch {
+        match compare {
+            b"IN" | b"NOT IN" => Branch::List,
+            b"BETWEEN" | b"NOT BETWEEN" => Branch::Range,
+            _ => Branch::Single,
+        }
+    }
+
+    /// The branch for a compare as PHP holds it (an override's `get_compare()` answer): `==` against each case
+    /// string, which none of them is numeric, so a string compares by its bytes, `true` equals the first case
+    /// (`IN`), a `Stringable` object compares by its `__toString()`, and anything else equals none.
+    pub(super) fn of_value(
+        strings: &dyn ObjectStrings,
+        compare: &PhpValue,
+    ) -> Result<Branch, QueryError> {
+        Ok(match compare {
+            PhpValue::Str(text) => Branch::of(text),
+            PhpValue::Bool(true) => Branch::List,
+            PhpValue::Object { .. } | PhpValue::Custom { .. } => {
+                match strings.to_string(compare)? {
+                    Some(text) => Branch::of(&text),
+                    None => Branch::Single,
+                }
+            }
+            _ => Branch::Single,
+        })
+    }
+}
+
 /// `build_value( $compare, $value )` (L823): a list string for `IN`/`NOT IN` (its numeric values as ints), an
 /// `a AND b` string for `BETWEEN`/`NOT BETWEEN` (a scalar or a list not of two is used twice; any non-numeric value
 /// is `false`), and the value as an int for every other operator. `None` where WordPress returns `false`.
-pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<PhpValue> {
+pub(super) fn build_value(compare: Branch, value: &PhpValue) -> Option<PhpValue> {
     if matches!(value, PhpValue::Null) {
         return None;
     }
     match compare {
-        "IN" | "NOT IN" => {
+        Branch::List => {
             let values: Vec<String> = to_array(value.clone())
                 .into_iter()
                 .filter(|(_, v)| is_numeric(v))
@@ -28,7 +68,7 @@ pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<PhpValue> {
                 .collect();
             (!values.is_empty()).then(|| string(format!("({})", values.join(","))))
         }
-        "BETWEEN" | "NOT BETWEEN" => {
+        Branch::Range => {
             let pair = match value {
                 PhpValue::Array(items) if items.len() == 2 => {
                     items.iter().map(|(_, v)| v.clone()).collect()
@@ -44,7 +84,7 @@ pub(super) fn build_value(compare: &str, value: &PhpValue) -> Option<PhpValue> {
                 to_php_int(&pair[1])
             )))
         }
-        _ => is_numeric(value).then(|| PhpValue::Int(to_php_int(value))),
+        Branch::Single => is_numeric(value).then(|| PhpValue::Int(to_php_int(value))),
     }
 }
 
@@ -103,13 +143,21 @@ impl DateQueryApi {
         datetime: &PhpValue,
         default_to_max: bool,
     ) -> Result<String, QueryError> {
+        // preg_match() and date_create() read the value as a string: a `Stringable` object is its `__toString()`.
+        let subject = |function: &str, position: u8, parameter: &str| match datetime {
+            PhpValue::Object { .. } | PhpValue::Custom { .. } => self
+                .strings
+                .to_string(datetime)?
+                .ok_or_else(|| type_error(function, position, parameter, "string", datetime)),
+            PhpValue::Enum { .. } => Err(type_error(
+                function, position, parameter, "string", datetime,
+            )),
+            other => Ok(to_php_string(other)),
+        };
         let parts: Vec<(PhpKey, PhpValue)> = match datetime {
             PhpValue::Array(items) => items.clone(),
-            PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. } => {
-                return Err(type_error("preg_match", 2, "subject", "string", datetime));
-            }
-            scalar => {
-                let text = to_php_string(scalar);
+            _ => {
+                let text = subject("preg_match", 2, "subject")?;
                 match datetime_parts(&text) {
                     Some(parts) => parts
                         .into_iter()
@@ -119,7 +167,12 @@ impl DateQueryApi {
                         .collect(),
                     None => {
                         let timezone = wp_timezone_string(&*self.options)?;
-                        let text = String::from_utf8_lossy(&text);
+                        let text = match datetime {
+                            PhpValue::Object { .. } | PhpValue::Custom { .. } => {
+                                subject("date_create", 1, "datetime")?
+                            }
+                            _ => text,
+                        };
                         return Ok(self
                             .dates
                             .parse(&text, &timezone)?
@@ -200,10 +253,16 @@ mod tests {
     #[test]
     fn values_build_as_wordpress_builds_them() {
         let s = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
-        assert_eq!(build_value("=", &s(" 3")), Some(PhpValue::Int(3)));
-        assert_eq!(build_value("=", &s("3abc")), None);
-        assert_eq!(build_value("!=", &PhpValue::Bool(true)), None);
-        assert_eq!(build_value("BETWEEN", &s("4")), Some(s("4 AND 4")));
-        assert_eq!(build_value("IN", &PhpValue::Null), None);
+        assert_eq!(
+            build_value(Branch::of(b"="), &s(" 3")),
+            Some(PhpValue::Int(3))
+        );
+        assert_eq!(build_value(Branch::of(b"="), &s("3abc")), None);
+        assert_eq!(build_value(Branch::of(b"!="), &PhpValue::Bool(true)), None);
+        assert_eq!(
+            build_value(Branch::of(b"BETWEEN"), &s("4")),
+            Some(s("4 AND 4"))
+        );
+        assert_eq!(build_value(Branch::of(b"IN"), &PhpValue::Null), None);
     }
 }

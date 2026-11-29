@@ -75,7 +75,14 @@ fn run_step(
         "compat_meta_query" => {
             let (ty, table, column, context) = sql_args(args);
             let mut state = api.construct(&decode(&args[0]))?;
-            let sql = api.get_sql(&mut state, &owner, &ty, &table, &column, &context)?;
+            let sql = api.get_sql(
+                &mut state,
+                &owner,
+                ty.as_bytes(),
+                table.as_bytes(),
+                column.as_bytes(),
+                &context,
+            )?;
             Ok(assoc(vec![
                 ("queries", state.queries.clone()),
                 ("relation", state.relation.clone()),
@@ -96,9 +103,9 @@ fn run_step(
             let sql = api.get_sql(
                 &mut state,
                 &owner,
-                "post",
-                "wp_posts",
-                "ID",
+                b"post",
+                b"wp_posts",
+                b"ID",
                 &HookValue::Null,
             )?;
             Ok(assoc(vec![
@@ -114,7 +121,14 @@ fn run_step(
             // get_meta_sql() (meta.php L1337): a new WP_Meta_Query's get_sql().
             let (ty, table, column, context) = sql_args(args);
             let mut state = api.construct(&decode(&args[0]))?;
-            let sql = api.get_sql(&mut state, &owner, &ty, &table, &column, &context)?;
+            let sql = api.get_sql(
+                &mut state,
+                &owner,
+                ty.as_bytes(),
+                table.as_bytes(),
+                column.as_bytes(),
+                &context,
+            )?;
             Ok(assoc(vec![
                 ("sql", sql_value(&sql)),
                 ("notices", wpdb.take_notices()),
@@ -279,9 +293,9 @@ fn filters_fire_in_order() {
         api.get_sql(
             &mut state,
             &HookValue::Str("the WP_Meta_Query".into()),
-            "post",
-            "wp_posts",
-            "ID",
+            b"post",
+            b"wp_posts",
+            b"ID",
             &HookValue::Str("c".into()),
         )
         .unwrap(),
@@ -370,9 +384,9 @@ fn clauses_carry_alias_and_cast() {
         api.get_sql(
             &mut state,
             &HookValue::Null,
-            "post",
-            "wp_posts",
-            "ID",
+            b"post",
+            b"wp_posts",
+            b"ID",
             &HookValue::Null,
         )
         .unwrap(),
@@ -433,9 +447,9 @@ fn clauses_carry_alias_and_cast() {
     api.get_sql(
         &mut state,
         &HookValue::Null,
-        "post",
-        "wp_posts",
-        "ID",
+        b"post",
+        b"wp_posts",
+        b"ID",
         &HookValue::Null,
     )
     .unwrap();
@@ -466,15 +480,21 @@ fn meta_tables_are_wpdbs_properties() {
         ("my-type", None),
     ] {
         assert_eq!(
-            single.meta_table(ty).as_deref(),
-            table,
+            single.meta_table(ty.as_bytes()).as_deref(),
+            table.map(str::as_bytes),
             "single site: {ty:?}"
         );
     }
     let multisite = WpdbMetaTables::new(wpdb.clone(), true);
-    assert_eq!(multisite.meta_table("blog").as_deref(), Some("wp_blogmeta"));
-    assert_eq!(multisite.meta_table("site").as_deref(), Some("wp_sitemeta"));
-    assert_eq!(multisite.meta_table("thing"), None, "not registered here");
+    assert_eq!(
+        multisite.meta_table(b"blog").as_deref(),
+        Some(b"wp_blogmeta".as_slice())
+    );
+    assert_eq!(
+        multisite.meta_table(b"site").as_deref(),
+        Some(b"wp_sitemeta".as_slice())
+    );
+    assert_eq!(multisite.meta_table(b"thing"), None, "not registered here");
 
     // get_sql() for a type without a meta table is WordPress's false, though wpdb would name `wp_foometa`.
     let (_hooks, _wpdb, api) = support::world(false);
@@ -484,9 +504,9 @@ fn meta_tables_are_wpdbs_properties() {
     let sql = api.get_sql(
         &mut state,
         &HookValue::Null,
-        "foo",
-        "wp_foo",
-        "ID",
+        b"foo",
+        b"wp_foo",
+        b"ID",
         &HookValue::Null,
     );
     assert!(matches!(sql, Ok(PhpValue::Bool(false))), "{sql:?}");
@@ -548,9 +568,9 @@ fn relations_are_sanitized_as_wordpress_7_2_does() {
         api.get_sql(
             &mut state,
             &HookValue::Null,
-            "post",
-            "wp_posts",
-            "ID",
+            b"post",
+            b"wp_posts",
+            b"ID",
             &HookValue::Null,
         )
         .unwrap(),
@@ -593,9 +613,9 @@ fn type_errors_carry_php_messages() {
         api.get_sql(
             &mut state,
             &HookValue::Null,
-            "post",
-            "wp_posts",
-            "ID",
+            b"post",
+            b"wp_posts",
+            b"ID",
             &HookValue::Null,
         )
     };
@@ -687,9 +707,9 @@ fn get_sql_for_clause_called_directly() {
     api.get_sql(
         &mut state,
         &HookValue::Null,
-        "post",
-        "wp_posts",
-        "ID",
+        b"post",
+        b"wp_posts",
+        b"ID",
         &HookValue::Null,
     )
     .unwrap();
@@ -701,11 +721,11 @@ fn get_sql_for_clause_called_directly() {
         .unwrap();
     assert_eq!(
         sql.join,
-        [" INNER JOIN wp_postmeta AS mt1 ON ( wp_posts.ID = mt1.post_id )"]
+        [b" INNER JOIN wp_postmeta AS mt1 ON ( wp_posts.ID = mt1.post_id )".as_slice()]
     );
     assert_eq!(
         sql.where_,
-        ["( mt1.meta_key = 'b' AND mt1.meta_value IN ('1','2') )"]
+        [b"( mt1.meta_key = 'b' AND mt1.meta_value IN ('1','2') )".as_slice()]
     );
     let PhpValue::Array(clauses) = &state.clauses else {
         panic!("clauses")
@@ -727,4 +747,62 @@ fn get_sql_for_clause_called_directly() {
 fn conformance() {
     let (_hooks, _wpdb, api) = support::world(false);
     speedyspec_wp_query_contracts::conformance::meta_queries_suite(&api);
+}
+
+/// SQL text is bytes: a latin1 meta key and value (`caf\xE9`, `\xE9t\xE9`), which are not UTF-8, reach the SQL
+/// byte for byte, and so do a latin1 type, primary table and column.
+#[test]
+fn latin1_bytes_reach_the_sql_unchanged() {
+    let (_hooks, _wpdb, api) = support::world(false);
+    let b = |bytes: &[u8]| PhpValue::Str(bytes.to_vec());
+    let query = list(vec![assoc(vec![
+        ("key", b(b"caf\xE9")),
+        ("value", b(b"\xE9t\xE9")),
+    ])]);
+    let mut state = api.construct(&query).unwrap();
+    let sql = api
+        .get_sql(
+            &mut state,
+            &HookValue::Null,
+            b"post",
+            b"wp_p\xE9sts",
+            b"\xE9D",
+            &HookValue::Null,
+        )
+        .unwrap();
+    assert_eq!(
+        sql,
+        assoc(vec![
+            (
+                "join",
+                b(b" INNER JOIN wp_postmeta ON ( wp_p\xE9sts.\xE9D = wp_postmeta.post_id )")
+            ),
+            (
+                "where",
+                b(b" AND ( \n  ( wp_postmeta.meta_key = 'caf\xE9' AND wp_postmeta.meta_value = '\xE9t\xE9' )\n)")
+            ),
+        ])
+    );
+    assert_eq!(state.primary_table, b(b"wp_p\xE9sts"));
+
+    // The clause fragments the contract hands a Rust caller are the same bytes.
+    let mut clause = assoc(vec![("key", b(b"caf\xE9")), ("compare_key", s("NOT LIKE"))]);
+    let fragments = api
+        .get_sql_for_clause(
+            &mut state,
+            &HookValue::Null,
+            &mut clause,
+            &assoc(vec![]),
+            "",
+        )
+        .unwrap();
+    assert_eq!(
+        fragments.join,
+        [b" INNER JOIN wp_postmeta AS mt1 ON ( wp_p\xE9sts.\xE9D = mt1.post_id )".as_slice()]
+    );
+    assert_eq!(
+        fragments.where_,
+        [b"NOT EXISTS (SELECT 1 FROM wp_postmeta mt2 WHERE mt2.post_ID = mt1.post_ID AND mt2.meta_key LIKE '{placeholder}caf\xE9{placeholder}' LIMIT 1)"
+            .as_slice()]
+    );
 }

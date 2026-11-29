@@ -88,7 +88,7 @@ fn run_step(
         }
         "compat_date_query" => {
             let column = args.get(1).map_or("post_date".to_owned(), text_arg);
-            let state = api.construct(&arg(0), &column)?;
+            let state = api.construct(&arg(0), column.as_bytes())?;
             let sql = api.get_sql(&state, &owner(&state))?;
             Ok(with_notices(vec![
                 ("queries", state.queries.clone()),
@@ -118,19 +118,19 @@ fn run_step(
         }
         "compat_date_build_time_query" => {
             let value = api.build_time_query(
-                &text_arg(&args[0]),
-                &text_arg(&args[1]),
+                text_arg(&args[0]).as_bytes(),
+                text_arg(&args[1]).as_bytes(),
                 &arg(2),
                 &arg(3),
                 &arg(4),
-            );
+            )?;
             Ok(with_notices(vec![(
                 "value",
-                value.map_or(PhpValue::Bool(false), |v| s(&v)),
+                value.map_or(PhpValue::Bool(false), PhpValue::Str),
             )]))
         }
         "compat_date_validate_column" => {
-            let value = api.validate_column(&text_arg(&args[0]))?;
+            let value = api.validate_column(text_arg(&args[0]).as_bytes())?;
             Ok(with_notices(vec![("value", s(&value))]))
         }
         "compat_date_validate_values" => {
@@ -138,10 +138,10 @@ fn run_step(
             Ok(with_notices(vec![("value", PhpValue::Bool(value))]))
         }
         "compat_date_compare" => {
-            let compare = api.get_compare(&fresh, &arg(0));
+            let compare = api.get_compare(&fresh, &arg(0))?;
             let relation = api.sanitize_relation(&arg(1))?;
             Ok(with_notices(vec![
-                ("compare", s(&compare)),
+                ("compare", PhpValue::Str(compare)),
                 ("relation", s(&relation)),
             ]))
         }
@@ -363,7 +363,7 @@ fn type_errors_carry_php_messages() {
     let world = date_world(false, Rc::default());
     let api = &world.api;
     let sql = |query: PhpValue| {
-        let state = api.construct(&query, "post_date")?;
+        let state = api.construct(&query, b"post_date")?;
         api.get_sql(&state, &HookValue::Null)
     };
     let one = |clause: Vec<(&str, PhpValue)>| list(vec![assoc(clause)]);
@@ -374,7 +374,7 @@ fn type_errors_carry_php_messages() {
     assert_eq!(
         type_error(api.construct(
             &one(vec![("year", s("x")), ("month", PhpValue::Int(2))]),
-            "post_date"
+            b"post_date"
         )),
         mktime
     );
@@ -409,7 +409,7 @@ fn type_errors_carry_php_messages() {
     assert_eq!(
         type_error(api.construct(
             &assoc(vec![("relation", ab()), ("month", PhpValue::Int(3))]),
-            "post_date"
+            b"post_date"
         )),
         strtoupper
     );
@@ -419,7 +419,7 @@ fn type_errors_carry_php_messages() {
                 ("relation", ab()),
                 ("0", assoc(vec![("month", PhpValue::Int(3))]))
             ])]),
-            "post_date"
+            b"post_date"
         )),
         strtoupper,
         "a nested relation"
@@ -512,7 +512,7 @@ fn filters_fire_with_their_arguments() {
                 ("month", PhpValue::Int(3)),
                 ("column", s("custom_date")),
             ]),
-            "post_date",
+            b"post_date",
         )
         .unwrap();
     let sql = world.api.get_sql(&state, &owner(&state)).unwrap();
@@ -541,11 +541,11 @@ fn filters_fire_with_their_arguments() {
     // On multisite wp_blogs' columns are valid and prefixed.
     let multi = date_world(true, Rc::default());
     assert_eq!(
-        multi.api.validate_column("registered").unwrap(),
+        multi.api.validate_column(b"registered").unwrap(),
         "wp_blogs.registered"
     );
     assert_eq!(
-        world.api.validate_column("last_updated").unwrap(),
+        world.api.validate_column(b"last_updated").unwrap(),
         "wp_posts.post_date"
     );
 }
@@ -574,7 +574,7 @@ fn runaway_is_detected_where_it_starts_and_deep_queries_pass() {
     for _ in 0..300 {
         deep = list(vec![deep]);
     }
-    let state = api.construct(&deep, "post_date").unwrap();
+    let state = api.construct(&deep, b"post_date").unwrap();
     let PhpValue::Str(sql) = api.get_sql(&state, &HookValue::Null).unwrap() else {
         panic!("not a string");
     };
@@ -591,7 +591,7 @@ fn runaway_is_detected_where_it_starts_and_deep_queries_pass() {
             assoc(vec![("column", s("comment_date")), ("x", PhpValue::Int(1))]),
         ),
     ])]);
-    let state = api.construct(&ends, "post_date").unwrap();
+    let state = api.construct(&ends, b"post_date").unwrap();
     assert_eq!(
         api.get_sql(&state, &HookValue::Null).unwrap(),
         s(" AND ( \n  MONTH( wp_posts.post_date ) = 3\n)")
@@ -609,7 +609,7 @@ fn runaway_is_detected_where_it_starts_and_deep_queries_pass() {
         ),
     ])]);
     assert!(matches!(
-        api.construct(&endless, "post_date"),
+        api.construct(&endless, b"post_date"),
         Err(QueryError::Recursion(_))
     ));
 }
@@ -690,7 +690,7 @@ fn option_failures_propagate() {
     *world.options.failing.borrow_mut() = Some("start_of_week".into());
     let state = world
         .api
-        .construct(&assoc(vec![("week", PhpValue::Int(12))]), "post_date")
+        .construct(&assoc(vec![("week", PhpValue::Int(12))]), b"post_date")
         .unwrap();
     assert!(
         options_error(
@@ -712,4 +712,62 @@ fn option_failures_propagate() {
         .contains("timezone_string")
     );
     assert!(options_error(wp_timezone_string(&*world.options)).contains("timezone_string"));
+}
+
+/// SQL text is bytes: a latin1 date string reaches `date_create()` (the [`DateParser`] port) byte for byte, and a
+/// latin1 compare reaches the SQL unchanged.
+///
+/// [`DateParser`]: speedyspec_wp_query_contracts::DateParser
+#[test]
+fn latin1_bytes_reach_the_parser_and_the_sql_unchanged() {
+    let world = date_world(false, Rc::default());
+    let api = &world.api;
+    let b = |bytes: &[u8]| PhpValue::Str(bytes.to_vec());
+    let state = api
+        .construct(
+            &list(vec![assoc(vec![("before", b(b"\xE9t\xE9"))])]),
+            b"post_date",
+        )
+        .unwrap();
+    assert_eq!(
+        api.get_sql(&state, &HookValue::Null).unwrap(),
+        s(" AND ( \n  wp_posts.post_date < '1970-01-01 00:00:00'\n)")
+    );
+    assert_eq!(
+        *world.dates.asked_bytes.borrow(),
+        vec![b"\xE9t\xE9".to_vec()]
+    );
+
+    // `$this->compare` set to latin1 bytes, used where the clause's own compare is not valid.
+    let mut state = api
+        .construct(
+            &list(vec![assoc(vec![("year", PhpValue::Int(2026))])]),
+            b"post_date",
+        )
+        .unwrap();
+    state.compare = b(b"\xE9");
+    if let PhpValue::Array(queries) = &mut state.queries
+        && let Some((_, PhpValue::Array(clause))) = queries.first_mut()
+        && let Some(slot) = clause
+            .iter_mut()
+            .find(|(k, _)| *k == PhpKey::Str(b"compare".to_vec()))
+    {
+        slot.1 = s("none");
+    }
+    assert_eq!(
+        api.get_sql(&state, &HookValue::Null).unwrap(),
+        b(b" AND ( \n  YEAR( wp_posts.post_date ) \xE9 2026\n)")
+    );
+    assert_eq!(api.get_compare(&state, &assoc(vec![])).unwrap(), b"\xE9");
+    assert_eq!(
+        api.build_time_query(
+            b"wp_p\xE9sts.post_date",
+            b"=",
+            &PhpValue::Int(9),
+            &PhpValue::Null,
+            &PhpValue::Null
+        )
+        .unwrap(),
+        Some(b"HOUR( wp_p\xE9sts.post_date ) = 9".to_vec())
+    );
 }

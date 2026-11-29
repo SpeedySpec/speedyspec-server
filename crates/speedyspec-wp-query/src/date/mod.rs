@@ -104,8 +104,8 @@ impl DateQueryApi {
     }
 
     /// `"$value"`, as WordPress's interpolation makes it (an object's `__toString()`, or PHP's `Error`).
-    pub(crate) fn text(&self, value: &PhpValue) -> Result<String, QueryError> {
-        crate::walk::text(&*self.strings, value)
+    pub(crate) fn text(&self, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        crate::walk::interpolate(&*self.strings, value)
     }
 
     /// `apply_filters( $hook, $value, ...$args )` over PHP values.
@@ -349,7 +349,7 @@ impl DateQueryApi {
         this: &dyn DateQueryThis,
         state: &mut DateQueryState,
         date_query: &PhpValue,
-        default_column: &str,
+        default_column: &PhpValue,
     ) -> Result<(), QueryError> {
         let PhpValue::Array(items) = date_query else {
             return Ok(());
@@ -375,7 +375,7 @@ impl DateQueryApi {
 
         let column = match get(&items, "column") {
             Some(column) if !is_empty(column) => self.esc_sql(column),
-            _ => self.esc_sql(&string(default_column)),
+            _ => self.esc_sql(default_column),
         };
         set(&mut items, "column", column);
 
@@ -387,9 +387,19 @@ impl DateQueryApi {
         Ok(())
     }
 
+    /// `build_value( $compare, $value )` (L823) with `compare` as PHP holds it: `switch` compares it loosely.
+    pub fn build_value_of(
+        &self,
+        compare: &PhpValue,
+        value: &PhpValue,
+    ) -> Result<Option<PhpValue>, QueryError> {
+        let branch = values::Branch::of_value(&*self.strings, compare)?;
+        Ok(values::build_value(branch, value))
+    }
+
     /// `sanitize_relation( $relation )` (L1067): `OR` when `strtoupper()` makes it `OR`, `AND` otherwise.
     pub fn sanitize_relation_value(&self, relation: &PhpValue) -> Result<String, QueryError> {
-        Ok(if strtoupper(relation)? == b"OR" {
+        Ok(if strtoupper(&*self.strings, relation)? == b"OR" {
             "OR".into()
         } else {
             "AND".into()
@@ -404,14 +414,14 @@ impl DateQueries for DateQueryApi {
     fn construct(
         &self,
         date_query: &PhpValue,
-        default_column: &str,
+        default_column: &[u8],
     ) -> Result<DateQueryState, QueryError> {
         let mut state = DateQueryState::default();
         self.construct_with(
             &self.native(HookValue::Null),
             &mut state,
             date_query,
-            default_column,
+            &string(default_column),
         )?;
         Ok(state)
     }
@@ -431,8 +441,8 @@ impl DateQueries for DateQueryApi {
         )
     }
 
-    fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> String {
-        lossy(&to_php_string(&self.compare_or(query, &state.compare)))
+    fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        self.text(&self.compare_or(query, &state.compare))
     }
 
     fn validate_date_values(&self, date_query: &PhpValue) -> Result<bool, QueryError> {
@@ -440,8 +450,8 @@ impl DateQueries for DateQueryApi {
         self.validate_date_values_with(&self.native(HookValue::Null), &mut state, date_query)
     }
 
-    fn validate_column(&self, column: &str) -> Result<String, QueryError> {
-        self.validate_column_text(column.as_bytes())
+    fn validate_column(&self, column: &[u8]) -> Result<String, QueryError> {
+        self.validate_column_text(column)
     }
 
     fn get_sql(&self, state: &DateQueryState, owner: &HookValue) -> Result<PhpValue, QueryError> {
@@ -450,7 +460,7 @@ impl DateQueries for DateQueryApi {
     }
 
     fn build_value(&self, compare: &str, value: &PhpValue) -> Option<PhpValue> {
-        values::build_value(compare, value)
+        values::build_value(values::Branch::of(compare.as_bytes()), value)
     }
 
     fn build_mysql_datetime(
@@ -463,25 +473,24 @@ impl DateQueries for DateQueryApi {
 
     fn build_time_query(
         &self,
-        column: &str,
-        compare: &str,
+        column: &[u8],
+        compare: &[u8],
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
-    ) -> Option<String> {
+    ) -> Result<Option<Vec<u8>>, QueryError> {
         let mut state = DateQueryState::default();
-        self.build_time_query_with(
+        let time = self.build_time_query_with(
             &self.native(HookValue::Null),
             &mut state,
-            column,
-            compare,
+            &string(column),
+            &string(compare),
             hour,
             minute,
             second,
-        )
-        .ok()
-        .and_then(|time| match time {
-            PhpValue::Str(text) => Some(String::from_utf8_lossy(&text).into_owned()),
+        )?;
+        Ok(match time {
+            PhpValue::Str(text) => Some(text),
             _ => None,
         })
     }

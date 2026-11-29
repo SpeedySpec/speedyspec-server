@@ -195,7 +195,7 @@ impl DateQueryApi {
     pub(super) fn current_year(&self, timezone: &str) -> Result<i64, QueryError> {
         let now = self
             .dates
-            .parse("now", timezone)?
+            .parse(b"now", timezone)?
             .ok_or_else(|| QueryError::Thrown {
                 class: "Exception".into(),
                 message: "DateTime::__construct(): Failed to parse time string (now)".into(),
@@ -227,26 +227,52 @@ impl DateQueryApi {
         Ok(truthy(&filtered))
     }
 
-    /// `validate_column( $column )` (L479) for a value: a string, or a scalar PHP reads as one; an array or object
-    /// is `str_contains()`'s `TypeError` (L503).
+    /// `validate_column( $column )` (L479) for a value as PHP holds it: `str_contains()` reads it as a string (a
+    /// `Stringable` object's `__toString()`; an array or any other object its `TypeError`, L503), while
+    /// `in_array( $column, …, true )` compares the value itself, so only a string can be a valid column without a
+    /// table, and `preg_replace()` reads it as a string again.
     pub fn validate_column_value(&self, column: &PhpValue) -> Result<String, QueryError> {
-        match column {
-            PhpValue::Array(_)
-            | PhpValue::Object { .. }
-            | PhpValue::Custom { .. }
-            | PhpValue::Enum { .. } => {
-                Err(type_error("str_contains", 1, "haystack", "string", column))
+        let text = |value: &PhpValue| -> Result<Vec<u8>, QueryError> {
+            match value {
+                PhpValue::Array(_) | PhpValue::Enum { .. } => {
+                    Err(type_error("str_contains", 1, "haystack", "string", value))
+                }
+                PhpValue::Object { .. } | PhpValue::Custom { .. } => self
+                    .strings
+                    .to_string(value)?
+                    .ok_or_else(|| type_error("str_contains", 1, "haystack", "string", value)),
+                other => Ok(to_php_string(other)),
             }
-            other => self.validate_column_text(&to_php_string(other)),
-        }
+        };
+        let haystack = text(column)?;
+        self.validate_column_of(column, &haystack, &|value| match value {
+            PhpValue::Object { .. } | PhpValue::Custom { .. } => self
+                .strings
+                .to_string(value)?
+                .ok_or_else(|| type_error("preg_replace", 3, "subject", "array|string", value)),
+            other => Ok(to_php_string(other)),
+        })
     }
 
-    /// `validate_column( $column )` (L479): a column without a table must be one the `date_query_valid_columns`
-    /// filter allows (else `post_date`), and gets its table's prefix when WordPress knows it; then every character
-    /// but `[a-zA-Z0-9_$.]` is removed.
+    /// `validate_column( $column )` (L479) for a string.
     pub(super) fn validate_column_text(&self, column: &[u8]) -> Result<String, QueryError> {
-        let mut column = column.to_vec();
-        if !column.contains(&b'.') {
+        self.validate_column_of(&PhpValue::Str(column.to_vec()), column, &|value| {
+            Ok(to_php_string(value))
+        })
+    }
+
+    /// `validate_column( $column )` (L479): a column without a table (`haystack`, the column as `str_contains()`
+    /// read it) must be one the `date_query_valid_columns` filter allows (else `post_date`), and gets its table's
+    /// prefix when WordPress knows it; then every character but `[a-zA-Z0-9_$.]` is removed from the column as
+    /// `subject` reads it.
+    fn validate_column_of(
+        &self,
+        column: &PhpValue,
+        haystack: &[u8],
+        subject: &dyn Fn(&PhpValue) -> Result<Vec<u8>, QueryError>,
+    ) -> Result<String, QueryError> {
+        let mut column = column.clone();
+        if !haystack.contains(&b'.') {
             let mut valid: Vec<&str> = KNOWN_COLUMNS
                 .iter()
                 .flat_map(|(_, columns)| columns.iter().copied())
@@ -259,9 +285,8 @@ impl DateQueryApi {
             let PhpValue::Array(allowed) = &filtered else {
                 return Err(type_error("in_array", 2, "haystack", "array", &filtered));
             };
-            let candidate = PhpValue::Str(column.clone());
-            if !allowed.iter().any(|(_, v)| identical(v, &candidate)) {
-                column = b"post_date".to_vec();
+            if !allowed.iter().any(|(_, v)| identical(v, &column)) {
+                column = string("post_date");
             }
 
             // A known column gets its table's prefix (L520-L545).
@@ -271,18 +296,19 @@ impl DateQueryApi {
                 .copied()
                 .chain(blogs.into_iter().filter(|_| self.multisite));
             for (table, columns) in known {
-                if columns.iter().any(|c| c.as_bytes() == column.as_slice()) {
+                if columns.iter().any(|c| identical(&string(c), &column)) {
                     let mut prefixed = self.wpdb.table_name(table).into_bytes();
                     prefixed.push(b'.');
-                    prefixed.extend_from_slice(&column);
-                    column = prefixed;
+                    prefixed.extend_from_slice(&to_php_string(&column));
+                    column = PhpValue::Str(prefixed);
                     break;
                 }
             }
         }
-        // Remove unsafe characters (L549).
+        // Remove unsafe characters (L549): only ASCII is left.
+        let mut column = subject(&column)?;
         column.retain(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$' | b'.'));
-        Ok(lossy(&column))
+        Ok(String::from_utf8(column).expect("only ASCII is left"))
     }
 }
 

@@ -14,7 +14,7 @@ use speedyspec_wp_query::{DateQueryThis, Exposure, MetaQueryThis};
 use speedyspec_wp_query_contracts::{DateQueryState, MetaQueryState, QueryError};
 
 use crate::adapters::thrown_error;
-use crate::codec::{Thrown, from_php, helper, string, to_php};
+use crate::codec::{Thrown, from_php, helper, to_php};
 use crate::state::{
     DATE_CLASS, META_CLASS, date_state, date_writes, meta_state, meta_writes, read,
 };
@@ -358,10 +358,6 @@ impl<'a> PhpDate<'a> {
     }
 }
 
-fn word(text: &str) -> Value {
-    string(text.as_bytes())
-}
-
 impl DateQueryThis for PhpDate<'_> {
     fn owner(&self) -> HookValue {
         self.synced.object.clone()
@@ -475,20 +471,20 @@ impl DateQueryThis for PhpDate<'_> {
     fn build_value(
         &self,
         state: &mut DateQueryState,
-        compare: &str,
+        compare: &PhpValue,
         value: &PhpValue,
     ) -> Result<Option<PhpValue>, QueryError> {
-        let answer = self
-            .synced
-            .call(state, "build_value", vec![word(compare), php_in(value)?])?;
+        let answer =
+            self.synced
+                .call(state, "build_value", vec![php_in(compare)?, php_in(value)?])?;
         Ok(unless_false(answer))
     }
 
     fn build_time_query(
         &self,
         state: &mut DateQueryState,
-        column: &str,
-        compare: &str,
+        column: &PhpValue,
+        compare: &PhpValue,
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
@@ -497,8 +493,8 @@ impl DateQueryThis for PhpDate<'_> {
             state,
             "build_time_query",
             vec![
-                word(column),
-                word(compare),
+                php_in(column)?,
+                php_in(compare)?,
                 php_in(hour)?,
                 php_in(minute)?,
                 php_in(second)?,

@@ -66,9 +66,9 @@ impl MetaQueries for GuardedMeta {
         &self,
         state: &mut MetaQueryState,
         owner: &HookValue,
-        ty: &str,
-        primary_table: &str,
-        primary_id_column: &str,
+        ty: &[u8],
+        primary_table: &[u8],
+        primary_id_column: &[u8],
         context: &HookValue,
     ) -> Result<PhpValue, QueryError> {
         guarded(|| {
@@ -97,7 +97,7 @@ impl MetaQueries for GuardedMeta {
         owner: &HookValue,
         clause: &PhpValue,
         parent_query: &PhpValue,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<Option<Vec<u8>>, QueryError> {
         guarded(|| {
             self.0
                 .find_compatible_table_alias(state, owner, clause, parent_query)
@@ -112,7 +112,7 @@ impl DateQueries for GuardedDate {
     fn construct(
         &self,
         date_query: &PhpValue,
-        default_column: &str,
+        default_column: &[u8],
     ) -> Result<DateQueryState, QueryError> {
         guarded(|| self.0.construct(date_query, default_column))
     }
@@ -126,15 +126,15 @@ impl DateQueries for GuardedDate {
         guarded(|| self.0.sanitize_query(state, queries, parent_query))
     }
 
-    fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> String {
-        self.0.get_compare(state, query)
+    fn get_compare(&self, state: &DateQueryState, query: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        guarded(|| self.0.get_compare(state, query))
     }
 
     fn validate_date_values(&self, date_query: &PhpValue) -> Result<bool, QueryError> {
         guarded(|| self.0.validate_date_values(date_query))
     }
 
-    fn validate_column(&self, column: &str) -> Result<String, QueryError> {
+    fn validate_column(&self, column: &[u8]) -> Result<String, QueryError> {
         guarded(|| self.0.validate_column(column))
     }
 
@@ -156,19 +156,16 @@ impl DateQueries for GuardedDate {
 
     fn build_time_query(
         &self,
-        column: &str,
-        compare: &str,
+        column: &[u8],
+        compare: &[u8],
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
-    ) -> Option<String> {
+    ) -> Result<Option<Vec<u8>>, QueryError> {
         guarded(|| {
-            Ok(self
-                .0
-                .build_time_query(column, compare, hour, minute, second))
+            self.0
+                .build_time_query(column, compare, hour, minute, second)
         })
-        .ok()
-        .flatten()
     }
 
     fn sanitize_relation(&self, relation: &PhpValue) -> Result<String, QueryError> {

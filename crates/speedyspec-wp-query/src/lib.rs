@@ -10,7 +10,11 @@
 //! functions.php's, over the options contract.
 //!
 //! The SQL is WordPress's, byte for byte: the same joins, aliases, indentation and `wpdb::prepare()`
-//! calls, replayed against the recordings in `compat/meta-query` and `compat/date-query`.
+//! calls, replayed against the recordings in `compat/meta-query` and `compat/date-query`. It is bytes throughout, as
+//! PHP's strings are, so a value that is not UTF-8 (a latin1 site's `é`) reaches the SQL unchanged. Each property,
+//! step answer and value is converted to a string where WordPress converts it, not before: a `Stringable` object is
+//! its `__toString()` there (through the [`ObjectStrings`](speedyspec_wp_query_contracts::ObjectStrings) port), and
+//! any other object the error PHP raises at that call site.
 //!
 //! The meta query follows WordPress 7.2-RC2 (7.1.5's `sanitize_relation()`): a relation is `OR` only for a string
 //! that upper-cases to `OR`, at every level, in a first-order clause and in the walk.

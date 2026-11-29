@@ -379,5 +379,207 @@ fn main() {
         "#,
     );
 
+    // I3: get_meta_sql is not given $this, but its $context is (WP_Query passes itself, whose meta_query is this
+    // very object): a callback there sees this call's state, and what it writes is kept.
+    yes(
+        "get_meta_sql_sees_the_query_state_through_its_context",
+        r#"
+        $GLOBALS['seen'] = null;
+        $aliases = Closure::bind(static fn (WP_Meta_Query $q) => $q->table_aliases, null, WP_Meta_Query::class);
+        add_filter('get_meta_sql', function ($sql, $queries, $type, $table, $column, $context) use ($aliases) {
+            $q = $context->meta_query;
+            $GLOBALS['seen'] = [array_keys($q->get_clauses()), $q->meta_table, $q->meta_id_column, $q->primary_table,
+                $q->primary_id_column, $aliases($q)];
+            $q->primary_table = 'written_by_the_filter';
+            return $sql;
+        }, 10, 6);
+        $context = new stdClass();
+        $context->meta_query = new WP_Meta_Query([['key' => 'a', 'value' => '1'], ['key' => 'b', 'value' => '2']]);
+        $context->meta_query->get_sql('post', 'wp_posts', 'ID', $context);
+        $expected = [['wp_postmeta', 'mt1'], 'wp_postmeta', 'post_id', 'wp_posts', 'ID', ['wp_postmeta', 'mt1']];
+        if ($expected !== $GLOBALS['seen']) { return var_export($GLOBALS['seen'], true); }
+        return 'written_by_the_filter' === $context->meta_query->primary_table
+            ?: var_export($context->meta_query->primary_table, true);
+        "#,
+    );
+
+    // I1: SQL text is bytes; a latin1 key, value and compare reach the SQL as they are.
+    yes(
+        "latin1_bytes_reach_the_sql_unchanged",
+        r#"
+        $mq = new WP_Meta_Query([['key' => "caf\xE9", 'value' => "\xE9t\xE9"]]);
+        $meta = $mq->get_sql('post', 'wp_posts', 'ID')['where'];
+        $not = new WP_Meta_Query([['key' => "caf\xE9", 'compare' => 'NOT EXISTS']]);
+        $join = $not->get_sql('post', 'wp_posts', 'ID')['join'];
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $dq->compare = "\xE9";
+        $dq->queries[0]['compare'] = 'none';
+        $date = $dq->get_sql();
+        $before = (new WP_Date_Query([['before' => "\xE9t\xE9"]]))->get_sql();
+        $out = [
+            " AND ( \n  ( wp_postmeta.meta_key = 'caf\xE9' AND wp_postmeta.meta_value = '\xE9t\xE9' )\n)" === $meta,
+            " LEFT JOIN wp_postmeta ON ( wp_posts.ID = wp_postmeta.post_id AND wp_postmeta.meta_key = 'caf\xE9' )" === $join,
+            " AND ( \n  YEAR( wp_posts.post_date ) \xE9 2026\n)" === $date,
+            " AND ( \n  wp_posts.post_date < '1970-01-01 00:00:00'\n)" === $before,
+        ];
+        return [true, true, true, true] === $out ?: bin2hex(var_export([$meta, $join, $date, $before], true));
+        "#,
+    );
+
+    // I2: a Stringable object where WordPress expects a string converts as PHP converts it.
+    yes(
+        "stringable_values_convert_as_php_does",
+        r#"
+        class Speedyspec_Word { public function __construct(private string $w) {} public function __toString(): string { return $this->w; } }
+        $w = fn (string $s) => new Speedyspec_Word($s);
+        $sql = fn (array $q) => (new WP_Meta_Query($q))->get_sql('post', 'wp_posts', 'ID')['where'];
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $out = [
+            'key' => $sql([['key' => $w(' Ab '), 'value' => '1']]),
+            'compare' => $sql([['key' => 'a', 'value' => 'x', 'compare' => $w('like')]]),
+            'type' => $sql([['key' => 'a', 'value' => '5', 'type' => $w('numeric')]]),
+            'like' => $sql([['key' => 'a', 'value' => $w('5_%'), 'compare' => 'LIKE']]),
+            'in' => $sql([['key' => 'a', 'value' => $w('x,y'), 'compare' => 'IN']]),
+            'key_in' => $sql([['key' => $w('k'), 'compare_key' => 'LIKE']]),
+            'column' => $dq->validate_column($w('wp_posts.post_modified')),
+            'unknown_column' => $dq->validate_column($w('comment_date')),
+            'relation' => $dq->sanitize_relation($w('or')),
+            'before' => $dq->build_mysql_datetime($w('2026-03')),
+            'parsed' => $dq->build_mysql_datetime($w('2026-03-05 10:11:12')),
+            'date_relation' => (new WP_Date_Query(['relation' => $w('or'), ['year' => 2026], ['month' => 3]]))->relation,
+        ];
+        $expected = [
+            'key' => " AND ( \n  ( wp_postmeta.meta_key = 'Ab' AND wp_postmeta.meta_value = '1' )\n)",
+            'compare' => " AND ( \n  ( wp_postmeta.meta_key = 'a' AND wp_postmeta.meta_value LIKE '{%}x{%}' )\n)",
+            'type' => " AND ( \n  ( wp_postmeta.meta_key = 'a' AND CAST(wp_postmeta.meta_value AS SIGNED) = '5' )\n)",
+            'like' => " AND ( \n  ( wp_postmeta.meta_key = 'a' AND wp_postmeta.meta_value LIKE '{%}5\\\\_\\\\{%}{%}' )\n)",
+            'in' => " AND ( \n  ( wp_postmeta.meta_key = 'a' AND wp_postmeta.meta_value IN ('x','y') )\n)",
+            'key_in' => " AND ( \n  wp_postmeta.meta_key LIKE '{%}k{%}'\n)",
+            'column' => 'wp_posts.post_modified',
+            'unknown_column' => 'wp_posts.post_date',
+            'relation' => 'OR',
+            'before' => '2026-03-01 00:00:00',
+            'parsed' => '2026-03-05 10:11:12',
+            'date_relation' => 'OR',
+        ];
+        global $wpdb;
+        $out = array_map(fn ($v) => is_string($v) ? $wpdb->remove_placeholder_escape($v) : $v, $out);
+        $expected = array_map(fn ($v) => str_replace('{%}', '%', $v), $expected);
+        return $expected === $out ?: var_export(array_diff_assoc($out, $expected), true);
+        "#,
+    );
+
+    // I2: an object without __toString() raises what PHP raises at that call site: the internal function's
+    // TypeError, or interpolation's Error.
+    yes(
+        "non_stringable_objects_raise_what_php_raises",
+        r#"
+        class Speedyspec_Join_Object_Meta_Query extends WP_Meta_Query {
+            protected function get_sql_clauses() { return ['join' => new stdClass(), 'where' => '']; }
+        }
+        $o = new stdClass();
+        $sql = fn (array $q) => (new WP_Meta_Query($q))->get_sql('post', 'wp_posts', 'ID');
+        $dq = new WP_Date_Query([['year' => 2026]]);
+        $cases = [
+            'key' => fn () => $sql([['key' => $o, 'value' => '1']]),
+            'compare' => fn () => $sql([['key' => 'a', 'value' => '1', 'compare' => $o]]),
+            'type' => fn () => $sql([['key' => 'a', 'value' => '1', 'type' => $o]]),
+            'like' => fn () => $sql([['key' => 'a', 'value' => $o, 'compare' => 'LIKE']]),
+            'in' => fn () => $sql([['key' => 'a', 'value' => $o, 'compare' => 'IN']]),
+            'join' => fn () => (new Speedyspec_Join_Object_Meta_Query([['key' => 'a']]))->get_sql('post', 'wp_posts', 'ID'),
+            'column' => fn () => $dq->validate_column($o),
+            'relation' => fn () => $dq->sanitize_relation($o),
+            'before' => fn () => $dq->build_mysql_datetime($o),
+            'enum' => fn () => $dq->sanitize_relation(Speedyspec_Suit::Hearts),
+        ];
+        enum Speedyspec_Suit { case Hearts; }
+        $out = [];
+        foreach ($cases as $name => $case) {
+            try { $case(); $out[$name] = 'none'; } catch (Throwable $e) { $out[$name] = get_class($e) . ': ' . $e->getMessage(); }
+        }
+        $expected = [
+            'key' => 'TypeError: trim(): Argument #1 ($string) must be of type string, stdClass given',
+            'compare' => 'TypeError: strtoupper(): Argument #1 ($string) must be of type string, stdClass given',
+            'type' => 'TypeError: strtoupper(): Argument #1 ($string) must be of type string, stdClass given',
+            'like' => 'TypeError: addcslashes(): Argument #1 ($string) must be of type string, stdClass given',
+            'in' => 'TypeError: preg_split(): Argument #2 ($subject) must be of type string, stdClass given',
+            'join' => 'TypeError: str_contains(): Argument #1 ($haystack) must be of type string, stdClass given',
+            'column' => 'TypeError: str_contains(): Argument #1 ($haystack) must be of type string, stdClass given',
+            'relation' => 'TypeError: strtoupper(): Argument #1 ($string) must be of type string, stdClass given',
+            'before' => 'TypeError: preg_match(): Argument #2 ($subject) must be of type string, stdClass given',
+            'enum' => 'TypeError: strtoupper(): Argument #1 ($string) must be of type string, Speedyspec_Suit given',
+        ];
+        return $expected === $out ?: var_export(array_diff_assoc($out, $expected), true);
+        "#,
+    );
+
+    // M1: array_merge() of a clause's joins replaces an equal string key in place and renumbers int keys.
+    yes(
+        "clause_joins_merge_as_array_merge_does",
+        r#"
+        class Speedyspec_Keyed_Join_Meta_Query extends WP_Meta_Query {
+            public $n = 0;
+            public function get_sql_for_clause(&$clause, $parent_query, $clause_key = '') {
+                $n = ++$this->n;
+                return ['where' => ["w$n"], 'join' => ['mine' => " J$n", 0 => " K$n"]];
+            }
+        }
+        $mq = new Speedyspec_Keyed_Join_Meta_Query([['key' => 'a'], ['key' => 'b']]);
+        $join = $mq->get_sql('post', 'wp_posts', 'ID')['join'];
+        return ' J2  K1  K2' === $join ?: var_export($join, true);
+        "#,
+    );
+
+    // M2: values are interpolated where WordPress interpolates them, and steps get each other's answers as given.
+    yes(
+        "values_are_interpolated_where_wordpress_interpolates_them",
+        r#"
+        class Speedyspec_Odd_Column_Date_Query extends WP_Date_Query {
+            public $seen = [];
+            public function validate_column($column) { return new stdClass(); }
+        }
+        class Speedyspec_Word_Column_Date_Query extends WP_Date_Query {
+            public $seen = [];
+            public function validate_column($column) { return new Speedyspec_Late_Word('custom.when'); }
+            public function build_time_query($column, $compare, $hour = null, $minute = null, $second = null) {
+                $this->seen[] = get_class($column);
+                return parent::build_time_query($column, $compare, $hour, $minute, $second);
+            }
+        }
+        class Speedyspec_Late_Word { public function __construct(private string $w) {} public function __toString(): string { return $this->w; } }
+        // A reused alias needs no join, so an unconvertible meta_table is never interpolated.
+        $mq = new WP_Meta_Query();
+        $mq->get_sql('post', 'wp_posts', 'ID');
+        $mq->meta_table = new stdClass();
+        $clause = ['key' => 'k', 'value' => '1'];
+        $parent = ['relation' => 'OR', ['key' => 's', 'value' => '2', 'compare' => '=', 'alias' => 'mt9']];
+        $reused = $mq->get_sql_for_clause($clause, $parent, 'z');
+        // A clause with no part never interpolates its column, nor a level without a condition its relation.
+        $empty = (new Speedyspec_Odd_Column_Date_Query([['dayofweek' => 'abc']]))->get_sql();
+        $word = new Speedyspec_Word_Column_Date_Query([['hour' => 9]]);
+        $time = $word->get_sql();
+        $out = [$reused, $empty, $time, $word->seen];
+        $expected = [
+            ['where' => ["( mt9.meta_key = 'k' AND mt9.meta_value = '1' )"], 'join' => []],
+            '',
+            " AND ( \n  HOUR( custom.when ) = 9\n)",
+            ['Speedyspec_Late_Word'],
+        ];
+        return $expected === $out ?: var_export($out, true);
+        "#,
+    );
+
+    // M3: the sanitize_key filter's answer is stored as it is, and interpolated only where the SQL names it.
+    yes(
+        "sanitize_key_answer_is_kept_as_given",
+        r#"
+        add_filter('sanitize_key', fn ($key, $raw) => 'post_id' === $key ? 42 : $key, 10, 2);
+        $mq = new WP_Meta_Query([['key' => 'a']]);
+        $join = $mq->get_sql('post', 'wp_posts', 'ID')['join'];
+        return (42 === $mq->meta_id_column && str_contains($join, 'wp_postmeta.42 )'))
+            ?: var_export([$mq->meta_id_column, $join], true);
+        "#,
+    );
+
     support::finish(failures);
 }

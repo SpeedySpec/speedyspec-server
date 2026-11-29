@@ -412,11 +412,16 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
-     * Converts a value to a string as WordPress's string interpolation does: an object through `__toString()`, or
-     * PHP's own `Error` for one without it.
+     * Converts a `Stringable` object to a string as PHP's interpolation and its `string` parameters do, through
+     * `__toString()`; null for any other value, with nothing thrown, so the caller raises the error PHP raises at
+     * its own call site (the internal function's `TypeError`, or interpolation's `Error`).
      */
-    function to_string($value): string
+    function to_string($value): ?string
     {
+        if (!$value instanceof \Stringable)
+        {
+            return null;
+        }
         return (string) $value;
     }
 

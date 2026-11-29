@@ -92,20 +92,22 @@ pub trait DateQueryThis {
         default_to_max: bool,
     ) -> Result<PhpValue, QueryError>;
 
-    /// `$this->build_value( $compare, $value )` (L823); `None` for `false`.
+    /// `$this->build_value( $compare, $value )` (L823), `compare` as `get_compare()` answered it; `None` for
+    /// `false`.
     fn build_value(
         &self,
         state: &mut DateQueryState,
-        compare: &str,
+        compare: &PhpValue,
         value: &PhpValue,
     ) -> Result<Option<PhpValue>, QueryError>;
 
-    /// `$this->build_time_query( $column, $compare, $hour, $minute, $second )` (L982), its answer as given.
+    /// `$this->build_time_query( $column, $compare, $hour, $minute, $second )` (L982), `column` and `compare` as
+    /// `validate_column()` and `get_compare()` answered them; its answer as given.
     fn build_time_query(
         &self,
         state: &mut DateQueryState,
-        column: &str,
-        compare: &str,
+        column: &PhpValue,
+        compare: &PhpValue,
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
@@ -238,17 +240,17 @@ impl DateQueryThis for NativeDate<'_> {
     fn build_value(
         &self,
         _state: &mut DateQueryState,
-        compare: &str,
+        compare: &PhpValue,
         value: &PhpValue,
     ) -> Result<Option<PhpValue>, QueryError> {
-        Ok(super::values::build_value(compare, value))
+        self.api.build_value_of(compare, value)
     }
 
     fn build_time_query(
         &self,
         state: &mut DateQueryState,
-        column: &str,
-        compare: &str,
+        column: &PhpValue,
+        compare: &PhpValue,
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,

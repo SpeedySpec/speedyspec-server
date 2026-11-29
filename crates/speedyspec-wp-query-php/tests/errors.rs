@@ -187,9 +187,9 @@ fn rust_caller_drains_what_it_met(booted: &support::Booted, setup: &str, failure
     let met = meta.get_sql(
         &mut state,
         &HookValue::Null,
-        "post",
-        "wp_posts",
-        "ID",
+        b"post",
+        b"wp_posts",
+        b"ID",
         &HookValue::Null,
     );
     support::check(

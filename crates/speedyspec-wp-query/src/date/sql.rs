@@ -6,8 +6,10 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value}
 use speedyspec_wp_hooks_contracts::{Count, HookName, HookValue};
 use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
-use super::{DateQueryApi, DateQueryThis, lossy};
-use crate::php::{string, truthy as php_truthy, two_digits};
+use super::DateQueryApi;
+use super::DateQueryThis;
+use crate::php::{identical, string, truthy as php_truthy, two_digits};
+use crate::walk::concat;
 
 /// How a date unit is compared (L771-L781).
 #[derive(Clone, Copy)]
@@ -109,10 +111,10 @@ impl DateQueryApi {
                 }
             }
         }
-        // `if ( empty( $relation ) ) $relation = 'AND';`, then the relation as it is interpolated.
+        // `if ( empty( $relation ) ) $relation = 'AND';`; it is interpolated only if there is a condition to join.
         let relation = match relation {
-            Some(r) if !is_empty(r) => self.text(r)?,
-            _ => "AND".to_owned(),
+            Some(r) if !is_empty(r) => r.clone(),
+            _ => string("AND"),
         };
         chunks.finish(&*self.strings, &relation, depth)
     }
@@ -148,25 +150,24 @@ impl DateQueryApi {
             Some(column) if !is_empty(column) => self.esc_sql(column),
             _ => state.column.clone(),
         };
-        // Both are interpolated into the SQL, so they are read as the strings they are interpolated as.
+        // Both are kept as the steps answer them, and interpolated where WordPress interpolates them.
         let column = this.validate_column(state, &column)?;
-        let column = self.text(&column)?;
         let compare = this.get_compare(state, query)?;
-        let compare = self.text(&compare)?;
         let inclusive = get(fields, "inclusive").is_some_and(|v| !is_empty(v));
         let (lt, gt) = if inclusive { ("<=", ">=") } else { ("<", ">") };
 
         let mut parts: Vec<PhpValue> = Vec::new();
-        // Range queries (L748-L753): the datetime goes to prepare() as the step answered it.
+        // Range queries (L748-L753): the query string first, then the datetime, which goes to prepare() as the step
+        // answered it.
         for (key, operator, default_to_max) in
             [("after", gt, !inclusive), ("before", lt, inclusive)]
         {
             if let Some(date) = get(fields, key).filter(|v| !is_empty(v)) {
+                let query = concat(&[&self.text(&column)?, b" ", operator.as_bytes(), b" %s"]);
                 let datetime = this.build_mysql_datetime(state, date, default_to_max)?;
-                parts.push(string(self.prepare_values(
-                    &format!("{column} {operator} %s"),
-                    &[to_hook_value(&datetime)],
-                )));
+                parts.push(PhpValue::Str(
+                    self.prepare_values(&query, &[to_hook_value(&datetime)]),
+                ));
             }
         }
 
@@ -181,11 +182,24 @@ impl DateQueryApi {
                 else {
                     continue;
                 };
-                let value = self.text(&value)?;
-                parts.push(string(match unit {
-                    Unit::Week => format!("{} {compare} {value}", self.mysql_week(&column)?),
-                    Unit::IsoWeekday => format!("WEEKDAY( {column} ) + 1 {compare} {value}"),
-                    Unit::Function(f) => format!("{f}( {column} ) {compare} {value}"),
+                let tail = |api: &Self| -> Result<Vec<u8>, QueryError> {
+                    Ok(concat(&[
+                        b" ",
+                        &api.text(&compare)?,
+                        b" ",
+                        &api.text(&value)?,
+                    ]))
+                };
+                parts.push(PhpValue::Str(match unit {
+                    Unit::Week => concat(&[&self.mysql_week(&column)?, &tail(self)?]),
+                    Unit::IsoWeekday => {
+                        let column = self.text(&column)?;
+                        concat(&[b"WEEKDAY( ", &column, b" ) + 1", &tail(self)?])
+                    }
+                    Unit::Function(f) => {
+                        let column = self.text(&column)?;
+                        concat(&[f.as_bytes(), b"( ", &column, b" )", &tail(self)?])
+                    }
                 }));
                 break;
             }
@@ -212,14 +226,15 @@ impl DateQueryApi {
     /// `build_time_query( $column, $compare, $hour, $minute, $second )` (L982) with `this` for
     /// `$this->build_value()`: each set unit on its own for the list operators, one unit on its own, or
     /// `DATE_FORMAT()` compared with the units as a number (`9.3015` for 9:30:15). Hour and second without a
-    /// minute cannot be compared, so that is `false` (`None`).
+    /// minute cannot be compared, so that is `false`. `column` and `compare` are the arguments as given,
+    /// interpolated where WordPress interpolates them.
     #[allow(clippy::too_many_arguments)]
     pub fn build_time_query_with(
         &self,
         this: &dyn DateQueryThis,
         state: &mut DateQueryState,
-        column: &str,
-        compare: &str,
+        column: &PhpValue,
+        compare: &PhpValue,
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
@@ -229,19 +244,27 @@ impl DateQueryApi {
             return Ok(PhpValue::Bool(false));
         }
         let units = [("HOUR", hour), ("MINUTE", minute), ("SECOND", second)];
+        let part = |unit: &str, value: &PhpValue| -> Result<Vec<u8>, QueryError> {
+            Ok(concat(&[
+                unit.as_bytes(),
+                b"( ",
+                &self.text(column)?,
+                b" ) ",
+                &self.text(compare)?,
+                b" ",
+                &self.text(value)?,
+            ]))
+        };
 
-        // Complex combined queries aren't supported for multi-value queries (L990).
-        if MULTI_VALUE.contains(&compare) {
-            let mut parts: Vec<String> = Vec::new();
+        // Complex combined queries aren't supported for multi-value queries (L990): `in_array( …, true )`.
+        if MULTI_VALUE.iter().any(|m| identical(compare, &string(m))) {
+            let mut parts: Vec<Vec<u8>> = Vec::new();
             for (unit, v) in units {
                 if let Some(value) = this.build_value(state, compare, v)? {
-                    parts.push(format!(
-                        "{unit}( {column} ) {compare} {}",
-                        self.text(&value)?
-                    ));
+                    parts.push(part(unit, &value)?);
                 }
             }
-            return Ok(string(parts.join(" AND ")));
+            return Ok(PhpValue::Str(parts.join(b" AND ".as_slice())));
         }
 
         // Cases where just one unit is set (L1012-L1027).
@@ -249,8 +272,7 @@ impl DateQueryApi {
         if let [(unit, value)] = only.as_slice()
             && let Some(value) = this.build_value(state, compare, value)?
         {
-            let value = self.text(&value)?;
-            return Ok(string(format!("{unit}( {column} ) {compare} {value}")));
+            return Ok(PhpValue::Str(part(unit, &value)?));
         }
 
         // Single units were already handled; hour and second without a minute is not supported (L1030).
@@ -268,34 +290,42 @@ impl DateQueryApi {
             format.push_str("%s");
             time.push_str(&two_digits(second));
         }
-        Ok(string(self.prepare(
-            &format!("DATE_FORMAT( {column}, %s ) {compare} %f"),
-            &[format, time],
-        )))
+        let query = concat(&[
+            b"DATE_FORMAT( ",
+            &self.text(column)?,
+            b", %s ) ",
+            &self.text(compare)?,
+            b" %f",
+        ]);
+        Ok(PhpValue::Str(self.prepare(&query, &[format, time])))
     }
 
     /// `_wp_mysql_week( $column )` (functions.php L7320): MySQL's `WEEK()` in the mode the `start_of_week` option
-    /// asks for (Monday is mode 1; Tuesday to Saturday shift the date back first).
-    fn mysql_week(&self, column: &str) -> Result<String, QueryError> {
-        Ok(match to_php_int(&self.option("start_of_week")?) {
-            1 => format!("WEEK( {column}, 1 )"),
-            n @ 2..=6 => format!("WEEK( DATE_SUB( {column}, INTERVAL {n} DAY ), 0 )"),
-            _ => format!("WEEK( {column}, 0 )"),
+    /// asks for (Monday is mode 1; Tuesday to Saturday shift the date back first), the column interpolated after
+    /// the option is read.
+    fn mysql_week(&self, column: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        let start_of_week = to_php_int(&self.option("start_of_week")?);
+        let column = self.text(column)?;
+        Ok(match start_of_week {
+            1 => concat(&[b"WEEK( ", &column, b", 1 )"]),
+            n @ 2..=6 => concat(&[
+                b"WEEK( DATE_SUB( ",
+                &column,
+                format!(", INTERVAL {n} DAY ), 0 )").as_bytes(),
+            ]),
+            _ => concat(&[b"WEEK( ", &column, b", 0 )"]),
         })
     }
 
     /// `$wpdb->prepare( $query, ...$args )` with string arguments; a query `prepare()` refuses is `''`, as its
     /// null is in a `WHERE` part.
-    fn prepare(&self, query: &str, args: &[String]) -> String {
+    fn prepare(&self, query: &[u8], args: &[String]) -> Vec<u8> {
         let args: Vec<HookValue> = args.iter().map(|a| to_hook_value(&string(a))).collect();
         self.prepare_values(query, &args)
     }
 
-    /// `$wpdb->prepare( $query, ...$args )` with the arguments as PHP holds them.
-    fn prepare_values(&self, query: &str, args: &[HookValue]) -> String {
-        self.wpdb
-            .prepare(Some(query.as_bytes()), args)
-            .map(|sql| lossy(&sql))
-            .unwrap_or_default()
+    /// `$wpdb->prepare( $query, ...$args )` with the arguments as PHP holds them, as bytes.
+    fn prepare_values(&self, query: &[u8], args: &[HookValue]) -> Vec<u8> {
+        self.wpdb.prepare(Some(query), args).unwrap_or_default()
     }
 }

@@ -98,12 +98,17 @@ fn exists(name: &str) -> bool {
 }
 
 /// Text PHP answered: a string's bytes, `None` for anything else (`false`).
-fn text_of(value: &Value) -> Option<String> {
+fn bytes_of(value: &Value) -> Option<Vec<u8>> {
     match &*value.read() {
-        Value::Str(s) => Some(s.clone()),
-        Value::Bytes(b) => Some(String::from_utf8_lossy(b).into_owned()),
+        Value::Str(s) => Some(s.as_bytes().to_vec()),
+        Value::Bytes(b) => Some(b.clone()),
         _ => None,
     }
+}
+
+/// Text PHP answered, for a port whose answer is text (a formatted date, escaped HTML).
+fn text_of(value: &Value) -> Option<String> {
+    bytes_of(value).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// `date_create( $text, new DateTimeZone( $timezone ) )` formatted in that zone, PHP's own, so the dates follow
@@ -111,15 +116,12 @@ fn text_of(value: &Value) -> Option<String> {
 pub struct PhpDateParser;
 
 impl DateParser for PhpDateParser {
-    fn parse(&self, text: &str, timezone: &str) -> Result<Option<String>, QueryError> {
+    fn parse(&self, text: &[u8], timezone: &str) -> Result<Option<String>, QueryError> {
         if is_parked() {
             return Err(stopped());
         }
-        let answer = helper(
-            "date_in_zone",
-            &[string(text.as_bytes()), string(timezone.as_bytes())],
-        )
-        .map_err(thrown_error)?;
+        let answer = helper("date_in_zone", &[string(text), string(timezone.as_bytes())])
+            .map_err(thrown_error)?;
         Ok(text_of(&answer))
     }
 }
@@ -162,12 +164,12 @@ impl Escaper for PhpEscaper {
 pub struct PhpMetaTables;
 
 impl MetaTables for PhpMetaTables {
-    fn meta_table(&self, ty: &str) -> Option<String> {
+    fn meta_table(&self, ty: &[u8]) -> Option<Vec<u8>> {
         if is_parked() {
             return None;
         }
-        match helper("meta_table", &[string(ty.as_bytes())]) {
-            Ok(answer) => text_of(&answer),
+        match helper("meta_table", &[string(ty)]) {
+            Ok(answer) => bytes_of(&answer),
             Err(thrown) => {
                 thrown_error(thrown);
                 None
@@ -176,21 +178,18 @@ impl MetaTables for PhpMetaTables {
     }
 }
 
-/// `(string) $object`, PHP's own: the object's `__toString()`, or the `Error` PHP throws for one without it.
+/// `(string) $object`, PHP's own, for a `Stringable` object (its `__toString()`); `None`, with nothing thrown, for
+/// an object without one, so the caller raises the error PHP raises at its own call site.
 pub struct PhpObjectStrings;
 
 impl ObjectStrings for PhpObjectStrings {
-    fn to_string(&self, object: &PhpValue) -> Result<Vec<u8>, QueryError> {
+    fn to_string(&self, object: &PhpValue) -> Result<Option<Vec<u8>>, QueryError> {
         if is_parked() {
             return Err(stopped());
         }
         let value = to_php(object).map_err(thrown_error)?;
         let answer = helper("to_string", &[value]).map_err(thrown_error)?;
-        Ok(match &*answer.read() {
-            Value::Str(s) => s.as_bytes().to_vec(),
-            Value::Bytes(b) => b.clone(),
-            _ => Vec::new(),
-        })
+        Ok(bytes_of(&answer))
     }
 }
 
@@ -234,7 +233,7 @@ impl<P: ?Sized + 'static> Resolved<P> {
 }
 
 impl DateParser for Resolved<dyn DateParser> {
-    fn parse(&self, text: &str, timezone: &str) -> Result<Option<String>, QueryError> {
+    fn parse(&self, text: &[u8], timezone: &str) -> Result<Option<String>, QueryError> {
         self.port()?.parse(text, timezone)
     }
 }
@@ -253,13 +252,13 @@ impl Escaper for Resolved<dyn Escaper> {
 }
 
 impl ObjectStrings for Resolved<dyn ObjectStrings> {
-    fn to_string(&self, object: &PhpValue) -> Result<Vec<u8>, QueryError> {
+    fn to_string(&self, object: &PhpValue) -> Result<Option<Vec<u8>>, QueryError> {
         self.port()?.to_string(object)
     }
 }
 
 impl MetaTables for Resolved<dyn MetaTables> {
-    fn meta_table(&self, ty: &str) -> Option<String> {
+    fn meta_table(&self, ty: &[u8]) -> Option<Vec<u8>> {
         let port = self.port().unwrap_or_else(|_| self.fallback.clone());
         port.meta_table(ty)
     }
