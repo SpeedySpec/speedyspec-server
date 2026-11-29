@@ -291,6 +291,7 @@ every worker declares the ports below. A port's twins and container ports let PH
 | REST | `speedyspec-rest-php` | `WP_REST_Server` (SpeedySpec's shim), `SpeedySpec\Rest\Rest::bind()` | every worker |
 | XML-RPC | `speedyspec-xmlrpc-php` | the `wp_xmlrpc_server` shim, `SpeedySpec\XmlRpc\XmlRpc::bind()` | every worker |
 | Crypto, passwords, text diff, media | `speedyspec-wp-crypto-php`, `-password-php`, `-text-diff-php`, `-media-php` | `wp_fast_hash()` and the sodium functions, the password functions, `wp_text_diff()`, the media functions | every worker |
+| Query | `speedyspec-wp-query-php` | `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` (which needs this area: the meta area's shim builds a `WP_Meta_Query`); `WP_Query` itself is still WordPress's | `DB_NAME` (it reads `$wpdb` and the options API) |
 | `$wpdb`, object cache, meta, posts, options, cron | `speedyspec-wp-db-php`, `-object-cache-php`, `-meta-php`, `-posts-php`, `-options-php`, `-cron-php` | see below | `DB_NAME` |
 
 Operation, ability, REST and XML-RPC bindings live for the worker. The i18n port's uncommon paths still call
