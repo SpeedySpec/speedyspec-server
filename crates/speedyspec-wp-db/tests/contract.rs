@@ -5,7 +5,7 @@ mod support;
 
 use speedyspec_data::ExecResult;
 use speedyspec_data_query::parse_one;
-use speedyspec_wp_db::{RequestState, NativeWpdb, WpdbState};
+use speedyspec_wp_db::{NativeWpdb, RequestState, WpdbState};
 use speedyspec_wp_db_contracts::{WpDbError, WpValue, Wpdb, take_hook_error};
 use speedyspec_wp_hooks_contracts::HookError;
 use support::{Answer, Rig, filter, rig, rows};
@@ -57,7 +57,10 @@ fn every_method_reaches_wpdb_through_dyn() {
     options_columns(&r);
     let db: &dyn Wpdb = &r.db;
 
-    assert_eq!(db.table_name("options"), NativeWpdb::table_name(&r.db, "options"));
+    assert_eq!(
+        db.table_name("options"),
+        NativeWpdb::table_name(&r.db, "options")
+    );
     // An undeclared property (`$wpdb->thingmeta`) is empty until it is set.
     assert_eq!(db.table_name("thingmeta"), "");
     r.db.with_tables_mut(|t| t.set("thingmeta", "wp_thingmeta".into()));

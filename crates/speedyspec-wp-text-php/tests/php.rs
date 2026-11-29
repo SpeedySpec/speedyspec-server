@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use speedyspec_container::Container;
 use speedyspec_container_php::ContainerArea;
+use speedyspec_cqrs::{QueryHandler, bind_query_handler};
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php, PhpError};
 use speedyspec_php_ext::{Value, twins_area};
@@ -12,15 +13,14 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_kses_php::KsesArea;
 use speedyspec_wp_shortcode_contracts::ShortcodeTagNames;
+use speedyspec_wp_text::messages::{ConvertChars, WpStripAllTags};
+use speedyspec_wp_text_contracts::TextError;
 use speedyspec_wp_text_contracts::{
-    Diagnostics, LinkContext, Locale, MimeTypes, RandomSource, SiteSettings, Smilies, TexturizeOverrides, Translator,
-    WordCountType,
+    Diagnostics, LinkContext, Locale, MimeTypes, RandomSource, SiteSettings, Smilies,
+    TexturizeOverrides, Translator, WordCountType,
 };
 use speedyspec_wp_text_php::TextArea;
 use speedyspec_wp_text_php::adapters::*;
-use speedyspec_cqrs::{QueryHandler, bind_query_handler};
-use speedyspec_wp_text::messages::{ConvertChars, WpStripAllTags};
-use speedyspec_wp_text_contracts::TextError;
 
 fn check(name: &str, ok: bool, detail: impl std::fmt::Debug) {
     if ok {
@@ -66,50 +66,153 @@ fn main() {
     let text = TextArea::new(container.clone(), hooks.api(), kses.api());
     let api = text.api();
     let hook_api = hooks.api();
-    let areas: Vec<Rc<dyn NativeArea>> =
-        vec![twins_area(), Rc::new(ContainerArea::new("tests", container.clone())), Rc::new(hooks), Rc::new(kses), Rc::new(text)];
-    let php = Php::boot(BootOptions { hooks: Rc::new(MemoryHooks::new()), preload: &[], areas }).expect("PHP boots");
+    let areas: Vec<Rc<dyn NativeArea>> = vec![
+        twins_area(),
+        Rc::new(ContainerArea::new("tests", container.clone())),
+        Rc::new(hooks),
+        Rc::new(kses),
+        Rc::new(text),
+    ];
+    let php = Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    })
+    .expect("PHP boots");
 
     php.restart_request().expect("a request");
-    check("stubs load", matches!(eval(STUBS), Ok(Value::Bool(true))), ());
+    check(
+        "stubs load",
+        matches!(eval(STUBS), Ok(Value::Bool(true))),
+        (),
+    );
 
     let settings = PhpSiteSettings;
-    check("blog_charset", settings.blog_charset().ok().as_deref() == Some("ISO-8859-1"), settings.blog_charset());
-    check("use_smilies", settings.use_smilies().ok() == Some(false), ());
-    check("use_balance_tags", settings.use_balance_tags().ok() == Some(true), ());
-    check("word_count_type", settings.word_count_type().ok() == Some(WordCountType::CharactersExcludingSpaces), ());
-    check("locale", PhpLocale.locale().ok().as_deref() == Some("de_DE"), ());
+    check(
+        "blog_charset",
+        settings.blog_charset().ok().as_deref() == Some("ISO-8859-1"),
+        settings.blog_charset(),
+    );
+    check(
+        "use_smilies",
+        settings.use_smilies().ok() == Some(false),
+        (),
+    );
+    check(
+        "use_balance_tags",
+        settings.use_balance_tags().ok() == Some(true),
+        (),
+    );
+    check(
+        "word_count_type",
+        settings.word_count_type().ok() == Some(WordCountType::CharactersExcludingSpaces),
+        (),
+    );
+    check(
+        "locale",
+        PhpLocale.locale().ok().as_deref() == Some("de_DE"),
+        (),
+    );
     let mimes = PhpMimeTypes::uncached().mime_types().unwrap();
-    check("mime_types", mimes.first().map(|(e, t)| (e.clone(), t.clone())) == Some((b"jpg|jpeg".to_vec(), b"image/jpeg".to_vec())), &mimes);
-    check("allowed_mime_types", PhpMimeTypes::uncached().allowed_mime_types().unwrap().len() == 1, ());
+    check(
+        "mime_types",
+        mimes.first().map(|(e, t)| (e.clone(), t.clone()))
+            == Some((b"jpg|jpeg".to_vec(), b"image/jpeg".to_vec())),
+        &mimes,
+    );
+    check(
+        "allowed_mime_types",
+        PhpMimeTypes::uncached().allowed_mime_types().unwrap().len() == 1,
+        (),
+    );
     eval("mt_srand(1); return true;").unwrap();
     let draws: Vec<i64> = (0..5).map(|_| PhpRandom.rand(0, 2).unwrap()).collect();
-    check("rand follows mt_srand", draws == vec![1, 2, 0, 2, 1], &draws);
+    check(
+        "rand follows mt_srand",
+        draws == vec![1, 2, 0, 2, 1],
+        &draws,
+    );
     let smilies = PhpSmilies;
-    check("smilies search", smilies.search().unwrap() == Some(b"/:\\)/".to_vec()), smilies.search());
-    check("smilies keys", smilies.smileys().unwrap() == vec![b":)".to_vec()], ());
-    check("smiley image", smilies.image(b":)").unwrap() == Some(b"smile.png".to_vec()), ());
-    check("includes_url", smilies.includes_url(b"x").unwrap() == b"http://example.org/wp-includes/x", ());
-    check("internal link", PhpLinkContext.is_internal_link(b"http://example.org/a").unwrap(), ());
+    check(
+        "smilies search",
+        smilies.search().unwrap() == Some(b"/:\\)/".to_vec()),
+        smilies.search(),
+    );
+    check(
+        "smilies keys",
+        smilies.smileys().unwrap() == vec![b":)".to_vec()],
+        (),
+    );
+    check(
+        "smiley image",
+        smilies.image(b":)").unwrap() == Some(b"smile.png".to_vec()),
+        (),
+    );
+    check(
+        "includes_url",
+        smilies.includes_url(b"x").unwrap() == b"http://example.org/wp-includes/x",
+        (),
+    );
+    check(
+        "internal link",
+        PhpLinkContext
+            .is_internal_link(b"http://example.org/a")
+            .unwrap(),
+        (),
+    );
     let tags = PhpShortcodeTags;
-    let names: Vec<Vec<u8>> = tags.tag_names().iter().map(|t| t.as_bytes().to_vec()).collect();
-    check("shortcode names", names == vec![b"gallery".to_vec(), b"caption".to_vec()], &names);
+    let names: Vec<Vec<u8>> = tags
+        .tag_names()
+        .iter()
+        .map(|t| t.as_bytes().to_vec())
+        .collect();
+    check(
+        "shortcode names",
+        names == vec![b"gallery".to_vec(), b"caption".to_vec()],
+        &names,
+    );
     let before = tags.generation();
     eval("$GLOBALS['shortcode_tags']['audio'] = 'x'; return true;").unwrap();
-    check("shortcode generation changes", tags.generation() != before, ());
+    check(
+        "shortcode generation changes",
+        tags.generation() != before,
+        (),
+    );
     let cockney = PhpTexturizeOverrides.cockney().unwrap();
-    check("cockney", cockney.as_ref().map(|p| p.len()) == Some(1), &cockney);
+    check(
+        "cockney",
+        cockney.as_ref().map(|p| p.len()) == Some(1),
+        &cockney,
+    );
     PhpDiagnostics.deprecated_function("f", "1.0", "g").unwrap();
-    check("diagnostics", matches!(eval("return $GLOBALS['seen'][0] === 'f 1.0 g';"), Ok(Value::Bool(true))), ());
+    check(
+        "diagnostics",
+        matches!(
+            eval("return $GLOBALS['seen'][0] === 'f 1.0 g';"),
+            Ok(Value::Bool(true))
+        ),
+        (),
+    );
 
     eval("add_filter('gettext', function ($t) { return 'T:' . $t; }); return true;").unwrap();
-    check("gettext reaches the translator", PhpTranslator.translate("a", "default").ok().as_deref() == Some("T:a"), ());
+    check(
+        "gettext reaches the translator",
+        PhpTranslator.translate("a", "default").ok().as_deref() == Some("T:a"),
+        (),
+    );
 
     eval("function wp_is_internal_link($u) { throw new RuntimeException('nope'); }").ok();
     php.restart_request().expect("a request");
     eval("function get_locale() { throw new RuntimeException('nope'); } return true;").unwrap();
     let error = PhpLocale.locale().unwrap_err();
-    check("adapter exception keeps payload", error.payload.as_ref().is_some_and(|p| p.downcast_ref::<Value>().is_some()), &error);
+    check(
+        "adapter exception keeps payload",
+        error
+            .payload
+            .as_ref()
+            .is_some_and(|p| p.downcast_ref::<Value>().is_some()),
+        &error,
+    );
     println!("all text-php adapter checks passed");
 
     natives(&php, &api);
@@ -121,7 +224,11 @@ fn main() {
 /// A fresh request with the stubs loaded.
 fn request(php: &Php) {
     php.restart_request().expect("a request");
-    check("stubs load", matches!(eval(STUBS), Ok(Value::Bool(true))), ());
+    check(
+        "stubs load",
+        matches!(eval(STUBS), Ok(Value::Bool(true))),
+        (),
+    );
     eval("function get_option($name, $default = false) { return ['blog_charset' => 'UTF-8', 'use_smilies' => '1'][$name] ?? $default; } return true;")
         .ok();
 }
@@ -136,20 +243,37 @@ fn natives(php: &Php, api: &std::rc::Rc<speedyspec_wp_text::TextApi>) {
     let names = speedyspec_wp_text_php::native_names();
     check("natives listed", names.len() >= 75, names.len());
     for name in &names {
-        let exists = eval(&format!("return function_exists('{}');", name.replace('\\', "\\\\")));
-        check(&format!("native {name} exists"), matches!(exists, Ok(Value::Bool(true))), exists);
+        let exists = eval(&format!(
+            "return function_exists('{}');",
+            name.replace('\\', "\\\\")
+        ));
+        check(
+            &format!("native {name} exists"),
+            matches!(exists, Ok(Value::Bool(true))),
+            exists,
+        );
     }
 
     request(php);
     let cases: [(&str, &[u8]); 6] = [
-        ("return wptexturize(\"'a' -- b\");", "&#8216;a&#8217; &#8212; b".as_bytes()),
+        (
+            "return wptexturize(\"'a' -- b\");",
+            "&#8216;a&#8217; &#8212; b".as_bytes(),
+        ),
         ("return wpautop(\"a\\n\\nb\");", b"<p>a</p>\n<p>b</p>\n"),
-        ("return esc_html('<a href=\"x\">');", b"&lt;a href=&quot;x&quot;&gt;"),
-        ("return esc_url('http://a.b/?c&d');", b"http://a.b/?c&#038;d"),
+        (
+            "return esc_html('<a href=\"x\">');",
+            b"&lt;a href=&quot;x&quot;&gt;",
+        ),
+        (
+            "return esc_url('http://a.b/?c&d');",
+            b"http://a.b/?c&#038;d",
+        ),
         ("return sanitize_title('Hello World');", b"hello-world"),
         ("return sanitize_file_name('a b.txt');", b"a-b.txt"),
     ];
-    eval("add_filter('sanitize_title', 'sanitize_title_with_dashes', 10, 3); return true;").unwrap();
+    eval("add_filter('sanitize_title', 'sanitize_title_with_dashes', 10, 3); return true;")
+        .unwrap();
     for (code, expected) in cases {
         let got = eval(code);
         let bytes = match &got {
@@ -157,10 +281,18 @@ fn natives(php: &Php, api: &std::rc::Rc<speedyspec_wp_text::TextApi>) {
             Ok(Value::Bytes(b)) => b.clone(),
             _ => Vec::new(),
         };
-        check(code, bytes == expected, (&got, String::from_utf8_lossy(expected)));
+        check(
+            code,
+            bytes == expected,
+            (&got, String::from_utf8_lossy(expected)),
+        );
     }
     let texturized = api.wptexturize(&Value::Str("\"x\"".into()), false).unwrap();
-    check("native equals rust", eval("return wptexturize('\"x\"');").ok() == Some(texturized), ());
+    check(
+        "native equals rust",
+        eval("return wptexturize('\"x\"');").ok() == Some(texturized),
+        (),
+    );
 
     request(php);
     yes(
@@ -211,10 +343,19 @@ fn natives(php: &Php, api: &std::rc::Rc<speedyspec_wp_text::TextApi>) {
         try { esc_url('http://a.b'); return false; } catch (LogicException $e) { return spl_object_id($e) === spl_object_id($thrown); }"#,
     );
     request(php);
-    let exited = eval("add_filter('clean_url', function () { exit(); }); esc_url('http://a.b'); return 'kept going';");
-    check("exit_in_callback_unwinds", matches!(&exited, Err(PhpError::Exit(_))), &exited);
+    let exited = eval(
+        "add_filter('clean_url', function () { exit(); }); esc_url('http://a.b'); return 'kept going';",
+    );
+    check(
+        "exit_in_callback_unwinds",
+        matches!(&exited, Err(PhpError::Exit(_))),
+        &exited,
+    );
     request(php);
-    yes("next request works after exit", "return esc_html('<') === '&lt;';");
+    yes(
+        "next request works after exit",
+        "return esc_html('<') === '&lt;';",
+    );
 
     request(php);
     yes(
@@ -226,7 +367,10 @@ fn natives(php: &Php, api: &std::rc::Rc<speedyspec_wp_text::TextApi>) {
         return $a === "'a'" && wptexturize("'b'") === "'b'";"#,
     );
     request(php);
-    yes("run_wptexturize_is_per_request", "return wptexturize(\"'b'\") === '&#8216;b&#8217;';");
+    yes(
+        "run_wptexturize_is_per_request",
+        "return wptexturize(\"'b'\") === '&#8216;b&#8217;';",
+    );
 
     request(php);
     yes(
@@ -266,11 +410,23 @@ fn natives(php: &Php, api: &std::rc::Rc<speedyspec_wp_text::TextApi>) {
         return $before === 'zzz' && $during === 'unnamed-file.zzz' && $after === 'zzz';"#,
     );
     yes("seems_utf8_is_bool", "return seems_utf8('a') === true;");
-    yes("sanitize_hex_color_null", "return sanitize_hex_color('nope') === null && sanitize_hex_color('') === '';");
+    yes(
+        "sanitize_hex_color_null",
+        "return sanitize_hex_color('nope') === null && sanitize_hex_color('') === '';",
+    );
     yes("is_email_false", "return is_email('x') === false;");
-    yes("wp_html_split_array", "return wp_html_split('a<b>c') === ['a', '<b>', 'c'];");
-    yes("translate_smiley_array_arg", "return translate_smiley([':)']) !== '';");
-    yes("wp_rel_callback_array_arg", r#"return wp_rel_callback(['<a href="/x">', 'href="/x"'], 'nofollow') === '<a href="/x" rel="nofollow">';"#);
+    yes(
+        "wp_html_split_array",
+        "return wp_html_split('a<b>c') === ['a', '<b>', 'c'];",
+    );
+    yes(
+        "translate_smiley_array_arg",
+        "return translate_smiley([':)']) !== '';",
+    );
+    yes(
+        "wp_rel_callback_array_arg",
+        r#"return wp_rel_callback(['<a href="/x">', 'href="/x"'], 'nofollow') === '<a href="/x" rel="nofollow">';"#,
+    );
 }
 
 /// A handler bound in place of the text API's, as a site or plugin may bind one.
@@ -298,16 +454,26 @@ fn review_fixes(php: &Php, container: &Rc<Container>) {
         $after = sanitize_file_name('page.html.txt');
         return $before === 'page.html_.txt' && $after === 'page.html.txt';"#,
     );
-    yes("array_reads_as_Array", "return @esc_html(['x']) === 'Array' && @esc_attr([]) === 'Array';");
+    yes(
+        "array_reads_as_Array",
+        "return @esc_html(['x']) === 'Array' && @esc_attr([]) === 'Array';",
+    );
     yes(
         "wp_strip_all_tags_rejects_stringable_objects",
         r#"$o = new class { public function __toString(): string { return '<b>x</b>'; } };
         $GLOBALS['seen'] = [];
         return wp_strip_all_tags($o) === '' && count($GLOBALS['seen']) === 1;"#,
     );
-    bind_query_handler::<ConvertChars>(container, |_, _| Ok(Rc::new(Fixed) as Rc<dyn QueryHandler<ConvertChars>>));
-    bind_query_handler::<WpStripAllTags>(container, |_, _| Ok(Rc::new(Fixed) as Rc<dyn QueryHandler<WpStripAllTags>>));
-    yes("fast_path_honours_a_rebound_handler", "return convert_chars('a') === 'bound' && wp_strip_all_tags('a') === 'bound';");
+    bind_query_handler::<ConvertChars>(container, |_, _| {
+        Ok(Rc::new(Fixed) as Rc<dyn QueryHandler<ConvertChars>>)
+    });
+    bind_query_handler::<WpStripAllTags>(container, |_, _| {
+        Ok(Rc::new(Fixed) as Rc<dyn QueryHandler<WpStripAllTags>>)
+    });
+    yes(
+        "fast_path_honours_a_rebound_handler",
+        "return convert_chars('a') === 'bound' && wp_strip_all_tags('a') === 'bound';",
+    );
 }
 
 /// Whether the callback `id` at `priority` on `hook` is stored as a Rust callback.
@@ -377,14 +543,22 @@ fn swap(php: &Php, hooks: &Rc<speedyspec_wp_hooks::WpHookApi>) {
         r#"$GLOBALS['frame'] = null; add_filter('swap_g', '\\ESC_URL'); apply_filters('swap_g', 'http://a.b');
         return $GLOBALS['frame'] === false && has_filter('swap_g', '\\ESC_URL') === 10;"#,
     );
-    check("case_and_backslash_swap is Rust", is_rust(hooks, "swap_g", "\\ESC_URL", 10), ());
+    check(
+        "case_and_backslash_swap is Rust",
+        is_rust(hooks, "swap_g", "\\ESC_URL", 10),
+        (),
+    );
     yes(
         "namespaced_name_is_not_swapped",
         r#"eval('namespace Other; function wpautop($t) { return "other"; }');
         add_filter('swap_h', 'Other\\wpautop');
         return apply_filters('swap_h', 'x') === 'other';"#,
     );
-    check("namespaced_name_is_not_swapped is PHP", !is_rust(hooks, "swap_h", "Other\\wpautop", 10), ());
+    check(
+        "namespaced_name_is_not_swapped is PHP",
+        !is_rust(hooks, "swap_h", "Other\\wpautop", 10),
+        (),
+    );
     yes(
         "second_argument_reaches_the_body",
         r#"add_filter('swap_i', 'wpautop', 10, 2);
@@ -419,7 +593,11 @@ fn swap(php: &Php, hooks: &Rc<speedyspec_wp_hooks::WpHookApi>) {
         add_filter('swap_n', 'esc_url');
         try { apply_filters('swap_n', 'http://a.b'); return false; } catch (RuntimeException $caught) { return $caught === $e; }"#,
     );
-    check("inner_exception_is_the_same_object is Rust", is_rust(hooks, "swap_n", "esc_url", 10), ());
+    check(
+        "inner_exception_is_the_same_object is Rust",
+        is_rust(hooks, "swap_n", "esc_url", 10),
+        (),
+    );
     yes(
         "a_throwing_to_string_runs_once",
         r#"$GLOBALS['to_string'] = 0;
@@ -429,16 +607,32 @@ fn swap(php: &Php, hooks: &Rc<speedyspec_wp_hooks::WpHookApi>) {
         catch (RuntimeException $e) { return $GLOBALS['to_string'] === 1 && $e === $GLOBALS['thrown'][0]; }"#,
     );
     request(php);
-    let exited = eval("add_filter('clean_url', function () { exit(); }); add_filter('swap_o', 'esc_url'); apply_filters('swap_o', 'http://a.b'); return 'kept going';");
-    check("exit_in_inner_filter_unwinds", matches!(&exited, Err(PhpError::Exit(_))), &exited);
+    let exited = eval(
+        "add_filter('clean_url', function () { exit(); }); add_filter('swap_o', 'esc_url'); apply_filters('swap_o', 'http://a.b'); return 'kept going';",
+    );
+    check(
+        "exit_in_inner_filter_unwinds",
+        matches!(&exited, Err(PhpError::Exit(_))),
+        &exited,
+    );
     request(php);
-    yes("next request works after an exit", "add_filter('swap_p', 'esc_html'); return apply_filters('swap_p', '<') === '&lt;';");
+    yes(
+        "next request works after an exit",
+        "add_filter('swap_p', 'esc_html'); return apply_filters('swap_p', '<') === '&lt;';",
+    );
     // review_fixes() bound a fixed ConvertChars handler.
-    yes("rebound_handler_is_honoured", "add_filter('swap_q', 'convert_chars'); return apply_filters('swap_q', 'a') === 'bound';");
+    yes(
+        "rebound_handler_is_honoured",
+        "add_filter('swap_q', 'convert_chars'); return apply_filters('swap_q', 'a') === 'bound';",
+    );
     let mut names = speedyspec_wp_text::default_callback_names();
     names.push("wp_targeted_link_rel");
     for name in names {
         eval(&format!("add_filter('swap_all', '{name}'); return true;")).unwrap();
-        check(&format!("default_filters_get_rust_callbacks: {name}"), is_rust(hooks, "swap_all", name, 10), ());
+        check(
+            &format!("default_filters_get_rust_callbacks: {name}"),
+            is_rust(hooks, "swap_all", name, 10),
+            (),
+        );
     }
 }

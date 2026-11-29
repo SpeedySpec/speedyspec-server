@@ -3,7 +3,7 @@
 use speedyspec_hooks::Key;
 
 use crate::{
-    CharsetRules, FieldFormats, OutputShape, Prepare, Shaped, NativeWpdb, delete_sql, insert_sql,
+    CharsetRules, FieldFormats, NativeWpdb, OutputShape, Prepare, Shaped, delete_sql, insert_sql,
     update_sql, var,
 };
 use speedyspec_wp_db_contracts::{Field, QueryOutcome, WpDbError, WpRow, WpValue};

@@ -40,7 +40,10 @@ impl StrReplace {
     /// @return
     ///     The prepared replacement.
     pub fn new(pairs: Vec<(Vec<u8>, Vec<u8>)>) -> StrReplace {
-        let pairs: Vec<_> = pairs.into_iter().filter(|(search, _)| !search.is_empty()).collect();
+        let pairs: Vec<_> = pairs
+            .into_iter()
+            .filter(|(search, _)| !search.is_empty())
+            .collect();
         // A replacement can create a search string only where the two overlap or one contains the other (an
         // empty replacement contains nothing but joins its neighbours, so it creates any later search string).
         let creatable: Vec<bool> = pairs
@@ -48,7 +51,10 @@ impl StrReplace {
             .enumerate()
             .map(|(i, (search, _))| {
                 pairs[..i].iter().any(|(_, replace)| {
-                    contains(replace, search) || contains(search, replace) || overlaps(replace, search) || overlaps(search, replace)
+                    contains(replace, search)
+                        || contains(search, replace)
+                        || overlaps(replace, search)
+                        || overlaps(search, replace)
                 })
             })
             .collect();
@@ -72,7 +78,12 @@ impl StrReplace {
                 .build(pairs.iter().map(|(s, _)| s))
                 .expect("the search strings build an automaton")
         });
-        StrReplace { pairs, one_pass, detector, creatable }
+        StrReplace {
+            pairs,
+            one_pass,
+            detector,
+            creatable,
+        }
     }
 
     /// Replaces in `text`.
@@ -201,7 +212,10 @@ impl StrtrTable {
                 .build(unique.iter().map(|(f, _)| f))
                 .expect("the keys build an automaton")
         });
-        StrtrTable { replacements: unique.into_iter().map(|(_, to)| to).collect(), automaton }
+        StrtrTable {
+            replacements: unique.into_iter().map(|(_, to)| to).collect(),
+            automaton,
+        }
     }
 }
 
@@ -244,8 +258,14 @@ pub const PHP_TRIM_DEFAULT: &[u8] = b" \t\n\r\0\x0B";
 /// @return
 ///     The trimmed slice.
 pub fn php_trim<'a>(text: &'a [u8], chars: &[u8]) -> &'a [u8] {
-    let start = text.iter().position(|b| !chars.contains(b)).unwrap_or(text.len());
-    let end = text.iter().rposition(|b| !chars.contains(b)).map_or(start, |i| i + 1);
+    let start = text
+        .iter()
+        .position(|b| !chars.contains(b))
+        .unwrap_or(text.len());
+    let end = text
+        .iter()
+        .rposition(|b| !chars.contains(b))
+        .map_or(start, |i| i + 1);
     &text[start..end]
 }
 
@@ -283,7 +303,11 @@ fn php_float(f: f64) -> String {
     let (mantissa, exponent) = scientific.split_once('e').expect("a scientific float");
     let exponent: i32 = exponent.parse().expect("an exponent");
     let trim = |s: &str| -> String {
-        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() }
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s.to_string()
+        }
     };
     if !(-4..14).contains(&exponent) {
         let mut mantissa = trim(mantissa);
@@ -319,10 +343,15 @@ fn url_encode(text: &[u8], raw: bool) -> Vec<u8> {
     for &c in text {
         if !raw && c == b' ' {
             out.push(b'+');
-        } else if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_') || (raw && c == b'~') {
+        } else if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_') || (raw && c == b'~')
+        {
             out.push(c);
         } else {
-            out.extend_from_slice(&[b'%', HEX_UPPER[usize::from(c >> 4)], HEX_UPPER[usize::from(c & 15)]]);
+            out.extend_from_slice(&[
+                b'%',
+                HEX_UPPER[usize::from(c >> 4)],
+                HEX_UPPER[usize::from(c & 15)],
+            ]);
         }
     }
     out
@@ -336,7 +365,11 @@ fn url_decode(text: &[u8], plus: bool) -> Vec<u8> {
         let c = text[i];
         if plus && c == b'+' {
             out.push(b' ');
-        } else if c == b'%' && i + 2 < text.len() && text[i + 1].is_ascii_hexdigit() && text[i + 2].is_ascii_hexdigit() {
+        } else if c == b'%'
+            && i + 2 < text.len()
+            && text[i + 1].is_ascii_hexdigit()
+            && text[i + 2].is_ascii_hexdigit()
+        {
             out.push(hex_value(text[i + 1]) * 16 + hex_value(text[i + 2]));
             i += 2;
         } else {
@@ -400,7 +433,10 @@ pub fn rawurldecode(text: &[u8]) -> Vec<u8> {
 fn php_basename(path: &[u8]) -> &[u8] {
     let end = path.iter().rposition(|&b| b != b'/').map_or(0, |i| i + 1);
     let trimmed = &path[..end];
-    let start = trimmed.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
+    let start = trimmed
+        .iter()
+        .rposition(|&b| b == b'/')
+        .map_or(0, |i| i + 1);
     &trimmed[start..]
 }
 
@@ -412,7 +448,9 @@ fn php_basename(path: &[u8]) -> &[u8] {
 ///     What follows the last `.` of the base name, or `None` when the base name has no `.`.
 pub fn pathinfo_extension(path: &[u8]) -> Option<&[u8]> {
     let base = php_basename(path);
-    base.iter().rposition(|&b| b == b'.').map(|dot| &base[dot + 1..])
+    base.iter()
+        .rposition(|&b| b == b'.')
+        .map(|dot| &base[dot + 1..])
 }
 
 /// `pathinfo( $path, PATHINFO_FILENAME )`.
@@ -423,7 +461,9 @@ pub fn pathinfo_extension(path: &[u8]) -> Option<&[u8]> {
 ///     The base name up to its last `.`, or all of it when it has none.
 pub fn pathinfo_filename(path: &[u8]) -> &[u8] {
     let base = php_basename(path);
-    base.iter().rposition(|&b| b == b'.').map_or(base, |dot| &base[..dot])
+    base.iter()
+        .rposition(|&b| b == b'.')
+        .map_or(base, |dot| &base[..dot])
 }
 
 /// `mb_strtolower( $text, 'UTF-8' )`, as PHP 8.5's mbstring lowercases.
@@ -437,7 +477,13 @@ pub fn pathinfo_filename(path: &[u8]) -> &[u8] {
 ///     The lowercased text.
 pub fn mb_strtolower(text: &str) -> String {
     use crate::mb_lower_table::MB_LOWER_EXCEPTIONS;
-    if MB_LOWER_EXCEPTIONS.is_empty() || !text.chars().any(|c| MB_LOWER_EXCEPTIONS.binary_search_by_key(&c, |e| e.0).is_ok()) {
+    if MB_LOWER_EXCEPTIONS.is_empty()
+        || !text.chars().any(|c| {
+            MB_LOWER_EXCEPTIONS
+                .binary_search_by_key(&c, |e| e.0)
+                .is_ok()
+        })
+    {
         return text.to_lowercase();
     }
     let mut out = String::with_capacity(text.len());

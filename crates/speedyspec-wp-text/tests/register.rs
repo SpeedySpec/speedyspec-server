@@ -13,7 +13,13 @@ mod api;
 /// `wp-includes/default-filters.php` that names a function this crate ports, in file order.
 const EXPECTED: &[(&str, &str, i64, i64, bool)] = &[
     ("pre_term_name", "sanitize_text_field", 10, 1, false),
-    ("pre_comment_author_name", "sanitize_text_field", 10, 1, false),
+    (
+        "pre_comment_author_name",
+        "sanitize_text_field",
+        10,
+        1,
+        false,
+    ),
     ("pre_link_name", "sanitize_text_field", 10, 1, false),
     ("pre_link_target", "sanitize_text_field", 10, 1, false),
     ("pre_link_rel", "sanitize_text_field", 10, 1, false),
@@ -71,7 +77,13 @@ const EXPECTED: &[(&str, &str, i64, i64, bool)] = &[
     ("excerpt_save_pre", "balanceTags", 50, 1, false),
     ("comment_save_pre", "convert_invalid_entities", 10, 1, false),
     ("comment_save_pre", "balanceTags", 50, 1, false),
-    ("pre_comment_content", "convert_invalid_entities", 10, 1, false),
+    (
+        "pre_comment_content",
+        "convert_invalid_entities",
+        10,
+        1,
+        false,
+    ),
     ("pre_comment_content", "balanceTags", 50, 1, false),
     ("comment_author", "wptexturize", 10, 1, false),
     ("comment_author", "convert_chars", 10, 1, false),
@@ -107,9 +119,21 @@ const EXPECTED: &[(&str, &str, i64, i64, bool)] = &[
     ("term_description", "wpautop", 10, 1, false),
     ("term_description", "shortcode_unautop", 10, 1, false),
     ("get_the_post_type_description", "wptexturize", 10, 1, false),
-    ("get_the_post_type_description", "convert_chars", 10, 1, false),
+    (
+        "get_the_post_type_description",
+        "convert_chars",
+        10,
+        1,
+        false,
+    ),
     ("get_the_post_type_description", "wpautop", 10, 1, false),
-    ("get_the_post_type_description", "shortcode_unautop", 10, 1, false),
+    (
+        "get_the_post_type_description",
+        "shortcode_unautop",
+        10,
+        1,
+        false,
+    ),
     ("term_name_rss", "convert_chars", 10, 1, false),
     ("the_title", "wptexturize", 10, 1, false),
     ("the_title", "convert_chars", 10, 1, false),
@@ -123,7 +147,13 @@ const EXPECTED: &[(&str, &str, i64, i64, bool)] = &[
     ("the_excerpt", "wpautop", 10, 1, false),
     ("the_excerpt", "shortcode_unautop", 10, 1, false),
     ("the_post_thumbnail_caption", "wptexturize", 10, 1, false),
-    ("the_post_thumbnail_caption", "convert_smilies", 10, 1, false),
+    (
+        "the_post_thumbnail_caption",
+        "convert_smilies",
+        10,
+        1,
+        false,
+    ),
     ("the_post_thumbnail_caption", "convert_chars", 10, 1, false),
     ("comment_text", "wptexturize", 10, 1, false),
     ("comment_text", "convert_chars", 10, 1, false),
@@ -160,7 +190,14 @@ const EXPECTED: &[(&str, &str, i64, i64, bool)] = &[
 
 /// `has_filter( $hook, $function )`: the priority, or `None` for false.
 fn registered_priority(hooks: &WpHookApi, hook: &str, function: &str) -> Option<i64> {
-    match hooks.has_filter(&HookName::from(hook), Some(&CallbackId(Some(function.into()))), None).unwrap() {
+    match hooks
+        .has_filter(
+            &HookName::from(hook),
+            Some(&CallbackId(Some(function.into()))),
+            None,
+        )
+        .unwrap()
+    {
         HasFilterResult::At(ArrayKey::Int(p)) => Some(p),
         HasFilterResult::No => None,
         other => panic!("unexpected {other:?}"),
@@ -173,7 +210,11 @@ fn registers_like_default_filters() {
     register_text_filters(&h.api, &h.hooks, FilterContext { admin: false }).unwrap();
     for (hook, function, priority, _, admin_only) in EXPECTED {
         let answer = registered_priority(&h.hooks, hook, function);
-        let expected = if *admin_only && !EXPECTED.iter().any(|(h2, f2, _, _, a2)| h2 == hook && f2 == function && !a2) {
+        let expected = if *admin_only
+            && !EXPECTED
+                .iter()
+                .any(|(h2, f2, _, _, a2)| h2 == hook && f2 == function && !a2)
+        {
             None
         } else {
             Some(*priority)
@@ -187,7 +228,11 @@ fn admin_adds_its_lines() {
     let h = api::harness();
     register_text_filters(&h.api, &h.hooks, FilterContext { admin: true }).unwrap();
     for (hook, function, priority, _, _) in EXPECTED {
-        assert_eq!(registered_priority(&h.hooks, hook, function), Some(*priority), "{hook} / {function}");
+        assert_eq!(
+            registered_priority(&h.hooks, hook, function),
+            Some(*priority),
+            "{hook} / {function}"
+        );
     }
 }
 
@@ -196,11 +241,21 @@ fn the_content_chain_runs() {
     let h = api::harness();
     register_text_filters(&h.api, &h.hooks, FilterContext { admin: false }).unwrap();
     let input = "'a' Wordpress\n\n[gallery]\n\nb -- c";
-    let out = h.hooks.apply_filters(&HookName::from("the_content"), HookValue::Str(input.into()), Vec::new()).unwrap();
+    let out = h
+        .hooks
+        .apply_filters(
+            &HookName::from("the_content"),
+            HookValue::Str(input.into()),
+            Vec::new(),
+        )
+        .unwrap();
 
     let fresh = api::harness();
     let api = Rc::clone(&fresh.api);
-    let HookValue::Str(texturized) = api.wptexturize(&HookValue::Str(input.into()), false).unwrap() else {
+    let HookValue::Str(texturized) = api
+        .wptexturize(&HookValue::Str(input.into()), false)
+        .unwrap()
+    else {
         panic!("a string")
     };
     let autop = api.wpautop(texturized.as_bytes(), true).unwrap();
@@ -215,12 +270,30 @@ fn registers_plan_4_rows() {
     register_text_filters(&h.api, &h.hooks, FilterContext { admin: false }).unwrap();
     let title = h
         .hooks
-        .apply_filters(&HookName::from("sanitize_title"), HookValue::Str("A B".into()), vec![HookValue::Str("A B".into()), HookValue::Str("save".into())])
+        .apply_filters(
+            &HookName::from("sanitize_title"),
+            HookValue::Str("A B".into()),
+            vec![HookValue::Str("A B".into()), HookValue::Str("save".into())],
+        )
         .unwrap();
     assert_eq!(*title.read(), HookValue::Str("a-b".into()));
-    let email = h.hooks.apply_filters(&HookName::from("pre_user_email"), HookValue::Str(" a@b.co ".into()), Vec::new()).unwrap();
+    let email = h
+        .hooks
+        .apply_filters(
+            &HookName::from("pre_user_email"),
+            HookValue::Str(" a@b.co ".into()),
+            Vec::new(),
+        )
+        .unwrap();
     assert_eq!(*email.read(), HookValue::Str("a@b.co".into()));
-    let content = h.hooks.apply_filters(&HookName::from("pre_kses"), HookValue::Str("a < b".into()), Vec::new()).unwrap();
+    let content = h
+        .hooks
+        .apply_filters(
+            &HookName::from("pre_kses"),
+            HookValue::Str("a < b".into()),
+            Vec::new(),
+        )
+        .unwrap();
     assert_eq!(*content.read(), HookValue::Str("a &lt; b".into()));
 }
 
@@ -230,10 +303,27 @@ fn callback_errors_keep_their_payload() {
     let h = api::harness();
     register_text_filters(&h.api, &h.hooks, FilterContext { admin: false }).unwrap();
     let boom = Callback::rust("boom", |_: &[HookValue]| -> Result<HookValue, HookError> {
-        Err(HookError { message: "boom".into(), payload: Some(Rc::new(42_i32)) })
+        Err(HookError {
+            message: "boom".into(),
+            payload: Some(Rc::new(42_i32)),
+        })
     });
-    h.hooks.add_filter(&HookName::from("run_wptexturize"), boom, &HookValue::Int(10), 1).unwrap();
-    let err = h.hooks.apply_filters(&HookName::from("the_title"), HookValue::Str("a".into()), Vec::new()).unwrap_err();
+    h.hooks
+        .add_filter(
+            &HookName::from("run_wptexturize"),
+            boom,
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+    let err = h
+        .hooks
+        .apply_filters(
+            &HookName::from("the_title"),
+            HookValue::Str("a".into()),
+            Vec::new(),
+        )
+        .unwrap_err();
     let payload = err.payload.expect("the payload is kept");
     assert_eq!(payload.downcast_ref::<i32>(), Some(&42));
 }
@@ -242,7 +332,16 @@ fn callback_errors_keep_their_payload() {
 fn default_callback_names_lists_each_function_once() {
     let names = speedyspec_wp_text::default_callback_names();
     assert_eq!(names.len(), 23);
-    assert_eq!(&names[..5], &["sanitize_text_field", "sanitize_email", "wp_strip_all_tags", "sanitize_url", "esc_url"]);
+    assert_eq!(
+        &names[..5],
+        &[
+            "sanitize_text_field",
+            "sanitize_email",
+            "wp_strip_all_tags",
+            "sanitize_url",
+            "esc_url"
+        ]
+    );
     let mut unique = names.clone();
     unique.sort();
     unique.dedup();

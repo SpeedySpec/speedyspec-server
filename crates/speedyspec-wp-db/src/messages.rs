@@ -11,7 +11,7 @@ use speedyspec_cqrs::{
     bind_query_handler,
 };
 
-use crate::{OutputShape, Shaped, TableScope, NativeWpdb};
+use crate::{NativeWpdb, OutputShape, Shaped, TableScope};
 use speedyspec_wp_db_contracts::{ColLength, QueryOutcome, WpDbError, WpRow, WpValue};
 
 macro_rules! message {

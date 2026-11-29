@@ -13,8 +13,9 @@ use speedyspec_wp_hooks_contracts::{HasFilterResult, HookName};
 use speedyspec_wp_shortcode_contracts::{ShortcodeTagNames, TagName};
 use speedyspec_wp_text::strings::to_php_string;
 use speedyspec_wp_text_contracts::{
-    Diagnostics, ErrorLevel, LinkContext, Locale, MimePairs, MimeTypes, RandomSource, ReplacementPairs, SiteSettings,
-    Smilies, TextError, TexturizeOverrides, Translator, WordCountType,
+    Diagnostics, ErrorLevel, LinkContext, Locale, MimePairs, MimeTypes, RandomSource,
+    ReplacementPairs, SiteSettings, Smilies, TextError, TexturizeOverrides, Translator,
+    WordCountType,
 };
 
 /// Marks a failure raised because PHP is unwinding (a fatal error or `exit()`): nothing is rethrown.
@@ -87,7 +88,10 @@ pub struct PhpSiteSettings;
 
 impl SiteSettings for PhpSiteSettings {
     fn blog_charset(&self) -> Result<String, TextError> {
-        Ok(String::from_utf8_lossy(&text(&call("get_option", &[str_arg("blog_charset")])?)).into_owned())
+        Ok(
+            String::from_utf8_lossy(&text(&call("get_option", &[str_arg("blog_charset")])?))
+                .into_owned(),
+        )
     }
 
     fn use_smilies(&self) -> Result<bool, TextError> {
@@ -99,11 +103,13 @@ impl SiteSettings for PhpSiteSettings {
     }
 
     fn word_count_type(&self) -> Result<WordCountType, TextError> {
-        Ok(match text(&call("wp_get_word_count_type", &[])?).as_slice() {
-            b"characters_excluding_spaces" => WordCountType::CharactersExcludingSpaces,
-            b"characters_including_spaces" => WordCountType::CharactersIncludingSpaces,
-            _ => WordCountType::Words,
-        })
+        Ok(
+            match text(&call("wp_get_word_count_type", &[])?).as_slice() {
+                b"characters_excluding_spaces" => WordCountType::CharactersExcludingSpaces,
+                b"characters_including_spaces" => WordCountType::CharactersIncludingSpaces,
+                _ => WordCountType::Words,
+            },
+        )
     }
 }
 
@@ -112,10 +118,18 @@ pub struct PhpTranslator;
 
 impl Translator for PhpTranslator {
     fn translate(&self, text_in: &str, domain: &str) -> Result<String, TextError> {
-        Ok(String::from_utf8_lossy(&text(&call("__", &[str_arg(text_in), str_arg(domain)])?)).into_owned())
+        Ok(
+            String::from_utf8_lossy(&text(&call("__", &[str_arg(text_in), str_arg(domain)])?))
+                .into_owned(),
+        )
     }
 
-    fn translate_with_context(&self, text_in: &str, context: &str, domain: &str) -> Result<String, TextError> {
+    fn translate_with_context(
+        &self,
+        text_in: &str,
+        context: &str,
+        domain: &str,
+    ) -> Result<String, TextError> {
         let out = call("_x", &[str_arg(text_in), str_arg(context), str_arg(domain)])?;
         Ok(String::from_utf8_lossy(&text(&out)).into_owned())
     }
@@ -134,22 +148,49 @@ impl Locale for PhpLocale {
 pub struct PhpDiagnostics;
 
 impl Diagnostics for PhpDiagnostics {
-    fn deprecated_function(&self, function: &str, version: &str, replacement: &str) -> Result<(), TextError> {
-        call("_deprecated_function", &[str_arg(function), str_arg(version), str_arg(replacement)]).map(drop)
+    fn deprecated_function(
+        &self,
+        function: &str,
+        version: &str,
+        replacement: &str,
+    ) -> Result<(), TextError> {
+        call(
+            "_deprecated_function",
+            &[str_arg(function), str_arg(version), str_arg(replacement)],
+        )
+        .map(drop)
     }
 
-    fn deprecated_argument(&self, function: &str, version: &str, message: &str) -> Result<(), TextError> {
-        call("_deprecated_argument", &[str_arg(function), str_arg(version), str_arg(message)]).map(drop)
+    fn deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &str,
+    ) -> Result<(), TextError> {
+        call(
+            "_deprecated_argument",
+            &[str_arg(function), str_arg(version), str_arg(message)],
+        )
+        .map(drop)
     }
 
-    fn trigger_error(&self, function: &str, message: &str, level: ErrorLevel) -> Result<(), TextError> {
+    fn trigger_error(
+        &self,
+        function: &str,
+        message: &str,
+        level: ErrorLevel,
+    ) -> Result<(), TextError> {
         let level = match level {
             ErrorLevel::Notice => 1024,
             ErrorLevel::Warning => 512,
             ErrorLevel::Deprecated => 16384,
             ErrorLevel::Error => 256,
         };
-        call("wp_trigger_error", &[str_arg(function), str_arg(message), Value::Int(level)]).map(drop)
+        call(
+            "wp_trigger_error",
+            &[str_arg(function), str_arg(message), Value::Int(level)],
+        )
+        .map(drop)
     }
 }
 
@@ -158,7 +199,9 @@ pub struct PhpTexturizeOverrides;
 
 impl TexturizeOverrides for PhpTexturizeOverrides {
     fn cockney(&self) -> Result<Option<ReplacementPairs>, TextError> {
-        Ok(speedyspec_php::global("wp_cockneyreplace").filter(|v| matches!(&*v.read(), Value::Array(_))).map(|v| string_pairs(&v)))
+        Ok(speedyspec_php::global("wp_cockneyreplace")
+            .filter(|v| matches!(&*v.read(), Value::Array(_)))
+            .map(|v| string_pairs(&v)))
     }
 }
 
@@ -174,7 +217,10 @@ impl PhpShortcodeTags {
 
 impl ShortcodeTagNames for PhpShortcodeTags {
     fn tag_names(&self) -> Vec<TagName> {
-        PhpShortcodeTags::keys().into_iter().map(TagName::from_global).collect()
+        PhpShortcodeTags::keys()
+            .into_iter()
+            .map(TagName::from_global)
+            .collect()
     }
 
     fn generation(&self) -> u64 {
@@ -196,7 +242,10 @@ pub struct PhpMimeTypes {
 impl PhpMimeTypes {
     /// An adapter that always asks PHP.
     pub fn uncached() -> PhpMimeTypes {
-        PhpMimeTypes { hooks: None, cache: RefCell::new(None) }
+        PhpMimeTypes {
+            hooks: None,
+            cache: RefCell::new(None),
+        }
     }
 
     /// An adapter that keeps the known list (`wp_get_mime_types()`) for a request while `hooks` has nothing on
@@ -207,7 +256,10 @@ impl PhpMimeTypes {
     /// @return
     ///     The adapter.
     pub fn cached(hooks: Rc<WpHookApi>) -> PhpMimeTypes {
-        PhpMimeTypes { hooks: Some(hooks), cache: RefCell::new(None) }
+        PhpMimeTypes {
+            hooks: Some(hooks),
+            cache: RefCell::new(None),
+        }
     }
 
     /// Forgets the known list (at the start of a request).
@@ -217,8 +269,13 @@ impl PhpMimeTypes {
 
     /// Whether the known list may be kept: nothing is hooked to `mime_types`.
     fn steady(&self) -> bool {
-        let Some(hooks) = &self.hooks else { return false };
-        matches!(hooks.has_filter(&HookName::from("mime_types"), None, None), Ok(HasFilterResult::No))
+        let Some(hooks) = &self.hooks else {
+            return false;
+        };
+        matches!(
+            hooks.has_filter(&HookName::from("mime_types"), None, None),
+            Ok(HasFilterResult::No)
+        )
     }
 }
 
@@ -257,7 +314,9 @@ pub struct PhpSmilies;
 
 impl Smilies for PhpSmilies {
     fn search(&self) -> Result<Option<Vec<u8>>, TextError> {
-        Ok(speedyspec_php::global("wp_smiliessearch").map(|v| text(&v)).filter(|s| !s.is_empty()))
+        Ok(speedyspec_php::global("wp_smiliessearch")
+            .map(|v| text(&v))
+            .filter(|s| !s.is_empty()))
     }
 
     fn smileys(&self) -> Result<Vec<Vec<u8>>, TextError> {

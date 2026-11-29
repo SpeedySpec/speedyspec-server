@@ -18,9 +18,9 @@ fn matches_php_htmlspecialchars() {
             Some(Php::Int(flags)) => *flags,
             Some(other) => panic!("flags {other}"),
         };
-        let charset = args
-            .get(2)
-            .map_or("UTF-8", |c| std::str::from_utf8(c.bytes().expect("charset")).unwrap());
+        let charset = args.get(2).map_or("UTF-8", |c| {
+            std::str::from_utf8(c.bytes().expect("charset")).unwrap()
+        });
         let double_encode = args.get(3).is_none_or(|d| matches!(d, Php::Bool(true)));
         Php::Str(
             htmlspecialchars(

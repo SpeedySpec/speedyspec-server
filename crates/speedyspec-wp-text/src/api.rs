@@ -7,18 +7,20 @@ use std::rc::Rc;
 use speedyspec_hooks::{Key, Value as HookValue};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Count, HookName};
-use speedyspec_wp_shortcode_contracts::ShortcodeTagNames;
 use speedyspec_wp_kses::KsesApi;
+use speedyspec_wp_shortcode_contracts::ShortcodeTagNames;
 use speedyspec_wp_text_contracts::{
-    Diagnostics, ErrorLevel, LinkContext, Locale, MimeTypes, RandomSource, SiteSettings, Smilies, TextError,
-    TexturizeOverrides, Translator, WordCountType,
+    Diagnostics, ErrorLevel, LinkContext, Locale, MimeTypes, RandomSource, SiteSettings, Smilies,
+    TextError, TexturizeOverrides, Translator, WordCountType,
 };
 use speedyspec_wp_text_escape::{Charset, EscapeApi};
 
 use crate::autop::AutopOptions;
 use crate::autop_fast::wpautop;
 use crate::balance::force_balance_tags;
-use crate::small::{DEFAULT_SPACES, capital_p_dangit, convert_chars, ent2ncr, format_for_editor_core};
+use crate::small::{
+    DEFAULT_SPACES, capital_p_dangit, convert_chars, ent2ncr, format_for_editor_core,
+};
 use crate::strings::{StrReplace, bytes_value, to_php_string};
 use crate::strip::wp_strip_all_tags_core;
 use crate::texturize::{HandTexturizer, TexturizeScope, TexturizeTables, Texturizer};
@@ -119,7 +121,13 @@ fn string_list(value: &HookValue) -> Vec<Vec<u8>> {
 }
 
 fn php_list(items: &[&str]) -> HookValue {
-    HookValue::Array(items.iter().enumerate().map(|(i, s)| (Key::Int(i as i64), HookValue::Str((*s).into()))).collect())
+    HookValue::Array(
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (Key::Int(i as i64), HookValue::Str((*s).into())))
+            .collect(),
+    )
 }
 
 impl TextApi {
@@ -181,7 +189,12 @@ impl TextApi {
     /// `$run_texturize`, `wp_spaces_regexp()`'s `$spaces`, `capital_P_dangit()`'s `$dblq`, and the smiley matcher
     /// built for the last search.
     pub fn new_request(&self) {
-        *self.statics.borrow_mut() = Statics { spaces: None, opening_double_quote: None, tables: None, run_texturize: true };
+        *self.statics.borrow_mut() = Statics {
+            spaces: None,
+            opening_double_quote: None,
+            tables: None,
+            run_texturize: true,
+        };
         *self.smiley_engine.borrow_mut() = None;
     }
 
@@ -207,15 +220,26 @@ impl TextApi {
         value: HookValue,
         args: impl FnOnce() -> Vec<HookValue>,
     ) -> Result<HookValue, TextError> {
-        if self.d.hooks.skip_if_empty(name, Count::Filters).map_err(text_error)? {
+        if self
+            .d
+            .hooks
+            .skip_if_empty(name, Count::Filters)
+            .map_err(text_error)?
+        {
             return Ok(value);
         }
-        let out = self.d.hooks.apply_filters(name, value, args()).map_err(text_error)?;
+        let out = self
+            .d
+            .hooks
+            .apply_filters(name, value, args())
+            .map_err(text_error)?;
         Ok(out.read().into_owned())
     }
 
     fn translate_x(&self, text: &str, context: &str) -> Result<String, TextError> {
-        self.d.translator.translate_with_context(text, context, "default")
+        self.d
+            .translator
+            .translate_with_context(text, context, "default")
     }
 
     /// `wp_spaces_regexp()`: the fragment that counts as a space, filtered once (again while the filter returns an
@@ -227,7 +251,11 @@ impl TextApi {
         if let Some(spaces) = &self.statics.borrow().spaces {
             return Ok(spaces.clone());
         }
-        let value = self.filter(&self.names.wp_spaces_regexp, bytes_value(DEFAULT_SPACES.to_vec()), Vec::new)?;
+        let value = self.filter(
+            &self.names.wp_spaces_regexp,
+            bytes_value(DEFAULT_SPACES.to_vec()),
+            Vec::new,
+        )?;
         let spaces = to_php_string(&value).unwrap_or_default();
         if !php_empty(&value) {
             self.statics.borrow_mut().spaces = Some(spaces.clone());
@@ -283,8 +311,16 @@ impl TextApi {
                 None => return Ok(text.clone()),
             },
         };
-        let no_tags = self.filter(&self.names.no_texturize_tags, php_list(&["pre", "code", "kbd", "style", "script", "tt"]), Vec::new)?;
-        let no_shortcodes = self.filter(&self.names.no_texturize_shortcodes, php_list(&["code"]), Vec::new)?;
+        let no_tags = self.filter(
+            &self.names.no_texturize_tags,
+            php_list(&["pre", "code", "kbd", "style", "script", "tt"]),
+            Vec::new,
+        )?;
+        let no_shortcodes = self.filter(
+            &self.names.no_texturize_shortcodes,
+            php_list(&["code"]),
+            Vec::new,
+        )?;
         let bytes: Cow<'_, [u8]> = match text {
             HookValue::Str(s) => Cow::Borrowed(s.as_bytes()),
             HookValue::Bytes(b) => Cow::Borrowed(b),
@@ -337,7 +373,9 @@ impl TextApi {
             return Ok(Cow::Borrowed(text));
         }
         let spaces = self.wp_spaces_regexp()?;
-        Ok(self.unautop.run(text, &tags, self.d.shortcode_tags.generation(), &spaces))
+        Ok(self
+            .unautop
+            .run(text, &tags, self.d.shortcode_tags.generation(), &spaces))
     }
 
     /// `capital_P_dangit( $text )`, reading the current filter.
@@ -348,16 +386,24 @@ impl TextApi {
     ///     The corrected text.
     pub fn capital_p_dangit<'a>(&self, text: &'a [u8]) -> Result<Cow<'a, [u8]>, TextError> {
         let current = self.d.hooks.current_filter();
-        let in_title = matches!(&current, Some(HookValue::Str(f)) if f == "the_title" || f == "wp_title");
+        let in_title =
+            matches!(&current, Some(HookValue::Str(f)) if f == "the_title" || f == "wp_title");
         if in_title {
             return Ok(capital_p_dangit(text, true, b""));
         }
         // `static $dblq`: translated on the first call, as WordPress does, whatever the text.
-        let cached = self.statics.borrow().opening_double_quote.as_ref().map(|(_, r)| r.clone());
+        let cached = self
+            .statics
+            .borrow()
+            .opening_double_quote
+            .as_ref()
+            .map(|(_, r)| r.clone());
         let replace = match cached {
             Some(replace) => replace,
             None => {
-                let quote = self.translate_x("&#8220;", "opening curly double quote")?.into_bytes();
+                let quote = self
+                    .translate_x("&#8220;", "opening curly double quote")?
+                    .into_bytes();
                 let replace = Rc::new(crate::small::capital_p_dangit_replace(&quote));
                 self.statics.borrow_mut().opening_double_quote = Some((quote, replace.clone()));
                 replace
@@ -377,9 +423,15 @@ impl TextApi {
     ///     The deprecated second argument; a non-empty one is reported.
     /// @return
     ///     The converted text.
-    pub fn convert_chars<'a>(&self, content: &'a [u8], deprecated: &HookValue) -> Result<Cow<'a, [u8]>, TextError> {
+    pub fn convert_chars<'a>(
+        &self,
+        content: &'a [u8],
+        deprecated: &HookValue,
+    ) -> Result<Cow<'a, [u8]>, TextError> {
         if !php_empty(deprecated) {
-            self.d.diagnostics.deprecated_argument("convert_chars", "0.71", "")?;
+            self.d
+                .diagnostics
+                .deprecated_argument("convert_chars", "0.71", "")?;
         }
         Ok(convert_chars(content))
     }
@@ -392,7 +444,11 @@ impl TextApi {
     ///     Balance even when the `use_balanceTags` option is off.
     /// @return
     ///     The HTML, balanced when forced or when the option is on.
-    pub fn balance_tags<'a>(&self, text: &'a [u8], force: bool) -> Result<Cow<'a, [u8]>, TextError> {
+    pub fn balance_tags<'a>(
+        &self,
+        text: &'a [u8],
+        force: bool,
+    ) -> Result<Cow<'a, [u8]>, TextError> {
         if force || self.d.settings.use_balance_tags()? {
             return Ok(force_balance_tags(text));
         }
@@ -406,7 +462,9 @@ impl TextApi {
     /// @return
     ///     A non-null `pre_ent2ncr` result as it is, else the converted text.
     pub fn ent2ncr(&self, text: &[u8]) -> Result<HookValue, TextError> {
-        let filtered = self.filter(&self.names.pre_ent2ncr, HookValue::Null, || vec![bytes_value(text.to_vec())])?;
+        let filtered = self.filter(&self.names.pre_ent2ncr, HookValue::Null, || {
+            vec![bytes_value(text.to_vec())]
+        })?;
         if filtered != HookValue::Null {
             return Ok(filtered);
         }
@@ -421,23 +479,33 @@ impl TextApi {
     ///     Whether runs of whitespace become one space.
     /// @return
     ///     The plain text.
-    pub fn wp_strip_all_tags(&self, text: &HookValue, remove_breaks: bool) -> Result<Vec<u8>, TextError> {
+    pub fn wp_strip_all_tags(
+        &self,
+        text: &HookValue,
+        remove_breaks: bool,
+    ) -> Result<Vec<u8>, TextError> {
         if *text == HookValue::Null {
             return Ok(Vec::new());
         }
         let Some(bytes) = to_php_string(text) else {
-            let kind = if matches!(text, HookValue::Array(_)) { "array" } else { "object" };
-            let template = self
-                .d
-                .translator
-                .translate("Warning: %1$s expects parameter %2$s (%3$s) to be a %4$s, %5$s given.", "default")?;
+            let kind = if matches!(text, HookValue::Array(_)) {
+                "array"
+            } else {
+                "object"
+            };
+            let template = self.d.translator.translate(
+                "Warning: %1$s expects parameter %2$s (%3$s) to be a %4$s, %5$s given.",
+                "default",
+            )?;
             let message = template
                 .replace("%1$s", "wp_strip_all_tags")
                 .replace("%2$s", "#1")
                 .replace("%3$s", "$text")
                 .replace("%4$s", "string")
                 .replace("%5$s", kind);
-            self.d.diagnostics.trigger_error("", &message, ErrorLevel::Warning)?;
+            self.d
+                .diagnostics
+                .trigger_error("", &message, ErrorLevel::Warning)?;
             return Ok(Vec::new());
         };
         Ok(wp_strip_all_tags_core(&bytes, remove_breaks).into_owned())
@@ -453,10 +521,19 @@ impl TextApi {
     ///     What to append when cut; `None` is `__( '&hellip;' )`.
     /// @return
     ///     What the `wp_trim_words` filter returns.
-    pub fn wp_trim_words(&self, text: &[u8], num_words: i64, more: Option<&[u8]>) -> Result<HookValue, TextError> {
+    pub fn wp_trim_words(
+        &self,
+        text: &[u8],
+        num_words: i64,
+        more: Option<&[u8]>,
+    ) -> Result<HookValue, TextError> {
         let more = match more {
             Some(more) => more.to_vec(),
-            None => self.d.translator.translate("&hellip;", "default")?.into_bytes(),
+            None => self
+                .d
+                .translator
+                .translate("&hellip;", "default")?
+                .into_bytes(),
         };
         let counts_characters = !matches!(self.d.settings.word_count_type()?, WordCountType::Words);
         let count_characters = counts_characters && {
@@ -465,7 +542,11 @@ impl TextApi {
         };
         let trimmed = wp_trim_words_core(text, num_words, &more, count_characters);
         self.filter(&self.names.wp_trim_words, bytes_value(trimmed), || {
-            vec![HookValue::Int(num_words), bytes_value(more.clone()), bytes_value(text.to_vec())]
+            vec![
+                HookValue::Int(num_words),
+                bytes_value(more.clone()),
+                bytes_value(text.to_vec()),
+            ]
         })
     }
 
@@ -479,7 +560,12 @@ impl TextApi {
     ///     What to append when cut; `None` is `""`.
     /// @return
     ///     The excerpt.
-    pub fn wp_html_excerpt(&self, text: &[u8], count: i64, more: Option<&[u8]>) -> Result<Vec<u8>, TextError> {
+    pub fn wp_html_excerpt(
+        &self,
+        text: &[u8],
+        count: i64,
+        more: Option<&[u8]>,
+    ) -> Result<Vec<u8>, TextError> {
         Ok(wp_html_excerpt(text, count, more.unwrap_or_default()))
     }
 
@@ -491,9 +577,17 @@ impl TextApi {
     ///     The user's default editor, passed to the filter.
     /// @return
     ///     What the `format_for_editor` filter returns.
-    pub fn format_for_editor(&self, text: &[u8], default_editor: &HookValue) -> Result<HookValue, TextError> {
+    pub fn format_for_editor(
+        &self,
+        text: &[u8],
+        default_editor: &HookValue,
+    ) -> Result<HookValue, TextError> {
         let charset = Charset::from_php_name(&self.d.settings.blog_charset()?);
         let formatted = format_for_editor_core(text, &charset).into_owned();
-        self.filter(&self.names.format_for_editor, bytes_value(formatted), || vec![default_editor.clone()])
+        self.filter(
+            &self.names.format_for_editor,
+            bytes_value(formatted),
+            || vec![default_editor.clone()],
+        )
     }
 }

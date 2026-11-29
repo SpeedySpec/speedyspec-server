@@ -18,7 +18,10 @@ impl FixedMimeTypes {
     /// @return
     ///     The lists.
     pub fn wordpress() -> FixedMimeTypes {
-        FixedMimeTypes { mimes: Rc::new(MimeTable::wordpress().0), allowed: Rc::new(MimeTable::wordpress_allowed().0) }
+        FixedMimeTypes {
+            mimes: Rc::new(MimeTable::wordpress().0),
+            allowed: Rc::new(MimeTable::wordpress_allowed().0),
+        }
     }
 }
 

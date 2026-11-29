@@ -17,18 +17,31 @@ use speedyspec_wp_text_corpus::{Php, cases, from_value, inputs, page};
 
 type Bench = Criterion<CpuTime>;
 
-
 fn whole_posts(function: &str) -> Vec<Vec<u8>> {
-    inputs(function).into_iter().filter(|(s, _)| s.contains("/whole_posts/")).map(|(_, b)| b).collect()
+    inputs(function)
+        .into_iter()
+        .filter(|(s, _)| s.contains("/whole_posts/"))
+        .map(|(_, b)| b)
+        .collect()
 }
 
 fn bench(c: &mut Bench, function: &str, run: &dyn Fn(&[u8]) -> Cow<'_, [u8]>) {
-    for case in cases(function).iter().filter(|c| c.scenario.contains("/whole_posts/")) {
-        assert_eq!(Php::Str(run(case.args[0].bytes().unwrap()).into_owned()), case.returned, "{}", case.scenario);
+    for case in cases(function)
+        .iter()
+        .filter(|c| c.scenario.contains("/whole_posts/"))
+    {
+        assert_eq!(
+            Php::Str(run(case.args[0].bytes().unwrap()).into_owned()),
+            case.returned,
+            "{}",
+            case.scenario
+        );
     }
     let posts = whole_posts(function);
     let mut group = c.benchmark_group(function);
-    group.throughput(Throughput::Bytes(posts.iter().map(Vec::len).sum::<usize>() as u64));
+    group.throughput(Throughput::Bytes(
+        posts.iter().map(Vec::len).sum::<usize>() as u64
+    ));
     group.bench_function("whole_posts", |b| {
         b.iter(|| {
             for post in &posts {
@@ -38,7 +51,9 @@ fn bench(c: &mut Bench, function: &str, run: &dyn Fn(&[u8]) -> Cow<'_, [u8]>) {
     });
     let page = page(function);
     group.throughput(Throughput::Bytes(page.len() as u64));
-    group.bench_function("page", |b| b.iter(|| std::hint::black_box(run(std::hint::black_box(&page)))));
+    group.bench_function("page", |b| {
+        b.iter(|| std::hint::black_box(run(std::hint::black_box(&page))))
+    });
     group.finish();
 }
 
@@ -51,21 +66,37 @@ fn text(value: Value) -> Vec<u8> {
 
 fn content(c: &mut Bench) {
     let api = api();
-    bench(c, "wptexturize", &|t| Cow::Owned(text(api.wptexturize(&speedyspec_wp_text::strings::bytes_value(t.to_vec()), false).unwrap())));
+    bench(c, "wptexturize", &|t| {
+        Cow::Owned(text(
+            api.wptexturize(&speedyspec_wp_text::strings::bytes_value(t.to_vec()), false)
+                .unwrap(),
+        ))
+    });
     bench(c, "wpautop", &|t| api.wpautop(t, true).unwrap());
-    bench(c, "shortcode_unautop", &|t| api.shortcode_unautop(t).unwrap());
+    bench(c, "shortcode_unautop", &|t| {
+        api.shortcode_unautop(t).unwrap()
+    });
     bench(c, "capital_P_dangit", &|t| api.capital_p_dangit(t).unwrap());
     bench(c, "convert_chars", &convert_chars);
     bench(c, "force_balance_tags", &force_balance_tags);
-    bench(c, "wp_strip_all_tags", &|t| wp_strip_all_tags_core(t, false));
+    bench(c, "wp_strip_all_tags", &|t| {
+        wp_strip_all_tags_core(t, false)
+    });
     bench(c, "convert_smilies", &|t| api.convert_smilies(t).unwrap());
-    bench(c, "make_clickable", &|t| Cow::Owned(api.make_clickable(t).unwrap()));
-    bench(c, "wp_rel_nofollow", &|t| Cow::Owned(api.wp_rel_nofollow(t).unwrap()));
+    bench(c, "make_clickable", &|t| {
+        Cow::Owned(api.make_clickable(t).unwrap())
+    });
+    bench(c, "wp_rel_nofollow", &|t| {
+        Cow::Owned(api.wp_rel_nofollow(t).unwrap())
+    });
 
     // the_content's formatting chain, as default-filters.php orders it: wptexturize, wpautop and shortcode_unautop
     // at 10, capital_P_dangit at 11, convert_smilies at 20.
     let chain = |t: &[u8]| {
-        let t = text(api.wptexturize(&speedyspec_wp_text::strings::bytes_value(t.to_vec()), false).unwrap());
+        let t = text(
+            api.wptexturize(&speedyspec_wp_text::strings::bytes_value(t.to_vec()), false)
+                .unwrap(),
+        );
         let t = api.wpautop(&t, true).unwrap().into_owned();
         let t = api.shortcode_unautop(&t).unwrap().into_owned();
         let t = api.capital_p_dangit(&t).unwrap().into_owned();
@@ -73,7 +104,9 @@ fn content(c: &mut Bench) {
     };
     let posts = whole_posts("wptexturize");
     let mut group = c.benchmark_group("the_content_chain");
-    group.throughput(Throughput::Bytes(posts.iter().map(Vec::len).sum::<usize>() as u64));
+    group.throughput(Throughput::Bytes(
+        posts.iter().map(Vec::len).sum::<usize>() as u64
+    ));
     group.bench_function("whole_posts", |b| {
         b.iter(|| {
             for post in &posts {
@@ -83,7 +116,9 @@ fn content(c: &mut Bench) {
     });
     let page = page("wptexturize");
     group.throughput(Throughput::Bytes(page.len() as u64));
-    group.bench_function("page", |b| b.iter(|| std::hint::black_box(chain(std::hint::black_box(&page)))));
+    group.bench_function("page", |b| {
+        b.iter(|| std::hint::black_box(chain(std::hint::black_box(&page))))
+    });
     group.finish();
 }
 

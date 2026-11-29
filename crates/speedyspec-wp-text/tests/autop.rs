@@ -3,21 +3,33 @@
 mod common;
 
 use speedyspec_wp_shortcode_contracts::TagName;
-use speedyspec_wp_text::{AutopOptions, DEFAULT_SPACES, shortcode_unautop, wp_replace_in_html_tags, wpautop_reference};
+use speedyspec_wp_text::{
+    AutopOptions, DEFAULT_SPACES, shortcode_unautop, wp_replace_in_html_tags, wpautop_reference,
+};
 use speedyspec_wp_text_corpus::{Php, assert_corpus};
 
 /// The shortcodes the corpus was recorded with, in WordPress's registration order.
 fn tags() -> Vec<TagName> {
-    ["wp_caption", "caption", "gallery", "playlist", "audio", "video", "embed"]
-        .iter()
-        .map(|t| TagName::new(t.as_bytes()).unwrap())
-        .collect()
+    [
+        "wp_caption",
+        "caption",
+        "gallery",
+        "playlist",
+        "audio",
+        "video",
+        "embed",
+    ]
+    .iter()
+    .map(|t| TagName::new(t.as_bytes()).unwrap())
+    .collect()
 }
 
 #[test]
 fn wp_replace_in_html_tags_matches_wordpress() {
     assert_corpus("wp_replace_in_html_tags", |args| {
-        let Php::Array(pairs) = &args[1] else { panic!("pairs") };
+        let Php::Array(pairs) = &args[1] else {
+            panic!("pairs")
+        };
         let pairs: Vec<(Vec<u8>, Vec<u8>)> = pairs
             .iter()
             .map(|(k, v)| {
@@ -51,16 +63,26 @@ fn shortcode_unautop_matches_wordpress() {
 
 #[test]
 fn unautop_quotes_tag_names() {
-    let tags: Vec<TagName> = ["a.b", "a+b"].iter().map(|t| TagName::new(t.as_bytes()).unwrap()).collect();
+    let tags: Vec<TagName> = ["a.b", "a+b"]
+        .iter()
+        .map(|t| TagName::new(t.as_bytes()).unwrap())
+        .collect();
     assert_eq!(
-        &*shortcode_unautop(b"<p>[a.b]</p><p>[axb]</p><p>[a+b]</p>", &tags, DEFAULT_SPACES),
+        &*shortcode_unautop(
+            b"<p>[a.b]</p><p>[axb]</p><p>[a+b]</p>",
+            &tags,
+            DEFAULT_SPACES
+        ),
         b"[a.b]<p>[axb]</p>[a+b]"
     );
 }
 
 #[test]
 fn unautop_without_tags_is_identity() {
-    assert!(matches!(shortcode_unautop(b"<p>[gallery]</p>", &[], DEFAULT_SPACES), std::borrow::Cow::Borrowed(_)));
+    assert!(matches!(
+        shortcode_unautop(b"<p>[gallery]</p>", &[], DEFAULT_SPACES),
+        std::borrow::Cow::Borrowed(_)
+    ));
 }
 
 #[test]
@@ -74,6 +96,9 @@ fn unautop_cache_matches_the_free_function() {
         b"<p>x[gallery]</p>",
         b"<p>&nbsp;\n[video /]\t</p><p>[audio]</p>",
     ] {
-        assert_eq!(unautop.run(text, &tags, 1, DEFAULT_SPACES), shortcode_unautop(text, &tags, DEFAULT_SPACES));
+        assert_eq!(
+            unautop.run(text, &tags, 1, DEFAULT_SPACES),
+            shortcode_unautop(text, &tags, DEFAULT_SPACES)
+        );
     }
 }

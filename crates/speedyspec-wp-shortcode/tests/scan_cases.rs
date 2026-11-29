@@ -8,12 +8,24 @@ use support::scan_cases::scan_cases;
 
 fn check(scanner: &dyn ShortcodeScanner) {
     for case in scan_cases() {
-        let tags = TagSet::new(case.tags.iter().map(|t| TagName::from_global(t.to_vec())).collect(), 1);
+        let tags = TagSet::new(
+            case.tags
+                .iter()
+                .map(|t| TagName::from_global(t.to_vec()))
+                .collect(),
+            1,
+        );
         let got: Vec<_> = scanner
             .scan(case.content, &tags)
             .map(|m| m.expect("scan").groups)
             .collect();
-        assert_eq!(got, case.expected, "content {:?} tags {:?}", String::from_utf8_lossy(case.content), case.tags);
+        assert_eq!(
+            got,
+            case.expected,
+            "content {:?} tags {:?}",
+            String::from_utf8_lossy(case.content),
+            case.tags
+        );
     }
 }
 
@@ -42,9 +54,17 @@ fn unclosed_openers_are_linear() {
     let scanner = HandScanner::new();
     let started = std::time::Instant::now();
     assert_eq!(scanner.scan(&content, &tags).count(), 200_000);
-    assert!(started.elapsed() < std::time::Duration::from_millis(50), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(50),
+        "{:?}",
+        started.elapsed()
+    );
     let open = b"[a ".repeat(200_000);
     let started = std::time::Instant::now();
     assert_eq!(scanner.scan(&open, &tags).count(), 0);
-    assert!(started.elapsed() < std::time::Duration::from_millis(50), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(50),
+        "{:?}",
+        started.elapsed()
+    );
 }

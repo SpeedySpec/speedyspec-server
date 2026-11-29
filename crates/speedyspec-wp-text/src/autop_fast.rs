@@ -18,19 +18,68 @@ use crate::strings::{PHP_TRIM_DEFAULT, StrReplace, php_trim, replace_one};
 
 /// `wpautop()`'s `$allblocks` names.
 const BLOCKS: &[&[u8]] = &[
-    b"table", b"thead", b"tfoot", b"caption", b"col", b"colgroup", b"tbody", b"tr", b"td", b"th", b"div", b"dl",
-    b"dd", b"dt", b"ul", b"ol", b"li", b"pre", b"form", b"map", b"area", b"blockquote", b"address", b"style", b"p",
-    b"h1", b"h2", b"h3", b"h4", b"h5", b"h6", b"hr", b"fieldset", b"legend", b"section", b"article", b"aside",
-    b"hgroup", b"header", b"footer", b"nav", b"figure", b"figcaption", b"details", b"menu", b"summary",
+    b"table",
+    b"thead",
+    b"tfoot",
+    b"caption",
+    b"col",
+    b"colgroup",
+    b"tbody",
+    b"tr",
+    b"td",
+    b"th",
+    b"div",
+    b"dl",
+    b"dd",
+    b"dt",
+    b"ul",
+    b"ol",
+    b"li",
+    b"pre",
+    b"form",
+    b"map",
+    b"area",
+    b"blockquote",
+    b"address",
+    b"style",
+    b"p",
+    b"h1",
+    b"h2",
+    b"h3",
+    b"h4",
+    b"h5",
+    b"h6",
+    b"hr",
+    b"fieldset",
+    b"legend",
+    b"section",
+    b"article",
+    b"aside",
+    b"hgroup",
+    b"header",
+    b"footer",
+    b"nav",
+    b"figure",
+    b"figcaption",
+    b"details",
+    b"menu",
+    b"summary",
 ];
 
 /// `(?:BLOCK)[\s/>]` or `(?:BLOCK)>` at `p`: the name must be exactly one of the blocks, because the byte after it
 /// can't continue a name. Returns where the name ends.
 fn exact_block(t: &[u8], p: usize) -> Option<usize> {
-    let end = p + t.get(p..)?.iter().take_while(|b| b.is_ascii_lowercase() || b.is_ascii_digit()).count();
+    let end = p + t
+        .get(p..)?
+        .iter()
+        .take_while(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        .count();
     let name = &t[p..end];
     let first = *name.first()?;
-    BLOCKS.iter().any(|b| b.len() == name.len() && b[0] == first && *b == name).then_some(end)
+    BLOCKS
+        .iter()
+        .any(|b| b.len() == name.len() && b[0] == first && *b == name)
+        .then_some(end)
 }
 
 /// Whether `rest` starts with one of `$allblocks`' names.
@@ -49,7 +98,9 @@ fn starts_with_block(rest: &[u8]) -> bool {
         Some(b'a') => any(&[b"area", b"address", b"article", b"aside"]),
         Some(b'b') => any(&[b"blockquote"]),
         Some(b's') => any(&[b"style", b"section", b"summary"]),
-        Some(b'h') => matches!(rest.get(1), Some(b'1'..=b'6' | b'r')) || any(&[b"hgroup", b"header"]),
+        Some(b'h') => {
+            matches!(rest.get(1), Some(b'1'..=b'6' | b'r')) || any(&[b"hgroup", b"header"])
+        }
         Some(b'n') => any(&[b"nav"]),
         _ => false,
     }
@@ -146,10 +197,17 @@ fn pattern(text: Vec<u8>, pattern: &Pattern, replacement: &[u8]) -> Vec<u8> {
     }
 }
 
-static CRLF: LazyLock<StrReplace> =
-    LazyLock::new(|| StrReplace::new(vec![(b"\r\n".to_vec(), b"\n".to_vec()), (b"\r".to_vec(), b"\n".to_vec())]));
+static CRLF: LazyLock<StrReplace> = LazyLock::new(|| {
+    StrReplace::new(vec![
+        (b"\r\n".to_vec(), b"\n".to_vec()),
+        (b"\r".to_vec(), b"\n".to_vec()),
+    ])
+});
 static WPNL: LazyLock<StrReplace> = LazyLock::new(|| {
-    StrReplace::new(vec![(b" <!-- wpnl --> ".to_vec(), b"\n".to_vec()), (b"<!-- wpnl -->".to_vec(), b"\n".to_vec())])
+    StrReplace::new(vec![
+        (b" <!-- wpnl --> ".to_vec(), b"\n".to_vec()),
+        (b"<!-- wpnl -->".to_vec(), b"\n".to_vec()),
+    ])
 });
 /// Which of `needles` occur in `text`, as bits. Every needle but `"\r"` starts with `<`, so the scan visits only
 /// the `<` bytes, and compares only the needles whose second byte matches.
@@ -167,7 +225,9 @@ fn presence(needles: &[&[u8]], text: &[u8]) -> u32 {
         }
     }
     for i in memchr::memchr_iter(b'<', text) {
-        let Some(&second) = text.get(i + 1) else { continue };
+        let Some(&second) = text.get(i + 1) else {
+            continue;
+        };
         let mut candidates = by_second[usize::from(second)] & !found;
         while candidates != 0 {
             let n = candidates.trailing_zeros() as usize;
@@ -185,8 +245,20 @@ fn presence(needles: &[&[u8]], text: &[u8]) -> u32 {
 
 /// Texts whose absence from the input means a pass can't match anywhere later: none of them is created by an
 /// earlier pass, so checking the input once is checking a superset.
-const EARLY: [&[u8]; 12] =
-    [b"<pre", b"<br", b"<hr", b"\r", b"<script", b"<style", b"<svg", b"<math", b"<li", b"</div>", b"</address>", b"</form>"];
+const EARLY: [&[u8]; 12] = [
+    b"<pre",
+    b"<br",
+    b"<hr",
+    b"\r",
+    b"<script",
+    b"<style",
+    b"<svg",
+    b"<math",
+    b"<li",
+    b"</div>",
+    b"</address>",
+    b"</form>",
+];
 const PRE: u32 = 1;
 const BR: u32 = 1 << 1;
 const HR: u32 = 1 << 2;
@@ -197,21 +269,32 @@ const UNCLOSED: u32 = 0b111 << 9;
 
 /// WordPress's own guards, all checked at the same point on the same text: none of their passes adds or removes
 /// another's text.
-const GUARDS: [&[u8]; 5] = [b"<option", b"</object>", b"<source", b"<track", b"<figcaption"];
+const GUARDS: [&[u8]; 5] = [
+    b"<option",
+    b"</object>",
+    b"<source",
+    b"<track",
+    b"<figcaption",
+];
 
 /// `<p><blockquote`, in any case, as the `i` pattern finds it.
 fn has_p_blockquote(text: &[u8]) -> bool {
     memchr::memchr_iter(b'<', text).any(|i| {
         matches!(text.get(i + 1), Some(b'p' | b'P'))
             && text.get(i + 2) == Some(&b'>')
-            && text.get(i..i + 14).is_some_and(|r| r.eq_ignore_ascii_case(b"<p><blockquote"))
+            && text
+                .get(i..i + 14)
+                .is_some_and(|r| r.eq_ignore_ascii_case(b"<p><blockquote"))
     })
 }
 
 /// A `<blockquote` in any case: `<p><blockquote` can only appear later if the input has one.
 fn has_blockquote(text: &[u8]) -> bool {
     memchr::memchr_iter(b'<', text).any(|i| {
-        matches!(text.get(i + 1), Some(b'b' | b'B')) && text.get(i..i + 11).is_some_and(|r| r.eq_ignore_ascii_case(b"<blockquote"))
+        matches!(text.get(i + 1), Some(b'b' | b'B'))
+            && text
+                .get(i..i + 11)
+                .is_some_and(|r| r.eq_ignore_ascii_case(b"<blockquote"))
     })
 }
 
@@ -224,7 +307,9 @@ fn newlines_in_tags(text: &[u8]) -> Cow<'_, [u8]> {
         let bytes = chunk.bytes();
         let start = offset;
         offset += bytes.len();
-        if matches!(chunk, speedyspec_wp_html_split::HtmlChunk::Tag(_)) && memchr::memchr(b'\n', bytes).is_some() {
+        if matches!(chunk, speedyspec_wp_html_split::HtmlChunk::Tag(_))
+            && memchr::memchr(b'\n', bytes).is_some()
+        {
             let buffer = out.get_or_insert_with(|| Vec::with_capacity(text.len() + 64));
             buffer.extend_from_slice(&text[copied..start]);
             buffer.extend_from_slice(&replace_one(bytes, b"\n", b" <!-- wpnl --> "));
@@ -239,7 +324,6 @@ fn newlines_in_tags(text: &[u8]) -> Cow<'_, [u8]> {
         }
     }
 }
-
 
 /// `<br\s*/?>` at `p`; returns where it ends.
 fn br_at(t: &[u8], p: usize) -> Option<usize> {
@@ -266,7 +350,11 @@ fn newline_br(t: &[u8]) -> Cow<'_, [u8]> {
         }
         let r = skip_spaces(t, n);
         let last_nl = n + memchr::memrchr(b'\n', &t[n..r]).expect("n is a newline");
-        let start = if t[..s].ends_with(b"<br />") { s + 1 } else { s };
+        let start = if t[..s].ends_with(b"<br />") {
+            s + 1
+        } else {
+            s
+        };
         if start > last_nl {
             from = r;
             continue;
@@ -380,7 +468,10 @@ pub fn wpautop(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
                 return Some(end + 1);
             }
             let end = exact_block(t, i + 1)?;
-            if !matches!(t.get(end), Some(b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r' | b'/' | b'>')) {
+            if !matches!(
+                t.get(end),
+                Some(b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r' | b'/' | b'>')
+            ) {
                 return None;
             }
             out.extend_from_slice(b"\n\n");
@@ -457,7 +548,9 @@ pub fn wpautop(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
                 }
                 const NAMES: [&[u8]; 3] = [b"div", b"address", b"form"];
                 let name = NAMES.into_iter().find(|n| {
-                    t[k..].starts_with(b"</") && t[k + 2..].starts_with(n) && t.get(k + 2 + n.len()) == Some(&b'>')
+                    t[k..].starts_with(b"</")
+                        && t[k + 2..].starts_with(n)
+                        && t.get(k + 2 + n.len()) == Some(&b'>')
                 })?;
                 out.extend_from_slice(&t[i..k]);
                 out.extend_from_slice(b"</p></");
@@ -500,7 +593,9 @@ pub fn wpautop(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
     if blockquote && has_p_blockquote(&text) {
         text = pattern(text, &p.p_blockquote, b"<blockquote$1><p>");
     }
-    text = step(text, |t| replace_one(t, b"</blockquote></p>", b"</p></blockquote>"));
+    text = step(text, |t| {
+        replace_one(t, b"</blockquote></p>", b"</p></blockquote>")
+    });
     // !<p>\s*(</?BLOCK[^>]*>)! → "$1"
     text = step(text, |t| {
         pass_needle(t, b"<p>", |t, i, out| {

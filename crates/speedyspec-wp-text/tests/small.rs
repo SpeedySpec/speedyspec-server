@@ -3,7 +3,8 @@
 use std::borrow::Cow;
 
 use speedyspec_wp_text::{
-    capital_p_dangit, convert_chars, convert_invalid_entities, ent2ncr, format_for_editor_core, normalize_whitespace,
+    capital_p_dangit, convert_chars, convert_invalid_entities, ent2ncr, format_for_editor_core,
+    normalize_whitespace,
 };
 use speedyspec_wp_text_corpus::{Php, PhpKey, assert_corpus, assert_corpus_reporting};
 use speedyspec_wp_text_escape::Charset;
@@ -30,12 +31,16 @@ fn php_empty(value: &Php) -> bool {
 
 #[test]
 fn normalize_whitespace_matches_wordpress() {
-    assert_corpus("normalize_whitespace", |args| php(normalize_whitespace(text(args))));
+    assert_corpus("normalize_whitespace", |args| {
+        php(normalize_whitespace(text(args)))
+    });
 }
 
 #[test]
 fn convert_invalid_entities_matches_wordpress() {
-    assert_corpus("convert_invalid_entities", |args| php(convert_invalid_entities(text(args))));
+    assert_corpus("convert_invalid_entities", |args| {
+        php(convert_invalid_entities(text(args)))
+    });
 }
 
 #[test]
@@ -65,7 +70,9 @@ fn convert_chars_matches_wordpress() {
 
 #[test]
 fn capital_p_dangit_matches_wordpress() {
-    assert_corpus("capital_P_dangit", |args| php(capital_p_dangit(text(args), false, b"&#8220;")));
+    assert_corpus("capital_P_dangit", |args| {
+        php(capital_p_dangit(text(args), false, b"&#8220;"))
+    });
 }
 
 #[test]
@@ -79,7 +86,12 @@ fn capital_p_dangit_in_titles_matches_wordpress() {
 
 #[test]
 fn format_for_editor_matches_wordpress() {
-    assert_corpus("format_for_editor", |args| php(format_for_editor_core(text(args), &Charset::from_php_name("UTF-8"))));
+    assert_corpus("format_for_editor", |args| {
+        php(format_for_editor_core(
+            text(args),
+            &Charset::from_php_name("UTF-8"),
+        ))
+    });
 }
 
 #[test]
@@ -89,6 +101,12 @@ fn borrows_when_unchanged() {
     assert!(matches!(convert_chars(plain), Cow::Borrowed(_)));
     assert!(matches!(convert_invalid_entities(plain), Cow::Borrowed(_)));
     assert!(matches!(ent2ncr(plain), Cow::Borrowed(_)));
-    assert!(matches!(capital_p_dangit(plain, false, b"&#8220;"), Cow::Borrowed(_)));
-    assert!(matches!(format_for_editor_core(plain, &Charset::from_php_name("UTF-8")), Cow::Borrowed(_)));
+    assert!(matches!(
+        capital_p_dangit(plain, false, b"&#8220;"),
+        Cow::Borrowed(_)
+    ));
+    assert!(matches!(
+        format_for_editor_core(plain, &Charset::from_php_name("UTF-8")),
+        Cow::Borrowed(_)
+    ));
 }

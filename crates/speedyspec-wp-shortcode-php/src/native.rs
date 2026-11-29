@@ -8,11 +8,14 @@ use speedyspec_hooks::{Key, Value};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_wp_shortcode::{
-    AddShortcode, DoShortcode, DoShortcodeTag, DoShortcodesInHtmlTags, GetShortcodeRegex, GetShortcodeTagsInContent,
-    HasShortcode, RemoveAllShortcodes, RemoveShortcode, ShortcodeAtts, ShortcodeExists, ShortcodeParseAtts,
-    StripShortcodeTag, StripShortcodes, UnescapeInvalidShortcodes,
+    AddShortcode, DoShortcode, DoShortcodeTag, DoShortcodesInHtmlTags, GetShortcodeRegex,
+    GetShortcodeTagsInContent, HasShortcode, RemoveAllShortcodes, RemoveShortcode, ShortcodeAtts,
+    ShortcodeExists, ShortcodeParseAtts, StripShortcodeTag, StripShortcodes,
+    UnescapeInvalidShortcodes,
 };
-use speedyspec_wp_shortcode_contracts::{PhpStrings, ShortcodeError, TagName, TagSet, php_bytes, php_str_bytes};
+use speedyspec_wp_shortcode_contracts::{
+    PhpStrings, ShortcodeError, TagName, TagSet, php_bytes, php_str_bytes,
+};
 
 use crate::handler::{PhpShortcodeHandler, RustHandlers, atts_from_value};
 use crate::legacy::PhpStringConversion;
@@ -94,7 +97,9 @@ fn arg(args: &[Value], i: usize) -> Value {
 
 /// An argument as a PHP string, by PHP's conversion.
 fn bytes(args: &[Value], i: usize) -> Result<Vec<u8>, NativeError> {
-    PhpStringConversion.to_php_string(&arg(args, i)).map_err(native_error)
+    PhpStringConversion
+        .to_php_string(&arg(args, i))
+        .map_err(native_error)
 }
 
 /// PHP's truthiness of an argument.
@@ -121,7 +126,13 @@ fn names(value: &Value) -> Result<Vec<Vec<u8>>, NativeError> {
 }
 
 fn list(items: Vec<Vec<u8>>) -> Value {
-    Value::Array(items.into_iter().enumerate().map(|(i, b)| (Key::Int(i as i64), php_bytes(b))).collect())
+    Value::Array(
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| (Key::Int(i as i64), php_bytes(b)))
+            .collect(),
+    )
 }
 
 /// True when WordPress returns the content as given, unconverted: its string form has no `[`.
@@ -139,61 +150,176 @@ pub(crate) fn functions(h: Rc<Handlers>) -> Vec<FunctionBuilder<'static>> {
         native::function(&format!("{NATIVE}{name}"), move |args| body(&h, args))
     };
     vec![
-        f("add_shortcode", Box::new(|h, a| {
-            send(&h.add, AddShortcode { tag: bytes(a, 0)?, handler: Rc::new(PhpShortcodeHandler::new(arg(a, 1))) })?;
-            Ok(Value::Null)
-        })),
-        f("remove_shortcode", Box::new(|h, a| {
-            send(&h.remove, RemoveShortcode { tag: bytes(a, 0)? })?;
-            Ok(Value::Null)
-        })),
-        f("remove_all_shortcodes", Box::new(|h, _| {
-            send(&h.remove_all, RemoveAllShortcodes {})?;
-            Ok(Value::Null)
-        })),
-        f("shortcode_exists", Box::new(|h, a| Ok(Value::Bool(ask(&h.exists, ShortcodeExists { tag: bytes(a, 0)? })?)))),
-        f("has_shortcode", Box::new(|h, a| {
-            let found = ask(&h.has, HasShortcode { content: bytes(a, 0)?, tag: bytes(a, 1)? })?;
-            Ok(Value::Bool(found.map_err(native_error)?))
-        })),
-        f("get_shortcode_tags_in_content", Box::new(|h, a| {
-            let tags = ask(&h.tags_in, GetShortcodeTagsInContent { content: bytes(a, 0)? })?;
-            Ok(list(tags.map_err(native_error)?))
-        })),
-        f("do_shortcode", Box::new(|h, a| {
-            if no_bracket(a)? {
-                return Ok(arg(a, 0));
-            }
-            let out = ask(&h.do_shortcode, DoShortcode { content: bytes(a, 0)?, ignore_html: truthy(a, 1) })?;
-            Ok(php_bytes(out.map_err(native_error)?))
-        })),
-        f("get_shortcode_regex", Box::new(|h, a| {
-            let given = names(&arg(a, 0))?;
-            Ok(php_bytes(ask(&h.regex, GetShortcodeRegex { tagnames: Some(given) })?))
-        })),
-        f("do_shortcode_tag", Box::new(|h, a| ask(&h.tag, DoShortcodeTag { m: arg(a, 0) })?.map_err(native_error))),
-        f("do_shortcodes_in_html_tags", Box::new(|h, a| {
-            let tags = TagSet::new(names(&arg(a, 2))?.into_iter().map(TagName::from_global).collect(), 0);
-            let out = ask(&h.in_html, DoShortcodesInHtmlTags { content: bytes(a, 0)?, ignore_html: truthy(a, 1), tags })?;
-            Ok(php_bytes(out.map_err(native_error)?))
-        })),
-        f("unescape_invalid_shortcodes", Box::new(|h, a| {
-            Ok(php_bytes(ask(&h.unescape, UnescapeInvalidShortcodes { content: bytes(a, 0)? })?))
-        })),
-        f("shortcode_parse_atts", Box::new(|h, a| {
-            Ok(ask(&h.parse, ShortcodeParseAtts { text: bytes(a, 0)? })?.map_err(native_error)?.to_value())
-        })),
-        f("shortcode_atts", Box::new(|h, a| {
-            let out = ask(&h.atts, ShortcodeAtts { pairs: arg(a, 0), atts: arg(a, 1), shortcode: bytes(a, 2)? })?;
-            out.map_err(native_error)
-        })),
-        f("strip_shortcodes", Box::new(|h, a| {
-            if no_bracket(a)? {
-                return Ok(arg(a, 0));
-            }
-            Ok(php_bytes(ask(&h.strip, StripShortcodes { content: bytes(a, 0)? })?.map_err(native_error)?))
-        })),
-        f("strip_shortcode_tag", Box::new(|h, a| ask(&h.strip_tag, StripShortcodeTag { m: arg(a, 0) })?.map_err(native_error))),
+        f(
+            "add_shortcode",
+            Box::new(|h, a| {
+                send(
+                    &h.add,
+                    AddShortcode {
+                        tag: bytes(a, 0)?,
+                        handler: Rc::new(PhpShortcodeHandler::new(arg(a, 1))),
+                    },
+                )?;
+                Ok(Value::Null)
+            }),
+        ),
+        f(
+            "remove_shortcode",
+            Box::new(|h, a| {
+                send(&h.remove, RemoveShortcode { tag: bytes(a, 0)? })?;
+                Ok(Value::Null)
+            }),
+        ),
+        f(
+            "remove_all_shortcodes",
+            Box::new(|h, _| {
+                send(&h.remove_all, RemoveAllShortcodes {})?;
+                Ok(Value::Null)
+            }),
+        ),
+        f(
+            "shortcode_exists",
+            Box::new(|h, a| {
+                Ok(Value::Bool(ask(
+                    &h.exists,
+                    ShortcodeExists { tag: bytes(a, 0)? },
+                )?))
+            }),
+        ),
+        f(
+            "has_shortcode",
+            Box::new(|h, a| {
+                let found = ask(
+                    &h.has,
+                    HasShortcode {
+                        content: bytes(a, 0)?,
+                        tag: bytes(a, 1)?,
+                    },
+                )?;
+                Ok(Value::Bool(found.map_err(native_error)?))
+            }),
+        ),
+        f(
+            "get_shortcode_tags_in_content",
+            Box::new(|h, a| {
+                let tags = ask(
+                    &h.tags_in,
+                    GetShortcodeTagsInContent {
+                        content: bytes(a, 0)?,
+                    },
+                )?;
+                Ok(list(tags.map_err(native_error)?))
+            }),
+        ),
+        f(
+            "do_shortcode",
+            Box::new(|h, a| {
+                if no_bracket(a)? {
+                    return Ok(arg(a, 0));
+                }
+                let out = ask(
+                    &h.do_shortcode,
+                    DoShortcode {
+                        content: bytes(a, 0)?,
+                        ignore_html: truthy(a, 1),
+                    },
+                )?;
+                Ok(php_bytes(out.map_err(native_error)?))
+            }),
+        ),
+        f(
+            "get_shortcode_regex",
+            Box::new(|h, a| {
+                let given = names(&arg(a, 0))?;
+                Ok(php_bytes(ask(
+                    &h.regex,
+                    GetShortcodeRegex {
+                        tagnames: Some(given),
+                    },
+                )?))
+            }),
+        ),
+        f(
+            "do_shortcode_tag",
+            Box::new(|h, a| ask(&h.tag, DoShortcodeTag { m: arg(a, 0) })?.map_err(native_error)),
+        ),
+        f(
+            "do_shortcodes_in_html_tags",
+            Box::new(|h, a| {
+                let tags = TagSet::new(
+                    names(&arg(a, 2))?
+                        .into_iter()
+                        .map(TagName::from_global)
+                        .collect(),
+                    0,
+                );
+                let out = ask(
+                    &h.in_html,
+                    DoShortcodesInHtmlTags {
+                        content: bytes(a, 0)?,
+                        ignore_html: truthy(a, 1),
+                        tags,
+                    },
+                )?;
+                Ok(php_bytes(out.map_err(native_error)?))
+            }),
+        ),
+        f(
+            "unescape_invalid_shortcodes",
+            Box::new(|h, a| {
+                Ok(php_bytes(ask(
+                    &h.unescape,
+                    UnescapeInvalidShortcodes {
+                        content: bytes(a, 0)?,
+                    },
+                )?))
+            }),
+        ),
+        f(
+            "shortcode_parse_atts",
+            Box::new(|h, a| {
+                Ok(ask(&h.parse, ShortcodeParseAtts { text: bytes(a, 0)? })?
+                    .map_err(native_error)?
+                    .to_value())
+            }),
+        ),
+        f(
+            "shortcode_atts",
+            Box::new(|h, a| {
+                let out = ask(
+                    &h.atts,
+                    ShortcodeAtts {
+                        pairs: arg(a, 0),
+                        atts: arg(a, 1),
+                        shortcode: bytes(a, 2)?,
+                    },
+                )?;
+                out.map_err(native_error)
+            }),
+        ),
+        f(
+            "strip_shortcodes",
+            Box::new(|h, a| {
+                if no_bracket(a)? {
+                    return Ok(arg(a, 0));
+                }
+                Ok(php_bytes(
+                    ask(
+                        &h.strip,
+                        StripShortcodes {
+                            content: bytes(a, 0)?,
+                        },
+                    )?
+                    .map_err(native_error)?,
+                ))
+            }),
+        ),
+        f(
+            "strip_shortcode_tag",
+            Box::new(|h, a| {
+                ask(&h.strip_tag, StripShortcodeTag { m: arg(a, 0) })?.map_err(native_error)
+            }),
+        ),
     ]
 }
 
@@ -208,10 +334,17 @@ pub(crate) fn rust_handler_functions(rust: &RustHandlers) -> Vec<FunctionBuilder
                 let atts = atts_from_value(&arg(args, 0), &PhpStringConversion);
                 let content = match arg(args, 1) {
                     Value::Null => None,
-                    other => Some(PhpStringConversion.to_php_string(&other).map_err(native_error)?),
+                    other => Some(
+                        PhpStringConversion
+                            .to_php_string(&other)
+                            .map_err(native_error)?,
+                    ),
                 };
                 let tag = bytes(args, 2)?;
-                named.inner.call(&atts, content.as_deref(), &tag).map_err(native_error)
+                named
+                    .inner
+                    .call(&atts, content.as_deref(), &tag)
+                    .map_err(native_error)
             })
         })
         .collect()

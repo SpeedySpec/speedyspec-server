@@ -4,15 +4,21 @@
 mod common;
 
 use common::text;
-use speedyspec_wp_text::file_name::{MimeTable, default_special_chars_replace, sanitize_file_name_core, sanitize_file_name_prepare};
-use speedyspec_wp_text::title::{SanitizeContext, remove_accents, sanitize_title_with_dashes, sanitize_user_core};
+use speedyspec_wp_text::file_name::{
+    MimeTable, default_special_chars_replace, sanitize_file_name_core, sanitize_file_name_prepare,
+};
+use speedyspec_wp_text::title::{
+    SanitizeContext, remove_accents, sanitize_title_with_dashes, sanitize_user_core,
+};
 use speedyspec_wp_text::wp_strip_all_tags_core;
 use speedyspec_wp_text_corpus::{Php, assert_corpus};
 
 #[test]
 fn remove_accents_corpus() {
     assert_corpus("remove_accents", |args| {
-        let locale = args.get(1).map_or("", |l| std::str::from_utf8(text(l)).expect("a locale"));
+        let locale = args
+            .get(1)
+            .map_or("", |l| std::str::from_utf8(text(l)).expect("a locale"));
         let locale = if locale.is_empty() { "en_US" } else { locale };
         Php::Str(remove_accents(text(&args[0]), locale).into_owned())
     });
@@ -30,7 +36,9 @@ fn sanitize_title_with_dashes_corpus() {
 fn sanitize_user_corpus() {
     assert_corpus("sanitize_user", |args| {
         let strict = matches!(args.get(1), Some(Php::Bool(true)));
-        Php::Str(sanitize_user_core(text(&args[0]), strict, "en_US", |t| wp_strip_all_tags_core(t, false).into_owned()))
+        Php::Str(sanitize_user_core(text(&args[0]), strict, "en_US", |t| {
+            wp_strip_all_tags_core(t, false).into_owned()
+        }))
     });
 }
 
@@ -53,19 +61,34 @@ fn sanitize_file_name_corpus() {
 #[test]
 fn nfd_sweep_matches_php() {
     let cases = speedyspec_wp_text_corpus::cases("remove_accents");
-    let sweep = cases.iter().find(|c| c.scenario.ends_with("accents_nfd_sweep")).expect("the sweep literal");
-    assert_eq!(Php::Str(remove_accents(text(&sweep.args[0]), "en_US").into_owned()), sweep.returned);
+    let sweep = cases
+        .iter()
+        .find(|c| c.scenario.ends_with("accents_nfd_sweep"))
+        .expect("the sweep literal");
+    assert_eq!(
+        Php::Str(remove_accents(text(&sweep.args[0]), "en_US").into_owned()),
+        sweep.returned
+    );
 }
 
 #[test]
 fn title_save_context_strips_marks() {
-    assert_eq!(sanitize_title_with_dashes("a\u{200B}b\u{00D7}c".as_bytes(), &SanitizeContext::Save), b"abxc");
-    assert_eq!(sanitize_title_with_dashes("a\u{200B}b\u{00D7}c".as_bytes(), &SanitizeContext::Display), b"a%e2%80%8bb%c3%97c");
+    assert_eq!(
+        sanitize_title_with_dashes("a\u{200B}b\u{00D7}c".as_bytes(), &SanitizeContext::Save),
+        b"abxc"
+    );
+    assert_eq!(
+        sanitize_title_with_dashes("a\u{200B}b\u{00D7}c".as_bytes(), &SanitizeContext::Display),
+        b"a%e2%80%8bb%c3%97c"
+    );
 }
 
 #[test]
 fn invalid_utf8_titles_skip_uri_encoding() {
-    assert_eq!(sanitize_title_with_dashes(b"Caf\xe9 \xc3\xa9", &SanitizeContext::Save), b"caf");
+    assert_eq!(
+        sanitize_title_with_dashes(b"Caf\xe9 \xc3\xa9", &SanitizeContext::Save),
+        b"caf"
+    );
 }
 
 #[test]

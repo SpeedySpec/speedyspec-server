@@ -12,7 +12,12 @@ mod api;
 
 fn add(h: &api::Harness, hook: &str, run: impl Fn(&[HookValue]) -> HookValue + 'static) {
     h.hooks
-        .add_filter(&HookName::from(hook), Callback::rust(hook, move |args: &[HookValue]| Ok(run(args))), &HookValue::Int(10), 4)
+        .add_filter(
+            &HookName::from(hook),
+            Callback::rust(hook, move |args: &[HookValue]| Ok(run(args))),
+            &HookValue::Int(10),
+            4,
+        )
         .unwrap();
 }
 
@@ -20,7 +25,10 @@ fn add(h: &api::Harness, hook: &str, run: impl Fn(&[HookValue]) -> HookValue + '
 fn list(arg: Option<&Php>, default: &[&str]) -> Vec<Vec<u8>> {
     match arg {
         None => default.iter().map(|s| s.as_bytes().to_vec()).collect(),
-        Some(Php::Array(items)) => items.iter().filter_map(|(_, v)| v.bytes().map(<[u8]>::to_vec)).collect(),
+        Some(Php::Array(items)) => items
+            .iter()
+            .filter_map(|(_, v)| v.bytes().map(<[u8]>::to_vec))
+            .collect(),
         Some(one) => vec![text(one).to_vec()],
     }
 }
@@ -29,13 +37,22 @@ fn list(arg: Option<&Php>, default: &[&str]) -> Vec<Vec<u8>> {
 fn link_corpora_through_text_api() {
     let h = api::harness();
     let api = &h.api;
-    assert_corpus("make_clickable", |args| Php::Str(api.make_clickable(text(&args[0])).unwrap()));
-    assert_corpus("wp_rel_nofollow", |args| Php::Str(api.wp_rel_nofollow(text(&args[0])).unwrap()));
-    assert_corpus("wp_rel_ugc", |args| Php::Str(api.wp_rel_ugc(text(&args[0])).unwrap()));
+    assert_corpus("make_clickable", |args| {
+        Php::Str(api.make_clickable(text(&args[0])).unwrap())
+    });
+    assert_corpus("wp_rel_nofollow", |args| {
+        Php::Str(api.wp_rel_nofollow(text(&args[0])).unwrap())
+    });
+    assert_corpus("wp_rel_ugc", |args| {
+        Php::Str(api.wp_rel_ugc(text(&args[0])).unwrap())
+    });
     assert_corpus("links_add_base_url", |args| {
         let attrs = list(args.get(2), &["src", "href"]);
         let attrs: Vec<&[u8]> = attrs.iter().map(Vec::as_slice).collect();
-        Php::Str(api.links_add_base_url(text(&args[0]), text(&args[1]), &attrs).unwrap())
+        Php::Str(
+            api.links_add_base_url(text(&args[0]), text(&args[1]), &attrs)
+                .unwrap(),
+        )
     });
     assert_corpus("links_add_target", |args| {
         let tags = list(args.get(2), &["a"]);
@@ -58,15 +75,26 @@ fn clickable_inside_comment_text() {
         .add_filter(
             &HookName::from("comment_text"),
             Callback::rust("make_clickable", move |args: &[HookValue]| {
-                let HookValue::Str(t) = &args[0] else { panic!("a string") };
-                Ok(speedyspec_wp_text::strings::bytes_value(api.make_clickable(t.as_bytes()).unwrap()))
+                let HookValue::Str(t) = &args[0] else {
+                    panic!("a string")
+                };
+                Ok(speedyspec_wp_text::strings::bytes_value(
+                    api.make_clickable(t.as_bytes()).unwrap(),
+                ))
             }),
             &HookValue::Int(9),
             1,
         )
         .unwrap();
     assert_corpus("speedyspec_make_clickable_in_comment_text", |args| {
-        let out = h.hooks.apply_filters(&HookName::from("comment_text"), HookValue::Str(String::from_utf8(text(&args[0]).to_vec()).unwrap()), Vec::new()).unwrap();
+        let out = h
+            .hooks
+            .apply_filters(
+                &HookName::from("comment_text"),
+                HookValue::Str(String::from_utf8(text(&args[0]).to_vec()).unwrap()),
+                Vec::new(),
+            )
+            .unwrap();
         speedyspec_wp_text_corpus::from_value(&out.read())
     });
 }
@@ -75,7 +103,12 @@ fn clickable_inside_comment_text() {
 fn clickable_rel_filter_empty_drops_attribute() {
     let h = api::harness();
     add(&h, "make_clickable_rel", |_| HookValue::Str(String::new()));
-    assert_eq!(h.api.make_clickable(b"see http://wordpress.org now").unwrap(), b"see <a href=\"http://wordpress.org\">http://wordpress.org</a> now");
+    assert_eq!(
+        h.api
+            .make_clickable(b"see http://wordpress.org now")
+            .unwrap(),
+        b"see <a href=\"http://wordpress.org\">http://wordpress.org</a> now"
+    );
 }
 
 #[test]
@@ -88,7 +121,13 @@ fn clickable_rel_filter_gets_rel_and_url() {
         args[0].clone()
     });
     h.api.make_clickable(b"x http://wordpress.org y").unwrap();
-    assert_eq!(seen.borrow()[0], vec![HookValue::Str("nofollow".into()), HookValue::Str("http://wordpress.org".into())]);
+    assert_eq!(
+        seen.borrow()[0],
+        vec![
+            HookValue::Str("nofollow".into()),
+            HookValue::Str("http://wordpress.org".into())
+        ]
+    );
 }
 
 #[test]
@@ -101,6 +140,12 @@ fn targeted_rel_false_leaves_link() {
 
 #[test]
 fn split_str_by_whitespace_goal() {
-    assert_eq!(split_str_by_whitespace(b"aaa bbb ccc", 4), vec![&b"aaa "[..], b"bbb ", b"ccc"]);
-    assert_eq!(split_str_by_whitespace(b"aaaaaaaa", 4), vec![&b"aaaaaaaa"[..]]);
+    assert_eq!(
+        split_str_by_whitespace(b"aaa bbb ccc", 4),
+        vec![&b"aaa "[..], b"bbb ", b"ccc"]
+    );
+    assert_eq!(
+        split_str_by_whitespace(b"aaaaaaaa", 4),
+        vec![&b"aaaaaaaa"[..]]
+    );
 }

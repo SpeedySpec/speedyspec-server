@@ -1,8 +1,8 @@
 //! Recorded values as the Hook API's values, and back, for functions that take or return PHP values.
 
 use speedyspec_hooks::{Key, Value};
-use speedyspec_wp_text_memory::Diagnostic;
 use speedyspec_wp_text_contracts::ErrorLevel;
+use speedyspec_wp_text_memory::Diagnostic;
 
 use crate::{Php, PhpKey};
 
@@ -73,13 +73,35 @@ pub fn diagnostics(list: &[Diagnostic]) -> Php {
             .enumerate()
             .map(|(i, d)| {
                 let items = match d {
-                    Diagnostic::DeprecatedFunction { function, version, replacement } => {
-                        vec![s("deprecated_function"), s(function), s(version), s(replacement)]
+                    Diagnostic::DeprecatedFunction {
+                        function,
+                        version,
+                        replacement,
+                    } => {
+                        vec![
+                            s("deprecated_function"),
+                            s(function),
+                            s(version),
+                            s(replacement),
+                        ]
                     }
-                    Diagnostic::DeprecatedArgument { function, version, message } => {
-                        vec![s("deprecated_argument"), s(function), s(version), s(message)]
+                    Diagnostic::DeprecatedArgument {
+                        function,
+                        version,
+                        message,
+                    } => {
+                        vec![
+                            s("deprecated_argument"),
+                            s(function),
+                            s(version),
+                            s(message),
+                        ]
                     }
-                    Diagnostic::TriggeredError { function, message, level } => {
+                    Diagnostic::TriggeredError {
+                        function,
+                        message,
+                        level,
+                    } => {
                         let level = match level {
                             ErrorLevel::Error => 256,
                             ErrorLevel::Warning => 512,
@@ -91,7 +113,13 @@ pub fn diagnostics(list: &[Diagnostic]) -> Php {
                 };
                 (
                     PhpKey::Int(i as i64),
-                    Php::Array(items.into_iter().enumerate().map(|(j, v)| (PhpKey::Int(j as i64), v)).collect()),
+                    Php::Array(
+                        items
+                            .into_iter()
+                            .enumerate()
+                            .map(|(j, v)| (PhpKey::Int(j as i64), v))
+                            .collect(),
+                    ),
                 )
             })
             .collect(),

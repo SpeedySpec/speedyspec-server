@@ -19,13 +19,13 @@ mod tag;
 mod xml;
 
 pub use api::{EscapeApi, text_error};
-pub use messages::register_escape_handlers;
 pub use charset::{Charset, SingleByte, canonical_charset};
 pub use decode::{QuoteStyle, wp_specialchars_decode};
 pub use entities2::htmlentities2;
 pub use htmlspecialchars::{EntFlags, htmlspecialchars};
 pub use js::esc_js_after_specialchars;
 pub use legacy::seems_utf8_core;
+pub use messages::register_escape_handlers;
 pub use slash::{addslashes, backslashit, stripslashes, wp_slash_value, wp_unslash_value};
 pub use specialchars::{check_invalid_utf8_for, wp_specialchars};
 pub use tag::tag_escape_core;

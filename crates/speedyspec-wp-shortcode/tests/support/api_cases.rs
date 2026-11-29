@@ -140,38 +140,107 @@ pub fn api_cases() -> Vec<ApiCase> {
 pub fn recorded_attr_parse() -> Vec<(&'static [u8], Option<Vec<&'static [u8]>>)> {
     vec![
         (b"<[footag]>", None),
-        (b"<a href=\x22[url]\x22>", Some(vec![b"<a ", b"href=\x22[url]\x22", b">"])),
-        (b"<a title='[footag]'>", Some(vec![b"<a ", b"title='[footag]'", b">"])),
-        (b"<img src=\x22[url]\x22 alt=\x22[[footag]]\x22>", Some(vec![b"<img ", b"src=\x22[url]\x22 ", b"alt=\x22[[footag]]\x22", b">"])),
+        (
+            b"<a href=\x22[url]\x22>",
+            Some(vec![b"<a ", b"href=\x22[url]\x22", b">"]),
+        ),
+        (
+            b"<a title='[footag]'>",
+            Some(vec![b"<a ", b"title='[footag]'", b">"]),
+        ),
+        (
+            b"<img src=\x22[url]\x22 alt=\x22[[footag]]\x22>",
+            Some(vec![
+                b"<img ",
+                b"src=\x22[url]\x22 ",
+                b"alt=\x22[[footag]]\x22",
+                b">",
+            ]),
+        ),
         (b"<div [footag]>", Some(vec![b"<div ", b"[footag]", b">"])),
-        (b"<a href=\x22[test-shortcode-tag]\x22>", Some(vec![b"<a ", b"href=\x22[test-shortcode-tag]\x22", b">"])),
-        (b"<a href=\x22[test-shortcode-tag]\x22 >", Some(vec![b"<a ", b"href=\x22[test-shortcode-tag]\x22 ", b">"])),
-        (b"<a noise=\x22[test-shortcode-tag]\x22>", Some(vec![b"<a ", b"noise=\x22[test-shortcode-tag]\x22", b">"])),
-        (b"<a noise=\x22 [test-shortcode-tag] \x22 >", Some(vec![b"<a ", b"noise=\x22 [test-shortcode-tag] \x22 ", b">"])),
+        (
+            b"<a href=\x22[test-shortcode-tag]\x22>",
+            Some(vec![b"<a ", b"href=\x22[test-shortcode-tag]\x22", b">"]),
+        ),
+        (
+            b"<a href=\x22[test-shortcode-tag]\x22 >",
+            Some(vec![b"<a ", b"href=\x22[test-shortcode-tag]\x22 ", b">"]),
+        ),
+        (
+            b"<a noise=\x22[test-shortcode-tag]\x22>",
+            Some(vec![b"<a ", b"noise=\x22[test-shortcode-tag]\x22", b">"]),
+        ),
+        (
+            b"<a noise=\x22 [test-shortcode-tag] \x22 >",
+            Some(vec![b"<a ", b"noise=\x22 [test-shortcode-tag] \x22 ", b">"]),
+        ),
         (b"<div [gallery]>", Some(vec![b"<div ", b"[gallery]", b">"])),
-        (b"<div [[gallery]]>", Some(vec![b"<div ", b"[[gallery]]", b">"])),
+        (
+            b"<div [[gallery]]>",
+            Some(vec![b"<div ", b"[[gallery]]", b">"]),
+        ),
         (b"<[[gallery]]>", None),
-        (b"<div style=\x22selector:url([[gallery]])\x22>", Some(vec![b"<div ", b"style=\x22selector:url([[gallery]])\x22", b">"])),
+        (
+            b"<div style=\x22selector:url([[gallery]])\x22>",
+            Some(vec![
+                b"<div ",
+                b"style=\x22selector:url([[gallery]])\x22",
+                b">",
+            ]),
+        ),
         (b"<a href=[url] >", Some(vec![b"<a ", b"href=[url] ", b">"])),
-        (b"<a href=\x22[url]plugins/\x22>", Some(vec![b"<a ", b"href=\x22[url]plugins/\x22", b">"])),
-        (b"<a href=\x22bad[url]\x22>", Some(vec![b"<a ", b"href=\x22bad[url]\x22", b">"])),
-        (b"<a onclick=\x22bad[url]\x22>", Some(vec![b"<a ", b"onclick=\x22bad[url]\x22", b">"])),
+        (
+            b"<a href=\x22[url]plugins/\x22>",
+            Some(vec![b"<a ", b"href=\x22[url]plugins/\x22", b">"]),
+        ),
+        (
+            b"<a href=\x22bad[url]\x22>",
+            Some(vec![b"<a ", b"href=\x22bad[url]\x22", b">"]),
+        ),
+        (
+            b"<a onclick=\x22bad[url]\x22>",
+            Some(vec![b"<a ", b"onclick=\x22bad[url]\x22", b">"]),
+        ),
     ]
 }
 
 pub fn recorded_one_attr() -> Vec<(&'static [u8], &'static [u8], &'static [u8])> {
     vec![
-        (b"href=\x22http://www.wordpress.org/\x22", b"a", b"href=\x22http://www.wordpress.org/\x22"),
+        (
+            b"href=\x22http://www.wordpress.org/\x22",
+            b"a",
+            b"href=\x22http://www.wordpress.org/\x22",
+        ),
         (b"title='foo = '", b"a", b"title='foo = '"),
-        (b"src=\x22http://www.wordpress.org/\x22 ", b"img", b"src=\x22http://www.wordpress.org/\x22 "),
+        (
+            b"src=\x22http://www.wordpress.org/\x22 ",
+            b"img",
+            b"src=\x22http://www.wordpress.org/\x22 ",
+        ),
         (b"alt=\x22[footag]\x22", b"img", b"alt=\x22[footag]\x22"),
-        (b"href=\x22T{|C:|test-shortcode-tag}\x22", b"a", b"href=\x22|test-shortcode-tag}\x22"),
-        (b"href=\x22T{|C:|test-shortcode-tag}\x22 ", b"a", b"href=\x22|test-shortcode-tag}\x22 "),
+        (
+            b"href=\x22T{|C:|test-shortcode-tag}\x22",
+            b"a",
+            b"href=\x22|test-shortcode-tag}\x22",
+        ),
+        (
+            b"href=\x22T{|C:|test-shortcode-tag}\x22 ",
+            b"a",
+            b"href=\x22|test-shortcode-tag}\x22 ",
+        ),
         (b"noise=\x22T{|C:|test-shortcode-tag}\x22", b"a", b""),
         (b"noise=\x22 T{|C:|test-shortcode-tag} \x22 ", b"a", b" "),
         (b"style=\x22selector:url([gallery])\x22", b"div", b""),
-        (b"href=\x22http://www.wordpress.org/plugins/\x22", b"a", b"href=\x22http://www.wordpress.org/plugins/\x22"),
-        (b"href=\x22badhttp://www.wordpress.org/\x22", b"a", b"href=\x22//www.wordpress.org/\x22"),
+        (
+            b"href=\x22http://www.wordpress.org/plugins/\x22",
+            b"a",
+            b"href=\x22http://www.wordpress.org/plugins/\x22",
+        ),
+        (
+            b"href=\x22badhttp://www.wordpress.org/\x22",
+            b"a",
+            b"href=\x22//www.wordpress.org/\x22",
+        ),
         (b"onclick=\x22badhttp://www.wordpress.org/\x22", b"a", b""),
     ]
 }

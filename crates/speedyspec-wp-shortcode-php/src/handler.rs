@@ -19,12 +19,19 @@ use speedyspec_wp_shortcode_contracts::{
 pub(crate) fn thrown(failure: CallFailure) -> ShortcodeError {
     let message = failure.error.to_string();
     match (failure.exception, &failure.error) {
-        (Some(exception), _) => ShortcodeError::Thrown(Thrown { message, payload: Rc::new(exception) }),
-        (None, PhpError::Fatal { .. } | PhpError::Exit(_)) => {
-            ShortcodeError::Thrown(Thrown { message, payload: Rc::new(Value::Null) })
-        }
+        (Some(exception), _) => ShortcodeError::Thrown(Thrown {
+            message,
+            payload: Rc::new(exception),
+        }),
+        (None, PhpError::Fatal { .. } | PhpError::Exit(_)) => ShortcodeError::Thrown(Thrown {
+            message,
+            payload: Rc::new(Value::Null),
+        }),
         (None, PhpError::Exception { class, .. }) if class == "GracefulExit" => {
-            ShortcodeError::Thrown(Thrown { message, payload: Rc::new(Value::Null) })
+            ShortcodeError::Thrown(Thrown {
+                message,
+                payload: Rc::new(Value::Null),
+            })
         }
         (None, _) => ShortcodeError::Handler(message),
     }
@@ -41,19 +48,31 @@ pub struct PhpShortcodeHandler {
 impl PhpShortcodeHandler {
     /// Wraps the stored value.
     pub fn new(value: Value) -> Self {
-        Self { callable: Callable::new(value) }
+        Self {
+            callable: Callable::new(value),
+        }
     }
 }
 
 impl ShortcodeHandler for PhpShortcodeHandler {
-    fn call(&self, atts: &ParsedAtts, content: Option<&[u8]>, tag: &[u8]) -> Result<PhpValue, ShortcodeError> {
+    fn call(
+        &self,
+        atts: &ParsedAtts,
+        content: Option<&[u8]>,
+        tag: &[u8],
+    ) -> Result<PhpValue, ShortcodeError> {
         let content = content.map_or(Value::Null, |c| php_bytes(c.to_vec()));
-        self.callable.call(&[atts.to_value(), content, php_bytes(tag.to_vec())]).map_err(thrown)
+        self.callable
+            .call(&[atts.to_value(), content, php_bytes(tag.to_vec())])
+            .map_err(thrown)
     }
 
     fn is_callable(&self) -> bool {
         matches!(
-            speedyspec_php::call(&Value::Str("is_callable".into()), std::slice::from_ref(self.callable.value())),
+            speedyspec_php::call(
+                &Value::Str("is_callable".into()),
+                std::slice::from_ref(self.callable.value())
+            ),
             Ok(Value::Bool(true))
         )
     }
@@ -70,7 +89,12 @@ pub(crate) struct NamedRustHandler {
 }
 
 impl ShortcodeHandler for NamedRustHandler {
-    fn call(&self, atts: &ParsedAtts, content: Option<&[u8]>, tag: &[u8]) -> Result<PhpValue, ShortcodeError> {
+    fn call(
+        &self,
+        atts: &ParsedAtts,
+        content: Option<&[u8]>,
+        tag: &[u8],
+    ) -> Result<PhpValue, ShortcodeError> {
         self.inner.call(atts, content, tag)
     }
 
@@ -90,7 +114,10 @@ impl RustHandlers {
 }
 
 /// A PHP array of attributes as [`ParsedAtts`], each value by PHP's string conversion.
-pub(crate) fn atts_from_value(value: &Value, strings: &dyn speedyspec_wp_shortcode_contracts::PhpStrings) -> ParsedAtts {
+pub(crate) fn atts_from_value(
+    value: &Value,
+    strings: &dyn speedyspec_wp_shortcode_contracts::PhpStrings,
+) -> ParsedAtts {
     let mut atts = ParsedAtts::new();
     if let Value::Array(entries) = value {
         for (k, v) in entries {

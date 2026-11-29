@@ -6,8 +6,8 @@ use common::text;
 use proptest::prelude::*;
 use speedyspec_wp_text::preg::{Pattern, preg_replace};
 use speedyspec_wp_text::sanitize::{
-    maybe_hash_hex_color, sanitize_hex_color, sanitize_hex_color_no_hash, sanitize_html_class_core, sanitize_key_core,
-    sanitize_locale_name_core, sanitize_mime_type_core, sanitize_sql_orderby,
+    maybe_hash_hex_color, sanitize_hex_color, sanitize_hex_color_no_hash, sanitize_html_class_core,
+    sanitize_key_core, sanitize_locale_name_core, sanitize_mime_type_core, sanitize_sql_orderby,
 };
 use speedyspec_wp_text::strings::to_php_string;
 use speedyspec_wp_text_corpus::{Php, assert_corpus, to_value};
@@ -30,18 +30,26 @@ fn sanitize_html_class_corpus() {
         let class = sanitize_html_class_core(text(&args[0]));
         let fallback = args.get(1).map_or(&b""[..], text);
         let truthy = !(fallback.is_empty() || fallback == b"0");
-        Php::Str(if class.is_empty() && truthy { sanitize_html_class_core(fallback).into_owned() } else { class.into_owned() })
+        Php::Str(if class.is_empty() && truthy {
+            sanitize_html_class_core(fallback).into_owned()
+        } else {
+            class.into_owned()
+        })
     });
 }
 
 #[test]
 fn sanitize_locale_name_corpus() {
-    assert_corpus("sanitize_locale_name", |args| Php::Str(sanitize_locale_name_core(text(&args[0])).into_owned()));
+    assert_corpus("sanitize_locale_name", |args| {
+        Php::Str(sanitize_locale_name_core(text(&args[0])).into_owned())
+    });
 }
 
 #[test]
 fn sanitize_mime_type_corpus() {
-    assert_corpus("sanitize_mime_type", |args| Php::Str(sanitize_mime_type_core(text(&args[0])).into_owned()));
+    assert_corpus("sanitize_mime_type", |args| {
+        Php::Str(sanitize_mime_type_core(text(&args[0])).into_owned())
+    });
 }
 
 /// `''`, `null` or the string, as the hex-colour functions return.
@@ -51,9 +59,15 @@ fn optional(value: Option<&[u8]>) -> Php {
 
 #[test]
 fn hex_color_corpora() {
-    assert_corpus("sanitize_hex_color", |args| optional(sanitize_hex_color(text(&args[0]))));
-    assert_corpus("sanitize_hex_color_no_hash", |args| optional(sanitize_hex_color_no_hash(text(&args[0]))));
-    assert_corpus("maybe_hash_hex_color", |args| Php::Str(maybe_hash_hex_color(text(&args[0])).into_owned()));
+    assert_corpus("sanitize_hex_color", |args| {
+        optional(sanitize_hex_color(text(&args[0])))
+    });
+    assert_corpus("sanitize_hex_color_no_hash", |args| {
+        optional(sanitize_hex_color_no_hash(text(&args[0])))
+    });
+    assert_corpus("maybe_hash_hex_color", |args| {
+        Php::Str(maybe_hash_hex_color(text(&args[0])).into_owned())
+    });
 }
 
 #[test]

@@ -15,7 +15,9 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_kses_php::{KsesArea, prepare_release};
 use speedyspec_wp_shortcode::{FancyRegexScanner, HandAttsParser, HandScanner, RegexAttsParser};
-use speedyspec_wp_shortcode_contracts::{AttsParse, AttsParser, ShortcodeMatches, ShortcodeScanner, TagSet};
+use speedyspec_wp_shortcode_contracts::{
+    AttsParse, AttsParser, ShortcodeMatches, ShortcodeScanner, TagSet,
+};
 use speedyspec_wp_shortcode_php::{ShortcodeArea, shortcode_scenario_runner};
 
 /// Strategies switched between replays, since the area is fixed once PHP boots.
@@ -30,13 +32,21 @@ struct Switch {
 
 impl ShortcodeScanner for Switch {
     fn scan<'h>(&self, haystack: &'h [u8], tags: &TagSet) -> ShortcodeMatches<'h> {
-        if self.hand_scanner.get() { self.hand.scan(haystack, tags) } else { self.fancy.scan(haystack, tags) }
+        if self.hand_scanner.get() {
+            self.hand.scan(haystack, tags)
+        } else {
+            self.fancy.scan(haystack, tags)
+        }
     }
 }
 
 impl AttsParser for Switch {
     fn parse(&self, text: &[u8]) -> AttsParse {
-        if self.hand_atts.get() { self.hand_parser.parse(text) } else { self.regex_parser.parse(text) }
+        if self.hand_atts.get() {
+            self.hand_parser.parse(text)
+        } else {
+            self.regex_parser.parse(text)
+        }
     }
 }
 
@@ -57,7 +67,10 @@ fn main() -> ExitCode {
         regex_parser: RegexAttsParser::new(),
     });
     // The native kses functions replace the release's, so its kses.php runs only for the globals.
-    let prepared = match prepare_release(&release, &release.with_file_name("wordpress-shortcode-port")) {
+    let prepared = match prepare_release(
+        &release,
+        &release.with_file_name("wordpress-shortcode-port"),
+    ) {
         Ok(root) => root,
         Err(why) => {
             println!("FAILED: preparing the release for kses: {why}");
@@ -67,9 +80,19 @@ fn main() -> ExitCode {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let kses = KsesArea::new(container.clone(), hooks.api());
-    let shortcodes = ShortcodeArea::with_strategies(container, hooks.api(), kses.api(), switch.clone(), switch.clone());
+    let shortcodes = ShortcodeArea::with_strategies(
+        container,
+        hooks.api(),
+        kses.api(),
+        switch.clone(),
+        switch.clone(),
+    );
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(kses), Rc::new(shortcodes)];
-    let php = match Php::boot(BootOptions { hooks: Rc::new(MemoryHooks::new()), preload: &[], areas }) {
+    let php = match Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    }) {
         Ok(php) => php,
         Err(err) => {
             println!("FAILED: boot: {err}");
@@ -89,7 +112,10 @@ fn main() -> ExitCode {
         let mismatches = replay("shortcode", &mut runner);
         for mismatch in &mismatches {
             let text = mismatch.to_string();
-            println!("  mismatch ({label}): {}", &text[..text.floor_char_boundary(900)]);
+            println!(
+                "  mismatch ({label}): {}",
+                &text[..text.floor_char_boundary(900)]
+            );
             if let (Some(e), Some(a)) = (&mismatch.expected, &mismatch.actual) {
                 let (e, a) = (format!("{e:?}"), format!("{a:?}"));
                 println!("    expected {}", &e[..e.floor_char_boundary(600)]);
@@ -100,8 +126,15 @@ fn main() -> ExitCode {
             println!("ok: replayed_scenarios_match_wordpress ({label})");
         } else {
             failed += 1;
-            println!("FAILED: replayed_scenarios_match_wordpress ({label}): {} mismatches", mismatches.len());
+            println!(
+                "FAILED: replayed_scenarios_match_wordpress ({label}): {} mismatches",
+                mismatches.len()
+            );
         }
     }
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }

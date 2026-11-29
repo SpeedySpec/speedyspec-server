@@ -18,12 +18,25 @@ fn call_through(function: &str, args: &[Value]) -> Result<Value, ShortcodeError>
 }
 
 impl Diagnostics for PhpDiagnostics {
-    fn doing_it_wrong(&self, function: &str, message: DiagnosticMessage, version: &str) -> Result<(), ShortcodeError> {
+    fn doing_it_wrong(
+        &self,
+        function: &str,
+        message: DiagnosticMessage,
+        version: &str,
+    ) -> Result<(), ShortcodeError> {
         let template = call_through("__", &[Value::Str(message.template.into())])?;
         let mut args = vec![template];
         args.extend(message.args.into_iter().map(php_bytes));
         let text = call_through("sprintf", &args)?;
-        call_through("_doing_it_wrong", &[Value::Str(function.into()), text, Value::Str(version.into())]).map(|_| ())
+        call_through(
+            "_doing_it_wrong",
+            &[
+                Value::Str(function.into()),
+                text,
+                Value::Str(version.into()),
+            ],
+        )
+        .map(|_| ())
     }
 
     /// Raises the very deprecation WordPress raises, by making the same call.
@@ -38,7 +51,9 @@ impl Diagnostics for PhpDiagnostics {
             PhpKey::Int(i) => Value::Int(*i),
             PhpKey::Str(s) => Value::Str(s.clone()),
         };
-        speedyspec_php::call_catching(&read, &[key]).map(|_| ()).map_err(thrown)
+        speedyspec_php::call_catching(&read, &[key])
+            .map(|_| ())
+            .map_err(thrown)
     }
 }
 
@@ -57,8 +72,11 @@ impl PhpStrings for PhpStringConversion {
             Value::Int(i) => return Ok(i.to_string().into_bytes()),
             _ => {}
         }
-        let converted = speedyspec_php::call_catching(&Value::Str("strval".into()), std::slice::from_ref(value))
-            .map_err(thrown)?;
+        let converted = speedyspec_php::call_catching(
+            &Value::Str("strval".into()),
+            std::slice::from_ref(value),
+        )
+        .map_err(thrown)?;
         php_str_bytes(&converted)
             .map(<[u8]>::to_vec)
             .ok_or_else(|| ShortcodeError::Conversion("strval() returned a non-string".into()))

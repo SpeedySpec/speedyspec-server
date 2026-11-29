@@ -16,8 +16,8 @@ mod filters_none;
 mod html_tags;
 mod messages;
 mod registry;
-mod strtr;
 mod scan;
+mod strtr;
 
 pub use api::{ShortcodeApi, ShortcodeDeps};
 pub use atts::{HandAttsParser, RegexAttsParser};

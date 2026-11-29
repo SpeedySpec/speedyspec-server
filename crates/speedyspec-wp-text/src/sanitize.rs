@@ -14,7 +14,12 @@ fn keep_only<'a>(text: &'a [u8], keep: &[bool; 256]) -> Cow<'a, [u8]> {
         None => Cow::Borrowed(text),
         Some(first) => {
             let mut out = text[..first].to_vec();
-            out.extend(text[first..].iter().copied().filter(|&b| keep[usize::from(b)]));
+            out.extend(
+                text[first..]
+                    .iter()
+                    .copied()
+                    .filter(|&b| keep[usize::from(b)]),
+            );
             Cow::Owned(out)
         }
     }
@@ -26,7 +31,9 @@ const fn class(lower: bool, upper: bool, punctuation: &[u8]) -> [bool; 256] {
     let mut b = 0;
     while b < 256 {
         let c = b as u8;
-        table[b] = c.is_ascii_digit() || (lower && c.is_ascii_lowercase()) || (upper && c.is_ascii_uppercase());
+        table[b] = c.is_ascii_digit()
+            || (lower && c.is_ascii_lowercase())
+            || (upper && c.is_ascii_uppercase());
         b += 1;
     }
     let mut i = 0;
@@ -54,7 +61,12 @@ pub fn sanitize_key_core(key: &[u8]) -> Cow<'_, [u8]> {
     if key.iter().all(|&b| KEY[usize::from(b)]) {
         return Cow::Borrowed(key);
     }
-    Cow::Owned(key.iter().map(u8::to_ascii_lowercase).filter(|&b| KEY[usize::from(b)]).collect())
+    Cow::Owned(
+        key.iter()
+            .map(u8::to_ascii_lowercase)
+            .filter(|&b| KEY[usize::from(b)])
+            .collect(),
+    )
 }
 
 /// `sanitize_html_class()`'s two replacements: drop `%XX` escapes, then everything but `[A-Za-z0-9_-]`.
@@ -71,7 +83,8 @@ pub fn sanitize_html_class_core(classname: &[u8]) -> Cow<'_, [u8]> {
     let mut i = 0;
     while i < classname.len() {
         let b = classname[i];
-        if b == b'%' && classname.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+        if b == b'%'
+            && classname.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
             && classname.get(i + 2).is_some_and(u8::is_ascii_hexdigit)
         {
             i += 3;
@@ -147,7 +160,9 @@ pub fn sanitize_hex_color_no_hash(color: &[u8]) -> Option<&[u8]> {
 ///     `#` and the colour when it is a valid colour without a hash, otherwise the colour as it was.
 pub fn maybe_hash_hex_color(color: &[u8]) -> Cow<'_, [u8]> {
     match sanitize_hex_color_no_hash(color) {
-        Some(unhashed) if !unhashed.is_empty() && unhashed != b"0" => Cow::Owned([b"#", unhashed].concat()),
+        Some(unhashed) if !unhashed.is_empty() && unhashed != b"0" => {
+            Cow::Owned([b"#", unhashed].concat())
+        }
         _ => Cow::Borrowed(color),
     }
 }
@@ -155,7 +170,9 @@ pub fn maybe_hash_hex_color(color: &[u8]) -> Cow<'_, [u8]> {
 /// `sanitize_sql_orderby()`'s two patterns.
 static ORDERBY: LazyLock<(Pattern, Pattern)> = LazyLock::new(|| {
     (
-        Pattern::php("/^\\s*(([a-z0-9_]+|`[a-z0-9_]+`)(\\s+(ASC|DESC))?\\s*(,\\s*(?=[a-z0-9_`])|$))+$/i"),
+        Pattern::php(
+            "/^\\s*(([a-z0-9_]+|`[a-z0-9_]+`)(\\s+(ASC|DESC))?\\s*(,\\s*(?=[a-z0-9_`])|$))+$/i",
+        ),
         Pattern::php("/^\\s*RAND\\(\\s*\\)\\s*$/i"),
     )
 });

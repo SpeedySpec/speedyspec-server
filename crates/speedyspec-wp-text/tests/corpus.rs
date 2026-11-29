@@ -6,8 +6,8 @@
 mod common;
 
 use speedyspec_hooks::Value;
-use speedyspec_wp_text_corpus::{Php, assert_corpus_reporting, diagnostics, from_value, to_value};
 use speedyspec_wp_text_contracts::WordCountType;
+use speedyspec_wp_text_corpus::{Php, assert_corpus_reporting, diagnostics, from_value, to_value};
 use speedyspec_wp_text_memory::{FixedShortcodeTags, FixedSiteSettings};
 
 #[path = "common/api.rs"]
@@ -47,39 +47,58 @@ fn wpautop() {
 
 #[test]
 fn shortcode_unautop() {
-    check("shortcode_unautop", |h, args| s(h.api.shortcode_unautop(text(args)).unwrap().into_owned()));
+    check("shortcode_unautop", |h, args| {
+        s(h.api.shortcode_unautop(text(args)).unwrap().into_owned())
+    });
 }
 
 #[test]
 fn capital_p_dangit() {
-    check("capital_P_dangit", |h, args| s(h.api.capital_p_dangit(text(args)).unwrap().into_owned()));
+    check("capital_P_dangit", |h, args| {
+        s(h.api.capital_p_dangit(text(args)).unwrap().into_owned())
+    });
 }
 
 #[test]
 fn convert_chars() {
     check("convert_chars", |h, args| {
-        s(h.api.convert_chars(text(args), &args.get(1).map_or(Value::Str(String::new()), to_value)).unwrap().into_owned())
+        s(h.api
+            .convert_chars(
+                text(args),
+                &args.get(1).map_or(Value::Str(String::new()), to_value),
+            )
+            .unwrap()
+            .into_owned())
     });
 }
 
 #[test]
 fn balance_tags() {
     check("balanceTags", |h, args| {
-        s(h.api.balance_tags(text(args), !common::php_empty(&args[1])).unwrap().into_owned())
+        s(h.api
+            .balance_tags(text(args), !common::php_empty(&args[1]))
+            .unwrap()
+            .into_owned())
     });
-    check("force_balance_tags", |h, args| s(h.api.balance_tags(text(args), true).unwrap().into_owned()));
+    check("force_balance_tags", |h, args| {
+        s(h.api.balance_tags(text(args), true).unwrap().into_owned())
+    });
 }
 
 #[test]
 fn ent2ncr() {
-    check("ent2ncr", |h, args| from_value(&h.api.ent2ncr(text(args)).unwrap()));
+    check("ent2ncr", |h, args| {
+        from_value(&h.api.ent2ncr(text(args)).unwrap())
+    });
 }
 
 #[test]
 fn wp_strip_all_tags() {
     check("wp_strip_all_tags", |h, args| {
         let remove_breaks = args.get(1).is_some_and(|b| !common::php_empty(b));
-        s(h.api.wp_strip_all_tags(&to_value(&args[0]), remove_breaks).unwrap())
+        s(h.api
+            .wp_strip_all_tags(&to_value(&args[0]), remove_breaks)
+            .unwrap())
     });
 }
 
@@ -88,7 +107,11 @@ fn trim(h: &api::Harness, args: &[Php]) -> Php {
         None | Some(Php::Null) => None,
         Some(more) => Some(common::text(more)),
     };
-    from_value(&h.api.wp_trim_words(text(args), args.get(1).map_or(55, common::php_int), more).unwrap())
+    from_value(
+        &h.api
+            .wp_trim_words(text(args), args.get(1).map_or(55, common::php_int), more)
+            .unwrap(),
+    )
 }
 
 #[test]
@@ -112,7 +135,9 @@ fn wp_trim_words_by_characters() {
 fn wp_html_excerpt() {
     check("wp_html_excerpt", |h, args| {
         let more = args.get(2).map(common::text);
-        s(h.api.wp_html_excerpt(text(args), common::php_int(&args[1]), more).unwrap())
+        s(h.api
+            .wp_html_excerpt(text(args), common::php_int(&args[1]), more)
+            .unwrap())
     });
 }
 
@@ -127,7 +152,11 @@ fn format_for_editor() {
 struct TestTranslations(i64);
 
 impl speedyspec_wp_text_contracts::Translator for TestTranslations {
-    fn translate(&self, text: &str, _: &str) -> Result<String, speedyspec_wp_text_contracts::TextError> {
+    fn translate(
+        &self,
+        text: &str,
+        _: &str,
+    ) -> Result<String, speedyspec_wp_text_contracts::TextError> {
         Ok(text.to_string())
     }
 
@@ -187,7 +216,9 @@ fn wptexturize_with_no_texturize_shortcodes_filter() {
         .add_filter(
             &HookName::from("no_texturize_shortcodes"),
             Callback::rust("filter_shortcodes", |args: &[HookValue]| {
-                let HookValue::Array(mut list) = args[0].clone() else { panic!("a list") };
+                let HookValue::Array(mut list) = args[0].clone() else {
+                    panic!("a list")
+                };
                 list.push((Key::Int(list.len() as i64), HookValue::Str("audio".into())));
                 Ok(HookValue::Array(list))
             }),
@@ -211,8 +242,12 @@ fn capital_p_dangit_inside_a_title_filter() {
             .add_filter(
                 &HookName::from(hook),
                 Callback::rust("capital_P_dangit", move |args: &[HookValue]| {
-                    let HookValue::Str(text) = &args[0] else { panic!("a string") };
-                    Ok(HookValue::Bytes(api.capital_p_dangit(text.as_bytes()).unwrap().into_owned()))
+                    let HookValue::Str(text) = &args[0] else {
+                        panic!("a string")
+                    };
+                    Ok(HookValue::Bytes(
+                        api.capital_p_dangit(text.as_bytes()).unwrap().into_owned(),
+                    ))
                 }),
                 &HookValue::Int(11),
                 1,
@@ -221,7 +256,14 @@ fn capital_p_dangit_inside_a_title_filter() {
     }
     assert_corpus_reporting("speedyspec_capital_P_dangit_in_filter", |args| {
         let hook = String::from_utf8(common::text(&args[1]).to_vec()).unwrap();
-        let out = h.hooks.apply_filters(&HookName::from(hook.as_str()), to_value(&args[0]), Vec::new()).unwrap();
+        let out = h
+            .hooks
+            .apply_filters(
+                &HookName::from(hook.as_str()),
+                to_value(&args[0]),
+                Vec::new(),
+            )
+            .unwrap();
         (from_value(&out), diagnostics(&h.diagnostics.taken()))
     });
 }

@@ -5,7 +5,9 @@ use speedyspec_wp_text::preg::{Pattern, SplitFlags, preg_match, preg_replace, pr
 #[test]
 fn php_delimiters_and_modifiers() {
     let p = Pattern::php("@<(script|style)[^>]*?>.*?</\\1>@si");
-    let m = preg_match(&p, b"<SCRIPT a>\nx</script>").unwrap().expect("matches");
+    let m = preg_match(&p, b"<SCRIPT a>\nx</script>")
+        .unwrap()
+        .expect("matches");
     assert_eq!(m.full(), b"<SCRIPT a>\nx</script>");
     assert_eq!(m.get(1), Some(&b"SCRIPT"[..]));
     let _ = Pattern::php("|<br\\s*/?>|");
@@ -28,11 +30,23 @@ fn replace_references() {
 #[test]
 fn split_flags() {
     let p = Pattern::php("/(-)/");
-    let all = SplitFlags { delim_capture: true, no_empty: true };
-    assert_eq!(preg_split(&p, b"a--b", -1, all).unwrap(), vec![&b"a"[..], b"-", b"-", b"b"]);
+    let all = SplitFlags {
+        delim_capture: true,
+        no_empty: true,
+    };
+    assert_eq!(
+        preg_split(&p, b"a--b", -1, all).unwrap(),
+        vec![&b"a"[..], b"-", b"-", b"b"]
+    );
     let plain = Pattern::php("/-/");
-    assert_eq!(preg_split(&plain, b"a--b", -1, SplitFlags::default()).unwrap(), vec![&b"a"[..], b"", b"b"]);
-    assert_eq!(preg_split(&plain, b"a-b-c", 2, SplitFlags::default()).unwrap(), vec![&b"a"[..], b"b-c"]);
+    assert_eq!(
+        preg_split(&plain, b"a--b", -1, SplitFlags::default()).unwrap(),
+        vec![&b"a"[..], b"", b"b"]
+    );
+    assert_eq!(
+        preg_split(&plain, b"a-b-c", 2, SplitFlags::default()).unwrap(),
+        vec![&b"a"[..], b"b-c"]
+    );
 }
 
 #[test]

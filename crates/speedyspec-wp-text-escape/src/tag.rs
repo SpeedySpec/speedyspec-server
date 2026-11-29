@@ -15,7 +15,10 @@ static KEEP: [bool; 256] = {
 
 /// `tag_escape()` before its filter: keeps `[a-zA-Z0-9_:-]` and lowercases it, so the result is a safe tag name.
 pub fn tag_escape_core(tag: &[u8]) -> Cow<'_, [u8]> {
-    if tag.iter().all(|&b| KEEP[b as usize] && !b.is_ascii_uppercase()) {
+    if tag
+        .iter()
+        .all(|&b| KEEP[b as usize] && !b.is_ascii_uppercase())
+    {
         return Cow::Borrowed(tag);
     }
     Cow::Owned(

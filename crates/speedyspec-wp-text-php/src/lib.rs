@@ -14,7 +14,6 @@ mod native;
 mod release;
 pub mod swap;
 
-
 use std::rc::Rc;
 
 use speedyspec_container::Container;
@@ -39,7 +38,10 @@ pub const FACADE: &str = include_str!("formatting.php");
 /// @return
 ///     Their names.
 pub fn native_names() -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = native::entries().into_iter().map(|(name, ..)| name).collect();
+    let mut names: Vec<&'static str> = native::entries()
+        .into_iter()
+        .map(|(name, ..)| name)
+        .collect();
     names.push("wp_parse_str");
     names
 }
@@ -66,7 +68,11 @@ impl TextArea {
     pub fn new(container: Rc<Container>, hooks: Rc<WpHookApi>, kses: Rc<KsesApi>) -> TextArea {
         let settings = Rc::new(PhpSiteSettings);
         let diagnostics = Rc::new(PhpDiagnostics);
-        let escape = Rc::new(EscapeApi::new(hooks.clone(), settings.clone(), diagnostics.clone()));
+        let escape = Rc::new(EscapeApi::new(
+            hooks.clone(),
+            settings.clone(),
+            diagnostics.clone(),
+        ));
         let mime_types = Rc::new(PhpMimeTypes::cached(hooks.clone()));
         let api = Rc::new(TextApi::new(TextDeps {
             hooks,
@@ -88,7 +94,11 @@ impl TextArea {
         swap::install(&container, Rc::new(swap::NativeTable::new()));
         let shared = Rc::new(native::Shared::new(container, api.clone()));
         native::SHARED.with(|s| *s.borrow_mut() = Some(shared));
-        TextArea { api, escape, mime_types }
+        TextArea {
+            api,
+            escape,
+            mime_types,
+        }
     }
 
     /// The formatting API for Rust callers.
@@ -140,9 +150,14 @@ pub fn formatting_scenario_runner(
     let code = format!(
         "define('SPEEDYSPEC_COMPAT_WP_ROOT', {:?}); define('SPEEDYSPEC_COMPAT_PORT', true); require {:?};",
         format!("{}/", root.display()),
-        speedyspec_compat::compat_dir().join("formatting/setup.php").display().to_string()
+        speedyspec_compat::compat_dir()
+            .join("formatting/setup.php")
+            .display()
+            .to_string()
     );
     Ok(speedyspec_compat::PhpRunner::new(php, move |php| {
-        php.eval("speedyspec://compat/formatting-setup", &code).map(|_| ()).map_err(|e| e.to_string())
+        php.eval("speedyspec://compat/formatting-setup", &code)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }))
 }

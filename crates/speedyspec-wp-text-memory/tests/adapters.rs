@@ -19,7 +19,10 @@ fn fixed_site_settings_default_to_wordpress_install_defaults() {
 #[test]
 fn english_translator_returns_input() {
     let translator = EnglishTranslator;
-    assert_eq!(translator.translate("&#8220;", "default").unwrap(), "&#8220;");
+    assert_eq!(
+        translator.translate("&#8220;", "default").unwrap(),
+        "&#8220;"
+    );
     assert_eq!(
         translator
             .translate_with_context("&#8220;", "opening curly double quote", "default")

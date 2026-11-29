@@ -9,22 +9,34 @@ use speedyspec_wp_text_contracts::TextError;
 
 use crate::api::TextApi;
 use crate::file_name::{
-    default_special_chars, default_special_chars_replace, sanitize_file_name_core, sanitize_file_name_prepare,
-    special_chars_replace,
+    default_special_chars, default_special_chars_replace, sanitize_file_name_core,
+    sanitize_file_name_prepare, special_chars_replace,
 };
 use crate::helpers::antispambot_core;
-use crate::sanitize::{sanitize_html_class_core, sanitize_key_core, sanitize_locale_name_core, sanitize_mime_type_core};
+use crate::sanitize::{
+    sanitize_html_class_core, sanitize_key_core, sanitize_locale_name_core, sanitize_mime_type_core,
+};
 use crate::strings::{bytes_value, to_php_string};
 use crate::title::{SanitizeContext, remove_accents, sanitize_user_core};
 
 /// A kses failure as the text port's error, keeping it as the payload.
 pub(crate) fn kses_error(e: KsesError) -> TextError {
-    TextError { message: e.to_string(), payload: Some(std::rc::Rc::new(e)) }
+    TextError {
+        message: e.to_string(),
+        payload: Some(std::rc::Rc::new(e)),
+    }
 }
 
 /// PHP's `is_scalar()`.
 fn is_scalar(value: &HookValue) -> bool {
-    matches!(value, HookValue::Bool(_) | HookValue::Int(_) | HookValue::Float(_) | HookValue::Str(_) | HookValue::Bytes(_))
+    matches!(
+        value,
+        HookValue::Bool(_)
+            | HookValue::Int(_)
+            | HookValue::Float(_)
+            | HookValue::Str(_)
+            | HookValue::Bytes(_)
+    )
 }
 
 /// PHP's truthiness of a string.
@@ -52,7 +64,9 @@ impl TextApi {
             (true, Some(text)) => sanitize_key_core(&text).into_owned(),
             _ => Vec::new(),
         };
-        self.filter(&self.hook("sanitize_key"), bytes_value(sanitized), || vec![key.clone()])
+        self.filter(&self.hook("sanitize_key"), bytes_value(sanitized), || {
+            vec![key.clone()]
+        })
     }
 
     /// `sanitize_html_class( $classname, $fallback )`.
@@ -63,14 +77,25 @@ impl TextApi {
     ///     Sanitized and returned instead when the class sanitizes to `""` and this is truthy.
     /// @return
     ///     What the `sanitize_html_class` filter returns (sanitized, class, fallback).
-    pub fn sanitize_html_class(&self, classname: &[u8], fallback: &[u8]) -> Result<HookValue, TextError> {
+    pub fn sanitize_html_class(
+        &self,
+        classname: &[u8],
+        fallback: &[u8],
+    ) -> Result<HookValue, TextError> {
         let sanitized = sanitize_html_class_core(classname);
         if sanitized.is_empty() && truthy(fallback) {
             return self.sanitize_html_class(fallback, b"");
         }
-        self.filter(&self.hook("sanitize_html_class"), bytes_value(sanitized.into_owned()), || {
-            vec![bytes_value(classname.to_vec()), bytes_value(fallback.to_vec())]
-        })
+        self.filter(
+            &self.hook("sanitize_html_class"),
+            bytes_value(sanitized.into_owned()),
+            || {
+                vec![
+                    bytes_value(classname.to_vec()),
+                    bytes_value(fallback.to_vec()),
+                ]
+            },
+        )
     }
 
     /// `sanitize_locale_name( $locale_name )`.
@@ -81,7 +106,11 @@ impl TextApi {
     ///     What the `sanitize_locale_name` filter returns (sanitized, raw).
     pub fn sanitize_locale_name(&self, locale_name: &[u8]) -> Result<HookValue, TextError> {
         let sanitized = sanitize_locale_name_core(locale_name).into_owned();
-        self.filter(&self.hook("sanitize_locale_name"), bytes_value(sanitized), || vec![bytes_value(locale_name.to_vec())])
+        self.filter(
+            &self.hook("sanitize_locale_name"),
+            bytes_value(sanitized),
+            || vec![bytes_value(locale_name.to_vec())],
+        )
     }
 
     /// `sanitize_mime_type( $mime_type )`.
@@ -92,7 +121,11 @@ impl TextApi {
     ///     What the `sanitize_mime_type` filter returns (sanitized, raw).
     pub fn sanitize_mime_type(&self, mime_type: &[u8]) -> Result<HookValue, TextError> {
         let sanitized = sanitize_mime_type_core(mime_type).into_owned();
-        self.filter(&self.hook("sanitize_mime_type"), bytes_value(sanitized), || vec![bytes_value(mime_type.to_vec())])
+        self.filter(
+            &self.hook("sanitize_mime_type"),
+            bytes_value(sanitized),
+            || vec![bytes_value(mime_type.to_vec())],
+        )
     }
 
     /// `remove_accents( $text, $locale )`.
@@ -103,7 +136,11 @@ impl TextApi {
     ///     The locale; `None` or `""` asks the `Locale` port, as WordPress asks `get_locale()`.
     /// @return
     ///     The text without accents.
-    pub fn remove_accents<'a>(&self, text: &'a [u8], locale: Option<&str>) -> Result<Cow<'a, [u8]>, TextError> {
+    pub fn remove_accents<'a>(
+        &self,
+        text: &'a [u8],
+        locale: Option<&str>,
+    ) -> Result<Cow<'a, [u8]>, TextError> {
         if text.is_ascii() {
             return Ok(Cow::Borrowed(text));
         }
@@ -120,9 +157,16 @@ impl TextApi {
     ///     `Save` removes accents before the filter.
     /// @return
     ///     What the `sanitize_title` filter returns (title, raw, context), or the fallback.
-    pub fn sanitize_title(&self, title: &HookValue, fallback: &[u8], context: &SanitizeContext) -> Result<HookValue, TextError> {
+    pub fn sanitize_title(
+        &self,
+        title: &HookValue,
+        fallback: &[u8],
+        context: &SanitizeContext,
+    ) -> Result<HookValue, TextError> {
         let value = match (context, to_php_string(title)) {
-            (SanitizeContext::Save, Some(text)) => bytes_value(self.remove_accents(&text, None)?.into_owned()),
+            (SanitizeContext::Save, Some(text)) => {
+                bytes_value(self.remove_accents(&text, None)?.into_owned())
+            }
             _ => title.clone(),
         };
         let filtered = self.filter(&self.hook("sanitize_title"), value, || {
@@ -134,7 +178,11 @@ impl TextApi {
             HookValue::Bool(false) => true,
             _ => false,
         };
-        Ok(if empty { bytes_value(fallback.to_vec()) } else { filtered })
+        Ok(if empty {
+            bytes_value(fallback.to_vec())
+        } else {
+            filtered
+        })
     }
 
     /// `sanitize_title_for_query( $title )`: `sanitize_title( $title, '', 'query' )`.
@@ -176,14 +224,24 @@ impl TextApi {
         let raw = || bytes_value(filename.to_vec());
         let special_hook = self.hook("sanitize_file_name_chars");
         let filtered;
-        let special = if self.d.hooks.skip_if_empty(&special_hook, speedyspec_wp_hooks_contracts::Count::Filters).map_err(crate::api::text_error)? {
+        let special = if self
+            .d
+            .hooks
+            .skip_if_empty(&special_hook, speedyspec_wp_hooks_contracts::Count::Filters)
+            .map_err(crate::api::text_error)?
+        {
             default_special_chars_replace()
         } else {
-            let list: Vec<Vec<u8>> = match self.filter(&special_hook, bytes_list(default_special_chars()), || vec![raw()])? {
-                HookValue::Array(items) => items.iter().filter_map(|(_, v)| to_php_string(v)).collect(),
-                HookValue::Null => Vec::new(),
-                scalar => to_php_string(&scalar).into_iter().collect(),
-            };
+            let list: Vec<Vec<u8>> =
+                match self.filter(&special_hook, bytes_list(default_special_chars()), || {
+                    vec![raw()]
+                })? {
+                    HookValue::Array(items) => {
+                        items.iter().filter_map(|(_, v)| to_php_string(v)).collect()
+                    }
+                    HookValue::Null => Vec::new(),
+                    scalar => to_php_string(&scalar).into_iter().collect(),
+                };
             filtered = special_chars_replace(&list);
             &filtered
         };
@@ -193,7 +251,11 @@ impl TextApi {
             || self.d.mime_types.mime_types(),
             || self.d.mime_types.allowed_mime_types(),
         )?;
-        self.filter(&self.hook("sanitize_file_name"), bytes_value(sanitized), || vec![raw()])
+        self.filter(
+            &self.hook("sanitize_file_name"),
+            bytes_value(sanitized),
+            || vec![raw()],
+        )
     }
 
     /// `antispambot( $email_address, $hex_encoding )`.
@@ -224,7 +286,11 @@ impl TextApi {
 /// A PHP list of strings.
 fn bytes_list(items: Vec<Vec<u8>>) -> HookValue {
     HookValue::Array(
-        items.into_iter().enumerate().map(|(i, b)| (speedyspec_hooks::Key::Int(i as i64), bytes_value(b))).collect(),
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| (speedyspec_hooks::Key::Int(i as i64), bytes_value(b)))
+            .collect(),
     )
 }
 
@@ -244,7 +310,9 @@ fn php_empty(value: &HookValue) -> bool {
 
 /// A value WordPress reads as a string; an array or object is an error here (PHP throws or warns).
 fn string_arg(value: &HookValue, what: &str) -> Result<Vec<u8>, TextError> {
-    to_php_string(value).ok_or_else(|| TextError::message(format!("{what}: expected a string, got an array or object")))
+    to_php_string(value).ok_or_else(|| {
+        TextError::message(format!("{what}: expected a string, got an array or object"))
+    })
 }
 
 /// `_sanitize_text_fields()`'s and `sanitize_trackback_urls()`'s patterns.
@@ -274,7 +342,12 @@ impl TextApi {
     ///     `display` also encodes `&` and `'`; anything else (`db`) does not.
     /// @return
     ///     `""` for `""` (no filter), otherwise what the `clean_url` filter returns (clean URL, original, context).
-    pub fn esc_url(&self, url: &[u8], protocols: Option<&speedyspec_wp_kses_contracts::Protocols>, context: &[u8]) -> Result<HookValue, TextError> {
+    pub fn esc_url(
+        &self,
+        url: &[u8],
+        protocols: Option<&speedyspec_wp_kses_contracts::Protocols>,
+        context: &[u8],
+    ) -> Result<HookValue, TextError> {
         if url.is_empty() {
             return Ok(HookValue::Str(String::new()));
         }
@@ -300,7 +373,11 @@ impl TextApi {
     ///     As for [`TextApi::esc_url`].
     /// @return
     ///     The URL cleaned for storage.
-    pub fn esc_url_raw(&self, url: &[u8], protocols: Option<&speedyspec_wp_kses_contracts::Protocols>) -> Result<HookValue, TextError> {
+    pub fn esc_url_raw(
+        &self,
+        url: &[u8],
+        protocols: Option<&speedyspec_wp_kses_contracts::Protocols>,
+    ) -> Result<HookValue, TextError> {
         self.sanitize_url(url, protocols)
     }
 
@@ -312,7 +389,11 @@ impl TextApi {
     ///     As for [`TextApi::esc_url`].
     /// @return
     ///     The URL cleaned for storage.
-    pub fn sanitize_url(&self, url: &[u8], protocols: Option<&speedyspec_wp_kses_contracts::Protocols>) -> Result<HookValue, TextError> {
+    pub fn sanitize_url(
+        &self,
+        url: &[u8],
+        protocols: Option<&speedyspec_wp_kses_contracts::Protocols>,
+    ) -> Result<HookValue, TextError> {
         self.esc_url(url, protocols, b"db")
     }
 
@@ -330,7 +411,12 @@ impl TextApi {
             if whole.contains(&b'>') {
                 return whole.to_vec();
             }
-            match self.d.escape.esc_html(whole).map(|v| to_php_string(&v).unwrap_or_default()) {
+            match self
+                .d
+                .escape
+                .esc_html(whole)
+                .map(|v| to_php_string(&v).unwrap_or_default())
+            {
                 Ok(escaped) => escaped,
                 Err(e) => {
                     failure.borrow_mut().get_or_insert(e);
@@ -346,7 +432,11 @@ impl TextApi {
     }
 
     /// `_sanitize_text_fields( $str, $keep_newlines )`.
-    fn sanitize_text_fields(&self, value: &HookValue, keep_newlines: bool) -> Result<Vec<u8>, TextError> {
+    fn sanitize_text_fields(
+        &self,
+        value: &HookValue,
+        keep_newlines: bool,
+    ) -> Result<Vec<u8>, TextError> {
         let Some(text) = (match value {
             HookValue::Array(_) | HookValue::Opaque(_) => None,
             other => to_php_string(other),
@@ -360,9 +450,12 @@ impl TextApi {
             filtered = crate::strings::replace_one(&stripped, b"<\n", b"&lt;\n").into_owned();
         }
         if !keep_newlines {
-            filtered = crate::sanitize::collapse_runs(&filtered, |b| matches!(b, b'\r' | b'\n' | b'\t' | b' '));
+            filtered = crate::sanitize::collapse_runs(&filtered, |b| {
+                matches!(b, b'\r' | b'\n' | b'\t' | b' ')
+            });
         }
-        let mut filtered = crate::strings::php_trim(&filtered, crate::strings::PHP_TRIM_DEFAULT).to_vec();
+        let mut filtered =
+            crate::strings::php_trim(&filtered, crate::strings::PHP_TRIM_DEFAULT).to_vec();
         let mut found = false;
         // while ( preg_match( '/%[a-f0-9]{2}/i', ... ) ): remove every copy of the first escape, again and again.
         while let Some(octet) = crate::sanitize::first_octet(&filtered) {
@@ -371,7 +464,8 @@ impl TextApi {
         }
         if found {
             let collapsed = crate::sanitize::collapse_runs(&filtered, |b| b == b' ');
-            filtered = crate::strings::php_trim(&collapsed, crate::strings::PHP_TRIM_DEFAULT).to_vec();
+            filtered =
+                crate::strings::php_trim(&collapsed, crate::strings::PHP_TRIM_DEFAULT).to_vec();
         }
         Ok(filtered)
     }
@@ -384,7 +478,11 @@ impl TextApi {
     ///     What the `sanitize_text_field` filter returns (sanitized, raw).
     pub fn sanitize_text_field(&self, value: &HookValue) -> Result<HookValue, TextError> {
         let filtered = self.sanitize_text_fields(value, false)?;
-        self.filter(&self.hook("sanitize_text_field"), bytes_value(filtered), || vec![value.clone()])
+        self.filter(
+            &self.hook("sanitize_text_field"),
+            bytes_value(filtered),
+            || vec![value.clone()],
+        )
     }
 
     /// `sanitize_textarea_field( $str )`: as `sanitize_text_field()`, keeping newlines.
@@ -395,7 +493,11 @@ impl TextApi {
     ///     What the `sanitize_textarea_field` filter returns (sanitized, raw).
     pub fn sanitize_textarea_field(&self, value: &HookValue) -> Result<HookValue, TextError> {
         let filtered = self.sanitize_text_fields(value, true)?;
-        self.filter(&self.hook("sanitize_textarea_field"), bytes_value(filtered), || vec![value.clone()])
+        self.filter(
+            &self.hook("sanitize_textarea_field"),
+            bytes_value(filtered),
+            || vec![value.clone()],
+        )
     }
 
     /// `format_to_edit( $content, $rich_text )`.
@@ -407,11 +509,17 @@ impl TextApi {
     /// @return
     ///     The filtered (and maybe escaped) content.
     pub fn format_to_edit(&self, content: &[u8], rich_text: bool) -> Result<HookValue, TextError> {
-        let filtered = self.filter(&self.hook("format_to_edit"), bytes_value(content.to_vec()), Vec::new)?;
+        let filtered = self.filter(
+            &self.hook("format_to_edit"),
+            bytes_value(content.to_vec()),
+            Vec::new,
+        )?;
         if rich_text {
             return Ok(filtered);
         }
-        self.d.escape.esc_textarea(&string_arg(&filtered, "format_to_edit")?)
+        self.d
+            .escape
+            .esc_textarea(&string_arg(&filtered, "format_to_edit")?)
     }
 
     /// `is_email( $email, $deprecated )`.
@@ -423,16 +531,26 @@ impl TextApi {
     /// @return
     ///     What the `is_email` filter returns: `false` (value, address, context) or the address (address, address,
     ///     `null`).
-    pub fn is_email(&self, email: &HookValue, deprecated: &HookValue) -> Result<HookValue, TextError> {
+    pub fn is_email(
+        &self,
+        email: &HookValue,
+        deprecated: &HookValue,
+    ) -> Result<HookValue, TextError> {
         if !php_empty(deprecated) {
-            self.d.diagnostics.deprecated_argument("is_email", "3.0.0", "")?;
+            self.d
+                .diagnostics
+                .deprecated_argument("is_email", "3.0.0", "")?;
         }
         let text = string_arg(email, "is_email")?;
         let (value, context) = match crate::email::is_email_core(&text) {
             crate::email::EmailCheck::Valid(_) => (email.clone(), HookValue::Null),
-            crate::email::EmailCheck::Invalid(context) => (HookValue::Bool(false), HookValue::Str(context.into())),
+            crate::email::EmailCheck::Invalid(context) => {
+                (HookValue::Bool(false), HookValue::Str(context.into()))
+            }
         };
-        self.filter(&self.hook("is_email"), value, || vec![email.clone(), context])
+        self.filter(&self.hook("is_email"), value, || {
+            vec![email.clone(), context]
+        })
     }
 
     /// `sanitize_email( $email )`.
@@ -444,7 +562,9 @@ impl TextApi {
     pub fn sanitize_email(&self, email: &[u8]) -> Result<HookValue, TextError> {
         let (sanitized, context) = crate::email::sanitize_email_core(email);
         let context = context.map_or(HookValue::Null, |c| HookValue::Str(c.into()));
-        self.filter(&self.hook("sanitize_email"), bytes_value(sanitized), || vec![bytes_value(email.to_vec()), context])
+        self.filter(&self.hook("sanitize_email"), bytes_value(sanitized), || {
+            vec![bytes_value(email.to_vec()), context]
+        })
     }
 
     /// `wp_parse_str( $input_string, $result )`'s `$result`.
@@ -455,7 +575,11 @@ impl TextApi {
     ///     What the `wp_parse_str` filter returns.
     pub fn wp_parse_str(&self, input: &HookValue) -> Result<HookValue, TextError> {
         let text = to_php_string(input).unwrap_or_else(|| b"Array".to_vec());
-        self.filter(&self.hook("wp_parse_str"), crate::parse_str::parse_str(&text), Vec::new)
+        self.filter(
+            &self.hook("wp_parse_str"),
+            crate::parse_str::parse_str(&text),
+            Vec::new,
+        )
     }
 
     /// `sanitize_trackback_urls( $to_ping )`.
@@ -467,16 +591,28 @@ impl TextApi {
     ///     per line (sanitized, raw).
     pub fn sanitize_trackback_urls(&self, to_ping: &[u8]) -> Result<HookValue, TextError> {
         let trimmed = crate::strings::php_trim(to_ping, crate::strings::PHP_TRIM_DEFAULT);
-        let flags = crate::preg::SplitFlags { delim_capture: false, no_empty: true };
-        let pieces = crate::preg::preg_split(&FIELDS.trackback_split, trimmed, -1, flags).unwrap_or_default();
+        let flags = crate::preg::SplitFlags {
+            delim_capture: false,
+            no_empty: true,
+        };
+        let pieces = crate::preg::preg_split(&FIELDS.trackback_split, trimmed, -1, flags)
+            .unwrap_or_default();
         let mut urls = Vec::new();
         for url in pieces {
-            if matches!(crate::preg::preg_match(&FIELDS.trackback_url, url), Ok(Some(_))) {
-                urls.push(string_arg(&self.sanitize_url(url, None)?, "sanitize_trackback_urls")?);
+            if matches!(
+                crate::preg::preg_match(&FIELDS.trackback_url, url),
+                Ok(Some(_))
+            ) {
+                urls.push(string_arg(
+                    &self.sanitize_url(url, None)?,
+                    "sanitize_trackback_urls",
+                )?);
             }
         }
-        self.filter(&self.hook("sanitize_trackback_urls"), bytes_value(urls.join(&b'\n')), || {
-            vec![bytes_value(to_ping.to_vec())]
-        })
+        self.filter(
+            &self.hook("sanitize_trackback_urls"),
+            bytes_value(urls.join(&b'\n')),
+            || vec![bytes_value(to_ping.to_vec())],
+        )
     }
 }

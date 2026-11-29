@@ -32,10 +32,15 @@ fn root() -> PathBuf {
 
 /// The pinned PHPUnit, fetched once into the cargo target directory and checked by SHA-256 every run.
 fn phpunit() -> PathBuf {
-    let pin: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root().join("tests/php/phpunit.json")).unwrap()).unwrap();
-    let (url, sha256, version) =
-        (pin["url"].as_str().unwrap(), pin["sha256"].as_str().unwrap(), pin["version"].as_str().unwrap());
+    let pin: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root().join("tests/php/phpunit.json")).unwrap(),
+    )
+    .unwrap();
+    let (url, sha256, version) = (
+        pin["url"].as_str().unwrap(),
+        pin["sha256"].as_str().unwrap(),
+        pin["version"].as_str().unwrap(),
+    );
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("phpunit-{version}.phar"));
     if !path.exists() {
         eprintln!("fetching {url}");
@@ -49,7 +54,10 @@ fn phpunit() -> PathBuf {
             .expect("PHPUnit downloads");
         std::fs::write(&path, bytes).unwrap();
     }
-    let digest = Sha256::digest(std::fs::read(&path).unwrap()).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let digest = Sha256::digest(std::fs::read(&path).unwrap())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
     if digest != sha256 {
         std::fs::remove_file(&path).ok();
         panic!("{}: SHA-256 {digest}, pinned {sha256}", path.display());
@@ -58,10 +66,14 @@ fn phpunit() -> PathBuf {
 }
 
 fn main() {
-    let release = wordpress_release(&speedyspec_compat::area_wordpress("shortcode")).expect("the pinned WordPress release");
+    let release = wordpress_release(&speedyspec_compat::area_wordpress("shortcode"))
+        .expect("the pinned WordPress release");
     // The native kses functions replace the release's, so its kses.php runs only for the globals.
-    let prepared = prepare_release(&release, &release.with_file_name("wordpress-shortcode-port"))
-        .expect("the release prepared for kses");
+    let prepared = prepare_release(
+        &release,
+        &release.with_file_name("wordpress-shortcode-port"),
+    )
+    .expect("the release prepared for kses");
     // SAFETY: set before PHP boots, while this process has one thread.
     unsafe { std::env::set_var("SPEEDYSPEC_WP_ROOT", &prepared) };
     let phar = phpunit();
@@ -76,7 +88,12 @@ fn main() {
         Rc::new(kses),
         Rc::new(shortcodes),
     ];
-    let php = Php::boot(BootOptions { hooks: Rc::new(MemoryHooks::new()), preload: &[], areas }).expect("PHP boots");
+    let php = Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    })
+    .expect("PHP boots");
     let config = root().join("tests/php/phpunit-shortcode.xml");
     let junit = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wordpress-shortcode.junit.xml");
     std::fs::remove_file(&junit).ok();

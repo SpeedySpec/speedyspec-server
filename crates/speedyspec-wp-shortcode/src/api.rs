@@ -2,9 +2,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use speedyspec_wp_shortcode_contracts::{
-    AttKey, AttsParser, DiagnosticMessage, Diagnostics, HtmlSplitter, InvalidTagName, KsesAttributes, MatchGroups, ParsedAtts,
-    PhpKey, PhpStrings, PhpValue, ShortcodeError, ShortcodeFilters, ShortcodeHandler, ShortcodeRegistry,
-    ShortcodeScanner, TagName, TagSet, get_shortcode_regex, php_bytes, php_str_bytes,
+    AttKey, AttsParser, DiagnosticMessage, Diagnostics, HtmlSplitter, InvalidTagName,
+    KsesAttributes, MatchGroups, ParsedAtts, PhpKey, PhpStrings, PhpValue, ShortcodeError,
+    ShortcodeFilters, ShortcodeHandler, ShortcodeRegistry, ShortcodeScanner, TagName, TagSet,
+    get_shortcode_regex, php_bytes, php_str_bytes,
 };
 
 use crate::scan::candidate_tokens;
@@ -43,7 +44,11 @@ fn php_empty(s: &[u8]) -> bool {
 
 /// `substr( $s, 1, -1 )`.
 fn trim_one(s: &[u8]) -> Vec<u8> {
-    if s.len() < 2 { Vec::new() } else { s[1..s.len() - 1].to_vec() }
+    if s.len() < 2 {
+        Vec::new()
+    } else {
+        s[1..s.len() - 1].to_vec()
+    }
 }
 
 impl ShortcodeApi {
@@ -113,8 +118,12 @@ impl ShortcodeApi {
             return Ok(false);
         }
         let set = self.registry_set();
-        let matches: Vec<MatchGroups> =
-            self.d.scanner.scan(content, &set).map(|m| m.map(|m| m.groups_in(content))).collect::<Result<_, _>>()?;
+        let matches: Vec<MatchGroups> = self
+            .d
+            .scanner
+            .scan(content, &set)
+            .map(|m| m.map(|m| m.groups_in(content)))
+            .collect::<Result<_, _>>()?;
         for g in matches {
             if g.0[2] == tag || (!php_empty(&g.0[5]) && self.has_shortcode(&g.0[5], tag)?) {
                 return Ok(true);
@@ -128,13 +137,20 @@ impl ShortcodeApi {
     /// # Errors
     ///
     /// A scanner failure.
-    pub fn get_shortcode_tags_in_content(&self, content: &[u8]) -> Result<Vec<Vec<u8>>, ShortcodeError> {
+    pub fn get_shortcode_tags_in_content(
+        &self,
+        content: &[u8],
+    ) -> Result<Vec<Vec<u8>>, ShortcodeError> {
         if memchr::memchr(b'[', content).is_none() {
             return Ok(Vec::new());
         }
         let set = self.registry_set();
-        let matches: Vec<MatchGroups> =
-            self.d.scanner.scan(content, &set).map(|m| m.map(|m| m.groups_in(content))).collect::<Result<_, _>>()?;
+        let matches: Vec<MatchGroups> = self
+            .d
+            .scanner
+            .scan(content, &set)
+            .map(|m| m.map(|m| m.groups_in(content)))
+            .collect::<Result<_, _>>()?;
         let mut tags = Vec::new();
         for g in matches {
             tags.push(g.0[2].clone());
@@ -150,7 +166,11 @@ impl ShortcodeApi {
     /// # Errors
     ///
     /// As [`ShortcodeApi::do_shortcode`].
-    pub fn apply_shortcodes(&self, content: &[u8], ignore_html: bool) -> Result<Vec<u8>, ShortcodeError> {
+    pub fn apply_shortcodes(
+        &self,
+        content: &[u8],
+        ignore_html: bool,
+    ) -> Result<Vec<u8>, ShortcodeError> {
         self.do_shortcode(content, ignore_html)
     }
 
@@ -158,7 +178,10 @@ impl ShortcodeApi {
     fn narrowed(&self, names: Vec<TagName>, content: &[u8]) -> TagSet {
         let tokens: HashSet<&[u8]> = candidate_tokens(content).collect();
         TagSet::new(
-            names.into_iter().filter(|n| tokens.contains(n.as_bytes())).collect(),
+            names
+                .into_iter()
+                .filter(|n| tokens.contains(n.as_bytes()))
+                .collect(),
             self.d.registry.generation(),
         )
     }
@@ -169,7 +192,11 @@ impl ShortcodeApi {
     ///
     /// Any error from a handler, a filter or the scanner. The context filter then stays attached, as WordPress
     /// leaves it when an exception escapes.
-    pub fn do_shortcode(&self, content: &[u8], ignore_html: bool) -> Result<Vec<u8>, ShortcodeError> {
+    pub fn do_shortcode(
+        &self,
+        content: &[u8],
+        ignore_html: bool,
+    ) -> Result<Vec<u8>, ShortcodeError> {
         if memchr::memchr(b'[', content).is_none() {
             return Ok(content.to_vec());
         }
@@ -220,7 +247,11 @@ impl ShortcodeApi {
         let PhpValue::Array(entries) = m else {
             return Ok(None);
         };
-        match entries.iter().find(|(k, _)| *k == PhpKey::Int(i)).map(|(_, v)| v) {
+        match entries
+            .iter()
+            .find(|(k, _)| *k == PhpKey::Int(i))
+            .map(|(_, v)| v)
+        {
             None | Some(PhpValue::Null) => Ok(None),
             Some(v) => match php_str_bytes(v) {
                 Some(b) => Ok(Some(b.to_vec())),
@@ -240,7 +271,8 @@ impl ShortcodeApi {
 
     /// `'[' === $m[1] && ']' === $m[6]`, reading `$m[6]` only when `$m[1]` matched, as PHP short-circuits.
     fn escaped(&self, m: &PhpValue) -> Result<bool, ShortcodeError> {
-        Ok(self.read_group(m, 1)?.as_deref() == Some(b"[") && self.read_group(m, 6)?.as_deref() == Some(b"]"))
+        Ok(self.read_group(m, 1)?.as_deref() == Some(b"[")
+            && self.read_group(m, 6)?.as_deref() == Some(b"]"))
     }
 
     /// `do_shortcode_tag( $m )`. The result is the PHP value WordPress returns, unconverted.
@@ -250,17 +282,21 @@ impl ShortcodeApi {
     /// Any error from the handler, a filter or a string conversion.
     pub fn do_shortcode_tag(&self, m: &PhpValue) -> Result<PhpValue, ShortcodeError> {
         if self.escaped(m)? {
-            return Ok(php_bytes(trim_one(&self.read_group(m, 0)?.unwrap_or_default())));
+            return Ok(php_bytes(trim_one(
+                &self.read_group(m, 0)?.unwrap_or_default(),
+            )));
         }
         let tag = self.read_group(m, 2)?.unwrap_or_default();
         let atts = self.shortcode_parse_atts(&self.read_group(m, 3)?.unwrap_or_default())?;
         let handler = self.d.registry.handler(&tag);
         if handler.is_none() {
             // `$shortcode_tags[ $tag ]` on a tag that is gone: PHP's key conversion applies to the notice too.
-            self.d.diagnostics.undefined_array_key(&match AttKey::from_php(tag.clone()) {
-                AttKey::Int(i) => PhpKey::Int(i),
-                AttKey::Str(s) => PhpKey::Str(String::from_utf8_lossy(&s).into_owned()),
-            })?;
+            self.d
+                .diagnostics
+                .undefined_array_key(&match AttKey::from_php(tag.clone()) {
+                    AttKey::Int(i) => PhpKey::Int(i),
+                    AttKey::Str(s) => PhpKey::Str(String::from_utf8_lossy(&s).into_owned()),
+                })?;
         }
         let Some(handler) = handler.filter(|h| h.is_callable()) else {
             self.d.diagnostics.doing_it_wrong(
@@ -272,9 +308,11 @@ impl ShortcodeApi {
                 "4.3.0",
             )?;
             return Ok(match m {
-                PhpValue::Array(entries) => {
-                    entries.iter().find(|(k, _)| *k == PhpKey::Int(0)).map(|(_, v)| v.clone()).unwrap_or(PhpValue::Null)
-                }
+                PhpValue::Array(entries) => entries
+                    .iter()
+                    .find(|(k, _)| *k == PhpKey::Int(0))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or(PhpValue::Null),
                 _ => PhpValue::Null,
             });
         };
@@ -289,7 +327,9 @@ impl ShortcodeApi {
         let mut output = g1.unwrap_or_default();
         output.extend(self.d.strings.to_php_string(&returned)?);
         output.extend(self.read_group(m, 6)?.unwrap_or_default());
-        self.d.filters.do_shortcode_tag(php_bytes(output), &tag, &attr, m)
+        self.d
+            .filters
+            .do_shortcode_tag(php_bytes(output), &tag, &attr, m)
     }
 
     /// `strip_shortcode_tag( $m )`.
@@ -299,7 +339,9 @@ impl ShortcodeApi {
     /// What an error handler threw for a missing group.
     pub fn strip_shortcode_tag(&self, m: &PhpValue) -> Result<PhpValue, ShortcodeError> {
         if self.escaped(m)? {
-            return Ok(php_bytes(trim_one(&self.read_group(m, 0)?.unwrap_or_default())));
+            return Ok(php_bytes(trim_one(
+                &self.read_group(m, 0)?.unwrap_or_default(),
+            )));
         }
         let g1 = self.read_group(m, 1)?.unwrap_or_default();
         let g6 = self.read_group(m, 6)?.unwrap_or_default();
@@ -319,7 +361,9 @@ impl ShortcodeApi {
     pub fn shortcode_parse_atts(&self, text: &[u8]) -> Result<ParsedAtts, ShortcodeError> {
         let parsed = self.d.atts.parse(text);
         if parsed.null_subject {
-            self.d.diagnostics.deprecated_null_subject("preg_match_all")?;
+            self.d
+                .diagnostics
+                .deprecated_null_subject("preg_match_all")?;
         }
         Ok(parsed.atts)
     }
@@ -329,7 +373,12 @@ impl ShortcodeApi {
     /// # Errors
     ///
     /// A filter failure.
-    pub fn shortcode_atts(&self, pairs: &PhpValue, atts: &PhpValue, shortcode: &[u8]) -> Result<PhpValue, ShortcodeError> {
+    pub fn shortcode_atts(
+        &self,
+        pairs: &PhpValue,
+        atts: &PhpValue,
+        shortcode: &[u8],
+    ) -> Result<PhpValue, ShortcodeError> {
         let atts = match atts {
             PhpValue::Array(entries) => entries.clone(),
             PhpValue::Null => Vec::new(),
@@ -343,7 +392,10 @@ impl ShortcodeApi {
             pairs_entries
                 .iter()
                 .map(|(name, default)| {
-                    let value = atts.iter().find(|(k, _)| k == name).map_or_else(|| default.clone(), |(_, v)| v.clone());
+                    let value = atts
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map_or_else(|| default.clone(), |(_, v)| v.clone());
                     (name.clone(), value)
                 })
                 .collect(),
@@ -351,7 +403,9 @@ impl ShortcodeApi {
         if php_empty(shortcode) {
             return Ok(out);
         }
-        self.d.filters.shortcode_atts(shortcode, out, pairs, &PhpValue::Array(atts))
+        self.d
+            .filters
+            .shortcode_atts(shortcode, out, pairs, &PhpValue::Array(atts))
     }
 
     /// `strip_shortcodes( $content )`.
@@ -397,9 +451,12 @@ impl ShortcodeApi {
     /// `get_shortcode_regex( $tagnames )`: the registered names when `tagnames` is `None` or empty.
     pub fn get_shortcode_regex(&self, tagnames: Option<&[Vec<u8>]>) -> Vec<u8> {
         match tagnames {
-            Some(names) if !names.is_empty() => {
-                get_shortcode_regex(&names.iter().map(|n| TagName::from_global(n.clone())).collect::<Vec<_>>())
-            }
+            Some(names) if !names.is_empty() => get_shortcode_regex(
+                &names
+                    .iter()
+                    .map(|n| TagName::from_global(n.clone()))
+                    .collect::<Vec<_>>(),
+            ),
             _ => get_shortcode_regex(&self.d.registry.tag_names()),
         }
     }

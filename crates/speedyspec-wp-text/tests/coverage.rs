@@ -103,9 +103,20 @@ fn ported_functions_cover_their_corpus() {
     let implemented: Vec<&str> = PORTED.iter().chain(EARLIER).copied().collect();
     let report = coverage(&implemented);
     for function in PORTED {
-        assert!(!report.skipped.contains_key(*function), "{function} has corpus cases no test covers");
+        assert!(
+            !report.skipped.contains_key(*function),
+            "{function} has corpus cases no test covers"
+        );
     }
     // With plan 2 finished, every recorded function is ported.
-    assert!(report.skipped.is_empty(), "functions with no port: {:?}", report.skipped);
-    assert!(report.covered > 900, "only {} cases covered", report.covered);
+    assert!(
+        report.skipped.is_empty(),
+        "functions with no port: {:?}",
+        report.skipped
+    );
+    assert!(
+        report.covered > 900,
+        "only {} cases covered",
+        report.covered
+    );
 }

@@ -4,8 +4,9 @@ mod common;
 
 use common::{php_int, text};
 use speedyspec_wp_text::helpers::{
-    antispambot_core, deep_replace, trailingslashit, untrailingslashit, url_shorten, utf8_uri_encode, wp_basename,
-    wp_iso_descrambler, wp_make_link_relative, wp_truncate_slug, zeroise,
+    antispambot_core, deep_replace, trailingslashit, untrailingslashit, url_shorten,
+    utf8_uri_encode, wp_basename, wp_iso_descrambler, wp_make_link_relative, wp_truncate_slug,
+    zeroise,
 };
 use speedyspec_wp_text::strings::to_php_string;
 use speedyspec_wp_text_corpus::{Php, assert_corpus, to_value};
@@ -17,7 +18,9 @@ fn string(value: &Php) -> Vec<u8> {
 
 #[test]
 fn zeroise_corpus() {
-    assert_corpus("zeroise", |args| Php::Str(zeroise(&string(&args[0]), php_int(&args[1]))));
+    assert_corpus("zeroise", |args| {
+        Php::Str(zeroise(&string(&args[0]), php_int(&args[1])))
+    });
 }
 
 #[test]
@@ -27,18 +30,29 @@ fn zeroise_negative_threshold_pads_right() {
 
 #[test]
 fn slashit_corpora() {
-    assert_corpus("trailingslashit", |args| Php::Str(trailingslashit(text(&args[0]))));
-    assert_corpus("untrailingslashit", |args| Php::Str(untrailingslashit(text(&args[0])).to_vec()));
+    assert_corpus("trailingslashit", |args| {
+        Php::Str(trailingslashit(text(&args[0])))
+    });
+    assert_corpus("untrailingslashit", |args| {
+        Php::Str(untrailingslashit(text(&args[0])).to_vec())
+    });
 }
 
 #[test]
 fn wp_basename_corpus() {
-    assert_corpus("wp_basename", |args| Php::Str(wp_basename(text(&args[0]), args.get(1).map_or(&b""[..], text))));
+    assert_corpus("wp_basename", |args| {
+        Php::Str(wp_basename(
+            text(&args[0]),
+            args.get(1).map_or(&b""[..], text),
+        ))
+    });
 }
 
 #[test]
 fn wp_iso_descrambler_corpus() {
-    assert_corpus("wp_iso_descrambler", |args| Php::Str(wp_iso_descrambler(text(&args[0])).into_owned()));
+    assert_corpus("wp_iso_descrambler", |args| {
+        Php::Str(wp_iso_descrambler(text(&args[0])).into_owned())
+    });
 }
 
 #[test]
@@ -50,7 +64,9 @@ fn url_shorten_corpus() {
 
 #[test]
 fn wp_make_link_relative_corpus() {
-    assert_corpus("wp_make_link_relative", |args| Php::Str(wp_make_link_relative(text(&args[0])).into_owned()));
+    assert_corpus("wp_make_link_relative", |args| {
+        Php::Str(wp_make_link_relative(text(&args[0])).into_owned())
+    });
 }
 
 #[test]
@@ -83,7 +99,10 @@ fn utf8_uri_encode_cuts_whole_characters() {
 #[test]
 fn wp_truncate_slug_corpus() {
     assert_corpus("wp_truncate_slug", |args| {
-        Php::Str(wp_truncate_slug(text(&args[0]), args.get(1).map_or(200, php_int)))
+        Php::Str(wp_truncate_slug(
+            text(&args[0]),
+            args.get(1).map_or(200, php_int),
+        ))
     });
 }
 
@@ -124,7 +143,10 @@ fn wp_truncate_slug_negative_length() {
 fn antispambot_branches() {
     let mut choices = [0, 1, 2, 1, 1].into_iter();
     let mut rand = |_min: i64, _max: i64| choices.next().expect("a choice");
-    assert_eq!(antispambot_core("é@x".as_bytes(), 1, &mut rand), b"&#233;&#64;%78");
+    assert_eq!(
+        antispambot_core("é@x".as_bytes(), 1, &mut rand),
+        b"&#233;&#64;%78"
+    );
     let mut ones = |_min: i64, _max: i64| 1;
     assert_eq!(antispambot_core(b"a\xFFb", 0, &mut ones), b"a\xFFb");
 }
