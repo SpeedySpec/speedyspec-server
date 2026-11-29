@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-shortcode-php"
-version = "0.4.0"
+version = "0.5.0"
 publish = false
 description = "WordPress's shortcode functions in PHP, native over the Rust Shortcode API."
 edition.workspace = true
