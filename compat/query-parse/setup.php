@@ -31,7 +31,9 @@ declare(strict_types=1);
  *  - Post types: WordPress's own; `book` (public, `has_archive`); `nobook` (public, no archive).
  *
  *  Each step reports the query's state as plain data (objects as their class and properties, never an object ID),
- *  the hooks the named recorders saw, and the notices and PHP errors raised.
+ *  as a diff from a fresh `new WP_Query()` and from fill_query_vars()'s defaults (compat_query_diff() and
+ *  compat_query_vars_diff() say how to rebuild the full state; the `defaults` scenario records both baselines), the
+ *  hooks the named recorders saw, and the notices and PHP errors raised.
  *
  *  Hooks the scenarios add are the named functions below, never closures.
  */
@@ -582,39 +584,198 @@ function compat_query_flags(WP_Query $q): array
 }
 
 /**
- * Every property of a query, read in WP_Query's scope (so its private and protected ones too, on a subclass's
- *  object as well): `props` in the object's order, `unset` for each declared property the object no longer holds,
- *  the `hooks` the recorders saw, and the step's notices and PHP errors.
+ * The properties of a fresh `new WP_Query()`, read in WP_Query's scope, as plain data in declaration order: the
+ *  baseline a step's `props` differ from. The `defaults` scenario records them in full.
+ *
+ * @return array<string, mixed>
+ */
+function compat_query_fresh(): array
+{
+    static $fresh = null;
+    if (null === $fresh)
+    {
+        $read = Closure::bind(static fn (WP_Query $q): array => get_object_vars($q), null, WP_Query::class);
+        $fresh = compat_plain($read(new WP_Query()));
+    }
+    return $fresh;
+}
+
+/**
+ * What `fill_query_vars( array() )` answers, as plain data in its order: the baseline a step's `query_vars` differ
+ *  from. The `defaults` scenario records it in full.
+ *
+ * @return array<string, mixed>
+ */
+function compat_query_fill_defaults(): array
+{
+    static $defaults = null;
+    if (null === $defaults)
+    {
+        $defaults = compat_plain((new WP_Query())->fill_query_vars(array()));
+    }
+    return $defaults;
+}
+
+/**
+ * Records both baselines in full, so a replay can rebuild every step's full state from its diff.
+ *
+ * @return array<string, mixed>
+ */
+function compat_query_defaults(): array
+{
+    return ['props' => compat_query_fresh(), 'fill_query_vars' => compat_query_fill_defaults()];
+}
+
+/**
+ * `query_vars` as a diff against the fill_query_vars() defaults ({@link compat_query_fill_defaults()}).
+ *
+ *  A value that is not an array is `{value}`. An array is up to five fields, each left out when empty:
+ *  - `leading`: the keys, in order, that come before the defaults' block;
+ *  - `changed`: default keys whose value differs (wherever they stand), with the value;
+ *  - `added`: keys the defaults lack, with their value, in the array's order;
+ *  - `removed`: default keys the array lacks;
+ *  - `order`: the array's whole key order, only when the rebuild below would not give it.
+ *  Rebuild: the `leading` keys, then the defaults' keys that are neither leading nor removed (in the defaults'
+ *  order), then the `added` keys that are not leading (in `added`'s order); each key takes its value from `changed`
+ *  or `added`, else the default. With `order`, the keys are put in that order instead.
+ *
+ * @return array<string, mixed>
+ */
+function compat_query_vars_diff($query_vars): array
+{
+    if (!is_array($query_vars))
+    {
+        return ['value' => compat_plain($query_vars)];
+    }
+    $defaults = compat_query_fill_defaults();
+    $plain = compat_plain($query_vars);
+    $changed = [];
+    $added = [];
+    foreach ($plain as $key => $value)
+    {
+        if (array_key_exists($key, $defaults))
+        {
+            if ($defaults[$key] !== $value)
+            {
+                $changed[$key] = $value;
+            }
+        }
+        else
+        {
+            $added[$key] = $value;
+        }
+    }
+    $removed = [];
+    foreach ($defaults as $key => $value)
+    {
+        if (!array_key_exists($key, $plain))
+        {
+            $removed[] = $key;
+        }
+    }
+    $keys = array_keys($plain);
+    $leading = null;
+    for ($i = 0; $i <= count($keys); $i++)
+    {
+        $lead = array_slice($keys, 0, $i);
+        $order = $lead;
+        foreach ($defaults as $key => $value)
+        {
+            if (!in_array($key, $lead, true) && !in_array($key, $removed, true))
+            {
+                $order[] = $key;
+            }
+        }
+        foreach ($added as $key => $value)
+        {
+            if (!in_array($key, $lead, true))
+            {
+                $order[] = $key;
+            }
+        }
+        if ($order === $keys)
+        {
+            $leading = $lead;
+            break;
+        }
+    }
+    $diff = [];
+    foreach (['leading' => $leading ?? [], 'changed' => $changed, 'added' => $added, 'removed' => $removed] as $field => $value)
+    {
+        if ([] !== $value)
+        {
+            $diff[$field] = $value;
+        }
+    }
+    if (null === $leading)
+    {
+        $diff['order'] = $keys;
+    }
+    return $diff;
+}
+
+/**
+ * A query's properties as a diff from a fresh `new WP_Query()`, read in WP_Query's scope (so its private and
+ *  protected ones too, on a subclass's object as well).
+ *
+ *  - `props`: each property other than `query_vars` whose value differs from the fresh query's
+ *    ({@link compat_query_fresh()}), or which the fresh query lacks (a dynamic property), in the object's order;
+ *  - `query_vars`: left out when it is the fresh query's `array()`, else {@link compat_query_vars_diff()};
+ *  - `unset`: each declared property the object no longer holds (a fresh query holds them all).
+ *  Rebuild: walk the fresh properties in order, skipping those in `unset`; `query_vars` from its diff (or `array()`
+ *  when left out); any other from `props` when there, else the fresh value; then the `props` the fresh query lacks,
+ *  in their order.
+ *
+ * @return array<string, mixed>
+ */
+function compat_query_diff(WP_Query $q): array
+{
+    $read = Closure::bind(static fn (WP_Query $q): array => get_object_vars($q), null, WP_Query::class);
+    $vars = $read($q);
+    $fresh = compat_query_fresh();
+    $own = $q instanceof Compat_Query_Override ? ['compat_overrides', 'compat_calls'] : [];
+    $props = [];
+    $diff = [];
+    foreach ($vars as $name => $value)
+    {
+        if (in_array($name, $own, true))
+        {
+            continue;
+        }
+        if ('query_vars' === $name)
+        {
+            if (!array_key_exists($name, $fresh) || $fresh[$name] !== compat_plain($value))
+            {
+                $diff['query_vars'] = compat_query_vars_diff($value);
+            }
+            continue;
+        }
+        $plain = compat_plain($value);
+        if (!array_key_exists($name, $fresh) || $fresh[$name] !== $plain)
+        {
+            $props[$name] = $plain;
+        }
+    }
+    $unset = [];
+    foreach ($fresh as $name => $value)
+    {
+        if (!array_key_exists($name, $vars))
+        {
+            $unset[] = $name;
+        }
+    }
+    return ['props' => $props] + $diff + ['unset' => $unset];
+}
+
+/**
+ * A step's report of a query: its class, its properties as a diff from a fresh query ({@link compat_query_diff()}),
+ *  the `hooks` the recorders saw, the overridden `calls` on a subclass, and the step's notices and PHP errors.
  *
  * @return array<string, mixed>
  */
 function compat_query_state(WP_Query $q): array
 {
-    $read = Closure::bind(static fn (WP_Query $q): array => get_object_vars($q), null, WP_Query::class);
-    $vars = $read($q);
-    $declared = [];
-    foreach ((new ReflectionClass(WP_Query::class))->getProperties() as $property)
-    {
-        if (!$property->isStatic())
-        {
-            $declared[] = $property->getName();
-        }
-    }
-    $own = $q instanceof Compat_Query_Override ? ['compat_overrides', 'compat_calls'] : [];
-    $props = [];
-    foreach ($vars as $name => $value)
-    {
-        if (!in_array($name, $own, true))
-        {
-            $props[$name] = compat_plain($value);
-        }
-    }
-    $state = [
-        'class' => get_class($q),
-        'props' => $props,
-        'unset' => array_values(array_diff($declared, array_keys($vars))),
-        'hooks' => compat_plain($GLOBALS['compat_hooks']),
-    ];
+    $state = ['class' => get_class($q)] + compat_query_diff($q) + ['hooks' => compat_plain($GLOBALS['compat_hooks'])];
     if ($q instanceof Compat_Query_Override)
     {
         $state['calls'] = $q->compat_calls;
@@ -1393,8 +1554,10 @@ function compat_query_subclass($overrides, $method, $args): array
 }
 
 /**
- * Records a hook's firing: the hook, and for a query argument its flags and query variables at that moment
- *  (`parse_query`, `parse_tax_query` and `set_404`). Hooked on `all`, it records each hook's name only.
+ * Records a hook's firing: the hook, and for a query argument its class and state at that moment as a diff from a
+ *  fresh query ({@link compat_query_diff()}: the flags, `query`, `query_vars`, `tax_query` and the unset slots among
+ *  them) (`parse_query`, `parse_tax_query` and `set_404`). Hooked on `all`, it records each hook's name only, leaving
+ *  out the options API's own hooks.
  */
 function compat_action_record(...$args)
 {
@@ -1402,7 +1565,13 @@ function compat_action_record(...$args)
     // On `all`, the first argument is the name of the hook firing, which is also the current filter.
     if (isset($args[0]) && is_string($args[0]) && $args[0] === $hook)
     {
-        $GLOBALS['compat_hooks'][] = ['all' => $hook];
+        // The options API's own hooks (get_option()'s and wpdb's `query`) are left out: they are the options port's
+        // to replay, not WP_Query's.
+        if (!preg_match('/^(?:pre_option(?:_.*)?|default_option_.*|option_.*|pre_wp_load_alloptions|'
+            . 'wp_autoload_values_to_autoload|pre_cache_alloptions|alloptions|query)$/', $hook))
+        {
+            $GLOBALS['compat_hooks'][] = ['all' => $hook];
+        }
         return $args[0];
     }
     $entry = ['hook' => $hook];
@@ -1411,9 +1580,7 @@ function compat_action_record(...$args)
         if ($arg instanceof WP_Query)
         {
             $entry['class'] = get_class($arg);
-            $entry['flags'] = compat_query_flags($arg);
-            $entry['query_vars'] = compat_plain($arg->query_vars);
-            $entry['tax_query'] = compat_plain($arg->tax_query);
+            $entry['state'] = compat_query_diff($arg);
             break;
         }
     }
@@ -1475,7 +1642,7 @@ function compat_filter_stopwords_scalar($stopwords)
 }
 
 /**
- * On `post_search_columns`: records what the filter was given (the query by its flags and properties it holds) and
+ * On `post_search_columns`: records what the filter was given (the query as a diff from a fresh one) and
  *  answers `post_title` with an unsupported column.
  */
 function compat_filter_search_columns($search_columns, $search, $q)
@@ -1485,8 +1652,7 @@ function compat_filter_search_columns($search_columns, $search, $q)
         'search_columns' => $search_columns,
         'search' => $search,
         'class' => get_class($q),
-        'flags' => compat_query_flags($q),
-        'query_vars' => compat_plain($q->query_vars),
+        'state' => compat_query_diff($q),
     ];
     return ['post_title', 'post_bogus'];
 }

@@ -2,6 +2,16 @@
   "area": "query-parse",
   "scenarios": [
     {
+      "name": "defaults",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_query_defaults",
+          "args": []
+        }
+      ]
+    },
+    {
       "name": "parseQuery-s_type",
       "clock": 1795953600,
       "steps": [

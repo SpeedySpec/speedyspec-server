@@ -2,6 +2,16 @@
   "area": "query-parse-rest",
   "scenarios": [
     {
+      "name": "defaults",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_query_defaults",
+          "args": []
+        }
+      ]
+    },
+    {
       "name": "parseQuery-secondary_query_during_rest_request_can_be_home",
       "clock": 1795953600,
       "steps": [
