@@ -15,6 +15,7 @@ use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
 use speedyspec_wp_posts_php::PostsArea;
 use speedyspec_wp_query_php::QueryArea;
+use speedyspec_wp_taxonomy_php::TaxonomyArea;
 
 use crate::scheduling::CronScheduling;
 
@@ -55,7 +56,8 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 }
 
 /// The `default` engine from `config`, and the areas that use it, in the order they must be registered:
-/// `WpDbArea`, `ObjectCacheArea`, `MetaArea`, `PostsArea`, `QueryArea`, `OptionsArea`, `CronArea`, `RewriteArea`. The engine must answer
+/// `WpDbArea`, `ObjectCacheArea`, `MetaArea`, `PostsArea`, `QueryArea`, `OptionsArea`, `CronArea`, `RewriteArea`, `TaxonomyArea`
+/// (last: its request start registers the built-in taxonomies, calling the others' functions). The engine must answer
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
 pub fn boot_database(
     config: WpDbConfig,
@@ -101,6 +103,8 @@ pub fn boot_database(
         wpdb.api(),
         options.api(),
     );
+    // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
+    let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // The rewrite API reads its options through the options contracts.
     let rewrite = crate::ports::rewrite_area(container, hook_api, Some(options.api()));
     let database = WorkerDatabase { registry };
@@ -113,6 +117,7 @@ pub fn boot_database(
         Rc::new(options),
         Rc::new(cron),
         Rc::new(rewrite),
+        Rc::new(taxonomy),
     ];
     Ok((database, areas))
 }
