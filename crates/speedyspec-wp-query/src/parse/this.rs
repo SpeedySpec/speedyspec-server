@@ -36,8 +36,13 @@ pub trait QueryThis {
     /// query vars the running method holds (`None` where it holds none apart from the property).
     fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError>;
 
-    /// After that hook: reads the object back into `state`.
-    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError>;
+    /// After that hook: reads the object back into `state`, and `given` back from the caller's variable, which a
+    /// callback changes when it is the property itself (`get_posts()`'s `$query_vars = &$this->query_vars`).
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError>;
 
     /// `$this->init()` (L559), as `parse_query()` calls it (L829).
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError>;
@@ -58,12 +63,13 @@ pub trait QueryThis {
     /// `$this->set_404()` (L1866).
     fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError>;
 
-    /// `$this->get( $query_var, $default_value )` (L1895), its answer as given.
+    /// `$this->get( $query_var, $default_value )` (L1895), its answer as given. `default_value` is `None` where
+    /// WordPress passes none (every call in `get_queried_object()`), so an override's own default applies.
     fn get(
         &self,
         state: &mut QueryState,
         query_var: &PhpValue,
-        default_value: &PhpValue,
+        default_value: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError>;
 
     /// `$this->parse_search_terms( $terms )` (L1579), its answer as given.
@@ -76,8 +82,13 @@ pub trait QueryThis {
     /// `$this->get_search_stopwords()` (L1615), its answer as given.
     fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
 
-    /// `$this->parse_query()`, as `parse_query_vars()` calls it (L588).
-    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError>;
+    /// `$this->parse_query( $query )`; `query` is `None` where WordPress passes none, as `parse_query_vars()` calls
+    /// it (L588), so an override's own default applies.
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError>;
 
     /// `$this->get_queried_object()`, as `get_queried_object_id()` calls it (L4120), its answer as given.
     fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
@@ -97,8 +108,8 @@ pub trait QueryExposure {
     /// Writes `state` to the object, and publishes `given`, the by-reference query vars the running method holds.
     fn write(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError>;
 
-    /// Reads the object back into `state`.
-    fn read(&self, state: &mut QueryState) -> Result<(), QueryError>;
+    /// Reads the object back into `state`, and `given` back from the caller's variable.
+    fn read(&self, state: &mut QueryState, given: Option<&mut PhpValue>) -> Result<(), QueryError>;
 }
 
 /// The `$this` of a `WP_Query` no subclass changes: each step is WordPress's own body, in Rust, and a hook given
@@ -138,9 +149,13 @@ impl QueryThis for NativeQuery<'_> {
         }
     }
 
-    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
         match self.exposure {
-            Some(exposure) => exposure.read(state),
+            Some(exposure) => exposure.read(state, given),
             None => Ok(()),
         }
     }
@@ -174,9 +189,11 @@ impl QueryThis for NativeQuery<'_> {
         &self,
         state: &mut QueryState,
         query_var: &PhpValue,
-        default_value: &PhpValue,
+        default_value: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
-        self.api.get_with(self, state, query_var, default_value)
+        let blank = PhpValue::Str(Vec::new());
+        self.api
+            .get_with(self, state, query_var, default_value.unwrap_or(&blank))
     }
 
     fn parse_search_terms(
@@ -191,8 +208,14 @@ impl QueryThis for NativeQuery<'_> {
         self.api.get_search_stopwords_with(self, state)
     }
 
-    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
-        self.api.parse_query_with(self, state, query)
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError> {
+        let blank = PhpValue::Str(Vec::new());
+        self.api
+            .parse_query_with(self, state, query.unwrap_or(&blank))
     }
 
     fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {

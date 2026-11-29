@@ -426,6 +426,7 @@ impl speedyspec_wp_query::QueryExposure for CountingObject {
     fn read(
         &self,
         _state: &mut QueryState,
+        _given: Option<&mut PhpValue>,
     ) -> Result<(), speedyspec_wp_query_contracts::QueryError> {
         self.reads.set(self.reads.get() + 1);
         Ok(())

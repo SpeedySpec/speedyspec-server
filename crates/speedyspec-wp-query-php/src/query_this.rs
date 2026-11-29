@@ -11,8 +11,11 @@
 //!   `parse_query()` does.
 //!
 //! [`QuerySync`] is the object as the state's home while PHP runs: it writes what the rules changed before a hook
-//! or an override and reads the object back after (both through [`crate::query_state`]), and hands a by-reference
-//! native's changed query vars to its setter before each hook given `$this`.
+//! or an override and reads the object back after (both through [`crate::query_state`]). A by-reference native's
+//! query vars are two-way through its accessor (`$vars( $value )` assigns the caller's variable, `$vars()` reads
+//! it): before each hook given `$this` the changed vars are assigned, and after it they are read back, so a callback
+//! that changes them through the property they alias (`get_posts()`'s `$query_vars = &$this->query_vars`) changes
+//! what the rest of the method reads, as WordPress's reference does.
 
 use std::cell::RefCell;
 
@@ -28,18 +31,17 @@ use crate::codec::{call, helper, string};
 use crate::query_adapters::{arg, list, ran};
 use crate::query_state::{self, QUERY_CLASS};
 
-/// A `WP_Query` object, the state last written to it or read from it, and a by-reference native's setter.
+/// A `WP_Query` object, the state last written to it or read from it, and a by-reference native's accessor.
 pub(crate) struct QuerySync<'a> {
     object: &'a Value,
     last: RefCell<QueryState>,
     setter: Option<Value>,
-    /// The query vars the setter was last given (at first, the ones the caller passed).
+    /// The caller's query vars as last assigned or read through the accessor (at first, the ones it passed).
     sent: RefCell<Option<PhpValue>>,
 }
 
 impl<'a> QuerySync<'a> {
-    /// `object`, whose properties `state` holds; `setter` takes the changed vars of a native given `given` by
-    /// reference.
+    /// `object`, whose properties `state` holds; `setter` is the accessor of a native given `given` by reference.
     pub(crate) fn new(
         object: &'a Value,
         state: &QueryState,
@@ -78,8 +80,8 @@ impl<'a> QuerySync<'a> {
         Ok(())
     }
 
-    /// Hands `given` to the setter, when there is one and the vars changed since it was last given them: the
-    /// caller's by-reference variable then holds what the running method holds.
+    /// Assigns `given` through the accessor, when there is one and the vars changed since the caller's variable was
+    /// last assigned or read: it then holds what the running method holds.
     pub(crate) fn publish(&self, given: Option<&PhpValue>) -> Result<(), QueryError> {
         let (Some(setter), Some(given)) = (&self.setter, given) else {
             return Ok(());
@@ -90,6 +92,20 @@ impl<'a> QuerySync<'a> {
         let value = arg(given)?;
         call(setter, &[value]).map_err(thrown_error)?;
         *self.sent.borrow_mut() = Some(given.clone());
+        Ok(())
+    }
+
+    /// Reads the caller's variable back through the accessor into `given`, when a callback changed it since it was
+    /// last assigned (only a variable that aliases what the callback reaches can change).
+    fn adopt(&self, given: Option<&mut PhpValue>) -> Result<(), QueryError> {
+        let (Some(setter), Some(given)) = (&self.setter, given) else {
+            return Ok(());
+        };
+        let now = ran(|| call(setter, &[]))?;
+        if self.sent.borrow().as_ref() != Some(&now) {
+            *given = now.clone();
+            *self.sent.borrow_mut() = Some(now);
+        }
         Ok(())
     }
 
@@ -126,8 +142,10 @@ impl QueryExposure for QuerySync<'_> {
         self.publish(given)
     }
 
-    fn read(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.pull(state)
+    fn read(&self, state: &mut QueryState, given: Option<&mut PhpValue>) -> Result<(), QueryError> {
+        let pulled = self.pull(state);
+        let adopted = self.adopt(given);
+        pulled.and(adopted)
     }
 }
 
@@ -181,8 +199,12 @@ impl QueryThis for ExactQuery<'_> {
         self.native.before_hook(state, given)
     }
 
-    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.native.after_hook(state)
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.native.after_hook(state, given)
     }
 
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
@@ -214,9 +236,11 @@ impl QueryThis for ExactQuery<'_> {
         &self,
         state: &mut QueryState,
         query_var: &PhpValue,
-        default_value: &PhpValue,
+        default_value: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
-        self.api.get_with(self, state, query_var, default_value)
+        let blank = PhpValue::Str(Vec::new());
+        self.api
+            .get_with(self, state, query_var, default_value.unwrap_or(&blank))
     }
 
     fn parse_search_terms(
@@ -231,8 +255,14 @@ impl QueryThis for ExactQuery<'_> {
         self.api.get_search_stopwords_with(self, state)
     }
 
-    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
-        self.api.parse_query_with(self, state, query)
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError> {
+        let blank = PhpValue::Str(Vec::new());
+        self.api
+            .parse_query_with(self, state, query.unwrap_or(&blank))
     }
 
     fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
@@ -272,8 +302,12 @@ impl QueryThis for PhpQueryThis<'_> {
         self.sync.write(state, given)
     }
 
-    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.sync.read(state)
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.sync.read(state, given)
     }
 
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
@@ -337,10 +371,14 @@ impl QueryThis for PhpQueryThis<'_> {
         &self,
         state: &mut QueryState,
         query_var: &PhpValue,
-        default_value: &PhpValue,
+        default_value: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
-        self.sync
-            .call(state, "get", vec![arg(query_var)?, arg(default_value)?])
+        // Only the arguments WordPress passes, so an override's own default applies.
+        let mut args = vec![arg(query_var)?];
+        if let Some(default_value) = default_value {
+            args.push(arg(default_value)?);
+        }
+        self.sync.call(state, "get", args)
     }
 
     fn parse_search_terms(
@@ -356,10 +394,13 @@ impl QueryThis for PhpQueryThis<'_> {
         self.sync.call(state, "get_search_stopwords", Vec::new())
     }
 
-    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
-        self.sync
-            .call(state, "parse_query", vec![arg(query)?])
-            .map(|_| ())
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError> {
+        let args = query.map(arg).transpose()?.into_iter().collect();
+        self.sync.call(state, "parse_query", args).map(|_| ())
     }
 
     fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {

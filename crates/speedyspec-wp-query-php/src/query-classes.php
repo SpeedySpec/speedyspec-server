@@ -452,17 +452,21 @@ namespace SpeedySpec\WpQuery\Php
 
     /**
      * Writes a `WP_Query`'s properties in `WP_Query`'s scope (its private ones too, on a subclass's object as well):
-     * the ones given are assigned, the ones named in `$unset` are `unset()`.
+     * the ones named in `$unset` are `unset()`, the ones given are assigned, then single entries of array properties
+     * are assigned or unset in order, in place, so the references inside them stay as WordPress's own writes leave
+     * them.
      *
      * @param array<string, mixed> $properties
      *   The properties to assign.
      * @param list<string> $unset
      *   The properties to unset.
+     * @param list<array{0: string, 1: list<int|string>, 2: bool, 3: mixed}> $entries
+     *   The entry changes: the property, the keys down to the entry, whether it is assigned (else unset), the value.
      */
-    function query_write(object $query, array $properties, array $unset): void
+    function query_write(object $query, array $properties, array $unset, array $entries): void
     {
         $write = \Closure::bind(
-            static function (object $q) use ($properties, $unset): void
+            static function (object $q) use ($properties, $unset, $entries): void
             {
                 foreach ($unset as $name)
                 {
@@ -471,6 +475,24 @@ namespace SpeedySpec\WpQuery\Php
                 foreach ($properties as $name => $value)
                 {
                     $q->$name = $value;
+                }
+                foreach ($entries as [$name, $path, $assign, $value])
+                {
+                    $last = \array_pop($path);
+                    $slot = &$q->$name;
+                    foreach ($path as $key)
+                    {
+                        $slot = &$slot[$key];
+                    }
+                    if ($assign)
+                    {
+                        $slot[$last] = $value;
+                    }
+                    else
+                    {
+                        unset($slot[$last]);
+                    }
+                    unset($slot);
                 }
             },
             null,

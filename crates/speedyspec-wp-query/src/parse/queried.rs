@@ -72,10 +72,9 @@ impl QueryParserApi {
         state: &mut QueryState,
     ) -> Result<Option<PhpValue>, QueryError> {
         let terms = &*self.ports.terms;
-        let blank = string("");
         if on(&state.flags.is_category) {
-            let cat = this.get(state, &string("cat"), &blank)?;
-            let category_name = this.get(state, &string("category_name"), &blank)?;
+            let cat = this.get(state, &string("cat"), None)?;
+            let category_name = this.get(state, &string("category_name"), None)?;
 
             if truthy(&cat) {
                 return Ok(Some(terms.get_term(&cat, b"category")?));
@@ -87,8 +86,8 @@ impl QueryParserApi {
                 )?));
             }
         } else if on(&state.flags.is_tag) {
-            let tag_id = this.get(state, &string("tag_id"), &blank)?;
-            let tag = this.get(state, &string("tag"), &blank)?;
+            let tag_id = this.get(state, &string("tag_id"), None)?;
+            let tag = this.get(state, &string("tag"), None)?;
 
             if truthy(&tag_id) {
                 return Ok(Some(terms.get_term(&tag_id, b"post_tag")?));
@@ -160,7 +159,7 @@ impl QueryParserApi {
                 }
             }
         } else if on(&state.flags.is_post_type_archive) {
-            let mut post_type = this.get(state, &string("post_type"), &string(""))?;
+            let mut post_type = this.get(state, &string("post_type"), None)?;
             if matches!(post_type, PhpValue::Array(_)) {
                 post_type = reset(&*self.ports.objects, &post_type)?;
             }
@@ -181,8 +180,8 @@ impl QueryParserApi {
             state.queried_object_id =
                 Some(PhpValue::Int(int_cast(&self.property_of(&post, b"ID")?)));
         } else if on(&state.flags.is_author) {
-            let author = int_cast(&this.get(state, &string("author"), &string(""))?);
-            let author_name = this.get(state, &string("author_name"), &string(""))?;
+            let author = int_cast(&this.get(state, &string("author"), None)?);
+            let author_name = this.get(state, &string("author_name"), None)?;
 
             if author != 0 {
                 state.queried_object_id = Some(PhpValue::Int(author));

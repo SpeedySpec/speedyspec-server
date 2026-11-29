@@ -82,7 +82,7 @@ fn yes(value: &PhpValue) -> bool {
 }
 
 /// Whether a value is an object PHP holds (or one Rust carries by value).
-fn is_object(value: &PhpValue) -> bool {
+pub(crate) fn is_object(value: &PhpValue) -> bool {
     matches!(
         value,
         PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. }

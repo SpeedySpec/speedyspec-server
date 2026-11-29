@@ -463,7 +463,7 @@ fn replay_override(
     };
     let query = entries(&given[2]).first().map_or(s(""), |(_, v)| v.clone());
     let mut state = QueryState::default();
-    let outcome = this.parse_query(&mut state, &query);
+    let outcome = this.parse_query(&mut state, Some(&query));
     assert_eq!(
         assoc(attempt(outcome.map(|()| PhpValue::Null))),
         answer(&recorded),
@@ -643,7 +643,11 @@ impl QueryExposure for CountingObject {
         Ok(())
     }
 
-    fn read(&self, _state: &mut QueryState) -> Result<(), QueryError> {
+    fn read(
+        &self,
+        _state: &mut QueryState,
+        _given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
         self.reads.set(self.reads.get() + 1);
         Ok(())
     }

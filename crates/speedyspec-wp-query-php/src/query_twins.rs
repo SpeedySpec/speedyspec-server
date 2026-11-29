@@ -28,7 +28,9 @@ use speedyspec_wp_query_contracts::{
 
 use crate::adapters::{is_parked, stopped};
 use crate::codec::{helper, method, string};
-use crate::query_adapters::{arg, list, no_tax_sql, parsed_tax_query, ran, taxonomy_rows};
+use crate::query_adapters::{
+    arg, is_object, list, no_tax_sql, parsed_tax_query, ran, taxonomy_rows,
+};
 
 /// The taxonomy API's twin.
 #[php_port(name = "SpeedySpec\\WpQuery\\TaxQuery")]
@@ -134,7 +136,8 @@ impl TaxQuery for PhpBoundQuery {
         primary_table: &[u8],
         primary_id_column: &[u8],
     ) -> Result<PhpValue, QueryError> {
-        if matches!(tax_query, PhpValue::Null) {
+        // As the PHP adapter: anything but an object (null, `false`) has no SQL, without asking PHP.
+        if !is_object(tax_query) {
             return Ok(no_tax_sql());
         }
         self.call(

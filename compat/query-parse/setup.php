@@ -797,8 +797,8 @@ function compat_query_by_reference(): array
  * Calls one of WP_Query's methods on `$q`, the protected ones included.
  *
  *  Under `SPEEDYSPEC_COMPAT_PORT` it calls the native `SpeedySpec\WpQuery\Native\query_<method>` with `$q` first;
- *  for a method that takes the query variables by reference it passes them, then a setter the native calls with
- *  the changed variables. Otherwise it calls the stock method through a closure bound to WP_Query, passing a local
+ *  for a method that takes the query variables by reference it passes them, then their accessor (it assigns them
+ *  when given a value and answers them when given none). Otherwise it calls the stock method through a closure bound to WP_Query, passing a local
  *  by reference. Either way a by-reference method answers `[ result, query_vars ]`, and any other its result.
  *
  *  A method a {@link Compat_Query_Override} overrides for the step is called on the object under the port too, as
@@ -816,9 +816,13 @@ function compat_query_call(WP_Query $q, string $method, array $args)
         if ($by_reference)
         {
             $query_vars = $args[0] ?? null;
-            $set = static function ($value) use (&$query_vars): void
+            $set = static function (...$value) use (&$query_vars)
             {
-                $query_vars = $value;
+                if ($value)
+                {
+                    $query_vars = $value[0];
+                }
+                return $query_vars;
             };
             $result = $native($q, $query_vars, $set);
             return [$result, $query_vars];

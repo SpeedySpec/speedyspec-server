@@ -2,12 +2,14 @@
 //! `mktime()`, `gmdate( 'z' | 'W' | 't' )` and `checkdate()` they rely on.
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{get, to_array, to_php_string};
+use speedyspec_php_serialize::semantics::{get, to_php_string};
 use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
 use super::{CLASS, DateQueryApi, DateQueryThis};
 use crate::php::cast::{days_in_month, is_leap, wp_checkdate};
-use crate::php::{identical, is_numeric, list, nullable_int_arg, number, string, type_error};
+use crate::php::{
+    identical, is_numeric, list, nullable_int_arg, number, string, to_array, type_error,
+};
 use crate::walk::concat;
 
 /// The columns WordPress knows (L482-L490), by table, in its order.
@@ -110,7 +112,7 @@ impl DateQueryApi {
                 continue;
             };
             let (min_n, max_n) = (number(&int(min)), number(&max));
-            for (_, value) in to_array(value.clone()) {
+            for (_, value) in to_array(&*self.objects, value.clone())? {
                 let between = match (number(&value), min_n, max_n) {
                     (Some(n), Some(lo), Some(hi)) => n.ge(lo) && n.le(hi),
                     _ => false,

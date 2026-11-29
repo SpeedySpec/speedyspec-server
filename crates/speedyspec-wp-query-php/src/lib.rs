@@ -50,7 +50,8 @@
 //! is exposed as natives under the same namespace with the `query_` prefix (`query_native`), each given a `WP_Query`
 //! object first. The worker does not declare `WP_Query` yet (a class is declared only once the whole of it is
 //! native): the natives run on objects of stock WordPress's class. The object's properties are mapped to the
-//! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included (`query_state`); an exact
+//! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included, an array property written back
+//! entry by entry so the references inside it stay (`query_state`); an exact
 //! `WP_Query` runs every step in Rust and a subclass's object has each `$this->` step called on it (`query_this`).
 //! The parser's ports are PHP adapters bound in the container ([`PhpTaxQuery`], [`PhpTerms`], [`PhpUsers`],
 //! [`PhpPostObjects`], [`PhpRequest`], [`PhpFormatting`], [`PhpTranslator`], [`PhpObjectValues`]), each giving its
@@ -125,6 +126,7 @@ struct DateParts {
     escaper: Rc<dyn Escaper>,
     notices: Rc<dyn Notices>,
     strings: Rc<dyn ObjectStrings>,
+    objects: Rc<dyn ObjectValues>,
 }
 
 impl DateParts {
@@ -139,6 +141,7 @@ impl DateParts {
             multisite,
         )
         .with_strings(self.strings.clone())
+        .with_objects(self.objects.clone())
     }
 }
 
@@ -181,6 +184,7 @@ fn parser_ports(
     wpdb: Rc<dyn Wpdb>,
     options: Rc<dyn Options>,
     strings: Rc<dyn ObjectStrings>,
+    objects: Rc<dyn ObjectValues>,
 ) -> ParserPorts {
     ParserPorts {
         hooks,
@@ -221,11 +225,7 @@ fn parser_ports(
             TRANSLATOR,
             Rc::new(PhpTranslator),
         )),
-        objects: Rc::new(Resolved::<dyn ObjectValues>::bind(
-            container,
-            OBJECT_VALUES,
-            Rc::new(PhpObjectValues),
-        )),
+        objects,
         strings,
     }
 }
@@ -256,7 +256,14 @@ impl QueryArea {
             OBJECT_STRINGS,
             Rc::new(PhpObjectStrings),
         ));
+        // One objects port for the date rules and the parser.
+        let objects: Rc<dyn ObjectValues> = Rc::new(Resolved::<dyn ObjectValues>::bind(
+            &container,
+            OBJECT_VALUES,
+            Rc::new(PhpObjectValues),
+        ));
         let date = DateParts {
+            objects: objects.clone(),
             strings: strings.clone(),
             hooks: hooks.clone(),
             wpdb: wpdb.clone(),
@@ -283,6 +290,7 @@ impl QueryArea {
             wpdb.clone(),
             date.options.clone(),
             strings.clone(),
+            objects,
         )));
         let parser: Rc<dyn QueryParser> = Rc::new(GuardedParser(query.clone()));
         container.bind_port::<dyn QueryParser>(QUERY_PARSER, move |_, _| Ok(parser.clone()));

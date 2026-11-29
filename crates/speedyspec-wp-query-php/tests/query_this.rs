@@ -117,8 +117,11 @@ fn main() {
         $flags = array($q->is_category, $q->is_paged, $q->is_archive, $q->is_date);
         $s = new WP_Query();
         $s->query_vars = SEARCH_VARS;
-        // The setter is the property, as get_posts()'s `$q = &$this->query_vars` makes it.
-        N\query_parse_search($s, $s->query_vars, static function ($v) use ($s) { $s->query_vars = $v; });
+        // The accessor is the property's, as get_posts()'s `$q = &$this->query_vars` makes it.
+        N\query_parse_search($s, $s->query_vars, static function (...$v) use ($s) {
+            if ($v) { $s->query_vars = $v[0]; }
+            return $s->query_vars;
+        });
         $expected = array(
             'tax' => array(true, 2026, 0, '5'),
             'columns' => array(array('foo', 'bar'), 'the foo bar'),
@@ -183,7 +186,7 @@ fn main() {
         r#"
         // Phase 4's WP_Query::parse_tax_query() body, the vars by reference.
         function speedyspec_parse_tax_query(WP_Query $q, &$query_vars) {
-            N\query_parse_tax_query($q, $query_vars, static function ($v) use (&$query_vars) { $query_vars = $v; });
+            N\query_parse_tax_query($q, $query_vars, static function (...$v) use (&$query_vars) { if ($v) { $query_vars = $v[0]; } return $query_vars; });
         }
         function speedyspec_seen_vars($q) {
             $GLOBALS['seen'][] = $q->query_vars['category__in'] ?? 'missing';
@@ -278,13 +281,102 @@ fn main() {
         $ids = new Speedyspec_Ids();
         $ids->{'5'} = '2';
         $vars = array('tag__in' => $ids, 'category__in' => new ArrayObject(array('7', '3')));
-        N\query_parse_tax_query(new WP_Query(), $vars, static function ($v) use (&$vars) { $vars = $v; });
+        N\query_parse_tax_query(new WP_Query(), $vars, static function (...$v) use (&$vars) {
+            if ($v) { $vars = $v[0]; }
+            return $vars;
+        });
         function speedyspec_object_columns() { return new ArrayObject(array('post_title')); }
         add_filter('post_search_columns', 'speedyspec_object_columns');
         $sql = N\query_parse_search(new WP_Query(), SEARCH_VARS, null);
         return (array(2, 4, 9) === $vars['tag__in'] && array(3, 7) === $vars['category__in']
             && str_contains($sql, 'post_title LIKE') && !str_contains($sql, 'post_content'))
             ?: var_export(array($vars['tag__in'], $vars['category__in'], $sql), true);
+        "#,
+    );
+
+    yes(
+        "aliased_search_vars_follow_callbacks",
+        r#"
+        // A post_search_columns callback changes the vars through the property they alias, as get_posts()'s
+        // `$query_vars = &$this->query_vars` lets it: the rest of parse_search() reads its terms, and keeps its flag.
+        function speedyspec_search_columns_edit($columns, $search, $q) {
+            $q->query_vars['search_terms'] = array('baz');
+            $q->query_vars['speedyspec_flag'] = 1;
+            return $columns;
+        }
+        add_filter('post_search_columns', 'speedyspec_search_columns_edit', 10, 3);
+        // Phase 4's WP_Query::parse_search() body, the vars by reference.
+        function speedyspec_parse_search(WP_Query $q, &$query_vars) {
+            return N\query_parse_search($q, $query_vars, static function (...$v) use (&$query_vars) {
+                if ($v) { $query_vars = $v[0]; }
+                return $query_vars;
+            });
+        }
+        $native = new WP_Query();
+        $native->query_vars = SEARCH_VARS;
+        $native_sql = speedyspec_parse_search($native, $native->query_vars);
+        // Stock WordPress on the same input, the property passed by reference.
+        $stock = new WP_Query();
+        $stock->query_vars = SEARCH_VARS;
+        $stock_sql = (fn () => $this->parse_search($this->query_vars))->call($stock);
+        // A caller's own variable is not what the callback reaches: it keeps the method's terms.
+        $local = SEARCH_VARS;
+        $local_sql = speedyspec_parse_search(new WP_Query(), $local);
+        $stock_local = SEARCH_VARS;
+        $stock_local_sql = (function () use (&$stock_local) { return $this->parse_search($stock_local); })
+            ->call(new WP_Query());
+        return ($native_sql === $stock_sql && $native->query_vars === $stock->query_vars
+            && str_contains($stock_sql, 'baz') && 1 === $stock->query_vars['speedyspec_flag']
+            && $local_sql === $stock_local_sql && $local === $stock_local)
+            ?: var_export(array($native_sql, $stock_sql, $native->query_vars, $stock->query_vars, $local, $stock_local), true);
+        "#,
+    );
+
+    yes(
+        "steps_take_wordpress_arguments",
+        r#"
+        // RC2 calls `$this->get( 'cat' )` and `$this->parse_query()` with no default: an override's own applies.
+        class Speedyspec_Defaults_Query extends WP_Query {
+            public $seen = array();
+            public function get($query_var, $default_value = 'x') {
+                $this->seen[] = array($query_var, func_num_args(), $default_value);
+                return parent::get($query_var, $default_value);
+            }
+            public function parse_query($query = 'y') { $this->seen[] = array('parse_query', func_num_args(), $query); }
+        }
+        $q = new Speedyspec_Defaults_Query();
+        $q->query_vars = array('cat' => '5');
+        $q->is_category = true;
+        N\query_get_queried_object($q);
+        $r = new Speedyspec_Defaults_Query();
+        N\query_parse_query_vars($r);
+        return (array(array('cat', 1, 'x'), array('category_name', 1, 'x')) === array_slice($q->seen, 0, 2)
+            && array(array('parse_query', 0, 'y')) === $r->seen)
+            ?: var_export(array($q->seen, $r->seen), true);
+        "#,
+    );
+
+    yes(
+        "references_inside_arrays_survive",
+        r#"
+        // A plugin's reference inside query_vars stays one across the parse, as WordPress's in-place writes keep it.
+        $y = 1;
+        $q = new WP_Query();
+        $q->query_vars = array('cat' => '5', 'nested' => array('a' => 1));
+        $q->query_vars['speedyspec_ref'] = &$y;
+        $q->query_vars['nested']['r'] = &$y;
+        N\query_parse_query($q);
+        $z = 1;
+        $s = new WP_Query();
+        $s->query_vars = array('cat' => '5', 'nested' => array('a' => 1));
+        $s->query_vars['speedyspec_ref'] = &$z;
+        $s->query_vars['nested']['r'] = &$z;
+        $s->parse_query();
+        $y = 2;
+        $z = 2;
+        return (2 === $q->query_vars['speedyspec_ref'] && 2 === $q->query_vars['nested']['r']
+            && $q->query_vars === $s->query_vars)
+            ?: var_export(array($q->query_vars, $s->query_vars), true);
         "#,
     );
 

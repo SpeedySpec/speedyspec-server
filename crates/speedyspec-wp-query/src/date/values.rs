@@ -1,13 +1,13 @@
 //! `build_value()` (L823) and `build_mysql_datetime()` (L896): a clause's value as SQL, and a date as MySQL's
 //! `Y-m-d H:i:s`.
 
-use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_string};
+use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
+use speedyspec_wp_query_contracts::{ObjectStrings, ObjectValues, QueryError};
 
 use super::DateQueryApi;
 use super::validate::days_of_mktime_month;
-use crate::php::{is_numeric, string, type_error};
+use crate::php::{is_numeric, string, to_array, type_error};
 
 /// What `build_mysql_datetime()` returns when `date_create()` fails: `gmdate( 'Y-m-d H:i:s', 0 )` (L942).
 const EPOCH: &str = "1970-01-01 00:00:00";
@@ -55,13 +55,17 @@ impl Branch {
 /// `build_value( $compare, $value )` (L823): a list string for `IN`/`NOT IN` (its numeric values as ints), an
 /// `a AND b` string for `BETWEEN`/`NOT BETWEEN` (a scalar or a list not of two is used twice; any non-numeric value
 /// is `false`), and the value as an int for every other operator. `None` where WordPress returns `false`.
-pub(super) fn build_value(compare: Branch, value: &PhpValue) -> Option<PhpValue> {
+pub(super) fn build_value(
+    objects: &dyn ObjectValues,
+    compare: Branch,
+    value: &PhpValue,
+) -> Result<Option<PhpValue>, QueryError> {
     if matches!(value, PhpValue::Null) {
-        return None;
+        return Ok(None);
     }
-    match compare {
+    Ok(match compare {
         Branch::List => {
-            let values: Vec<String> = to_array(value.clone())
+            let values: Vec<String> = to_array(objects, value.clone())?
                 .into_iter()
                 .filter(|(_, v)| is_numeric(v))
                 .map(|(_, v)| to_php_int(&v).to_string())
@@ -76,7 +80,7 @@ pub(super) fn build_value(compare: Branch, value: &PhpValue) -> Option<PhpValue>
                 other => vec![other.clone(), other.clone()],
             };
             if !pair.iter().all(is_numeric) {
-                return None;
+                return Ok(None);
             }
             Some(string(format!(
                 "{} AND {}",
@@ -85,7 +89,7 @@ pub(super) fn build_value(compare: Branch, value: &PhpValue) -> Option<PhpValue>
             )))
         }
         Branch::Single => is_numeric(value).then(|| PhpValue::Int(to_php_int(value))),
-    }
+    })
 }
 
 /// The string forms `build_mysql_datetime()` reads itself (L911-L935): `Y`, `Y-m`, `Y-m-d` and `Y-m-d H:i`, each
@@ -253,6 +257,9 @@ mod tests {
     #[test]
     fn values_build_as_wordpress_builds_them() {
         let s = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
+        let build_value = |compare, value: &PhpValue| {
+            super::build_value(&crate::parse::neutral::PlainObjects, compare, value).unwrap()
+        };
         assert_eq!(
             build_value(Branch::of(b"="), &s(" 3")),
             Some(PhpValue::Int(3))

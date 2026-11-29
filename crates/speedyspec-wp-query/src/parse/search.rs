@@ -61,12 +61,13 @@ impl QueryParserApi {
 
     /// `apply_filters( $hook, $value, ...$args, $this )`, skipped when nothing is hooked (`all` included): `this`
     /// writes the state to the object first, with `given` (the by-reference vars the running method holds), and
-    /// reads it back after, also when a callback throws.
+    /// reads both back after, also when a callback throws: a callback that changes the vars through the property
+    /// they alias changes what the rest of the method reads.
     fn filter_with_this(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
-        given: &PhpValue,
+        given: &mut PhpValue,
         hook: &str,
         value: &PhpValue,
         args: &[PhpValue],
@@ -80,7 +81,7 @@ impl QueryParserApi {
         {
             return Ok(value.clone());
         }
-        this.before_hook(state, Some(given))?;
+        this.before_hook(state, Some(&*given))?;
         let mut hook_args: Vec<_> = args.iter().map(to_hook_value).collect();
         hook_args.push(this.owner());
         let filtered = self
@@ -88,7 +89,7 @@ impl QueryParserApi {
             .hooks
             .apply_filters(&name, to_hook_value(value), hook_args)
             .map_err(hook_error);
-        let read_back = this.after_hook(state);
+        let read_back = this.after_hook(state, Some(given));
         let filtered = filtered?;
         read_back?;
         from_filter(hook, &filtered)

@@ -6,14 +6,15 @@
 //! kept as the object holds it (a `PhpValue`, objects as the live markers), so a property the rules left alone keeps
 //! its value and type.
 //!
-//! [`write`] assigns only what changed between two states and `unset()`s what became `None`; a property a plugin
-//! added is not in the state, so it is left as it is.
+//! [`write`] assigns only what changed between two states and `unset()`s what became `None`; an array property is
+//! changed entry by entry where it can be, so references inside it survive. A property a plugin added is not in the
+//! state, so it is left as it is.
 
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryFlags, QueryState, Slot};
 
-use crate::codec::{Thrown, from_php, helper, to_php};
+use crate::codec::{Thrown, from_php, helper, string, to_php};
 use crate::state::read as read_vars;
 
 /// The class that declares `WP_Query`'s properties, whose scope reads and writes them.
@@ -183,29 +184,102 @@ pub(crate) fn read(object: &Value) -> Result<QueryState, Thrown> {
     read_classed(object).map(|(_, state)| state)
 }
 
-/// Writes to `object` what changed from `before` to `after`: a changed property assigned, one that became `None`
-/// unset. Nothing when nothing changed.
+/// One change inside an array property, at `path` (the keys from the property down): an entry assigned, or unset.
+struct EntryChange {
+    name: &'static str,
+    path: Vec<PhpKey>,
+    value: Option<PhpValue>,
+}
+
+/// The changes from `old` to `new` of an array at `path`, entry by entry, as PHP's own in-place writes would leave
+/// it: kept entries in their places (an entry that changed and is an array in both, recursively), removed ones unset,
+/// added ones appended in order. `false` where `new`'s order cannot be reached that way (the caller assigns it whole).
+fn entry_changes(
+    name: &'static str,
+    path: &[PhpKey],
+    old: &[(PhpKey, PhpValue)],
+    new: &[(PhpKey, PhpValue)],
+    out: &mut Vec<EntryChange>,
+) -> bool {
+    let in_new = |k: &PhpKey| new.iter().any(|(key, _)| key == k);
+    let kept: Vec<&PhpKey> = old.iter().map(|(k, _)| k).filter(|k| in_new(k)).collect();
+    if new.len() < kept.len()
+        || new.iter().zip(&kept).any(|((k, _), kept)| k != *kept)
+        || new[kept.len()..]
+            .iter()
+            .any(|(k, _)| old.iter().any(|(key, _)| key == k))
+    {
+        return false;
+    }
+    let at = |key: &PhpKey| {
+        let mut path = path.to_vec();
+        path.push(key.clone());
+        path
+    };
+    for (key, _) in old.iter().filter(|(k, _)| !in_new(k)) {
+        out.push(EntryChange {
+            name,
+            path: at(key),
+            value: None,
+        });
+    }
+    for (key, value) in new {
+        let before = old.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if before == Some(value) {
+            continue;
+        }
+        if let (Some(PhpValue::Array(was)), PhpValue::Array(now)) = (before, value) {
+            let mut nested = Vec::new();
+            if entry_changes(name, &at(key), was, now, &mut nested) {
+                out.extend(nested);
+                continue;
+            }
+        }
+        out.push(EntryChange {
+            name,
+            path: at(key),
+            value: Some(value.clone()),
+        });
+    }
+    true
+}
+
+fn key_value(key: &PhpKey) -> Value {
+    match key {
+        PhpKey::Int(i) => Value::Int(*i),
+        PhpKey::Str(s) => string(s),
+    }
+}
+
+fn list(values: Vec<Value>) -> Value {
+    Value::Array(
+        values
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (Key::Int(i as i64), v))
+            .collect(),
+    )
+}
+
+/// Writes to `object` what changed from `before` to `after`: a property that became `None` unset, an array property
+/// that stayed an array changed entry by entry ([`entry_changes`]), so the PHP references a plugin keeps inside it
+/// (`$q->query_vars['x'] = &$y`) stay references as WordPress's in-place writes keep them, and any other changed
+/// property assigned whole. Nothing when nothing changed.
 pub(crate) fn write(object: &Value, before: &QueryState, after: &QueryState) -> Result<(), Thrown> {
     let mut assign = Vec::new();
     let mut unset = Vec::new();
-    let mut change = |name: &str, old: Option<Value>, new: Option<Value>, same: bool| {
-        if same {
-            return;
-        }
-        match new {
-            Some(value) => assign.push((Key::Str(name.into()), value)),
-            None if old.is_some() => {
-                unset.push((Key::Int(unset.len() as i64), Value::Str(name.into())))
-            }
-            None => {}
-        }
-    };
+    let mut entries = Vec::new();
     for ((name, old), (_, new)) in slots(before).into_iter().zip(slots(after)) {
         if old == new {
             continue;
         }
-        let new = new.as_ref().map(to_php).transpose()?;
-        change(name, old.as_ref().map(|_| Value::Null), new, false);
+        match (old, new) {
+            (Some(_), None) => unset.push(Value::Str(name.into())),
+            (Some(PhpValue::Array(was)), Some(PhpValue::Array(now)))
+                if entry_changes(name, &[], was, now, &mut entries) => {}
+            (_, Some(value)) => assign.push((Key::Str(name.into()), to_php(value)?)),
+            (None, None) => {}
+        }
     }
     for (name, old, new) in [
         (
@@ -215,14 +289,40 @@ pub(crate) fn write(object: &Value, before: &QueryState, after: &QueryState) -> 
         ),
         ("is_random", before.flags.is_random, after.flags.is_random),
     ] {
-        change(name, old.map(Value::Bool), new.map(Value::Bool), old == new);
+        match (old == new, new) {
+            (true, _) => {}
+            (false, Some(b)) => assign.push((Key::Str(name.into()), Value::Bool(b))),
+            (false, None) => unset.push(Value::Str(name.into())),
+        }
     }
-    if assign.is_empty() && unset.is_empty() {
+    if assign.is_empty() && unset.is_empty() && entries.is_empty() {
         return Ok(());
     }
+    let entries = entries
+        .into_iter()
+        .map(|change| {
+            let path = list(change.path.iter().map(key_value).collect());
+            Ok(list(vec![
+                Value::Str(change.name.into()),
+                path,
+                Value::Bool(change.value.is_some()),
+                change
+                    .value
+                    .as_ref()
+                    .map(to_php)
+                    .transpose()?
+                    .unwrap_or(Value::Null),
+            ]))
+        })
+        .collect::<Result<Vec<_>, Thrown>>()?;
     helper(
         "query_write",
-        &[object.clone(), Value::Array(assign), Value::Array(unset)],
+        &[
+            object.clone(),
+            Value::Array(assign),
+            list(unset),
+            list(entries),
+        ],
     )
     .map(|_| ())
 }

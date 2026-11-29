@@ -6,11 +6,13 @@
 //! (WordPress leaves the object as the throw found it). An object whose class is exactly `WP_Query` runs every step in
 //! Rust ([`ExactQuery`]); a subclass's object has each `$this->method()` step called on it ([`PhpQueryThis`]).
 //!
-//! WordPress's by-reference `&$query_vars` (`parse_tax_query()`, `parse_search()`) is a setter: the native takes the
-//! vars and a callable, and calls `$set( $vars )` before each hook given `$this` (when the vars changed) and at
-//! return, so the caller's variable holds what WordPress's reference would. `WP_Query::parse_tax_query()` in phase 4
-//! is the one statement `N\query_parse_tax_query( $this, $query_vars, static function ( $v ) use ( &$query_vars )
-//! { $query_vars = $v; } );`.
+//! WordPress's by-reference `&$query_vars` (`parse_tax_query()`, `parse_search()`) is an accessor: the native takes
+//! the vars and a callable that assigns the caller's variable when given a value and answers it when given none.
+//! Before each hook given `$this` the native assigns the vars (when they changed), after it reads them back (a
+//! callback reaches them when they are the property itself, as in `get_posts()`), and at return assigns them again
+//! when the method changed them, so the caller's variable holds what WordPress's reference would.
+//! `WP_Query::parse_tax_query()` in phase 4 is the one statement `N\query_parse_tax_query( $this, $query_vars,
+//! static function ( ...$v ) use ( &$query_vars ) { if ( $v ) { $query_vars = $v[0]; } return $query_vars; } );`.
 //!
 //! `WP_Query` itself is not declared by the worker yet: these are called on objects of stock WordPress's class.
 
@@ -64,8 +66,8 @@ fn optional(x: &[Value], i: usize, default: PhpValue) -> Result<PhpValue, Native
 }
 
 /// Runs `body` over the object's state with its `$this`, then writes back what changed, also when `body` failed.
-/// `vars` are a by-reference native's query vars, and `setter` the callable that hands them back to the caller; it is
-/// given them at return when they changed.
+/// `vars` are a by-reference native's query vars, and `setter` the caller's accessor of them (see the module's docs);
+/// it is given them at return when the method changed them since the caller's variable was last assigned or read.
 fn with_query<T>(
     object: &Value,
     vars: &mut PhpValue,
@@ -108,7 +110,7 @@ fn on_query<T>(
     })
 }
 
-/// The setter a by-reference native is given: a callable, or none.
+/// The accessor a by-reference native is given: a callable, or none.
 fn setter(x: &[Value], i: usize) -> Option<Value> {
     let value = a(x, i);
     let none = matches!(&*value.read(), Value::Null);
@@ -149,9 +151,7 @@ fn query_fill_query_vars(x: &[Value]) -> R {
 /// `parse_query_vars()` (L587): `$this->parse_query()`, through `$this`, so a subclass's override runs once.
 fn query_parse_query_vars(x: &[Value]) -> R {
     let object = object(x)?;
-    on_query(&object, |_, this, state| {
-        this.parse_query(state, &PhpValue::Str(Vec::new()))
-    })?;
+    on_query(&object, |_, this, state| this.parse_query(state, None))?;
     Ok(Value::Null)
 }
 

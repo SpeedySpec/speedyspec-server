@@ -309,7 +309,7 @@ fn override_step(world: &World, baselines: &Baselines, scenario: &Scenario, i: u
     };
     let query = entries(&given[2]).first().map_or(s(""), |(_, v)| v.clone());
     let mut state = QueryState::default();
-    this.parse_query(&mut state, &query)
+    this.parse_query(&mut state, Some(&query))
         .unwrap_or_else(|e| panic!("{context}: parse_query(): {e}"));
     world.lookups.take();
 
@@ -596,8 +596,12 @@ fn this_answers_get_and_queried_terms() {
         fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), Error> {
             self.native.before_hook(state, given)
         }
-        fn after_hook(&self, state: &mut QueryState) -> Result<(), Error> {
-            self.native.after_hook(state)
+        fn after_hook(
+            &self,
+            state: &mut QueryState,
+            given: Option<&mut PhpValue>,
+        ) -> Result<(), Error> {
+            self.native.after_hook(state, given)
         }
         fn init(&self, state: &mut QueryState) -> Result<(), Error> {
             self.native.init(state)
@@ -626,7 +630,7 @@ fn this_answers_get_and_queried_terms() {
             &self,
             _state: &mut QueryState,
             query_var: &PhpValue,
-            _default_value: &PhpValue,
+            _default_value: Option<&PhpValue>,
         ) -> Result<PhpValue, Error> {
             self.gets.borrow_mut().push(query_var.clone());
             Ok(if *query_var == s("tag") {
@@ -645,7 +649,11 @@ fn this_answers_get_and_queried_terms() {
         fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, Error> {
             self.native.get_search_stopwords(state)
         }
-        fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), Error> {
+        fn parse_query(
+            &self,
+            state: &mut QueryState,
+            query: Option<&PhpValue>,
+        ) -> Result<(), Error> {
             self.native.parse_query(state, query)
         }
         fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, Error> {

@@ -484,8 +484,12 @@ impl QueryThis for OverrideQuery<'_> {
         self.object.write(state, given)
     }
 
-    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.object.read(state)
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.object.read(state, given)
     }
 
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
@@ -568,8 +572,11 @@ impl QueryThis for OverrideQuery<'_> {
         &self,
         state: &mut QueryState,
         query_var: &PhpValue,
-        default_value: &PhpValue,
+        default_value: Option<&PhpValue>,
     ) -> Result<PhpValue, QueryError> {
+        // The override's own default (`''`) applies where WordPress passes none.
+        let blank = s("");
+        let default_value = default_value.unwrap_or(&blank);
         if let Some(PhpValue::Array(entry)) =
             self.on(state, "get", vec![query_var.clone(), default_value.clone()])
             && let Some((_, value)) = entry.iter().find(|(k, _)| {
@@ -599,10 +606,15 @@ impl QueryThis for OverrideQuery<'_> {
         }
     }
 
-    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError> {
+        let query = query.cloned().unwrap_or_else(|| s(""));
         let query = match self.on(state, "parse_query", vec![query.clone()]) {
             Some(entry) if entry != PhpValue::Null => entry,
-            _ => query.clone(),
+            _ => query,
         };
         self.api.parse_query_with(self, state, &query)
     }

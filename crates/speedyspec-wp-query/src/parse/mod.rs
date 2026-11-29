@@ -99,13 +99,14 @@ impl QueryParserApi {
 
     /// `do_action_ref_array( $hook, array( $this ) )`, skipped when nothing is hooked (`all` included): `this`
     /// writes the state to the object first, with `given` (the by-reference vars the running method holds), and
-    /// reads it back after, also when a callback throws, since PHP's object keeps what the callback changed.
+    /// reads both back after, also when a callback throws, since PHP's object and variable keep what the callback
+    /// changed.
     fn action(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
         hook: &str,
-        given: Option<&PhpValue>,
+        given: Option<&mut PhpValue>,
     ) -> Result<(), QueryError> {
         let name = HookName::from(hook);
         if self
@@ -116,13 +117,13 @@ impl QueryParserApi {
         {
             return Ok(());
         }
-        this.before_hook(state, given)?;
+        this.before_hook(state, given.as_deref())?;
         let fired = self
             .ports
             .hooks
             .do_action_ref_array(&name, vec![this.owner()])
             .map_err(hook_error);
-        let read = this.after_hook(state);
+        let read = this.after_hook(state, given);
         fired.and(read)
     }
 

@@ -551,7 +551,11 @@ impl QueryExposure for TestObject {
         Ok(())
     }
 
-    fn read(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    fn read(
+        &self,
+        state: &mut QueryState,
+        _given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
         if let Some(object) = self.state.borrow_mut().take() {
             *state = object;
         }

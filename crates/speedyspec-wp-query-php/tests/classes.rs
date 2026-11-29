@@ -630,6 +630,20 @@ fn main() {
     );
 
     yes(
+        "date_values_cast_live_objects_as_php_does",
+        r#"
+        // `(array) $value` of an object in build_value() and validate_date_values() is PHP's own cast.
+        $dq = new WP_Date_Query(array());
+        $in = $dq->build_value('IN', new ArrayObject(array('3', 'x', '5')));
+        $GLOBALS['notices'] = array();
+        add_action('doing_it_wrong_run', function ($function, $message) { $GLOBALS['notices'][] = $message; }, 10, 2);
+        new WP_Date_Query(array(array('month' => new ArrayObject(array(13)))));
+        $expected = array('Invalid value <code>13</code> for <code>month</code>. Expected value should be between <code>1</code> and <code>12</code>.');
+        return ('(3,5)' === $in && $expected === $GLOBALS['notices']) ?: var_export(array($in, $GLOBALS['notices']), true);
+        "#,
+    );
+
+    yes(
         "parse_query_vars_reparses",
         r#"
         // WP_Query itself is not native yet: stock WordPress's class, which the date-query setup does not load.
