@@ -4,7 +4,7 @@ use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 use speedyspec_server_handoff::{
-    Channel, GenerationRole, PROTOCOL, SocketInfo, SocketKind, ToGeneration, ToKeeper,
+    Channel, GenerationRole, PROTOCOL, ResetKey, SocketInfo, SocketKind, ToGeneration, ToKeeper,
 };
 
 fn hello(sockets: Vec<SocketInfo>) -> ToGeneration {
@@ -13,6 +13,7 @@ fn hello(sockets: Vec<SocketInfo>) -> ToGeneration {
         config: PathBuf::from("/etc/x.toml"),
         sockets,
         role: GenerationRole::Managed,
+        quic_reset_key: Some(ResetKey::new([7; 32])),
     }
 }
 
@@ -161,4 +162,37 @@ async fn async_channel_round_trips_with_fds() {
         keeper.recv::<ToKeeper>().unwrap().unwrap().0,
         ToKeeper::UdpReleased
     );
+}
+
+#[test]
+fn hello_from_a_keeper_without_a_reset_key_has_none() {
+    let (keeper, child) = Channel::pair().unwrap();
+    let generation = Channel::from_fd(child).unwrap();
+    keeper
+        .send_raw_line(
+            "{\"Hello\":{\"protocol\":1,\"config\":\"/etc/x.toml\",\"sockets\":[],\"role\":\"Managed\"}}",
+        )
+        .unwrap();
+    let (message, _) = generation.recv::<ToGeneration>().unwrap().unwrap();
+    assert!(matches!(
+        message,
+        ToGeneration::Hello {
+            quic_reset_key: None,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn reset_key_travels_as_hex_and_never_prints() {
+    let key = ResetKey::new(std::array::from_fn(|i| i as u8));
+    let json = serde_json::to_string(&key).unwrap();
+    assert_eq!(
+        json,
+        "\"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\""
+    );
+    assert_eq!(serde_json::from_str::<ResetKey>(&json).unwrap(), key);
+    assert!(serde_json::from_str::<ResetKey>("\"00\"").is_err());
+    assert!(serde_json::from_str::<ResetKey>(&json.replace("1f", "zz")).is_err());
+    assert_eq!(format!("{key:?}"), "ResetKey(..)");
 }

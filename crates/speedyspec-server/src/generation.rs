@@ -55,6 +55,7 @@ async fn serve(channel: Channel) -> Result<(), String> {
         protocol,
         config,
         sockets,
+        quic_reset_key,
         ..
     } = hello
     else {
@@ -202,7 +203,9 @@ async fn serve(channel: Channel) -> Result<(), String> {
     let router = salvo::Router::new()
         .push(salvo::Router::with_path("__speedyspec_test/slow").get(test_slow))
         .push(router);
-    let serving = Serving::start(tcp, udp, router, false)
+    // A keeper too old to send a key: resets still work within this generation, not across a handoff.
+    let reset_key = quic_reset_key.unwrap_or_else(crate::serving::random_reset_key);
+    let serving = Serving::start(tcp, udp, router, false, &reset_key)
         .await
         .map_err(|err| format!("{err:#}"))?;
     let probe = if probe_tcp.is_empty() {
@@ -214,6 +217,7 @@ async fn serve(channel: Channel) -> Result<(), String> {
                 Vec::new(),
                 crate::cluster::probe_router(readiness.clone()),
                 false,
+                &reset_key,
             )
             .await
             .map_err(|err| format!("probe listener: {err:#}"))?,

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use salvo::prelude::*;
 use speedyspec_server::listeners::{BoundTcp, BoundUdp};
-use speedyspec_server::serving::{Serving, TCP_GRACE, UPGRADE_CLOSE_CODE};
+use speedyspec_server::serving::{Serving, TCP_GRACE, UPGRADE_CLOSE_CODE, random_reset_key};
 
 #[handler]
 async fn ok(res: &mut Response) {
@@ -63,6 +63,7 @@ async fn setup(read_udp: bool, http3: bool) -> Setup {
         udp,
         router(),
         read_udp,
+        &random_reset_key(),
     )
     .await
     .unwrap();
@@ -307,4 +308,193 @@ async fn draining_answers_http1_with_connection_close() {
         .await
         .unwrap();
     assert_eq!(response.headers()["connection"], "close");
+}
+
+/// A UDP relay between one client and `upstream` that can drop every reply: a lost packet on demand.
+struct LossyRelay {
+    addr: SocketAddr,
+    drop_replies: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl LossyRelay {
+    async fn start(upstream: SocketAddr) -> LossyRelay {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let front = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let back = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        back.connect(upstream).await.unwrap();
+        let addr = front.local_addr().unwrap();
+        let drop_replies = Arc::new(AtomicBool::new(false));
+        let client: Arc<std::sync::Mutex<Option<SocketAddr>>> = Arc::default();
+        {
+            let (front, back, client) = (front.clone(), back.clone(), client.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, from)) = front.recv_from(&mut buf).await {
+                    *client.lock().unwrap() = Some(from);
+                    let _ = back.send(&buf[..n]).await;
+                }
+            });
+        }
+        {
+            let drop_replies = drop_replies.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok(n) = back.recv(&mut buf).await {
+                    let to = *client.lock().unwrap();
+                    if let Some(to) = to
+                        && !drop_replies.load(Ordering::SeqCst)
+                    {
+                        let _ = front.send_to(&buf[..n], to).await;
+                    }
+                }
+            });
+        }
+        LossyRelay { addr, drop_replies }
+    }
+
+    fn drop_replies(&self, on: bool) {
+        self.drop_replies
+            .store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// A generation's upgrade close can be lost (or leave too late, from the throwaway socket). The client's next packet
+/// then reaches the next generation on the shared socket, which must answer with a stateless reset the client
+/// accepts (RFC 9000 §10.3), so the client reconnects at once instead of waiting out its idle timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn next_generation_resets_a_connection_whose_upgrade_close_was_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let certs = support::certs::generate(dir.path());
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = socket.local_addr().unwrap();
+    // What the keeper hands every generation.
+    let key = random_reset_key();
+    let generation = |read_udp: bool| {
+        let udp = vec![BoundUdp {
+            socket: socket.try_clone().unwrap(),
+            tls: certs.tls.clone(),
+        }];
+        Serving::start(vec![], udp, router(), read_udp, &key)
+    };
+    let old = generation(true).await.unwrap();
+    let new = generation(false).await.unwrap();
+    let relay = LossyRelay::start(addr).await;
+    let (_endpoint, connection) = support::h3::open(relay.addr, &certs.ca).await;
+    // Let the handshake be confirmed, so the connection is in its 1-RTT keys.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    relay.drop_replies(true);
+    old.stop_accepting().await;
+    new.start_udp().await.unwrap();
+    relay.drop_replies(false);
+
+    let (mut send, _recv) = connection.open_bi().await.unwrap();
+    let _ = send.write_all(&[0u8; 256]).await;
+    let closed = tokio::time::timeout(Duration::from_secs(5), connection.closed())
+        .await
+        .expect("the client learns the connection is gone well before its idle timeout");
+    assert!(
+        matches!(closed, quinn::ConnectionError::Reset),
+        "expected a stateless reset, got {closed:?}"
+    );
+}
+
+/// The connection ID in the first long-header packet `upstream` sends back: one it issued.
+async fn issued_connection_id(addr: SocketAddr, ca: &std::path::Path) -> Vec<u8> {
+    let front = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let back = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    back.connect(addr).await.unwrap();
+    let relay = front.local_addr().unwrap();
+    let client = tokio::spawn({
+        let ca = ca.to_path_buf();
+        async move { support::h3::try_get(relay, &ca, "/").await }
+    });
+    let mut buf = vec![0u8; 65536];
+    let (n, _) = front.recv_from(&mut buf).await.unwrap();
+    back.send(&buf[..n]).await.unwrap();
+    let n = back.recv(&mut buf).await.unwrap();
+    client.abort();
+    // Long header: flags, version (4), DCID length and DCID, SCID length and SCID (RFC 9000 §17.2).
+    assert!(buf[0] & 0x80 != 0, "a long-header reply");
+    let dcid_len = buf[5] as usize;
+    let scid_at = 6 + dcid_len;
+    let scid_len = buf[scid_at] as usize;
+    assert!(n > scid_at + scid_len);
+    buf[scid_at + 1..scid_at + 1 + scid_len].to_vec()
+}
+
+/// A released generation stops reading the shared socket. After `rebind`, quinn keeps reading the previous socket
+/// until traffic arrives on the new one; an endpoint still reading it would take the next generation's packets and,
+/// sharing its keys, reset its connections. The probe is a short-header packet for a connection ID the shared key
+/// vouches for but no endpoint knows: only an endpoint still reading the socket answers it, with a stateless reset.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn released_generation_stops_reading_the_shared_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    let certs = support::certs::generate(dir.path());
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = socket.local_addr().unwrap();
+    let key = random_reset_key();
+    let old = Serving::start(
+        vec![],
+        vec![BoundUdp {
+            socket: socket.try_clone().unwrap(),
+            tls: certs.tls.clone(),
+        }],
+        router(),
+        true,
+        &key,
+    )
+    .await
+    .unwrap();
+    // A connection ID under the same key, from another endpoint on another socket.
+    let other_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let other_addr = other_socket.local_addr().unwrap();
+    let other = Serving::start(
+        vec![],
+        vec![BoundUdp {
+            socket: other_socket,
+            tls: certs.tls.clone(),
+        }],
+        router(),
+        true,
+        &key,
+    )
+    .await
+    .unwrap();
+    let cid = issued_connection_id(other_addr, &certs.ca).await;
+    other.stop_accepting().await;
+
+    let probe = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut packet = vec![0x40];
+    packet.extend_from_slice(&cid);
+    packet.extend(std::iter::repeat_n(0x5a, 64));
+    let mut buf = vec![0u8; 2048];
+    // Before the release, the old generation answers the probe.
+    probe.send_to(&packet, addr).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), probe.recv_from(&mut buf))
+        .await
+        .expect("a reading endpoint answers with a stateless reset")
+        .unwrap();
+
+    // A handshake the old generation never hears back on keeps its endpoint alive after the release (its close
+    // lingers for 3 × PTO, about 3 s without an RTT sample), as a busy generation's always is.
+    let relay = LossyRelay::start(addr).await;
+    relay.drop_replies(true);
+    let (relay_addr, ca) = (relay.addr, certs.ca.clone());
+    let stuck = tokio::spawn(async move { support::h3::try_get(relay_addr, &ca, "/").await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    old.stop_accepting().await;
+    // Past quinn's minimum interval between two stateless resets.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    probe.send_to(&packet, addr).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(700), probe.recv_from(&mut buf))
+            .await
+            .is_err(),
+        "the released generation still reads the shared socket"
+    );
+    stuck.abort();
 }

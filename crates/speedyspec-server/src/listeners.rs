@@ -43,7 +43,8 @@ pub async fn serve(
     router: Router,
     shutdown: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
-    let serving = Serving::start(tcp, udp, router, true).await?;
+    let serving =
+        Serving::start(tcp, udp, router, true, &crate::serving::random_reset_key()).await?;
     shutdown.await;
     serving.stop_accepting().await;
     serving.wait_idle(GRACEFUL_TIMEOUT).await;
