@@ -57,5 +57,9 @@ name = "release"
 harness = false
 
 [[test]]
+name = "get_meta_sql"
+harness = false
+
+[[test]]
 name = "wordpress"
 harness = false
