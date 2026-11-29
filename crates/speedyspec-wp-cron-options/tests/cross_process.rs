@@ -1,5 +1,10 @@
 //! Two processes (this binary run twice as `child_scheduler`) schedule events in the same MySQL `cron` option at the
 //! same time; compare-and-swap keeps every event.
+//!
+//! Two writers this busy can starve each other past a write's five attempts when the database is slow to commit (a
+//! commit that waits on fsync holds the row lock, so the other writer's swap finds the row changed), and the write then
+//! gives up with `could_not_set`. That is the documented outcome, not a lost event: a child calls again, as a caller
+//! would, and the test checks that nothing was lost or written twice.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -154,17 +159,29 @@ fn child_scheduler() {
         return;
     };
     let api = cron_api(db("cronx_").unwrap());
+    let mut given_up = 0;
     for i in 0..50 {
-        // Separate requests, not a tight loop: a writer that never pauses can starve another past its retries.
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        let result = schedule(&api, &format!("{prefix}_{i}"), i);
-        assert_eq!(
-            result,
-            CronResult::Value(HookValue::Bool(true)),
-            "{prefix}_{i}"
-        );
+        let hook = format!("{prefix}_{i}");
+        let mut calls = 0;
+        let result = loop {
+            // Separate requests, not a tight loop: a writer that never pauses can starve another past its retries.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            calls += 1;
+            match schedule(&api, &hook, i) {
+                // Five lost races: nothing was written, so calling again must schedule it, not find a duplicate.
+                CronResult::Error { code, .. } if code == "could_not_set" && calls < CALLS => {
+                    given_up += 1
+                }
+                other => break other,
+            }
+        };
+        assert_eq!(result, CronResult::Value(HookValue::Bool(true)), "{hook}");
     }
+    println!("{prefix}: {given_up} writes gave up with could_not_set and were called again");
 }
+
+/// Calls a child makes to schedule one event before the test fails.
+const CALLS: u32 = 10;
 
 #[test]
 fn two_processes_schedule_and_both_survive() {
@@ -185,9 +202,13 @@ fn two_processes_schedule_and_both_survive() {
                 .unwrap()
         })
         .collect();
-    for mut child in children {
-        assert!(child.wait().unwrap().success());
-    }
+    // Every child is waited for before any assertion, so a failed one never leaves the other writing into the next
+    // run's table.
+    let statuses: Vec<_> = children
+        .into_iter()
+        .map(|mut child| child.wait().unwrap())
+        .collect();
+    assert!(statuses.iter().all(|s| s.success()), "{statuses:?}");
     assert_eq!(hooks_in(&cron_api(db)), 100);
 }
 
