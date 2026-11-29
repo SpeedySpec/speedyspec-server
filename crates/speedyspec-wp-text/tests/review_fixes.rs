@@ -6,7 +6,9 @@ use proptest::prelude::*;
 use speedyspec_hooks::{Key, Value};
 use speedyspec_wp_text::email::{EmailCheck, is_email_core, sanitize_email_core};
 use speedyspec_wp_text::esc_url::looks_like_php_script;
-use speedyspec_wp_text::file_name::{MimeTable, default_special_chars_replace, sanitize_file_name_core};
+use speedyspec_wp_text::file_name::{
+    MimeTable, default_special_chars_replace, sanitize_file_name_core,
+};
 use speedyspec_wp_text::links::{make_absolute_url, split_str_by_whitespace};
 use speedyspec_wp_text::parse_str::parse_str;
 use speedyspec_wp_text::preg::{Pattern, preg_match, preg_replace};
@@ -14,18 +16,39 @@ use speedyspec_wp_text::preg::{Pattern, preg_match, preg_replace};
 #[test]
 fn split_counts_nul_as_whitespace() {
     // PHP: _split_str_by_whitespace( str_repeat('a',3000) . "\0" . 'www.example.com ' . str_repeat('b',8000), 2100 ).
-    let text = [vec![b'a'; 3000], vec![0], b"www.example.com ".to_vec(), vec![b'b'; 8000]].concat();
-    let lengths: Vec<usize> = split_str_by_whitespace(&text, 2100).iter().map(|c| c.len()).collect();
+    let text = [
+        vec![b'a'; 3000],
+        vec![0],
+        b"www.example.com ".to_vec(),
+        vec![b'b'; 8000],
+    ]
+    .concat();
+    let lengths: Vec<usize> = split_str_by_whitespace(&text, 2100)
+        .iter()
+        .map(|c| c.len())
+        .collect();
     assert_eq!(lengths, vec![3001, 16, 8000]);
 }
 
 /// `_split_str_by_whitespace()` transcribed literally: strtr to NULs, then strrpos/strpos.
 fn split_reference(text: &[u8], goal: usize) -> Vec<Vec<u8>> {
     let mut text = text.to_vec();
-    let mut nulled: Vec<u8> = text.iter().map(|&b| if b"\r\n\t\x0B\x0C ".contains(&b) { 0 } else { b }).collect();
+    let mut nulled: Vec<u8> = text
+        .iter()
+        .map(|&b| {
+            if b"\r\n\t\x0B\x0C ".contains(&b) {
+                0
+            } else {
+                b
+            }
+        })
+        .collect();
     let mut chunks = Vec::new();
     while goal < nulled.len() {
-        let pos = match nulled[..(goal + 1).min(nulled.len())].iter().rposition(|&b| b == 0) {
+        let pos = match nulled[..(goal + 1).min(nulled.len())]
+            .iter()
+            .rposition(|&b| b == 0)
+        {
             Some(p) => p,
             None => match nulled[goal + 1..].iter().position(|&b| b == 0) {
                 Some(p) => goal + 1 + p,
@@ -71,7 +94,10 @@ proptest! {
 /// PHP's `trim()` with a list of characters.
 fn trim<'a>(s: &'a [u8], chars: &[u8]) -> &'a [u8] {
     let start = s.iter().position(|b| !chars.contains(b)).unwrap_or(s.len());
-    let end = s.iter().rposition(|b| !chars.contains(b)).map_or(start, |i| i + 1);
+    let end = s
+        .iter()
+        .rposition(|b| !chars.contains(b))
+        .map_or(start, |i| i + 1);
     &s[start..end]
 }
 
@@ -80,7 +106,10 @@ fn matches(source: &str, subject: &[u8]) -> bool {
 }
 
 fn replace(source: &str, subject: &[u8]) -> Vec<u8> {
-    preg_replace(&Pattern::php(source), subject, b"", None).unwrap().0.into_owned()
+    preg_replace(&Pattern::php(source), subject, b"", None)
+        .unwrap()
+        .0
+        .into_owned()
 }
 
 /// `is_email()` transcribed with WordPress's patterns.
@@ -157,8 +186,14 @@ fn sanitize_email_reference(email: &[u8]) -> (Vec<u8>, Option<&'static str>) {
 #[test]
 fn absolute_url_with_a_slashless_base_path_keeps_its_first_byte() {
     // PHP: WP_Http::make_absolute_url( 'foo.html', 'example.com' ) and ( 'q?x=1', 'mailto:bob' ).
-    assert_eq!(make_absolute_url(b"foo.html", b"example.com"), b":///efoo.html");
-    assert_eq!(make_absolute_url(b"q?x=1", b"mailto:bob"), b"mailto:///bq?x=1");
+    assert_eq!(
+        make_absolute_url(b"foo.html", b"example.com"),
+        b":///efoo.html"
+    );
+    assert_eq!(
+        make_absolute_url(b"q?x=1", b"mailto:bob"),
+        b"mailto:///bq?x=1"
+    );
 }
 
 #[test]
@@ -166,7 +201,10 @@ fn parse_str_drops_an_append_past_the_last_index() {
     // PHP: parse_str( 'a[9223372036854775807]=1&a[]=2&b=3' ).
     let parsed = parse_str(b"a[9223372036854775807]=1&a[]=2&b=3");
     let expected = Value::Array(vec![
-        (Key::Str("a".into()), Value::Array(vec![(Key::Int(i64::MAX), Value::Str("1".into()))])),
+        (
+            Key::Str("a".into()),
+            Value::Array(vec![(Key::Int(i64::MAX), Value::Str("1".into()))]),
+        ),
         (Key::Str("b".into()), Value::Str("3".into())),
     ]);
     assert_eq!(parsed, expected);

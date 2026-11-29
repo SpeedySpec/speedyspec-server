@@ -22,12 +22,20 @@ pub struct UrlParts {
 
 /// A component with PHP's `php_replace_controlchars()` applied (`iscntrl()` in the C locale).
 fn part(bytes: &[u8]) -> Option<Vec<u8>> {
-    Some(bytes.iter().map(|&b| if b < 0x20 || b == 0x7F { b'_' } else { b }).collect())
+    Some(
+        bytes
+            .iter()
+            .map(|&b| if b < 0x20 || b == 0x7F { b'_' } else { b })
+            .collect(),
+    )
 }
 
 /// PHP's `binary_strcspn()`: the offset of the first of `chars` in `url[from..to]`, or `to`.
 fn strcspn(url: &[u8], from: usize, to: usize, chars: &[u8]) -> usize {
-    url[from..to].iter().position(|b| chars.contains(b)).map_or(to, |i| from + i)
+    url[from..to]
+        .iter()
+        .position(|b| chars.contains(b))
+        .map_or(to, |i| from + i)
 }
 
 /// `ZEND_STRTOL( buf, &end, 10 )` on a short buffer: `None` when no digit was read.
@@ -44,7 +52,9 @@ fn strtol(buf: &[u8]) -> Option<i64> {
     if digits == 0 {
         return None;
     }
-    let value: i64 = buf[i..i + digits].iter().fold(0, |n, d| n * 10 + i64::from(d - b'0'));
+    let value: i64 = buf[i..i + digits]
+        .iter()
+        .fold(0, |n, d| n * 10 + i64::from(d - b'0'));
     Some(if negative { -value } else { value })
 }
 
@@ -76,7 +86,9 @@ pub fn parse_url(url: &[u8]) -> Option<UrlParts> {
     let colon = memchr(b':', url);
     let mut next = match colon {
         Some(e) if e != s => {
-            let valid = url[s..e].iter().all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'));
+            let valid = url[s..e]
+                .iter()
+                .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'));
             if !valid {
                 if e + 1 < ue && e < strcspn(url, s, ue, b"?#") {
                     Next::Port(e)

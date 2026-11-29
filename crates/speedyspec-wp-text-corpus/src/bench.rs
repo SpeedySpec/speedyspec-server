@@ -21,7 +21,10 @@ pub fn page(function: &str) -> Vec<u8> {
         .filter(|(scenario, _)| scenario.contains("/whole_posts/"))
         .map(|(_, bytes)| bytes)
         .collect();
-    assert!(!posts.is_empty(), "the corpus has no whole posts for {function}");
+    assert!(
+        !posts.is_empty(),
+        "the corpus has no whole posts for {function}"
+    );
     let mut page = Vec::new();
     while page.len() < 150 * 1024 {
         for post in &posts {

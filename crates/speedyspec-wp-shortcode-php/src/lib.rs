@@ -27,7 +27,8 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_kses_contracts::Kses;
 use speedyspec_wp_shortcode::{
-    HandAttsParser, HandScanner, HookApiFilters, ShortcodeApi, ShortcodeDeps, register_shortcode_handlers,
+    HandAttsParser, HandScanner, HookApiFilters, ShortcodeApi, ShortcodeDeps,
+    register_shortcode_handlers,
 };
 use speedyspec_wp_shortcode_contracts::{AttsParser, ShortcodeHandler, ShortcodeScanner};
 
@@ -44,14 +45,22 @@ const FACADE: &str = include_str!("shortcodes.php");
 /// Runs the shortcode scenarios through the native functions (the port side of `compat/shortcode`), loading
 /// WordPress's formatting and kses files from `release`, which must be prepared for the native kses functions
 /// (`speedyspec_wp_kses_php::prepare_release`) when the kses area is loaded.
-pub fn shortcode_scenario_runner(php: speedyspec_php::Php, release: &std::path::Path) -> speedyspec_compat::PhpRunner {
+pub fn shortcode_scenario_runner(
+    php: speedyspec_php::Php,
+    release: &std::path::Path,
+) -> speedyspec_compat::PhpRunner {
     let code = format!(
         "define('SPEEDYSPEC_COMPAT_WP_ROOT', {:?}); define('SPEEDYSPEC_COMPAT_PORT', true); require {:?};",
         format!("{}/", release.display()),
-        speedyspec_compat::compat_dir().join("shortcode/setup.php").display().to_string()
+        speedyspec_compat::compat_dir()
+            .join("shortcode/setup.php")
+            .display()
+            .to_string()
     );
     speedyspec_compat::PhpRunner::new(php, move |php| {
-        php.eval("speedyspec://compat/shortcode-setup", &code).map(|_| ()).map_err(|e| e.to_string())
+        php.eval("speedyspec://compat/shortcode-setup", &code)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -66,7 +75,13 @@ impl ShortcodeArea {
     /// The Shortcode API over `$shortcode_tags`, with the Hook API's filters, the Rust `wp_html_split()`, kses
     /// through `kses` (the kses area's API) and the PHP adapters, and its handlers registered in `container`.
     pub fn new(container: Rc<Container>, hooks: Rc<WpHookApi>, kses: Rc<dyn Kses>) -> Self {
-        Self::with_strategies(container, hooks, kses, Rc::new(HandScanner::new()), Rc::new(HandAttsParser::new()))
+        Self::with_strategies(
+            container,
+            hooks,
+            kses,
+            Rc::new(HandScanner::new()),
+            Rc::new(HandAttsParser::new()),
+        )
     }
 
     /// As [`ShortcodeArea::new`], with the scanner and attribute parser given.
@@ -89,7 +104,11 @@ impl ShortcodeArea {
             strings: Rc::new(PhpStringConversion),
         }));
         register_shortcode_handlers(&container, api.clone());
-        Self { api, handlers: Rc::new(native::Handlers::new(&container)), rust }
+        Self {
+            api,
+            handlers: Rc::new(native::Handlers::new(&container)),
+            rust,
+        }
     }
 
     /// Declares the native PHP function `php_name` as `handler`, so `add_shortcode( $tag, $php_name )` runs it in
@@ -97,7 +116,10 @@ impl ShortcodeArea {
     pub fn register_rust_handler(&self, php_name: &str, handler: Rc<dyn ShortcodeHandler>) {
         self.rust.0.borrow_mut().insert(
             php_name.to_ascii_lowercase(),
-            Rc::new(NamedRustHandler { name: php_name.to_owned(), inner: handler }),
+            Rc::new(NamedRustHandler {
+                name: php_name.to_owned(),
+                inner: handler,
+            }),
         );
     }
 

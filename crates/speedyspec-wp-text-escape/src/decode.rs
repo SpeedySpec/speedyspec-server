@@ -56,11 +56,17 @@ impl QuoteStyle {
     }
 
     fn single(self) -> bool {
-        matches!(self, QuoteStyle::Quotes | QuoteStyle::Single | QuoteStyle::Xml)
+        matches!(
+            self,
+            QuoteStyle::Quotes | QuoteStyle::Single | QuoteStyle::Xml
+        )
     }
 
     fn double(self) -> bool {
-        matches!(self, QuoteStyle::Quotes | QuoteStyle::Double | QuoteStyle::Xml)
+        matches!(
+            self,
+            QuoteStyle::Quotes | QuoteStyle::Double | QuoteStyle::Xml
+        )
     }
 }
 

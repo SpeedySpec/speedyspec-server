@@ -4,10 +4,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use speedyspec_wp_shortcode::{HandAttsParser, HandScanner, MemoryRegistry, NoFilters, ShortcodeApi, ShortcodeDeps};
+use speedyspec_wp_shortcode::{
+    HandAttsParser, HandScanner, MemoryRegistry, NoFilters, ShortcodeApi, ShortcodeDeps,
+};
 use speedyspec_wp_shortcode_contracts::{
-    AttKey, DiagnosticMessage, Diagnostics, HtmlSplitter, KsesAttributes, ParsedAtts, PhpKey, PhpStrings, PhpValue,
-    ShortcodeError, ShortcodeFilters, ShortcodeHandler, php_bytes,
+    AttKey, DiagnosticMessage, Diagnostics, HtmlSplitter, KsesAttributes, ParsedAtts, PhpKey,
+    PhpStrings, PhpValue, ShortcodeError, ShortcodeFilters, ShortcodeHandler, php_bytes,
 };
 
 use super::api_cases::{recorded_attr_parse, recorded_html_split, recorded_one_attr};
@@ -18,7 +20,12 @@ type HandlerFn = dyn Fn(&ParsedAtts, Option<&[u8]>, &[u8]) -> Result<PhpValue, S
 pub struct FnHandler(pub Box<HandlerFn>);
 
 impl ShortcodeHandler for FnHandler {
-    fn call(&self, atts: &ParsedAtts, content: Option<&[u8]>, tag: &[u8]) -> Result<PhpValue, ShortcodeError> {
+    fn call(
+        &self,
+        atts: &ParsedAtts,
+        content: Option<&[u8]>,
+        tag: &[u8],
+    ) -> Result<PhpValue, ShortcodeError> {
         (self.0)(atts, content, tag)
     }
 }
@@ -36,7 +43,9 @@ impl ShortcodeHandler for Uncallable {
     }
 }
 
-pub fn handler(f: impl Fn(&ParsedAtts, Option<&[u8]>, &[u8]) -> Result<PhpValue, ShortcodeError> + 'static) -> Rc<dyn ShortcodeHandler> {
+pub fn handler(
+    f: impl Fn(&ParsedAtts, Option<&[u8]>, &[u8]) -> Result<PhpValue, ShortcodeError> + 'static,
+) -> Rc<dyn ShortcodeHandler> {
     Rc::new(FnHandler(Box::new(f)))
 }
 
@@ -90,7 +99,12 @@ fn replace(hay: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
 }
 
 impl Diagnostics for RecordingDiagnostics {
-    fn doing_it_wrong(&self, function: &str, message: DiagnosticMessage, version: &str) -> Result<(), ShortcodeError> {
+    fn doing_it_wrong(
+        &self,
+        function: &str,
+        message: DiagnosticMessage,
+        version: &str,
+    ) -> Result<(), ShortcodeError> {
         let mut line = format!("doing_it_wrong:{function}|").into_bytes();
         line.extend(sprintf(message.template, &message.args));
         line.extend(format!("|{version}").into_bytes());
@@ -99,7 +113,9 @@ impl Diagnostics for RecordingDiagnostics {
     }
 
     fn deprecated_null_subject(&self, function: &str) -> Result<(), ShortcodeError> {
-        self.0.borrow_mut().push(format!("deprecated_null_subject:{function}").into_bytes());
+        self.0
+            .borrow_mut()
+            .push(format!("deprecated_null_subject:{function}").into_bytes());
         Ok(())
     }
 
@@ -108,7 +124,9 @@ impl Diagnostics for RecordingDiagnostics {
             PhpKey::Int(i) => i.to_string(),
             PhpKey::Str(s) => format!("{s:?}"),
         };
-        self.0.borrow_mut().push(format!("warning:Undefined array key {key}").into_bytes());
+        self.0
+            .borrow_mut()
+            .push(format!("warning:Undefined array key {key}").into_bytes());
         Ok(())
     }
 }
@@ -124,9 +142,17 @@ impl ScriptedKses {
         Self {
             attr: recorded_attr_parse()
                 .into_iter()
-                .map(|(e, r)| (e.to_vec(), r.map(|v| v.into_iter().map(<[u8]>::to_vec).collect())))
+                .map(|(e, r)| {
+                    (
+                        e.to_vec(),
+                        r.map(|v| v.into_iter().map(<[u8]>::to_vec).collect()),
+                    )
+                })
                 .collect(),
-            one: recorded_one_attr().into_iter().map(|(a, e, r)| ((a.to_vec(), e.to_vec()), r.to_vec())).collect(),
+            one: recorded_one_attr()
+                .into_iter()
+                .map(|(a, e, r)| ((a.to_vec(), e.to_vec()), r.to_vec()))
+                .collect(),
         }
     }
 }
@@ -136,7 +162,12 @@ impl KsesAttributes for ScriptedKses {
         let parts = self
             .attr
             .get(element)
-            .unwrap_or_else(|| panic!("no recorded wp_kses_attr_parse for {:?}", String::from_utf8_lossy(element)))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no recorded wp_kses_attr_parse for {:?}",
+                    String::from_utf8_lossy(element)
+                )
+            })
             .as_ref()?;
         // Re-slice from `element`, so the parts borrow from it as the real parser's do.
         let mut at = 0;
@@ -157,7 +188,12 @@ impl KsesAttributes for ScriptedKses {
         Ok(self
             .one
             .get(&(attr.to_vec(), element.to_vec()))
-            .unwrap_or_else(|| panic!("no recorded wp_kses_one_attr for {:?}", String::from_utf8_lossy(attr)))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no recorded wp_kses_one_attr for {:?}",
+                    String::from_utf8_lossy(attr)
+                )
+            })
             .clone())
     }
 }
@@ -182,10 +218,12 @@ impl HtmlSplitter for ScriptedSplit {
         if !content.contains(&b'<') {
             return vec![content];
         }
-        let parts = self
-            .0
-            .get(content)
-            .unwrap_or_else(|| panic!("no recorded wp_html_split for {:?}", String::from_utf8_lossy(content)));
+        let parts = self.0.get(content).unwrap_or_else(|| {
+            panic!(
+                "no recorded wp_html_split for {:?}",
+                String::from_utf8_lossy(content)
+            )
+        });
         let mut at = 0;
         parts
             .iter()
@@ -219,7 +257,11 @@ pub fn harness_with(filters: Rc<dyn ShortcodeFilters>) -> Harness {
         kses: Rc::new(ScriptedKses::recorded()),
         strings: Rc::new(SimpleStrings),
     }));
-    Harness { api, registry, diagnostics }
+    Harness {
+        api,
+        registry,
+        diagnostics,
+    }
 }
 
 pub fn harness() -> Harness {
@@ -261,24 +303,58 @@ fn key_str(k: &AttKey) -> Vec<u8> {
 pub fn register_wordpress_handlers(h: &Harness) {
     let api = &h.api;
     api.remove_all_shortcodes();
-    for tag in ["wp_caption", "caption", "gallery", "playlist", "audio", "video", "embed"] {
+    for tag in [
+        "wp_caption",
+        "caption",
+        "gallery",
+        "playlist",
+        "audio",
+        "video",
+        "embed",
+    ] {
         api.add_shortcode(
             tag.as_bytes(),
             handler(|atts, content, tag| {
-                Ok(php_bytes([b"X{".as_slice(), tag, b"|", &ser_atts(atts), b"|", &ser_content(content), b"}"].concat()))
+                Ok(php_bytes(
+                    [
+                        b"X{".as_slice(),
+                        tag,
+                        b"|",
+                        &ser_atts(atts),
+                        b"|",
+                        &ser_content(content),
+                        b"}",
+                    ]
+                    .concat(),
+                ))
             }),
         );
     }
     api.add_shortcode(
         b"test-shortcode-tag",
         handler(|atts, content, tag| {
-            Ok(php_bytes([b"T{".as_slice(), &ser_atts(atts), b"|", &ser_content(content), b"|", tag, b"}"].concat()))
+            Ok(php_bytes(
+                [
+                    b"T{".as_slice(),
+                    &ser_atts(atts),
+                    b"|",
+                    &ser_content(content),
+                    b"|",
+                    tag,
+                    b"}",
+                ]
+                .concat(),
+            ))
         }),
     );
     api.add_shortcode(
         b"footag",
         handler(|atts, _, _| {
-            let value = atts.iter().find(|(k, _)| **k == AttKey::Str(b"foo".to_vec())).map(|(_, v)| v).unwrap_or(b"");
+            let value = atts
+                .iter()
+                .find(|(k, _)| **k == AttKey::Str(b"foo".to_vec()))
+                .map(|(_, v)| v)
+                .unwrap_or(b"");
             Ok(php_bytes([b"foo = ".as_slice(), value].concat()))
         }),
     );
@@ -289,12 +365,23 @@ pub fn register_wordpress_handlers(h: &Harness) {
             let api = weak.upgrade().expect("api");
             let pairs = PhpValue::Array(vec![
                 (PhpKey::Str("foo".into()), PhpValue::Str("no foo".into())),
-                (PhpKey::Str("baz".into()), PhpValue::Str("default baz".into())),
+                (
+                    PhpKey::Str("baz".into()),
+                    PhpValue::Str("default baz".into()),
+                ),
             ]);
             let out = api.shortcode_atts(&pairs, &atts.to_value(), b"bartag")?;
-            let PhpValue::Array(entries) = out else { panic!("shortcode_atts returns an array") };
-            let value = entries.into_iter().find(|(k, _)| *k == PhpKey::Str("foo".into())).map(|(_, v)| v).unwrap();
-            Ok(php_bytes([b"foo = ".as_slice(), &SimpleStrings.to_php_string(&value)?].concat()))
+            let PhpValue::Array(entries) = out else {
+                panic!("shortcode_atts returns an array")
+            };
+            let value = entries
+                .into_iter()
+                .find(|(k, _)| *k == PhpKey::Str("foo".into()))
+                .map(|(_, v)| v)
+                .unwrap();
+            Ok(php_bytes(
+                [b"foo = ".as_slice(), &SimpleStrings.to_php_string(&value)?].concat(),
+            ))
         }),
     );
     let weak: Weak<ShortcodeApi> = Rc::downgrade(api);
@@ -302,7 +389,13 @@ pub fn register_wordpress_handlers(h: &Harness) {
         b"baztag",
         handler(move |_, content, _| {
             let api = weak.upgrade().expect("api");
-            Ok(php_bytes([b"content = ".as_slice(), &api.do_shortcode(content.unwrap_or(b""), false)?].concat()))
+            Ok(php_bytes(
+                [
+                    b"content = ".as_slice(),
+                    &api.do_shortcode(content.unwrap_or(b""), false)?,
+                ]
+                .concat(),
+            ))
         }),
     );
     api.add_shortcode(
@@ -318,10 +411,20 @@ pub fn register_wordpress_handlers(h: &Harness) {
             Ok(php_bytes(out))
         }),
     );
-    for (tag, out) in [("hyphen", "shortcode_hyphen"), ("hyphen-foo", "shortcode_hyphen_foo"), ("hyphen-foo-bar", "shortcode_hyphen_foo_bar")] {
-        api.add_shortcode(tag.as_bytes(), handler(move |_, _, _| Ok(PhpValue::Str(out.into()))));
+    for (tag, out) in [
+        ("hyphen", "shortcode_hyphen"),
+        ("hyphen-foo", "shortcode_hyphen_foo"),
+        ("hyphen-foo-bar", "shortcode_hyphen_foo_bar"),
+    ] {
+        api.add_shortcode(
+            tag.as_bytes(),
+            handler(move |_, _, _| Ok(PhpValue::Str(out.into()))),
+        );
     }
-    api.add_shortcode(b"url", handler(|_, _, _| Ok(PhpValue::Str("http://www.wordpress.org/".into()))));
+    api.add_shortcode(
+        b"url",
+        handler(|_, _, _| Ok(PhpValue::Str("http://www.wordpress.org/".into()))),
+    );
     api.add_shortcode(
         b"img",
         handler(|atts, _, _| {

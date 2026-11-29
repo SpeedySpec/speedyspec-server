@@ -40,10 +40,14 @@ impl PhpMtRand {
         state[0] = seed;
         for i in 1..N {
             let prev = state[i - 1];
-            state[i] = 1_812_433_253u32.wrapping_mul(prev ^ (prev >> 30)).wrapping_add(i as u32);
+            state[i] = 1_812_433_253u32
+                .wrapping_mul(prev ^ (prev >> 30))
+                .wrapping_add(i as u32);
         }
         reload(&mut state);
-        PhpMtRand { state: RefCell::new((state, 0)) }
+        PhpMtRand {
+            state: RefCell::new((state, 0)),
+        }
     }
 
     /// An engine seeded from the clock and the process, for callers that need no reproducibility.
@@ -51,7 +55,9 @@ impl PhpMtRand {
     /// @return
     ///     The engine.
     pub fn from_entropy() -> PhpMtRand {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
         PhpMtRand::seeded(nanos ^ std::process::id().rotate_left(16))
     }
 

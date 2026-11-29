@@ -36,7 +36,10 @@ impl HtmlApiSanitizer for Marker {
     }
 }
 
-fn api(html_api: Rc<dyn HtmlApiSanitizer>, mode: Rc<dyn OperatingMode>) -> (Rc<WpHookApi>, KsesApi) {
+fn api(
+    html_api: Rc<dyn HtmlApiSanitizer>,
+    mode: Rc<dyn OperatingMode>,
+) -> (Rc<WpHookApi>, KsesApi) {
     let hooks = Rc::new(WpHookApi::new(
         Rc::new(MemoryHookStore::new()),
         Rc::new(IgnoreDeprecations),

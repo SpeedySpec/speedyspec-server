@@ -2,7 +2,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use speedyspec_hooks::Value;
-use speedyspec_wp_shortcode_contracts::{ShortcodeHandler, ShortcodeRegistry, ShortcodeTagNames, TagName, php_bytes};
+use speedyspec_wp_shortcode_contracts::{
+    ShortcodeHandler, ShortcodeRegistry, ShortcodeTagNames, TagName, php_bytes,
+};
 
 use crate::handler::{PhpShortcodeHandler, RustHandlers};
 
@@ -51,7 +53,9 @@ impl ShortcodeTagNames for PhpGlobalRegistry {
 impl ShortcodeRegistry for PhpGlobalRegistry {
     fn add(&self, tag: TagName, handler: Rc<dyn ShortcodeHandler>) {
         match handler.php_callable() {
-            Some(callable) => Self::support("set_tag", &[php_bytes(tag.as_bytes().to_vec()), callable]),
+            Some(callable) => {
+                Self::support("set_tag", &[php_bytes(tag.as_bytes().to_vec()), callable])
+            }
             None => eprintln!(
                 "speedyspec_wordpress: the shortcode {:?} has no PHP callable; register it as a native function",
                 String::from_utf8_lossy(tag.as_bytes())

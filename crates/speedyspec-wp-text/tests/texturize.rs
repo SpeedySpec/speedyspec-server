@@ -3,14 +3,24 @@
 mod common;
 
 use speedyspec_wp_shortcode_contracts::TagName;
-use speedyspec_wp_text::{DEFAULT_SPACES, PcreTexturizer, TexturizeScope, TexturizeTables, Texturizer};
+use speedyspec_wp_text::{
+    DEFAULT_SPACES, PcreTexturizer, TexturizeScope, TexturizeTables, Texturizer,
+};
 use speedyspec_wp_text_corpus::{Php, assert_corpus};
 
 fn tags() -> Vec<TagName> {
-    ["wp_caption", "caption", "gallery", "playlist", "audio", "video", "embed"]
-        .iter()
-        .map(|t| TagName::new(t.as_bytes()).unwrap())
-        .collect()
+    [
+        "wp_caption",
+        "caption",
+        "gallery",
+        "playlist",
+        "audio",
+        "video",
+        "embed",
+    ]
+    .iter()
+    .map(|t| TagName::new(t.as_bytes()).unwrap())
+    .collect()
 }
 
 fn list(items: &[&str]) -> Vec<Vec<u8>> {
@@ -18,7 +28,12 @@ fn list(items: &[&str]) -> Vec<Vec<u8>> {
 }
 
 fn english() -> TexturizeTables {
-    TexturizeTables::build(&|text: &str, _: &str| text.to_string(), None, DEFAULT_SPACES).unwrap()
+    TexturizeTables::build(
+        &|text: &str, _: &str| text.to_string(),
+        None,
+        DEFAULT_SPACES,
+    )
+    .unwrap()
 }
 
 /// wpTexturize.php's filter_translate().
@@ -60,14 +75,25 @@ fn translate_2(text: &str, context: &str) -> String {
 fn run(tables: &TexturizeTables, text: &[u8], shortcodes: &[&str], tags: &[TagName]) -> Php {
     let no_tags = list(&["pre", "code", "kbd", "style", "script", "tt"]);
     let no_shortcodes = list(shortcodes);
-    let scope = TexturizeScope { no_texturize_tags: &no_tags, no_texturize_shortcodes: &no_shortcodes, shortcode_tags: tags };
-    Php::Str(PcreTexturizer::default().texturize(text, tables, &scope).unwrap().into_owned())
+    let scope = TexturizeScope {
+        no_texturize_tags: &no_tags,
+        no_texturize_shortcodes: &no_shortcodes,
+        shortcode_tags: tags,
+    };
+    Php::Str(
+        PcreTexturizer::default()
+            .texturize(text, tables, &scope)
+            .unwrap()
+            .into_owned(),
+    )
 }
 
 #[test]
 fn wptexturize_matches_wordpress() {
     let (tables, tags) = (english(), tags());
-    assert_corpus("wptexturize", |args| run(&tables, common::text(&args[0]), &["code"], &tags));
+    assert_corpus("wptexturize", |args| {
+        run(&tables, common::text(&args[0]), &["code"], &tags)
+    });
 }
 
 #[test]
@@ -76,7 +102,11 @@ fn translated_wptexturize_matches_wordpress() {
     let two = TexturizeTables::build(&translate_2, None, DEFAULT_SPACES).unwrap();
     let tags = tags();
     assert_corpus("speedyspec_wptexturize_translated", |args| {
-        let tables = if common::php_int(&args[1]) == 1 { &one } else { &two };
+        let tables = if common::php_int(&args[1]) == 1 {
+            &one
+        } else {
+            &two
+        };
         run(tables, common::text(&args[0]), &["code"], &tags)
     });
 }
@@ -97,16 +127,28 @@ fn cockney_override_replaces_the_list() {
         DEFAULT_SPACES,
     )
     .unwrap();
-    assert_eq!(run(&tables, b"'tain't 'twas", &["code"], &[]), Php::Str(b"X &#8216;twas".to_vec()));
+    assert_eq!(
+        run(&tables, b"'tain't 'twas", &["code"], &[]),
+        Php::Str(b"X &#8216;twas".to_vec())
+    );
 }
 
 #[test]
 fn translation_equal_to_ascii_drops_patterns() {
     let tables = TexturizeTables::build(
-        &|text: &str, context: &str| if context == "apostrophe" { "'".into() } else { text.into() },
+        &|text: &str, context: &str| {
+            if context == "apostrophe" {
+                "'".into()
+            } else {
+                text.into()
+            }
+        },
         None,
         DEFAULT_SPACES,
     )
     .unwrap();
-    assert_eq!(run(&tables, b"don't", &["code"], &[]), Php::Str(b"don't".to_vec()));
+    assert_eq!(
+        run(&tables, b"don't", &["code"], &[]),
+        Php::Str(b"don't".to_vec())
+    );
 }

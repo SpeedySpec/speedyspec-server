@@ -48,7 +48,12 @@ impl HandScanner {
             .build(names.iter().map(TagName::as_bytes))
             .map_err(|e| ShortcodeError::ScanFailed(e.to_string()))?;
         let longest = names.iter().map(|n| n.as_bytes().len()).max().unwrap_or(0);
-        let compiled = Rc::new(Compiled { generation: tags.generation(), names, automaton, longest });
+        let compiled = Rc::new(Compiled {
+            generation: tags.generation(),
+            names,
+            automaton,
+            longest,
+        });
         *self.cache.borrow_mut() = Some(compiled.clone());
         Ok(compiled)
     }
@@ -144,7 +149,11 @@ impl HandMatches<'_> {
     fn match_at(&mut self, open: usize) -> Option<ShortcodeMatch> {
         let hay = self.haystack;
         let doubled = hay.get(open + 1) == Some(&b'[');
-        for g1 in if doubled { &[1usize, 0][..] } else { &[0usize][..] } {
+        for g1 in if doubled {
+            &[1usize, 0][..]
+        } else {
+            &[0usize][..]
+        } {
             let name_start = open + 1 + g1;
             for id in self.candidates(name_start) {
                 let name_end = name_start + self.compiled.names[id].as_bytes().len();
@@ -163,7 +172,11 @@ impl HandMatches<'_> {
                     g5 = Some(end..at);
                     end = at + 3 + self.compiled.names[id].as_bytes().len();
                 }
-                let g6_end = if hay.get(end) == Some(&b']') { end + 1 } else { end };
+                let g6_end = if hay.get(end) == Some(&b']') {
+                    end + 1
+                } else {
+                    end
+                };
                 return Some(ShortcodeMatch {
                     start: open,
                     end: g6_end,

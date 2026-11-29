@@ -68,7 +68,12 @@ fn pattern(names: &[TagName]) -> String {
 impl ShortcodeScanner for FancyRegexScanner {
     fn scan<'h>(&self, haystack: &'h [u8], tags: &TagSet) -> ShortcodeMatches<'h> {
         match self.regex(tags) {
-            Ok(re) => Box::new(FancyMatches { re, haystack, pos: 0, done: false }),
+            Ok(re) => Box::new(FancyMatches {
+                re,
+                haystack,
+                pos: 0,
+                done: false,
+            }),
             Err(e) => Box::new(std::iter::once(Err(e))),
         }
     }

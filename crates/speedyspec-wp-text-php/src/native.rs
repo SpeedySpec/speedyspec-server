@@ -18,13 +18,20 @@ use speedyspec_wp_kses_contracts::Protocols;
 use speedyspec_wp_text::helpers;
 use speedyspec_wp_text::links::split_str_by_whitespace;
 use speedyspec_wp_text::messages::*;
-use speedyspec_wp_text::sanitize::{maybe_hash_hex_color, sanitize_hex_color, sanitize_hex_color_no_hash, sanitize_sql_orderby};
+use speedyspec_wp_text::sanitize::{
+    maybe_hash_hex_color, sanitize_hex_color, sanitize_hex_color_no_hash, sanitize_sql_orderby,
+};
 use speedyspec_wp_text::strings::bytes_value;
 use speedyspec_wp_text::title::{SanitizeContext, sanitize_title_with_dashes};
-use speedyspec_wp_text::{convert_invalid_entities, force_balance_tags, normalize_whitespace, wp_replace_in_html_tags};
+use speedyspec_wp_text::{
+    convert_invalid_entities, force_balance_tags, normalize_whitespace, wp_replace_in_html_tags,
+};
 use speedyspec_wp_text_contracts::TextError;
 use speedyspec_wp_text_escape::messages::*;
-use speedyspec_wp_text_escape::{QuoteStyle, backslashit, htmlentities2, wp_slash_value, wp_specialchars_decode, wp_unslash_value};
+use speedyspec_wp_text_escape::{
+    QuoteStyle, backslashit, htmlentities2, wp_slash_value, wp_specialchars_decode,
+    wp_unslash_value,
+};
 
 use crate::args::{arg, bool_or, int_or, native_error, required, string, string_or, stringable};
 
@@ -74,7 +81,12 @@ pub(crate) struct Shared {
 }
 
 /// The handler keys of the use cases the fast path serves without dispatch.
-const FAST_KEYS: [&str; 4] = [ConvertChars::KEY, WpStripAllTags::KEY, ShortcodeUnautop::KEY, WpRelNofollow::KEY];
+const FAST_KEYS: [&str; 4] = [
+    ConvertChars::KEY,
+    WpStripAllTags::KEY,
+    ShortcodeUnautop::KEY,
+    WpRelNofollow::KEY,
+];
 
 impl Shared {
     /// What the natives share, with the fast path's bindings as they are now (right after the text API's handlers
@@ -87,8 +99,16 @@ impl Shared {
     /// @return
     ///     The shared state.
     pub(crate) fn new(container: Rc<Container>, api: Rc<speedyspec_wp_text::TextApi>) -> Shared {
-        let baseline = FAST_KEYS.iter().map(|&k| (k, container.generation(k))).collect();
-        Shared { container, api, refs: RefCell::new(HashMap::new()), baseline }
+        let baseline = FAST_KEYS
+            .iter()
+            .map(|&k| (k, container.generation(k)))
+            .collect();
+        Shared {
+            container,
+            api,
+            refs: RefCell::new(HashMap::new()),
+            baseline,
+        }
     }
 
     /// Whether the handler for `key` is still the text API's own, so the fast path may serve it without dispatch.
@@ -103,7 +123,9 @@ impl Shared {
         self.baseline
             .iter()
             .find(|(k, _)| *k == key)
-            .is_none_or(|(k, generation)| !self.container.is_alias(k) && self.container.generation(k) == *generation)
+            .is_none_or(|(k, generation)| {
+                !self.container.is_alias(k) && self.container.generation(k) == *generation
+            })
     }
 }
 
@@ -112,7 +134,9 @@ thread_local! {
 }
 
 fn shared() -> Result<Rc<Shared>, NativeError> {
-    SHARED.with(|s| s.borrow().clone()).ok_or_else(|| NativeError::throw("Error", "the formatting API is not available"))
+    SHARED
+        .with(|s| s.borrow().clone())
+        .ok_or_else(|| NativeError::throw("Error", "the formatting API is not available"))
 }
 
 /// The formatting API, for the fast path.
@@ -138,7 +162,9 @@ fn ask<Q: Query<Result = Result<T, TextError>> + 'static, T>(q: Q) -> Result<T, 
             .entry(TypeId::of::<Q>())
             .or_insert_with(|| Rc::new(QueryRef::<Q>::new(shared.container.clone())) as Rc<dyn Any>)
             .clone();
-        entry.downcast::<QueryRef<Q>>().expect("one QueryRef per message type")
+        entry
+            .downcast::<QueryRef<Q>>()
+            .expect("one QueryRef per message type")
     };
     handler.call(q).map_err(bus)?.map_err(Fail::Text)
 }
@@ -149,17 +175,26 @@ fn bytes(v: Vec<u8>) -> R {
 
 /// A PHP list of strings.
 fn list<'a>(items: impl IntoIterator<Item = &'a [u8]>) -> Value {
-    Value::Array(items.into_iter().enumerate().map(|(i, b)| (Key::Int(i as i64), bytes_value(b.to_vec()))).collect())
+    Value::Array(
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| (Key::Int(i as i64), bytes_value(b.to_vec())))
+            .collect(),
+    )
 }
 
 /// `(array) $value` as strings, in order.
 fn strings_of(value: &Value) -> Vec<Vec<u8>> {
     match value {
-        Value::Array(items) => {
-            items.iter().filter_map(|(_, v)| speedyspec_wp_text::strings::to_php_string(&v.read())).collect()
-        }
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|(_, v)| speedyspec_wp_text::strings::to_php_string(&v.read()))
+            .collect(),
         Value::Null => Vec::new(),
-        scalar => speedyspec_wp_text::strings::to_php_string(scalar).into_iter().collect(),
+        scalar => speedyspec_wp_text::strings::to_php_string(scalar)
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -186,7 +221,12 @@ fn matched(args: &[Value], i: usize) -> Vec<u8> {
 /// `$protocols` when the caller passed an array (`is_array()`); anything else means `wp_allowed_protocols()`.
 fn protocols(args: &[Value], i: usize) -> Option<Protocols> {
     match arg(args, i) {
-        value @ Value::Array(_) => Some(Protocols(strings_of(&value).into_iter().map(Vec::into_boxed_slice).collect())),
+        value @ Value::Array(_) => Some(Protocols(
+            strings_of(&value)
+                .into_iter()
+                .map(Vec::into_boxed_slice)
+                .collect(),
+        )),
         _ => None,
     }
 }
@@ -209,7 +249,9 @@ fn wp_html_split(a: &[Value]) -> R {
 }
 
 fn get_html_split_regex(_: &[Value]) -> R {
-    Ok(Value::Str(speedyspec_wp_html_split::HTML_SPLIT_REGEX.to_string()))
+    Ok(Value::Str(
+        speedyspec_wp_html_split::HTML_SPLIT_REGEX.to_string(),
+    ))
 }
 
 fn wp_specialchars(a: &[Value]) -> R {
@@ -218,9 +260,18 @@ fn wp_specialchars(a: &[Value]) -> R {
         return Ok(Value::Str(String::new()));
     }
     // A falsy `$charset` means `blog_charset`.
-    let charset = if bool_or(a, 2, false) { Some(String::from_utf8_lossy(&string(a, 2)?).into_owned()) } else { None };
+    let charset = if bool_or(a, 2, false) {
+        Some(String::from_utf8_lossy(&string(a, 2)?).into_owned())
+    } else {
+        None
+    };
     let style = QuoteStyle::for_specialchars(&arg(a, 1));
-    bytes(ask(WpSpecialchars { text, style, charset, double_encode: bool_or(a, 3, false) })?)
+    bytes(ask(WpSpecialchars {
+        text,
+        style,
+        charset,
+        double_encode: bool_or(a, 3, false),
+    })?)
 }
 
 fn wp_specialchars_decode_native(a: &[Value]) -> R {
@@ -232,31 +283,46 @@ fn wp_specialchars_decode_native(a: &[Value]) -> R {
 }
 
 fn wp_check_invalid_utf8(a: &[Value]) -> R {
-    bytes(ask(WpCheckInvalidUtf8 { text: string(a, 0)?, strip: bool_or(a, 1, false) })?)
+    bytes(ask(WpCheckInvalidUtf8 {
+        text: string(a, 0)?,
+        strip: bool_or(a, 1, false),
+    })?)
 }
 
 fn seems_utf8(a: &[Value]) -> R {
-    Ok(Value::Bool(ask(SeemsUtf8 { text: string(a, 0)? })?))
+    Ok(Value::Bool(ask(SeemsUtf8 {
+        text: string(a, 0)?,
+    })?))
 }
 
 fn esc_html(a: &[Value]) -> R {
-    ask(EscHtml { text: string(a, 0)? })
+    ask(EscHtml {
+        text: string(a, 0)?,
+    })
 }
 
 fn esc_attr(a: &[Value]) -> R {
-    ask(EscAttr { text: string(a, 0)? })
+    ask(EscAttr {
+        text: string(a, 0)?,
+    })
 }
 
 fn esc_textarea(a: &[Value]) -> R {
-    ask(EscTextarea { text: string(a, 0)? })
+    ask(EscTextarea {
+        text: string(a, 0)?,
+    })
 }
 
 fn esc_xml(a: &[Value]) -> R {
-    ask(EscXml { text: string(a, 0)? })
+    ask(EscXml {
+        text: string(a, 0)?,
+    })
 }
 
 fn esc_js(a: &[Value]) -> R {
-    ask(EscJs { text: string(a, 0)? })
+    ask(EscJs {
+        text: string(a, 0)?,
+    })
 }
 
 fn htmlentities2_native(a: &[Value]) -> R {
@@ -282,18 +348,26 @@ fn backslashit_native(a: &[Value]) -> R {
 }
 
 fn tag_escape(a: &[Value]) -> R {
-    ask(TagEscape { text: string(a, 0)? })
+    ask(TagEscape {
+        text: string(a, 0)?,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Content filters.
 
 fn wptexturize(a: &[Value]) -> R {
-    ask(Wptexturize { text: arg(a, 0), reset: bool_or(a, 1, false) })
+    ask(Wptexturize {
+        text: arg(a, 0),
+        reset: bool_or(a, 1, false),
+    })
 }
 
 fn wpautop(a: &[Value]) -> R {
-    bytes(ask(Wpautop { text: string(a, 0)?, br: bool_or(a, 1, true) })?)
+    bytes(ask(Wpautop {
+        text: string(a, 0)?,
+        br: bool_or(a, 1, true),
+    })?)
 }
 
 fn wp_replace_in_html_tags_native(a: &[Value]) -> R {
@@ -306,22 +380,37 @@ fn wp_replace_in_html_tags_native(a: &[Value]) -> R {
                     Key::Int(i) => i.to_string().into_bytes(),
                     Key::Str(s) => s.as_bytes().to_vec(),
                 };
-                (key, speedyspec_wp_text::strings::to_php_string(&v.read()).unwrap_or_default())
+                (
+                    key,
+                    speedyspec_wp_text::strings::to_php_string(&v.read()).unwrap_or_default(),
+                )
             })
             .collect(),
         _ => Vec::new(),
     };
-    let pairs: Vec<(&[u8], &[u8])> = pairs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
+    let pairs: Vec<(&[u8], &[u8])> = pairs
+        .iter()
+        .map(|(k, v)| (k.as_slice(), v.as_slice()))
+        .collect();
     bytes(wp_replace_in_html_tags(&haystack, &pairs).into_owned())
 }
 
 fn shortcode_unautop(a: &[Value]) -> R {
-    bytes(ask(ShortcodeUnautop { text: string(a, 0)? })?)
+    bytes(ask(ShortcodeUnautop {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn convert_chars(a: &[Value]) -> R {
-    let deprecated = if a.len() > 1 { arg(a, 1) } else { Value::Str(String::new()) };
-    bytes(ask(ConvertChars { content: string(a, 0)?, deprecated })?)
+    let deprecated = if a.len() > 1 {
+        arg(a, 1)
+    } else {
+        Value::Str(String::new())
+    };
+    bytes(ask(ConvertChars {
+        content: string(a, 0)?,
+        deprecated,
+    })?)
 }
 
 fn convert_invalid_entities_native(a: &[Value]) -> R {
@@ -329,11 +418,16 @@ fn convert_invalid_entities_native(a: &[Value]) -> R {
 }
 
 fn ent2ncr(a: &[Value]) -> R {
-    ask(Ent2ncr { text: string(a, 0)? })
+    ask(Ent2ncr {
+        text: string(a, 0)?,
+    })
 }
 
 fn balance_tags(a: &[Value]) -> R {
-    bytes(ask(BalanceTags { text: string(a, 0)?, force: bool_or(a, 1, false) })?)
+    bytes(ask(BalanceTags {
+        text: string(a, 0)?,
+        force: bool_or(a, 1, false),
+    })?)
 }
 
 fn force_balance_tags_native(a: &[Value]) -> R {
@@ -341,15 +435,25 @@ fn force_balance_tags_native(a: &[Value]) -> R {
 }
 
 fn capital_p_dangit(a: &[Value]) -> R {
-    bytes(ask(CapitalPDangit { text: string(a, 0)? })?)
+    bytes(ask(CapitalPDangit {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn wp_trim_words(a: &[Value]) -> R {
-    ask(WpTrimWords { text: string(a, 0)?, num_words: int_or(a, 1, 55), more: optional(a, 2)? })
+    ask(WpTrimWords {
+        text: string(a, 0)?,
+        num_words: int_or(a, 1, 55),
+        more: optional(a, 2)?,
+    })
 }
 
 fn wp_html_excerpt(a: &[Value]) -> R {
-    bytes(ask(WpHtmlExcerpt { text: string(a, 0)?, count: int_or(a, 1, 0), more: optional(a, 2)? })?)
+    bytes(ask(WpHtmlExcerpt {
+        text: string(a, 0)?,
+        count: int_or(a, 1, 0),
+        more: optional(a, 2)?,
+    })?)
 }
 
 fn normalize_whitespace_native(a: &[Value]) -> R {
@@ -357,11 +461,17 @@ fn normalize_whitespace_native(a: &[Value]) -> R {
 }
 
 fn wp_strip_all_tags(a: &[Value]) -> R {
-    bytes(ask(WpStripAllTags { text: arg(a, 0), remove_breaks: bool_or(a, 1, false) })?)
+    bytes(ask(WpStripAllTags {
+        text: arg(a, 0),
+        remove_breaks: bool_or(a, 1, false),
+    })?)
 }
 
 fn format_for_editor(a: &[Value]) -> R {
-    ask(FormatForEditor { text: string(a, 0)?, default_editor: arg(a, 1) })
+    ask(FormatForEditor {
+        text: string(a, 0)?,
+        default_editor: arg(a, 1),
+    })
 }
 
 fn wp_spaces_regexp(_: &[Value]) -> R {
@@ -369,7 +479,9 @@ fn wp_spaces_regexp(_: &[Value]) -> R {
 }
 
 fn convert_smilies(a: &[Value]) -> R {
-    bytes(ask(ConvertSmilies { text: string(a, 0)? })?)
+    bytes(ask(ConvertSmilies {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn translate_smiley(a: &[Value]) -> R {
@@ -385,7 +497,9 @@ fn translate_smiley(a: &[Value]) -> R {
 }
 
 fn make_clickable(a: &[Value]) -> R {
-    bytes(ask(MakeClickable { text: string(a, 0)? })?)
+    bytes(ask(MakeClickable {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn split_str_by_whitespace_native(a: &[Value]) -> R {
@@ -395,57 +509,92 @@ fn split_str_by_whitespace_native(a: &[Value]) -> R {
 }
 
 fn wp_rel_callback(a: &[Value]) -> R {
-    bytes(ask(WpRelCallback { inner: matched(a, 1), rel: string(a, 1)? })?)
+    bytes(ask(WpRelCallback {
+        inner: matched(a, 1),
+        rel: string(a, 1)?,
+    })?)
 }
 
 fn wp_rel_nofollow(a: &[Value]) -> R {
-    bytes(ask(WpRelNofollow { text: string(a, 0)? })?)
+    bytes(ask(WpRelNofollow {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn wp_rel_nofollow_callback(a: &[Value]) -> R {
-    bytes(ask(WpRelNofollowCallback { inner: matched(a, 1) })?)
+    bytes(ask(WpRelNofollowCallback {
+        inner: matched(a, 1),
+    })?)
 }
 
 fn wp_rel_ugc(a: &[Value]) -> R {
-    bytes(ask(WpRelUgc { text: string(a, 0)? })?)
+    bytes(ask(WpRelUgc {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn wp_targeted_link_rel(a: &[Value]) -> R {
-    bytes(ask(WpTargetedLinkRel { text: string(a, 0)? })?)
+    bytes(ask(WpTargetedLinkRel {
+        text: string(a, 0)?,
+    })?)
 }
 
 fn wp_targeted_link_rel_callback(a: &[Value]) -> R {
-    bytes(ask(WpTargetedLinkRelCallback { link_html: matched(a, 1) })?)
+    bytes(ask(WpTargetedLinkRelCallback {
+        link_html: matched(a, 1),
+    })?)
 }
 
 fn links_add_base_url(a: &[Value]) -> R {
-    let attrs = if a.len() > 2 { strings_of(&arg(a, 2)) } else { vec![b"src".to_vec(), b"href".to_vec()] };
-    bytes(ask(LinksAddBaseUrl { content: string(a, 0)?, base: string(a, 1)?, attrs })?)
+    let attrs = if a.len() > 2 {
+        strings_of(&arg(a, 2))
+    } else {
+        vec![b"src".to_vec(), b"href".to_vec()]
+    };
+    bytes(ask(LinksAddBaseUrl {
+        content: string(a, 0)?,
+        base: string(a, 1)?,
+        attrs,
+    })?)
 }
 
 fn links_add_target(a: &[Value]) -> R {
-    let tags = if a.len() > 2 { strings_of(&arg(a, 2)) } else { vec![b"a".to_vec()] };
-    bytes(ask(LinksAddTarget { content: string(a, 0)?, target: string_or(a, 1, b"_blank")?, tags })?)
+    let tags = if a.len() > 2 {
+        strings_of(&arg(a, 2))
+    } else {
+        vec![b"a".to_vec()]
+    };
+    bytes(ask(LinksAddTarget {
+        content: string(a, 0)?,
+        target: string_or(a, 1, b"_blank")?,
+        tags,
+    })?)
 }
 
 fn format_to_edit(a: &[Value]) -> R {
-    ask(FormatToEdit { content: string(a, 0)?, rich_text: bool_or(a, 1, false) })
+    ask(FormatToEdit {
+        content: string(a, 0)?,
+        rich_text: bool_or(a, 1, false),
+    })
 }
 
 /// Runs only in kses's `legacy` operating mode (WordPress 7.2): `wp_sanitize_html_kses()` sets `html-api` while it
 /// calls the `pre_kses` filters, and the content then passes through unchanged.
 fn wp_pre_kses_less_than(a: &[Value]) -> R {
     // `'legacy' !== ( $wp_kses_operating_mode ?? 'legacy' )`: unset or null is legacy, anything else must be it.
-    let legacy = speedyspec_php::global("wp_kses_operating_mode").is_none_or(|mode| match &*mode.read() {
-        Value::Null => true,
-        Value::Str(s) => s == "legacy",
-        Value::Bytes(b) => b == b"legacy",
-        _ => false,
-    });
+    let legacy =
+        speedyspec_php::global("wp_kses_operating_mode").is_none_or(|mode| match &*mode.read() {
+            Value::Null => true,
+            Value::Str(s) => s == "legacy",
+            Value::Bytes(b) => b == b"legacy",
+            _ => false,
+        });
     if !legacy {
         return Ok(arg(a, 0));
     }
-    bytes(ask(WpPreKsesLessThan { content: string(a, 0)? })?)
+    bytes(ask(WpPreKsesLessThan {
+        content: string(a, 0)?,
+    })?)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -453,7 +602,11 @@ fn wp_pre_kses_less_than(a: &[Value]) -> R {
 
 fn sanitize_title(a: &[Value]) -> R {
     let context = SanitizeContext::from_bytes(&string_or(a, 2, b"save")?);
-    ask(SanitizeTitle { title: arg(a, 0), fallback: string_or(a, 1, b"")?, context })
+    ask(SanitizeTitle {
+        title: arg(a, 0),
+        fallback: string_or(a, 1, b"")?,
+        context,
+    })
 }
 
 fn sanitize_title_for_query(a: &[Value]) -> R {
@@ -468,12 +621,19 @@ fn sanitize_title_with_dashes_native(a: &[Value]) -> R {
 fn remove_accents(a: &[Value]) -> R {
     let locale = string_or(a, 1, b"")?;
     let locale = (!locale.is_empty()).then(|| String::from_utf8_lossy(&locale).into_owned());
-    bytes(ask(RemoveAccents { text: string(a, 0)?, locale })?)
+    bytes(ask(RemoveAccents {
+        text: string(a, 0)?,
+        locale,
+    })?)
 }
 
 fn utf8_uri_encode(a: &[Value]) -> R {
     let length = usize::try_from(int_or(a, 1, 0)).unwrap_or(0);
-    bytes(helpers::utf8_uri_encode(&string(a, 0)?, length, bool_or(a, 2, false)))
+    bytes(helpers::utf8_uri_encode(
+        &string(a, 0)?,
+        length,
+        bool_or(a, 2, false),
+    ))
 }
 
 fn wp_truncate_slug(a: &[Value]) -> R {
@@ -481,11 +641,16 @@ fn wp_truncate_slug(a: &[Value]) -> R {
 }
 
 fn sanitize_file_name(a: &[Value]) -> R {
-    ask(SanitizeFileName { filename: string(a, 0)? })
+    ask(SanitizeFileName {
+        filename: string(a, 0)?,
+    })
 }
 
 fn sanitize_user(a: &[Value]) -> R {
-    ask(SanitizeUser { username: string(a, 0)?, strict: bool_or(a, 1, false) })
+    ask(SanitizeUser {
+        username: string(a, 0)?,
+        strict: bool_or(a, 1, false),
+    })
 }
 
 fn sanitize_key(a: &[Value]) -> R {
@@ -493,7 +658,10 @@ fn sanitize_key(a: &[Value]) -> R {
 }
 
 fn sanitize_html_class(a: &[Value]) -> R {
-    ask(SanitizeHtmlClass { classname: string(a, 0)?, fallback: string_or(a, 1, b"")? })
+    ask(SanitizeHtmlClass {
+        classname: string(a, 0)?,
+        fallback: string_or(a, 1, b"")?,
+    })
 }
 
 /// A value that is not a string is `''`, unfiltered (WordPress 7.2): request values can arrive as arrays.
@@ -501,7 +669,9 @@ fn sanitize_locale_name(a: &[Value]) -> R {
     if !matches!(arg(a, 0), Value::Str(_) | Value::Bytes(_)) {
         return Ok(Value::Str(String::new()));
     }
-    ask(SanitizeLocaleName { locale_name: string(a, 0)? })
+    ask(SanitizeLocaleName {
+        locale_name: string(a, 0)?,
+    })
 }
 
 fn sanitize_text_field(a: &[Value]) -> R {
@@ -513,12 +683,21 @@ fn sanitize_textarea_field(a: &[Value]) -> R {
 }
 
 fn sanitize_email(a: &[Value]) -> R {
-    ask(SanitizeEmail { email: string(a, 0)? })
+    ask(SanitizeEmail {
+        email: string(a, 0)?,
+    })
 }
 
 fn is_email(a: &[Value]) -> R {
-    let deprecated = if a.len() > 1 { arg(a, 1) } else { Value::Bool(false) };
-    ask(IsEmail { email: arg(a, 0), deprecated })
+    let deprecated = if a.len() > 1 {
+        arg(a, 1)
+    } else {
+        Value::Bool(false)
+    };
+    ask(IsEmail {
+        email: arg(a, 0),
+        deprecated,
+    })
 }
 
 /// `''`, `null` or the colour, as the hex-colour functions return.
@@ -539,27 +718,44 @@ fn maybe_hash_hex_color_native(a: &[Value]) -> R {
 }
 
 fn sanitize_mime_type(a: &[Value]) -> R {
-    ask(SanitizeMimeType { mime_type: string(a, 0)? })
+    ask(SanitizeMimeType {
+        mime_type: string(a, 0)?,
+    })
 }
 
 fn sanitize_trackback_urls(a: &[Value]) -> R {
-    ask(SanitizeTrackbackUrls { to_ping: string(a, 0)? })
+    ask(SanitizeTrackbackUrls {
+        to_ping: string(a, 0)?,
+    })
 }
 
 fn sanitize_sql_orderby_native(a: &[Value]) -> R {
-    Ok(sanitize_sql_orderby(&string(a, 0)?).map_or(Value::Bool(false), |v| bytes_value(v.to_vec())))
+    Ok(
+        sanitize_sql_orderby(&string(a, 0)?)
+            .map_or(Value::Bool(false), |v| bytes_value(v.to_vec())),
+    )
 }
 
 fn esc_url(a: &[Value]) -> R {
-    ask(EscUrl { url: string(a, 0)?, protocols: protocols(a, 1), context: string_or(a, 2, b"display")? })
+    ask(EscUrl {
+        url: string(a, 0)?,
+        protocols: protocols(a, 1),
+        context: string_or(a, 2, b"display")?,
+    })
 }
 
 fn esc_url_raw(a: &[Value]) -> R {
-    ask(EscUrlRaw { url: string(a, 0)?, protocols: protocols(a, 1) })
+    ask(EscUrlRaw {
+        url: string(a, 0)?,
+        protocols: protocols(a, 1),
+    })
 }
 
 fn sanitize_url(a: &[Value]) -> R {
-    ask(SanitizeUrl { url: string(a, 0)?, protocols: protocols(a, 1) })
+    ask(SanitizeUrl {
+        url: string(a, 0)?,
+        protocols: protocols(a, 1),
+    })
 }
 
 fn deep_replace(a: &[Value]) -> R {
@@ -577,7 +773,10 @@ fn url_shorten(a: &[Value]) -> R {
 }
 
 fn antispambot(a: &[Value]) -> R {
-    bytes(ask(Antispambot { email: string(a, 0)?, hex_encoding: int_or(a, 1, 0) })?)
+    bytes(ask(Antispambot {
+        email: string(a, 0)?,
+        hex_encoding: int_or(a, 1, 0),
+    })?)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -604,7 +803,9 @@ fn wp_iso_descrambler(a: &[Value]) -> R {
 }
 
 fn wp_parse_str(a: &[Value]) -> R {
-    ask(WpParseStr { input: stringable(a, 0)? })
+    ask(WpParseStr {
+        input: stringable(a, 0)?,
+    })
 }
 
 /// Every native: (WordPress name, required arguments, all arguments, body).
@@ -613,7 +814,12 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("wp_html_split", 1, 1, wp_html_split as Native),
         ("get_html_split_regex", 0, 0, get_html_split_regex),
         ("_wp_specialchars", 1, 4, wp_specialchars),
-        ("wp_specialchars_decode", 1, 2, wp_specialchars_decode_native),
+        (
+            "wp_specialchars_decode",
+            1,
+            2,
+            wp_specialchars_decode_native,
+        ),
         ("wp_check_invalid_utf8", 1, 2, wp_check_invalid_utf8),
         ("seems_utf8", 1, 1, seems_utf8),
         ("esc_html", 1, 1, esc_html),
@@ -628,10 +834,20 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("tag_escape", 1, 1, tag_escape),
         ("wptexturize", 1, 2, wptexturize),
         ("wpautop", 1, 2, wpautop),
-        ("wp_replace_in_html_tags", 2, 2, wp_replace_in_html_tags_native),
+        (
+            "wp_replace_in_html_tags",
+            2,
+            2,
+            wp_replace_in_html_tags_native,
+        ),
         ("shortcode_unautop", 1, 1, shortcode_unautop),
         ("convert_chars", 1, 2, convert_chars),
-        ("convert_invalid_entities", 1, 1, convert_invalid_entities_native),
+        (
+            "convert_invalid_entities",
+            1,
+            1,
+            convert_invalid_entities_native,
+        ),
         ("ent2ncr", 1, 1, ent2ncr),
         ("balanceTags", 1, 2, balance_tags),
         ("force_balance_tags", 1, 1, force_balance_tags_native),
@@ -645,20 +861,35 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("convert_smilies", 1, 1, convert_smilies),
         ("translate_smiley", 1, 1, translate_smiley),
         ("make_clickable", 1, 1, make_clickable),
-        ("_split_str_by_whitespace", 2, 2, split_str_by_whitespace_native),
+        (
+            "_split_str_by_whitespace",
+            2,
+            2,
+            split_str_by_whitespace_native,
+        ),
         ("wp_rel_callback", 2, 2, wp_rel_callback),
         ("wp_rel_nofollow", 1, 1, wp_rel_nofollow),
         ("wp_rel_nofollow_callback", 1, 1, wp_rel_nofollow_callback),
         ("wp_rel_ugc", 1, 1, wp_rel_ugc),
         ("wp_targeted_link_rel", 1, 1, wp_targeted_link_rel),
-        ("wp_targeted_link_rel_callback", 1, 1, wp_targeted_link_rel_callback),
+        (
+            "wp_targeted_link_rel_callback",
+            1,
+            1,
+            wp_targeted_link_rel_callback,
+        ),
         ("links_add_base_url", 2, 3, links_add_base_url),
         ("links_add_target", 1, 3, links_add_target),
         ("format_to_edit", 1, 2, format_to_edit),
         ("wp_pre_kses_less_than", 1, 1, wp_pre_kses_less_than),
         ("sanitize_title", 1, 3, sanitize_title),
         ("sanitize_title_for_query", 1, 1, sanitize_title_for_query),
-        ("sanitize_title_with_dashes", 1, 3, sanitize_title_with_dashes_native),
+        (
+            "sanitize_title_with_dashes",
+            1,
+            3,
+            sanitize_title_with_dashes_native,
+        ),
         ("remove_accents", 1, 2, remove_accents),
         ("utf8_uri_encode", 1, 3, utf8_uri_encode),
         ("wp_truncate_slug", 1, 2, wp_truncate_slug),
@@ -672,7 +903,12 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("sanitize_email", 1, 1, sanitize_email),
         ("is_email", 1, 2, is_email),
         ("sanitize_hex_color", 1, 1, sanitize_hex_color_native),
-        ("sanitize_hex_color_no_hash", 1, 1, sanitize_hex_color_no_hash_native),
+        (
+            "sanitize_hex_color_no_hash",
+            1,
+            1,
+            sanitize_hex_color_no_hash_native,
+        ),
         ("maybe_hash_hex_color", 1, 1, maybe_hash_hex_color_native),
         ("sanitize_mime_type", 1, 1, sanitize_mime_type),
         ("sanitize_trackback_urls", 1, 1, sanitize_trackback_urls),
@@ -701,11 +937,16 @@ fn wrapped() -> Vec<(&'static str, usize, usize, Native)> {
 /// [`crate::fast::SLOW`], every other under WordPress's name.
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     let direct = entries().into_iter().map(|(name, req, max, f)| {
-        let php_name =
-            if crate::fast::FAST.contains(&name) { format!("{}{name}", crate::fast::SLOW) } else { name.to_string() };
+        let php_name = if crate::fast::FAST.contains(&name) {
+            format!("{}{name}", crate::fast::SLOW)
+        } else {
+            name.to_string()
+        };
         (php_name, name, req, max, f)
     });
-    let wrapped = wrapped().into_iter().map(|(name, req, max, f)| (format!("{NATIVE}{name}"), name, req, max, f));
+    let wrapped = wrapped()
+        .into_iter()
+        .map(|(name, req, max, f)| (format!("{NATIVE}{name}"), name, req, max, f));
     direct
         .chain(wrapped)
         .map(|(php_name, name, req, max, f)| {

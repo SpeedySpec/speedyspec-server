@@ -73,10 +73,16 @@ fn parse_url_rejects_what_php_rejects() {
     for url in [&b"http:///a"[..], b"//:", b"http://a:65536/"] {
         assert!(parse_url(url).is_none(), "{}", url.escape_ascii());
     }
-    assert_eq!(parse_url(b"x:").expect("a scheme alone").scheme.as_deref(), Some(&b"x"[..]));
+    assert_eq!(
+        parse_url(b"x:").expect("a scheme alone").scheme.as_deref(),
+        Some(&b"x"[..])
+    );
     // PHP reads the unterminated IPv6 host as host "[:" and port 1.
     let broken = parse_url(b"http://[::1").expect("parses");
-    assert_eq!((broken.host.as_deref(), broken.port), (Some(&b"[:"[..]), Some(1)));
+    assert_eq!(
+        (broken.host.as_deref(), broken.port),
+        (Some(&b"[:"[..]), Some(1))
+    );
 }
 
 #[test]
@@ -89,9 +95,15 @@ fn parse_url_replaces_control_characters() {
 #[test]
 fn wp_parse_url_relative() {
     let parts = wp_parse_url(b"//example.org/a").expect("parses");
-    assert_eq!((parts.scheme, parts.host.as_deref(), parts.path.as_deref()), (None, Some(&b"example.org"[..]), Some(&b"/a"[..])));
+    assert_eq!(
+        (parts.scheme, parts.host.as_deref(), parts.path.as_deref()),
+        (None, Some(&b"example.org"[..]), Some(&b"/a"[..]))
+    );
     let parts = wp_parse_url(b"/a?b").expect("parses");
-    assert_eq!((parts.host, parts.path.as_deref(), parts.query.as_deref()), (None, Some(&b"/a"[..]), Some(&b"b"[..])));
+    assert_eq!(
+        (parts.host, parts.path.as_deref(), parts.query.as_deref()),
+        (None, Some(&b"/a"[..]), Some(&b"b"[..]))
+    );
 }
 
 #[test]
@@ -105,20 +117,29 @@ fn parse_str_matches_php() {
 #[test]
 fn parse_str_limits() {
     let many = vec![&b"a[]=1"[..]; 1001].join(&b'&');
-    let Php::Array(top) = from_value(&parse_str(&many)) else { panic!("an array") };
-    let Php::Array(list) = &top[0].1 else { panic!("a list") };
+    let Php::Array(top) = from_value(&parse_str(&many)) else {
+        panic!("an array")
+    };
+    let Php::Array(list) = &top[0].1 else {
+        panic!("a list")
+    };
     assert_eq!(list.len(), 1000);
     let mut deep = b"a".to_vec();
     for _ in 0..65 {
         deep.extend_from_slice(b"[b]");
     }
     deep.extend_from_slice(b"=1&c=2");
-    assert_eq!(from_value(&parse_str(&deep)), Php::Array(vec![(PhpKey::Str(b"c".to_vec()), Php::Str(b"2".to_vec()))]));
+    assert_eq!(
+        from_value(&parse_str(&deep)),
+        Php::Array(vec![(PhpKey::Str(b"c".to_vec()), Php::Str(b"2".to_vec()))])
+    );
 }
 
 #[test]
 fn parse_str_keys() {
-    let parsed = from_value(&parse_str(b" a.b c[=1&n[1]=a&n[x]=b&n[]=c&n[-3]=d&n[05]=e&%5Fz=f&x=1%00y"));
+    let parsed = from_value(&parse_str(
+        b" a.b c[=1&n[1]=a&n[x]=b&n[]=c&n[-3]=d&n[05]=e&%5Fz=f&x=1%00y",
+    ));
     let s = |v: &str| Php::Str(v.as_bytes().to_vec());
     let k = |v: &str| PhpKey::Str(v.as_bytes().to_vec());
     assert_eq!(

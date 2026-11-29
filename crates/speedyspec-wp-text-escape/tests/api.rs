@@ -11,12 +11,23 @@ use speedyspec_wp_text_escape::EscapeApi;
 use speedyspec_wp_text_memory::{FixedSiteSettings, RecordingDiagnostics};
 
 fn api_with(settings: Rc<dyn SiteSettings>) -> (Rc<WpHookApi>, EscapeApi) {
-    let hooks = Rc::new(WpHookApi::new(Rc::new(MemoryHookStore::new()), Rc::new(IgnoreDeprecations)));
-    let api = EscapeApi::new(hooks.clone(), settings, Rc::new(RecordingDiagnostics::default()));
+    let hooks = Rc::new(WpHookApi::new(
+        Rc::new(MemoryHookStore::new()),
+        Rc::new(IgnoreDeprecations),
+    ));
+    let api = EscapeApi::new(
+        hooks.clone(),
+        settings,
+        Rc::new(RecordingDiagnostics::default()),
+    );
     (hooks, api)
 }
 
-fn recording(hooks: &WpHookApi, hook: &str, result: Option<HookValue>) -> Rc<RefCell<Vec<Vec<HookValue>>>> {
+fn recording(
+    hooks: &WpHookApi,
+    hook: &str,
+    result: Option<HookValue>,
+) -> Rc<RefCell<Vec<Vec<HookValue>>>> {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let kept = seen.clone();
     hooks
@@ -59,7 +70,12 @@ struct Changing(Cell<u32>);
 impl SiteSettings for Changing {
     fn blog_charset(&self) -> Result<String, TextError> {
         self.0.set(self.0.get() + 1);
-        Ok(if self.0.get() == 1 { "UTF-8" } else { "ISO-8859-1" }.into())
+        Ok(if self.0.get() == 1 {
+            "UTF-8"
+        } else {
+            "ISO-8859-1"
+        }
+        .into())
     }
     fn use_smilies(&self) -> Result<bool, TextError> {
         Ok(true)
@@ -81,9 +97,15 @@ fn charset_is_read_once() {
 
 #[test]
 fn iso_site_keeps_bytes() {
-    let settings = FixedSiteSettings { blog_charset: "ISO-8859-1".into(), ..FixedSiteSettings::default() };
+    let settings = FixedSiteSettings {
+        blog_charset: "ISO-8859-1".into(),
+        ..FixedSiteSettings::default()
+    };
     let (_, api) = api_with(Rc::new(settings));
-    assert_eq!(api.esc_html(b"\xE9<").unwrap(), HookValue::Bytes(b"\xE9&lt;".to_vec()));
+    assert_eq!(
+        api.esc_html(b"\xE9<").unwrap(),
+        HookValue::Bytes(b"\xE9&lt;".to_vec())
+    );
 }
 
 #[test]
@@ -97,6 +119,12 @@ fn escape_new_request_rereads_charset() {
 #[test]
 fn text_error_keeps_the_payload() {
     use speedyspec_wp_hooks_contracts::HookError;
-    let error = speedyspec_wp_text_escape::text_error(HookError { message: "x".into(), payload: Some(Rc::new(7u8)) });
-    assert_eq!(error.payload.and_then(|p| p.downcast_ref::<u8>().copied()), Some(7));
+    let error = speedyspec_wp_text_escape::text_error(HookError {
+        message: "x".into(),
+        payload: Some(Rc::new(7u8)),
+    });
+    assert_eq!(
+        error.payload.and_then(|p| p.downcast_ref::<u8>().copied()),
+        Some(7)
+    );
 }

@@ -6,7 +6,8 @@
 use std::cell::RefCell;
 
 use speedyspec_wp_text_contracts::{
-    Diagnostics, ErrorLevel, Locale, ReplacementPairs, SiteSettings, TextError, TexturizeOverrides, Translator, WordCountType,
+    Diagnostics, ErrorLevel, Locale, ReplacementPairs, SiteSettings, TextError, TexturizeOverrides,
+    Translator, WordCountType,
 };
 
 /// Site settings given up front.

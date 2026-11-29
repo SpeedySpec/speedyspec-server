@@ -14,8 +14,9 @@ use speedyspec_cqrs::Query;
 use speedyspec_php::ext_php_rs::args::Arg;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::ext_php_rs::ffi::{
-    IS_FALSE, IS_INDIRECT, IS_LONG, IS_REFERENCE, IS_STRING, IS_TRUE, IS_TYPE_REFCOUNTED, Z_TYPE_FLAGS_SHIFT,
-    ext_php_rs_executor_globals, zend_call_known_function, zend_function, zend_hash_str_find_ptr_lc, zend_string, zval,
+    IS_FALSE, IS_INDIRECT, IS_LONG, IS_REFERENCE, IS_STRING, IS_TRUE, IS_TYPE_REFCOUNTED,
+    Z_TYPE_FLAGS_SHIFT, ext_php_rs_executor_globals, zend_call_known_function, zend_function,
+    zend_hash_str_find_ptr_lc, zend_string, zval,
 };
 use speedyspec_php::ext_php_rs::flags::DataType;
 use speedyspec_php::ext_php_rs::types::{ZendStr, Zval};
@@ -26,8 +27,14 @@ use speedyspec_wp_text::messages::{ConvertChars, ShortcodeUnautop, WpRelNofollow
 pub(crate) const SLOW: &str = "SpeedySpec\\WpText\\Slow\\";
 
 /// The functions with a fast path.
-pub(crate) const FAST: &[&str] =
-    &["convert_chars", "normalize_whitespace", "force_balance_tags", "wp_strip_all_tags", "shortcode_unautop", "wp_rel_nofollow"];
+pub(crate) const FAST: &[&str] = &[
+    "convert_chars",
+    "normalize_whitespace",
+    "force_balance_tags",
+    "wp_strip_all_tags",
+    "shortcode_unautop",
+    "wp_rel_nofollow",
+];
 
 fn num_args(ex: &ExecuteData) -> usize {
     // SAFETY: every member of the union is the call's argument count.
@@ -103,7 +110,9 @@ fn return_first(ret: &mut Zval, ex: &ExecuteData) {
 /// trimmed one say), otherwise a new string.
 fn write(ret: &mut Zval, ex: &ExecuteData, input: &[u8], out: Cow<'_, [u8]>) {
     match out {
-        Cow::Borrowed(b) if std::ptr::eq(b.as_ptr(), input.as_ptr()) && b.len() == input.len() => return_first(ret, ex),
+        Cow::Borrowed(b) if std::ptr::eq(b.as_ptr(), input.as_ptr()) && b.len() == input.len() => {
+            return_first(ret, ex)
+        }
         other => ret.set_zend_string(ZendStr::new(&other, false)),
     }
 }
@@ -125,11 +134,23 @@ fn serve_fast(name: &str, ex: &ExecuteData, ret: &mut Zval) -> Option<()> {
     let text = bytes(string_arg(ex, 0)?);
     match name {
         "convert_chars" if n == 1 => write(ret, ex, text, speedyspec_wp_text::convert_chars(text)),
-        "normalize_whitespace" if n == 1 => write(ret, ex, text, speedyspec_wp_text::normalize_whitespace(text)),
-        "force_balance_tags" if n == 1 => write(ret, ex, text, speedyspec_wp_text::force_balance_tags(text)),
+        "normalize_whitespace" if n == 1 => write(
+            ret,
+            ex,
+            text,
+            speedyspec_wp_text::normalize_whitespace(text),
+        ),
+        "force_balance_tags" if n == 1 => {
+            write(ret, ex, text, speedyspec_wp_text::force_balance_tags(text))
+        }
         "wp_strip_all_tags" if n <= 2 => {
             let remove_breaks = if n == 2 { flag_arg(ex, 1)? } else { false };
-            write(ret, ex, text, speedyspec_wp_text::wp_strip_all_tags_core(text, remove_breaks))
+            write(
+                ret,
+                ex,
+                text,
+                speedyspec_wp_text::wp_strip_all_tags_core(text, remove_breaks),
+            )
         }
         "shortcode_unautop" if n == 1 => {
             // Reads `$shortcode_tags` without running PHP and fires no filter.
@@ -140,8 +161,11 @@ fn serve_fast(name: &str, ex: &ExecuteData, ret: &mut Zval) -> Option<()> {
         "wp_rel_nofollow" if n == 1 => {
             // Without an `<a ` there is nothing to rebuild: stripslashes, then addslashes, as WordPress does.
             let unslashed = speedyspec_wp_text_escape::stripslashes(text);
-            let links = memchr::memchr_iter(b'<', &unslashed)
-                .any(|at| unslashed.get(at + 1..at + 3).is_some_and(|w| (w[0] | 0x20) == b'a' && w[1] == b' '));
+            let links = memchr::memchr_iter(b'<', &unslashed).any(|at| {
+                unslashed
+                    .get(at + 1..at + 3)
+                    .is_some_and(|w| (w[0] | 0x20) == b'a' && w[1] == b' ')
+            });
             if links {
                 return None;
             }
@@ -162,8 +186,12 @@ fn slow_function(name: &str) -> *mut zend_function {
     let lower = format!("{SLOW}{name}").to_ascii_lowercase();
     // SAFETY: the executor globals and their function table are live while a request runs.
     unsafe {
-        zend_hash_str_find_ptr_lc((*ext_php_rs_executor_globals()).function_table, lower.as_ptr().cast::<c_char>(), lower.len())
-            .cast::<zend_function>()
+        zend_hash_str_find_ptr_lc(
+            (*ext_php_rs_executor_globals()).function_table,
+            lower.as_ptr().cast::<c_char>(),
+            lower.len(),
+        )
+        .cast::<zend_function>()
     }
 }
 
@@ -180,7 +208,8 @@ fn serve_slow(name: &str, ex: &ExecuteData, ret: &mut Zval) {
         let params = if count == 0 {
             std::ptr::null_mut()
         } else {
-            ex.zend_call_arg(0).map_or(std::ptr::null_mut(), |z| z as *mut Zval as *mut zval)
+            ex.zend_call_arg(0)
+                .map_or(std::ptr::null_mut(), |z| z as *mut Zval as *mut zval)
         };
         zend_call_known_function(
             function,
@@ -196,7 +225,10 @@ fn serve_slow(name: &str, ex: &ExecuteData, ret: &mut Zval) {
 
 fn serve(name: &'static str, ex: &mut ExecuteData, ret: &mut Zval) {
     // A panic must not unwind into the engine: the call then goes to the full function.
-    let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve_fast(name, ex, ret))).ok().flatten();
+    let served =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve_fast(name, ex, ret)))
+            .ok()
+            .flatten();
     if served.is_none() {
         serve_slow(name, ex, ret);
     }

@@ -26,7 +26,9 @@ impl RegexAttsParser {
         let pattern = format!(
             r#"(?-u)({w}+){s}*={s}*"([^"]*)"{end}|({w}+){s}*={s}*'([^']*)'{end}|({w}+){s}*={s}*([^\t\n\x0B\x0C\r '"]+){end}|"([^"]*)"{end}|'([^']*)'{end}|([^\t\n\x0B\x0C\r ]+){end}"#
         );
-        Self { re: Regex::new(&pattern).expect("the attribute pattern compiles") }
+        Self {
+            re: Regex::new(&pattern).expect("the attribute pattern compiles"),
+        }
     }
 }
 

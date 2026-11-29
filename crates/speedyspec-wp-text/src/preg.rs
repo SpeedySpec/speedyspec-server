@@ -38,7 +38,9 @@ impl fmt::Display for PregError {
 impl std::error::Error for PregError {}
 
 fn error(message: impl fmt::Display) -> PregError {
-    PregError { message: message.to_string() }
+    PregError {
+        message: message.to_string(),
+    }
 }
 
 impl Pattern {
@@ -50,7 +52,8 @@ impl Pattern {
     ///     The compiled pattern.
     /// Panics when the pattern doesn't compile: every caller passes a constant copied from WordPress.
     pub fn php(source: &str) -> Pattern {
-        Pattern::try_php(source.as_bytes()).unwrap_or_else(|e| panic!("the pattern {source} is not valid: {e}"))
+        Pattern::try_php(source.as_bytes())
+            .unwrap_or_else(|e| panic!("the pattern {source} is not valid: {e}"))
     }
 
     /// Compiles a PHP pattern literal that may come from a filter, and so may be invalid.
@@ -60,7 +63,10 @@ impl Pattern {
     /// @return
     ///     The compiled pattern, or the error PHP would warn about.
     pub fn try_php(source: &[u8]) -> Result<Pattern, PregError> {
-        let start = source.iter().position(|b| !b.is_ascii_whitespace()).ok_or_else(|| error("empty regular expression"))?;
+        let start = source
+            .iter()
+            .position(|b| !b.is_ascii_whitespace())
+            .ok_or_else(|| error("empty regular expression"))?;
         let delimiter = source[start];
         if delimiter.is_ascii_alphanumeric() || delimiter == b'\\' {
             return Err(error("delimiter must not be alphanumeric or backslash"));
@@ -77,7 +83,10 @@ impl Pattern {
         let mut depth = 1usize;
         let end = loop {
             let Some(&b) = source.get(i) else {
-                return Err(error(format!("no ending delimiter '{}' found", closer as char)));
+                return Err(error(format!(
+                    "no ending delimiter '{}' found",
+                    closer as char
+                )));
             };
             if b == b'\\' {
                 i += 2;
@@ -112,7 +121,12 @@ impl Pattern {
                 // `S` (extra study) is a no-op since PHP 7.3: PCRE2 always studies.
                 b'S' => {}
                 b'\n' | b'\r' | b' ' => {}
-                other => return Err(error(format!("unknown or unsupported modifier '{}'", other as char))),
+                other => {
+                    return Err(error(format!(
+                        "unknown or unsupported modifier '{}'",
+                        other as char
+                    )));
+                }
             }
         }
         let text = match (utf, std::str::from_utf8(body)) {
@@ -136,8 +150,17 @@ impl Pattern {
     }
 
     /// The next match at or after `from`, as capture locations; text before `from` is seen by lookbehind.
-    fn next(&self, subject: &[u8], from: usize, locations: &mut CaptureLocations) -> Result<bool, PregError> {
-        Ok(self.regex.captures_read_at(locations, subject, from).map_err(error)?.is_some())
+    fn next(
+        &self,
+        subject: &[u8],
+        from: usize,
+        locations: &mut CaptureLocations,
+    ) -> Result<bool, PregError> {
+        Ok(self
+            .regex
+            .captures_read_at(locations, subject, from)
+            .map_err(error)?
+            .is_some())
     }
 
     /// Where the search resumes after an empty match at `at`: the next character.
@@ -157,7 +180,9 @@ impl Pattern {
     /// `PCRE2_MATCH_INVALID_UTF`, which would just not match, so the check is done here.
     fn check(&self, subject: &[u8]) -> Result<(), PregError> {
         if self.utf && !speedyspec_wp_utf8::is_valid_utf8(subject) {
-            return Err(error("Malformed UTF-8 characters, possibly incorrectly encoded"));
+            return Err(error(
+                "Malformed UTF-8 characters, possibly incorrectly encoded",
+            ));
         }
         Ok(())
     }
@@ -175,12 +200,19 @@ pub struct Captures<'a> {
 
 impl<'a> Captures<'a> {
     fn read(subject: &'a [u8], locations: &CaptureLocations, groups: usize) -> Captures<'a> {
-        Captures { subject, spans: (0..groups).map(|i| locations.get(i)).collect() }
+        Captures {
+            subject,
+            spans: (0..groups).map(|i| locations.get(i)).collect(),
+        }
     }
 
     /// Group `n`'s bytes; `None` when the group didn't take part in the match (PHP gives `""`).
     pub fn get(&self, n: usize) -> Option<&'a [u8]> {
-        self.spans.get(n).copied().flatten().map(|(s, e)| &self.subject[s..e])
+        self.spans
+            .get(n)
+            .copied()
+            .flatten()
+            .map(|(s, e)| &self.subject[s..e])
     }
 
     /// The whole match.
@@ -228,7 +260,11 @@ fn for_each_match<'a>(
         let (start, end) = locations.get(0).expect("a match has group 0");
         visit(Captures::read(subject, &locations, groups));
         count += 1;
-        from = if end == start { pattern.step(subject, end) } else { end };
+        from = if end == start {
+            pattern.step(subject, end)
+        } else {
+            end
+        };
     }
     Ok(count)
 }
@@ -244,11 +280,17 @@ fn backref(replacement: &[u8], at: usize) -> Option<(usize, usize)> {
     let rest = &replacement[at + 1..];
     let braced = replacement[at] == b'$' && rest.first() == Some(&b'{');
     let digits = if braced { &rest[1..] } else { rest };
-    let count = digits.iter().take(2).take_while(|b| b.is_ascii_digit()).count();
+    let count = digits
+        .iter()
+        .take(2)
+        .take_while(|b| b.is_ascii_digit())
+        .count();
     if count == 0 {
         return None;
     }
-    let group = digits[..count].iter().fold(0, |n, d| n * 10 + usize::from(d - b'0'));
+    let group = digits[..count]
+        .iter()
+        .fold(0, |n, d| n * 10 + usize::from(d - b'0'));
     if braced {
         if digits.get(count) != Some(&b'}') {
             return None;
@@ -418,16 +460,25 @@ pub fn preg_split<'a>(
         }
         if flags.delim_capture {
             // PHP adds groups up to the last one that is set; an unset group before it is "".
-            let highest = (1..groups).rev().find(|&g| locations.get(g).is_some()).unwrap_or(0);
+            let highest = (1..groups)
+                .rev()
+                .find(|&g| locations.get(g).is_some())
+                .unwrap_or(0);
             for g in 1..=highest {
-                let piece = locations.get(g).map_or(&subject[0..0], |(s, e)| &subject[s..e]);
+                let piece = locations
+                    .get(g)
+                    .map_or(&subject[0..0], |(s, e)| &subject[s..e]);
                 if !flags.no_empty || !piece.is_empty() {
                     pieces.push(piece);
                 }
             }
         }
         last = end;
-        from = if start == end { pattern.step(subject, end) } else { end };
+        from = if start == end {
+            pattern.step(subject, end)
+        } else {
+            end
+        };
     }
     if !flags.no_empty || last < subject.len() {
         pieces.push(&subject[last..]);
@@ -443,7 +494,10 @@ pub fn preg_split<'a>(
 ///     The text.
 /// @return
 ///     The first match's groups, `None` when nothing matches.
-pub fn preg_match<'a>(pattern: &Pattern, subject: &'a [u8]) -> Result<Option<Captures<'a>>, PregError> {
+pub fn preg_match<'a>(
+    pattern: &Pattern,
+    subject: &'a [u8],
+) -> Result<Option<Captures<'a>>, PregError> {
     pattern.check(subject)?;
     let mut locations = pattern.regex.capture_locations();
     if !pattern.next(subject, 0, &mut locations)? {
@@ -462,8 +516,14 @@ pub fn preg_match<'a>(pattern: &Pattern, subject: &'a [u8]) -> Result<Option<Cap
 ///     Which group to keep; an unset group is `""`.
 /// @return
 ///     That group of every match, in order.
-pub fn preg_match_all_group<'a>(pattern: &Pattern, subject: &'a [u8], group: usize) -> Result<Vec<&'a [u8]>, PregError> {
+pub fn preg_match_all_group<'a>(
+    pattern: &Pattern,
+    subject: &'a [u8],
+    group: usize,
+) -> Result<Vec<&'a [u8]>, PregError> {
     let mut found = Vec::new();
-    for_each_match(pattern, subject, None, |m| found.push(m.get(group).unwrap_or_default()))?;
+    for_each_match(pattern, subject, None, |m| {
+        found.push(m.get(group).unwrap_or_default())
+    })?;
     Ok(found)
 }

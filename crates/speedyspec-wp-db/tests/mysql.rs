@@ -6,7 +6,7 @@ use speedyspec_data_mysql::MySqlEngineFactory;
 use speedyspec_data_query::EngineRegistry;
 use speedyspec_hooks::Key;
 use speedyspec_wp_db::{
-    MemoryWpdbHost, MemoryWpdbState, OutputShape, Shaped, NativeWpdb, WpDbConfig, WpDbParts,
+    MemoryWpdbHost, MemoryWpdbState, NativeWpdb, OutputShape, Shaped, WpDbConfig, WpDbParts,
 };
 use speedyspec_wp_db_contracts::WpValue;
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};

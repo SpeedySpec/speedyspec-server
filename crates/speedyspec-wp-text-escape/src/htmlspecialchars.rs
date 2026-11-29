@@ -132,7 +132,13 @@ fn numeric_reference(s: &[u8]) -> usize {
     if hex {
         i += 1;
     }
-    let is_digit = |b: &u8| if hex { b.is_ascii_hexdigit() } else { b.is_ascii_digit() };
+    let is_digit = |b: &u8| {
+        if hex {
+            b.is_ascii_hexdigit()
+        } else {
+            b.is_ascii_digit()
+        }
+    };
     if !s.get(i).is_some_and(is_digit) {
         return 0;
     }

@@ -23,7 +23,10 @@ const TOKEN: [bool; 256] = {
 pub fn candidate_tokens(content: &[u8]) -> impl Iterator<Item = &[u8]> {
     memchr::memchr_iter(b'[', content).filter_map(move |open| {
         let start = open + 1;
-        let len = content[start..].iter().take_while(|&&b| TOKEN[b as usize]).count();
+        let len = content[start..]
+            .iter()
+            .take_while(|&&b| TOKEN[b as usize])
+            .count();
         (len > 0).then(|| &content[start..start + len])
     })
 }

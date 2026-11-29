@@ -43,13 +43,21 @@ pub fn text(value: &Php) -> &[u8] {
 
 /// A list of recorded strings, in the corpus's diagnostics shape.
 pub fn report(items: &[&str], level: Option<i64>) -> Php {
-    let mut list: Vec<Php> = items.iter().map(|s| Php::Str(s.as_bytes().to_vec())).collect();
+    let mut list: Vec<Php> = items
+        .iter()
+        .map(|s| Php::Str(s.as_bytes().to_vec()))
+        .collect();
     if let Some(level) = level {
         list.push(Php::Int(level));
     }
     Php::Array(vec![(
         PhpKey::Int(0),
-        Php::Array(list.into_iter().enumerate().map(|(i, v)| (PhpKey::Int(i as i64), v)).collect()),
+        Php::Array(
+            list.into_iter()
+                .enumerate()
+                .map(|(i, v)| (PhpKey::Int(i as i64), v))
+                .collect(),
+        ),
     )])
 }
 

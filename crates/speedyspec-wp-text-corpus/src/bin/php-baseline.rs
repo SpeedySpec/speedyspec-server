@@ -85,13 +85,20 @@ fn run() -> Result<(), String> {
     let setup = format!(
         "define('SPEEDYSPEC_COMPAT_WP_ROOT', {:?}); define('SPEEDYSPEC_COMPAT_PORT', false); require {:?};",
         format!("{}/", root.display()),
-        compat_dir().join("formatting/setup.php").display().to_string()
+        compat_dir()
+            .join("formatting/setup.php")
+            .display()
+            .to_string()
     );
     php.eval("speedyspec://compat/setup", &setup)
         .map_err(|e| format!("loading WordPress: {e}"))?;
     php.eval("speedyspec://formatting/timer", TIMER)
         .map_err(|e| format!("loading the timer: {e}"))?;
-    let source = if function == "the_content" { "wptexturize" } else { function.as_str() };
+    let source = if function == "the_content" {
+        "wptexturize"
+    } else {
+        function.as_str()
+    };
     let posts: Vec<Vec<u8>> = inputs(source)
         .into_iter()
         .filter(|(scenario, _)| scenario.contains("/whole_posts/"))
@@ -120,14 +127,27 @@ fn run() -> Result<(), String> {
             )
             .map_err(|e| format!("timing {group}: {e}"))?;
         let rates: Vec<f64> = match &rate {
-            Value::Array(items) => items.iter().filter_map(|(_, v)| if let Value::Float(f) = v { Some(*f) } else { None }).collect(),
+            Value::Array(items) => items
+                .iter()
+                .filter_map(|(_, v)| {
+                    if let Value::Float(f) = v {
+                        Some(*f)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
             _ => Vec::new(),
         };
         let [wall, cpu] = rates[..] else {
             return Err(format!("the timer returned {rate:?}"));
         };
         let mib = 1024.0 * 1024.0;
-        println!("{function}/{group}: {:.1} MiB/s wall, {:.1} MiB/s CPU", wall / mib, cpu / mib);
+        println!(
+            "{function}/{group}: {:.1} MiB/s wall, {:.1} MiB/s CPU",
+            wall / mib,
+            cpu / mib
+        );
     }
     Ok(())
 }

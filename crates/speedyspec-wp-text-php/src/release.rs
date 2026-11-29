@@ -115,7 +115,12 @@ pub fn strip_ported(source: &str) -> Result<String, String> {
         }
         keep[first..=end].iter_mut().for_each(|k| *k = false);
     }
-    Ok(lines.iter().zip(keep).filter(|(_, k)| *k).map(|(l, _)| *l).collect())
+    Ok(lines
+        .iter()
+        .zip(keep)
+        .filter(|(_, k)| *k)
+        .map(|(l, _)| *l)
+        .collect())
 }
 
 /// Prepares `release` (a `wordpress/` root) in `out` for the native formatting functions: kses's prepared release

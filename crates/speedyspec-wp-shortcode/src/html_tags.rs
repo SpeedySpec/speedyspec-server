@@ -34,7 +34,10 @@ fn element_name(front: &[u8]) -> &[u8] {
     let Some(start) = front.iter().position(u8::is_ascii_alphanumeric) else {
         return b"";
     };
-    let len = front[start..].iter().take_while(|b| b.is_ascii_alphanumeric()).count();
+    let len = front[start..]
+        .iter()
+        .take_while(|b| b.is_ascii_alphanumeric())
+        .count();
     &front[start..start + len]
 }
 
@@ -61,7 +64,10 @@ impl ShortcodeApi {
         // `get_shortcode_regex( array() )` falls back to every registered name, as `empty( $tagnames )` is true.
         let registered;
         let tags = if tags.names().is_empty() {
-            registered = TagSet::new(self.deps().registry.tag_names(), self.deps().registry.generation());
+            registered = TagSet::new(
+                self.deps().registry.tag_names(),
+                self.deps().registry.generation(),
+            );
             &registered
         } else {
             tags
@@ -103,7 +109,9 @@ impl ShortcodeApi {
             let elname = element_name(front);
             let mut rebuilt = front.to_vec();
             for &attr in middle {
-                let (Some(open), Some(_)) = (memchr::memchr(b'[', attr), memchr::memchr(b']', attr)) else {
+                let (Some(open), Some(_)) =
+                    (memchr::memchr(b'[', attr), memchr::memchr(b']', attr))
+                else {
                     rebuilt.extend_from_slice(attr);
                     continue;
                 };

@@ -4,26 +4,53 @@
 use std::rc::Rc;
 
 use criterion::Criterion;
-use speedyspec_wp_shortcode::{MemoryRegistry, NoFilters, ShortcodeApi, ShortcodeDeps, candidate_tokens};
+use speedyspec_wp_shortcode::{
+    MemoryRegistry, NoFilters, ShortcodeApi, ShortcodeDeps, candidate_tokens,
+};
 use speedyspec_wp_shortcode_contracts::{
-    AttsParser, DiagnosticMessage, Diagnostics, HtmlSplitter, KsesAttributes, ParsedAtts, PhpKey, PhpStrings, PhpValue,
-    ShortcodeError, ShortcodeHandler, ShortcodeRegistry, ShortcodeScanner, TagName, TagSet, php_str_bytes,
+    AttsParser, DiagnosticMessage, Diagnostics, HtmlSplitter, KsesAttributes, ParsedAtts, PhpKey,
+    PhpStrings, PhpValue, ShortcodeError, ShortcodeHandler, ShortcodeRegistry, ShortcodeScanner,
+    TagName, TagSet, php_str_bytes,
 };
 
 /// The registered tags: WordPress's core ones and common plugin and page-builder ones.
 pub const TAGS: &[&str] = &[
-    "wp_caption", "caption", "gallery", "playlist", "audio", "video", "embed", "button", "contact-form-7", "tabs", "tab",
-    "vc_row", "vc_column", "vc_row_inner", "vc_column_inner", "vc_column_text", "url", "escaped",
+    "wp_caption",
+    "caption",
+    "gallery",
+    "playlist",
+    "audio",
+    "video",
+    "embed",
+    "button",
+    "contact-form-7",
+    "tabs",
+    "tab",
+    "vc_row",
+    "vc_column",
+    "vc_row_inner",
+    "vc_column_inner",
+    "vc_column_text",
+    "url",
+    "escaped",
 ];
 
 /// `(name, content)` for each corpus file, in order.
 pub fn corpus() -> Vec<(String, Vec<u8>)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("benches/corpus");
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
     files.sort();
     files
         .into_iter()
-        .map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap()))
+        .map(|p| {
+            (
+                p.file_stem().unwrap().to_string_lossy().into_owned(),
+                std::fs::read(&p).unwrap(),
+            )
+        })
         .collect()
 }
 
@@ -31,7 +58,10 @@ pub fn corpus() -> Vec<(String, Vec<u8>)> {
 pub fn narrowed(content: &[u8]) -> TagSet {
     let tokens: std::collections::HashSet<&[u8]> = candidate_tokens(content).collect();
     TagSet::new(
-        TAGS.iter().filter(|t| tokens.contains(t.as_bytes())).map(|t| TagName::new(t.as_bytes()).unwrap()).collect(),
+        TAGS.iter()
+            .filter(|t| tokens.contains(t.as_bytes()))
+            .map(|t| TagName::new(t.as_bytes()).unwrap())
+            .collect(),
         1,
     )
 }
@@ -85,7 +115,12 @@ impl PhpStrings for Strings {
 /// A handler that echoes its attribute count and enclosed content, so nested shortcodes are processed too.
 struct Echo(std::rc::Weak<ShortcodeApi>);
 impl ShortcodeHandler for Echo {
-    fn call(&self, atts: &ParsedAtts, content: Option<&[u8]>, _: &[u8]) -> Result<PhpValue, ShortcodeError> {
+    fn call(
+        &self,
+        atts: &ParsedAtts,
+        content: Option<&[u8]>,
+        _: &[u8],
+    ) -> Result<PhpValue, ShortcodeError> {
         let inner = match (content, self.0.upgrade()) {
             (Some(c), Some(api)) if !c.is_empty() => api.do_shortcode(c, false)?,
             _ => Vec::new(),
@@ -111,7 +146,10 @@ pub fn api(scanner: Rc<dyn ShortcodeScanner>, atts: Rc<dyn AttsParser>) -> Rc<Sh
         strings: Rc::new(Strings),
     }));
     for tag in TAGS {
-        registry.add(TagName::new(tag.as_bytes()).unwrap(), Rc::new(Echo(Rc::downgrade(&api))));
+        registry.add(
+            TagName::new(tag.as_bytes()).unwrap(),
+            Rc::new(Echo(Rc::downgrade(&api))),
+        );
     }
     api
 }

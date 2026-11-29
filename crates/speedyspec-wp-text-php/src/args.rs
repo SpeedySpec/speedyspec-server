@@ -18,20 +18,34 @@ use speedyspec_wp_text_contracts::TextError;
 ///     How many parameters it has (for PHP's "exactly" or "at least").
 /// @return
 ///     Nothing, or the error.
-pub(crate) fn required(name: &str, args: &[Value], required: usize, max: usize) -> Result<(), NativeError> {
+pub(crate) fn required(
+    name: &str,
+    args: &[Value],
+    required: usize,
+    max: usize,
+) -> Result<(), NativeError> {
     if args.len() >= required {
         return Ok(());
     }
-    let bound = if required == max { "exactly" } else { "at least" };
+    let bound = if required == max {
+        "exactly"
+    } else {
+        "at least"
+    };
     Err(NativeError::throw(
         "ArgumentCountError",
-        format!("Too few arguments to function {name}(), {} passed and {bound} {required} expected", args.len()),
+        format!(
+            "Too few arguments to function {name}(), {} passed and {bound} {required} expected",
+            args.len()
+        ),
     ))
 }
 
 /// Argument `i`, or `null` when missing.
 pub(crate) fn arg(args: &[Value], i: usize) -> Value {
-    args.get(i).map(|v| v.read().into_owned()).unwrap_or(Value::Null)
+    args.get(i)
+        .map(|v| v.read().into_owned())
+        .unwrap_or(Value::Null)
 }
 
 /// Argument `i` as PHP's `(string)`: an object or an array goes through PHP's own `strval()` (an object's
@@ -48,15 +62,22 @@ pub(crate) fn string(args: &[Value], i: usize) -> Result<Vec<u8>, NativeError> {
 
 /// Argument `i` as PHP's `(string)`, or `default` when it wasn't passed.
 pub(crate) fn string_or(args: &[Value], i: usize, default: &[u8]) -> Result<Vec<u8>, NativeError> {
-    if args.len() > i { string(args, i) } else { Ok(default.to_vec()) }
+    if args.len() > i {
+        string(args, i)
+    } else {
+        Ok(default.to_vec())
+    }
 }
 
 /// Argument `i`, with an object that has `__toString()` already cast, for the functions WordPress lets take one.
 pub(crate) fn stringable(args: &[Value], i: usize) -> Result<Value, NativeError> {
     let value = arg(args, i);
     if let Value::Opaque(_) = value {
-        let has = speedyspec_php::call_catching(&Value::Str("method_exists".into()), &[value.clone(), Value::Str("__toString".into())])
-            .map_err(|f| native_error(crate::adapters::call_error(f)))?;
+        let has = speedyspec_php::call_catching(
+            &Value::Str("method_exists".into()),
+            &[value.clone(), Value::Str("__toString".into())],
+        )
+        .map_err(|f| native_error(crate::adapters::call_error(f)))?;
         if matches!(has, Value::Bool(true)) {
             return Ok(speedyspec_wp_text::strings::bytes_value(string(args, i)?));
         }

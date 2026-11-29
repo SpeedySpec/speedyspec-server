@@ -9,7 +9,9 @@ use speedyspec_wp_hooks_contracts::{Count, HookName};
 
 use crate::escape::string_value;
 use crate::php::to_bytes;
-use crate::{CharsetRules, ColumnMeta, OutputShape, StripContext, NativeWpdb, get_table_from_query};
+use crate::{
+    CharsetRules, ColumnMeta, NativeWpdb, OutputShape, StripContext, get_table_from_query,
+};
 use speedyspec_wp_db_contracts::{ColLength, WpDbError, WpValue};
 
 thread_local! {

@@ -19,7 +19,9 @@ mod api;
 
 /// A recorded smiley table.
 fn table(arg: &Php) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let Php::Array(items) = arg else { panic!("a table") };
+    let Php::Array(items) = arg else {
+        panic!("a table")
+    };
     items
         .iter()
         .map(|(k, v)| {
@@ -35,32 +37,57 @@ fn table(arg: &Php) -> Vec<(Vec<u8>, Vec<u8>)> {
 #[test]
 fn convert_smilies_corpus() {
     let h = api::harness();
-    assert_corpus("convert_smilies", |args| Php::Str(h.api.convert_smilies(text(&args[0])).unwrap().into_owned()));
+    assert_corpus("convert_smilies", |args| {
+        Php::Str(h.api.convert_smilies(text(&args[0])).unwrap().into_owned())
+    });
 }
 
 #[test]
 fn custom_table_corpus() {
     assert_corpus("speedyspec_convert_smilies_with", |args| {
-        let smilies = Rc::new(FixedSmilies::new(table(&args[1]), api::INCLUDES.to_vec(), api::HOME.to_vec()));
-        let h = api::harness_options(api::Options { smilies: Some(smilies), ..Default::default() });
+        let smilies = Rc::new(FixedSmilies::new(
+            table(&args[1]),
+            api::INCLUDES.to_vec(),
+            api::HOME.to_vec(),
+        ));
+        let h = api::harness_options(api::Options {
+            smilies: Some(smilies),
+            ..Default::default()
+        });
         Php::Str(h.api.convert_smilies(text(&args[0])).unwrap().into_owned())
     });
 }
 
 #[test]
 fn smilies_off_returns_input() {
-    let settings = FixedSiteSettings { use_smilies: false, ..FixedSiteSettings::default() };
-    let h = api::harness_options(api::Options { settings, ..Default::default() });
+    let settings = FixedSiteSettings {
+        use_smilies: false,
+        ..FixedSiteSettings::default()
+    };
+    let h = api::harness_options(api::Options {
+        settings,
+        ..Default::default()
+    });
     assert_eq!(&*h.api.convert_smilies(b"a :) b").unwrap(), b"a :) b");
-    let h = api::harness_options(api::Options { smilies: Some(Rc::new(NoSmilies)), ..Default::default() });
+    let h = api::harness_options(api::Options {
+        smilies: Some(Rc::new(NoSmilies)),
+        ..Default::default()
+    });
     assert_eq!(&*h.api.convert_smilies(b"a :) b").unwrap(), b"a :) b");
 }
 
 #[test]
 fn smilies_src_filter_args() {
     let h = api::harness();
-    let smilies: Rc<dyn Smilies> = Rc::new(FixedSmilies::new(vec![(b":)".to_vec(), b"s.png".to_vec())], api::INCLUDES.to_vec(), api::HOME.to_vec()));
-    let h2 = api::harness_options(api::Options { smilies: Some(smilies), ..Default::default() });
+    let smilies: Rc<dyn Smilies> = Rc::new(FixedSmilies::new(
+        vec![(b":)".to_vec(), b"s.png".to_vec())],
+        api::INCLUDES.to_vec(),
+        api::HOME.to_vec(),
+    ));
+    let h2 = api::harness_options(api::Options {
+        smilies: Some(smilies),
+        ..Default::default()
+    });
     let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = seen.clone();
     h2.hooks
@@ -92,10 +119,40 @@ fn smilies_src_filter_args() {
 
 fn smiley_text() -> impl Strategy<Value = Vec<u8>> {
     let atoms: Vec<&'static [u8]> = vec![
-        b":", b";", b"8", b"-", b")", b"(", b"D", b"P", b"o", b"x", b"|", b"?", b"!", b"O", b"mrgreen", b"lol", b" ", b"\n",
-        b"\t", b"\xC2\xA0", b"&nbsp;", b"<", b">", b"code", b"pre", b"/", b"a", b"textarea", b"preview", b"</code>", b"<pre>",
+        b":",
+        b";",
+        b"8",
+        b"-",
+        b")",
+        b"(",
+        b"D",
+        b"P",
+        b"o",
+        b"x",
+        b"|",
+        b"?",
+        b"!",
+        b"O",
+        b"mrgreen",
+        b"lol",
+        b" ",
+        b"\n",
+        b"\t",
+        b"\xC2\xA0",
+        b"&nbsp;",
+        b"<",
+        b">",
+        b"code",
+        b"pre",
+        b"/",
+        b"a",
+        b"textarea",
+        b"preview",
+        b"</code>",
+        b"<pre>",
     ];
-    proptest::collection::vec(proptest::sample::select(atoms), 0..24).prop_map(|parts| parts.concat())
+    proptest::collection::vec(proptest::sample::select(atoms), 0..24)
+        .prop_map(|parts| parts.concat())
 }
 
 proptest! {
@@ -135,7 +192,15 @@ fn unclosed_lt_piece_keeps_its_smileys() {
     let mark = |m: &[u8]| [&b"["[..], m, b"]"].concat();
     for input in [&b"< :)"[..], b"a :) <b> c < :)", b"a < :)", b"<"] {
         let expected = convert_smilies_reference(input, &reference, &mut |m| mark(m)).into_owned();
-        assert_eq!(convert_smilies_core(input, &hand, &mut |m| mark(m)).into_owned(), expected, "{:?}", String::from_utf8_lossy(input));
+        assert_eq!(
+            convert_smilies_core(input, &hand, &mut |m| mark(m)).into_owned(),
+            expected,
+            "{:?}",
+            String::from_utf8_lossy(input)
+        );
     }
-    assert_eq!(&*convert_smilies_core(b"< :)", &hand, &mut |m| mark(m)), b"< :)");
+    assert_eq!(
+        &*convert_smilies_core(b"< :)", &hand, &mut |m| mark(m)),
+        b"< :)"
+    );
 }

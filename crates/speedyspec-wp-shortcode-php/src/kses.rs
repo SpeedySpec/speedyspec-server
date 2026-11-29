@@ -29,7 +29,10 @@ impl KsesAttributes for RustKsesAttributes {
     /// A foreign exception from a kses filter is carried through unchanged, so `do_shortcode()` rethrows it.
     fn one_attr(&self, attr: &[u8], element: &[u8]) -> Result<Vec<u8>, ShortcodeError> {
         self.kses.one_attr(attr, element).map_err(|err| match err {
-            KsesError::Foreign { message, payload } => ShortcodeError::Thrown(Thrown { message, payload: payload.0 }),
+            KsesError::Foreign { message, payload } => ShortcodeError::Thrown(Thrown {
+                message,
+                payload: payload.0,
+            }),
             other => ShortcodeError::Filter(other.to_string()),
         })
     }

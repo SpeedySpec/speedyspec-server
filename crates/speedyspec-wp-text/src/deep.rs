@@ -17,7 +17,12 @@ use crate::strings::{bytes_value, rawurlencode, to_php_string, urldecode, urlenc
 ///     The mapped value.
 pub fn map_deep(value: &HookValue, f: &mut dyn FnMut(&HookValue) -> HookValue) -> HookValue {
     match value {
-        HookValue::Array(items) => HookValue::Array(items.iter().map(|(k, v)| (k.clone(), map_deep(v, f))).collect()),
+        HookValue::Array(items) => HookValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| (k.clone(), map_deep(v, f)))
+                .collect(),
+        ),
         HookValue::Opaque(_) => value.clone(),
         scalar => f(scalar),
     }
@@ -39,7 +44,9 @@ fn on_string(value: &HookValue, f: fn(&[u8]) -> Vec<u8>) -> HookValue {
 ///     A string with `stripslashes()` applied; anything else as it is.
 pub fn stripslashes_from_strings_only(value: &HookValue) -> HookValue {
     match value {
-        HookValue::Str(s) => bytes_value(speedyspec_wp_text_escape::stripslashes(s.as_bytes()).into_owned()),
+        HookValue::Str(s) => {
+            bytes_value(speedyspec_wp_text_escape::stripslashes(s.as_bytes()).into_owned())
+        }
         HookValue::Bytes(b) => bytes_value(speedyspec_wp_text_escape::stripslashes(b).into_owned()),
         other => other.clone(),
     }

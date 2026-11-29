@@ -24,7 +24,12 @@ impl MimeTable {
     /// @return
     ///     The default list.
     pub fn wordpress() -> MimeTable {
-        MimeTable(MIME_TYPES.iter().map(|(e, t)| (e.as_bytes().to_vec(), t.as_bytes().to_vec())).collect())
+        MimeTable(
+            MIME_TYPES
+                .iter()
+                .map(|(e, t)| (e.as_bytes().to_vec(), t.as_bytes().to_vec()))
+                .collect(),
+        )
     }
 
     /// `get_allowed_mime_types()` for a user without `unfiltered_html`, before its `upload_mimes` filter: the
@@ -34,7 +39,9 @@ impl MimeTable {
     ///     The allowed list.
     pub fn wordpress_allowed() -> MimeTable {
         let mut table = MimeTable::wordpress();
-        table.0.retain(|(e, _)| !matches!(e.as_slice(), b"swf" | b"exe" | b"htm|html" | b"js"));
+        table
+            .0
+            .retain(|(e, _)| !matches!(e.as_slice(), b"swf" | b"exe" | b"htm|html" | b"js"));
         table
     }
 }
@@ -45,8 +52,8 @@ impl MimeTable {
 ///     The characters removed from file names, before the `sanitize_file_name_chars` filter.
 pub fn default_special_chars() -> Vec<Vec<u8>> {
     let list: [&str; 32] = [
-        "?", "[", "]", "/", "\\", "=", "<", ">", ":", ";", ",", "'", "\"", "&", "$", "#", "*", "(", ")", "|", "~",
-        "`", "!", "{", "}", "%", "+", "’", "«", "»", "”", "“",
+        "?", "[", "]", "/", "\\", "=", "<", ">", ":", ";", ",", "'", "\"", "&", "$", "#", "*", "(",
+        ")", "|", "~", "`", "!", "{", "}", "%", "+", "’", "«", "»", "”", "“",
     ];
     let mut chars: Vec<Vec<u8>> = list.iter().map(|c| c.as_bytes().to_vec()).collect();
     chars.push(vec![0]);
@@ -65,8 +72,12 @@ static FILE: LazyLock<FilePatterns> = LazyLock::new(|| FilePatterns {
 });
 
 /// `str_replace( array( '%20', '+' ), '-', ... )`.
-static SPACES: LazyLock<StrReplace> =
-    LazyLock::new(|| StrReplace::new(vec![(b"%20".to_vec(), b"-".to_vec()), (b"+".to_vec(), b"-".to_vec())]));
+static SPACES: LazyLock<StrReplace> = LazyLock::new(|| {
+    StrReplace::new(vec![
+        (b"%20".to_vec(), b"-".to_vec()),
+        (b"+".to_vec(), b"-".to_vec()),
+    ])
+});
 
 /// `sanitize_file_name()` from after `remove_accents()` up to its `sanitize_file_name_chars` filter: names that
 /// aren't UTF-8 are rebuilt from a slug of the name and the extension, and Unicode space separators become spaces.
@@ -82,13 +93,19 @@ pub fn sanitize_file_name_prepare(name: &[u8]) -> Vec<u8> {
     } else {
         let extension = pathinfo_extension(name).unwrap_or_default().to_vec();
         let stem = pathinfo_filename(name);
-        [sanitize_title_with_dashes(stem, &SanitizeContext::Display), b".".to_vec(), extension].concat()
+        [
+            sanitize_title_with_dashes(stem, &SanitizeContext::Display),
+            b".".to_vec(),
+            extension,
+        ]
+        .concat()
     };
     // In ASCII the only space separator is the space itself.
     if name.is_ascii() {
         return name;
     }
-    preg_replace(&FILE.space_separator, &name, b" ", None).map_or_else(|_| Vec::new(), |(out, _)| out.into_owned())
+    preg_replace(&FILE.space_separator, &name, b" ", None)
+        .map_or_else(|_| Vec::new(), |(out, _)| out.into_owned())
 }
 
 /// Compiled patterns by MIME key; `None` for a key whose pattern PCRE rejects.
@@ -113,7 +130,9 @@ fn built(
         if let Some(found) = cache.borrow().get(key) {
             return found.clone();
         }
-        let compiled = Pattern::try_php(&[prefix, key, suffix].concat()).ok().map(Rc::new);
+        let compiled = Pattern::try_php(&[prefix, key, suffix].concat())
+            .ok()
+            .map(Rc::new);
         cache.borrow_mut().insert(key.to_vec(), compiled.clone());
         compiled
     })
@@ -130,7 +149,12 @@ fn group_one(pattern: Option<Rc<Pattern>>, subject: &[u8]) -> Option<Vec<u8>> {
 
 /// `wp_check_filetype( $filename, $mimes )['ext']`.
 fn check_filetype_ext(filename: &[u8], mimes: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>> {
-    mimes.iter().find_map(|(ext_preg, _)| group_one(built(&SUFFIX_PATTERNS, ext_preg, b"!\\.(", b")$!i"), filename))
+    mimes.iter().find_map(|(ext_preg, _)| {
+        group_one(
+            built(&SUFFIX_PATTERNS, ext_preg, b"!\\.(", b")$!i"),
+            filename,
+        )
+    })
 }
 
 /// `sanitize_file_name()`'s default `$special_chars` as one prepared `str_replace()`.
@@ -138,8 +162,14 @@ fn check_filetype_ext(filename: &[u8], mimes: &[(Vec<u8>, Vec<u8>)]) -> Option<V
 /// @return
 ///     The replacement, built once.
 pub fn default_special_chars_replace() -> &'static StrReplace {
-    static DEFAULT: LazyLock<StrReplace> =
-        LazyLock::new(|| StrReplace::new(default_special_chars().into_iter().map(|c| (c, Vec::new())).collect()));
+    static DEFAULT: LazyLock<StrReplace> = LazyLock::new(|| {
+        StrReplace::new(
+            default_special_chars()
+                .into_iter()
+                .map(|c| (c, Vec::new()))
+                .collect(),
+        )
+    });
     &DEFAULT
 }
 
@@ -150,7 +180,12 @@ pub fn default_special_chars_replace() -> &'static StrReplace {
 /// @return
 ///     The prepared replacement.
 pub fn special_chars_replace(special_chars: &[Vec<u8>]) -> StrReplace {
-    StrReplace::new(special_chars.iter().map(|c| (c.clone(), Vec::new())).collect())
+    StrReplace::new(
+        special_chars
+            .iter()
+            .map(|c| (c.clone(), Vec::new()))
+            .collect(),
+    )
 }
 
 /// `sanitize_file_name()` after its `sanitize_file_name_chars` filter, up to (not including) its
@@ -177,7 +212,11 @@ pub fn sanitize_file_name_core<E>(
     let name = SPACES.apply(&name).into_owned();
     // `/\.{2,}/` to `.`, then `/[\r\n\t -]+/` to `-`.
     let name = collapse_runs_to(&name, |b| b == b'.', b'.');
-    let name = collapse_runs_to(&name, |b| matches!(b, b'\r' | b'\n' | b'\t' | b' ' | b'-'), b'-');
+    let name = collapse_runs_to(
+        &name,
+        |b| matches!(b, b'\r' | b'\n' | b'\t' | b' ' | b'-'),
+        b'-',
+    );
     let mut name = php_trim(&name, b".-_").to_vec();
     // `get_allowed_mime_types()` is asked at most once: by `wp_check_filetype()` for an empty list, or below.
     let mut allowed = Some(allowed);
@@ -212,9 +251,9 @@ pub fn sanitize_file_name_core<E>(
         out.push(b'.');
         out.extend_from_slice(part);
         if matches!(preg_match(&p.extension_like, part), Ok(Some(_))) {
-            let allowed_ext = allowed
-                .iter()
-                .any(|(ext_preg, _)| group_one(built(&WHOLE_PATTERNS, ext_preg, b"!^(", b")$!i"), part).is_some());
+            let allowed_ext = allowed.iter().any(|(ext_preg, _)| {
+                group_one(built(&WHOLE_PATTERNS, ext_preg, b"!^(", b")$!i"), part).is_some()
+            });
             if !allowed_ext {
                 out.push(b'_');
             }

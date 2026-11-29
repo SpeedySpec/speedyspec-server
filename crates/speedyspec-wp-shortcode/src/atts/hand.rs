@@ -76,7 +76,12 @@ fn at(t: &[u8], p: usize) -> Option<(Found<'_>, usize)> {
         }
     }
     let end = run(t, p, |b| !is_space(b));
-    (end > p).then(|| (Found::Bare(&t[p..end]), tail(t, end).expect("a run ends at a space or the end")))
+    (end > p).then(|| {
+        (
+            Found::Bare(&t[p..end]),
+            tail(t, end).expect("a run ends at a space or the end"),
+        )
+    })
 }
 
 impl AttsParser for HandAttsParser {

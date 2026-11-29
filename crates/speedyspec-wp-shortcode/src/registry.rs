@@ -2,7 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use speedyspec_wp_shortcode_contracts::{ShortcodeHandler, ShortcodeRegistry, ShortcodeTagNames, TagName};
+use speedyspec_wp_shortcode_contracts::{
+    ShortcodeHandler, ShortcodeRegistry, ShortcodeTagNames, TagName,
+};
 
 /// `$shortcode_tags` in memory, in PHP array order.
 ///
@@ -26,7 +28,11 @@ impl MemoryRegistry {
 
 impl ShortcodeTagNames for MemoryRegistry {
     fn tag_names(&self) -> Vec<TagName> {
-        self.tags.borrow().keys().map(|k| TagName::from_global(k.clone())).collect()
+        self.tags
+            .borrow()
+            .keys()
+            .map(|k| TagName::from_global(k.clone()))
+            .collect()
     }
 
     fn generation(&self) -> u64 {
@@ -36,7 +42,9 @@ impl ShortcodeTagNames for MemoryRegistry {
 
 impl ShortcodeRegistry for MemoryRegistry {
     fn add(&self, tag: TagName, handler: Rc<dyn ShortcodeHandler>) {
-        self.tags.borrow_mut().insert(tag.as_bytes().to_vec(), handler);
+        self.tags
+            .borrow_mut()
+            .insert(tag.as_bytes().to_vec(), handler);
         self.bump();
     }
 

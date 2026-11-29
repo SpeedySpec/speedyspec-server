@@ -78,9 +78,8 @@ fn case_with(diagnostics: Php) -> speedyspec_wp_text_corpus::Case {
 #[test]
 fn a_missing_diagnostic_is_a_mismatch() {
     let cases = vec![case_with(reported("deprecated_function", "seems_utf8"))];
-    let wrong = speedyspec_wp_text_corpus::mismatches(&cases, |_| {
-        (Php::Bool(true), Php::Array(vec![]))
-    });
+    let wrong =
+        speedyspec_wp_text_corpus::mismatches(&cases, |_| (Php::Bool(true), Php::Array(vec![])));
     assert_eq!(wrong.len(), 1);
     assert!(wrong[0].contains("seems_utf8/x/0"), "{}", wrong[0]);
 }
@@ -89,7 +88,10 @@ fn a_missing_diagnostic_is_a_mismatch() {
 fn matching_diagnostics_pass() {
     let cases = vec![case_with(reported("deprecated_function", "seems_utf8"))];
     let wrong = speedyspec_wp_text_corpus::mismatches(&cases, |_| {
-        (Php::Bool(true), reported("deprecated_function", "seems_utf8"))
+        (
+            Php::Bool(true),
+            reported("deprecated_function", "seems_utf8"),
+        )
     });
     assert!(wrong.is_empty(), "{wrong:?}");
 }

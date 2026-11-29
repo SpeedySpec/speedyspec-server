@@ -118,7 +118,10 @@ impl TexturizeTables {
             all_patterns = false;
         }
         if apos != b"'" {
-            apos_patterns.push((Pattern::php(r"/'(?=\d\d(?:\Z|(?![%\d]|[.,]\d)))/"), APOS_FLAG.to_vec()));
+            apos_patterns.push((
+                Pattern::php(r"/'(?=\d\d(?:\Z|(?![%\d]|[.,]\d)))/"),
+                APOS_FLAG.to_vec(),
+            ));
         } else {
             all_patterns = false;
         }
@@ -131,13 +134,22 @@ impl TexturizeTables {
             all_patterns = false;
         }
         if opening_single_quote != b"'" {
-            apos_patterns.push((pattern(&[br#"/(?<=\A|[([{"\-]|&lt;|"#, sp, b")'/"])?, OPEN_SQ_FLAG.to_vec()));
+            apos_patterns.push((
+                pattern(&[br#"/(?<=\A|[([{"\-]|&lt;|"#, sp, b")'/"])?,
+                OPEN_SQ_FLAG.to_vec(),
+            ));
         } else {
             all_patterns = false;
         }
         if apos != b"'" {
             apos_patterns.push((
-                pattern(&[b"/(?<!", sp, br#")'(?!\Z|[.,:;!?"'(){}[\]\-]|&[lg]t;|"#, sp, b")/"])?,
+                pattern(&[
+                    b"/(?<!",
+                    sp,
+                    br#")'(?!\Z|[.,:;!?"'(){}[\]\-]|&[lg]t;|"#,
+                    sp,
+                    b")/",
+                ])?,
                 APOS_FLAG.to_vec(),
             ));
         } else {
@@ -164,16 +176,32 @@ impl TexturizeTables {
 
         let dash_patterns = vec![
             (Pattern::php("/---/"), em_dash.clone()),
-            (pattern(&[b"/(?<=^|", sp, b")--(?=$|", sp, b")/"])?, em_dash.clone()),
+            (
+                pattern(&[b"/(?<=^|", sp, b")--(?=$|", sp, b")/"])?,
+                em_dash.clone(),
+            ),
             (Pattern::php("/(?<!xn)--/"), en_dash.clone()),
-            (pattern(&[b"/(?<=^|", sp, b")-(?=$|", sp, b")/"])?, en_dash.clone()),
+            (
+                pattern(&[b"/(?<=^|", sp, b")-(?=$|", sp, b")/"])?,
+                en_dash.clone(),
+            ),
         ];
 
         // A translation with `$` or `\` would be read as a back reference where WordPress passes it to
         // preg_replace(); only the PCRE path reproduces that.
-        let literal = [&opening_quote, &closing_quote, &apos, &prime, &double_prime, &opening_single_quote, &closing_single_quote, &en_dash, &em_dash]
-            .iter()
-            .all(|t| !t.iter().any(|&b| b == b'$' || b == b'\\'));
+        let literal = [
+            &opening_quote,
+            &closing_quote,
+            &apos,
+            &prime,
+            &double_prime,
+            &opening_single_quote,
+            &closing_single_quote,
+            &en_dash,
+            &em_dash,
+        ]
+        .iter()
+        .all(|t| !t.iter().any(|&b| b == b'$' || b == b'\\'));
         let all_patterns = all_patterns && literal;
         Ok(TexturizeTables {
             en_dash,

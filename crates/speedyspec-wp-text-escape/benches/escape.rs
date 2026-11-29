@@ -16,7 +16,10 @@ use speedyspec_wp_text_memory::{FixedSiteSettings, RecordingDiagnostics};
 
 /// The calling thread's CPU time.
 fn thread_cpu() -> Duration {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     // SAFETY: clock_gettime writes one timespec through a valid pointer.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
@@ -58,7 +61,10 @@ impl Measurement for CpuTime {
 
 fn escape(c: &mut Criterion<CpuTime>) {
     let api = EscapeApi::new(
-        Rc::new(WpHookApi::new(Rc::new(MemoryHookStore::new()), Rc::new(IgnoreDeprecations))),
+        Rc::new(WpHookApi::new(
+            Rc::new(MemoryHookStore::new()),
+            Rc::new(IgnoreDeprecations),
+        )),
         Rc::new(FixedSiteSettings::default()),
         Rc::new(RecordingDiagnostics::default()),
     );
@@ -69,7 +75,12 @@ fn escape(c: &mut Criterion<CpuTime>) {
     ];
     for (function, run) in functions {
         for case in cases(function) {
-            assert_eq!(from_value(&run(case.args[0].bytes().unwrap())), case.returned, "{}", case.scenario);
+            assert_eq!(
+                from_value(&run(case.args[0].bytes().unwrap())),
+                case.returned,
+                "{}",
+                case.scenario
+            );
         }
         let posts: Vec<Vec<u8>> = cases(function)
             .into_iter()
@@ -79,8 +90,14 @@ fn escape(c: &mut Criterion<CpuTime>) {
         let page = page(function);
         let short = short_inputs(function);
         let mut group = c.benchmark_group(function);
-        for (name, items) in [("whole_posts", posts), ("page", vec![page]), ("short", short)] {
-            group.throughput(Throughput::Bytes(items.iter().map(Vec::len).sum::<usize>() as u64));
+        for (name, items) in [
+            ("whole_posts", posts),
+            ("page", vec![page]),
+            ("short", short),
+        ] {
+            group.throughput(Throughput::Bytes(
+                items.iter().map(Vec::len).sum::<usize>() as u64
+            ));
             group.bench_function(name, |b| {
                 b.iter(|| {
                     for item in &items {

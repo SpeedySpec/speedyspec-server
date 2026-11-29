@@ -3,5 +3,4 @@
 //! embedded PHP's mbstring. Do not edit by hand.
 
 /// Each code point whose PHP lowercase differs from Rust's, and PHP's lowercase, sorted.
-pub(crate) static MB_LOWER_EXCEPTIONS: &[(char, &str)] = &[
-];
+pub(crate) static MB_LOWER_EXCEPTIONS: &[(char, &str)] = &[];

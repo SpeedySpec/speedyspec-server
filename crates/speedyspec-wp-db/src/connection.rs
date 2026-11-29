@@ -13,7 +13,7 @@ use crate::api::html_escape;
 use crate::caps::version_compare;
 use crate::escape::real_escape;
 use crate::php::to_bytes;
-use crate::{CharsetRules, DbHost, ServerCaps, NativeWpdb};
+use crate::{CharsetRules, DbHost, NativeWpdb, ServerCaps};
 use speedyspec_wp_db_contracts::{WpDbError, WpValue};
 
 fn literal(s: &str) -> String {
