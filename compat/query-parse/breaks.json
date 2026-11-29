@@ -1,13 +1,4 @@
 {
-  "breaks": [
-    {
-      "scenario": "query-parse:references-in-native-answers",
-      "category": "technical",
-      "input": "A PHP reference inside an array a native returns to PHP: $q->get( 'x' ) where $q->query_vars['x'] is an array holding a reference ($q->query_vars['x'] = array( 'a' => &$y )). The same goes for an array argument of parse_query(), set() or fill_query_vars() when the native is called without the accessor of that argument, which WP_Query's own bodies always pass.",
-      "php": "get() returns a copy of the array, and PHP's copy shares the reference: the returned array's 'a' follows $y, and a write to it reaches $y.",
-      "port": "The returned array holds the value $y had, not the reference. The object's own properties keep theirs: they are changed entry by entry in place, `$this->query = $this->query_vars` and the assignments from parse_query()'s and set()'s array arguments are made in PHP from the caller's own array, and fill_query_vars() fills the caller's own copy.",
-      "why": "Inexpressible at the native boundary: a native takes and returns speedyspec_hooks::Value, which has no reference variant, so a value crossing it is dereferenced. A by-value PHP argument does keep its references, which is why an argument is kept through an accessor of the caller's variable, with the assignment made in PHP; a returned value has no variable on the PHP side to write into."
-    }
-  ],
+  "breaks": [],
   "wordpress_tests": []
 }

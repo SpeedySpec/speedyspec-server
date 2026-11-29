@@ -21,15 +21,15 @@
 //! [`QuerySync`] runs them on the object, in `WP_Query`'s scope, and reads the object back:
 //! - `$this->query = $this->query_vars` (L833, [`QueryThis::copied`]): the copy shares the vars' references;
 //! - `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` (L830-L831) for an array or
-//!   object, and `$this->query_vars[ $query_var ] = $value` (`set()`) for an array value: the native's argument
-//!   reaches it
-//!   dereferenced, so the caller also passes an accessor of its own variable (`static function &() use ( &$query )
-//!   { return $query; }`), and the assignment copies from that ([`QueryThis::kept_argument`],
-//!   [`QueryThis::kept_value`]);
+//!   object, and `$this->query_vars[ $query_var ] = $value` (`set()`) for an array value: PHP copies from the
+//!   caller's own value, which the native took unconverted or reaches through the caller's accessor
+//!   ([`Argument`], [`QueryThis::kept_argument`], [`QueryThis::kept_value`]);
 //! - `$this->query_vars = $this->fill_query_vars( $this->query_vars )` (L836) where a subclass overrides
 //!   `fill_query_vars()` ([`QueryThis::refilled`]): PHP keeps the references the override's answer still holds.
+//!   Whether a class overrides it is asked once a request ([`forget_overrides`]).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
@@ -43,6 +43,35 @@ use crate::codec::{call, helper, string};
 use crate::query_adapters::{arg, list, ran};
 use crate::query_state::{self, QUERY_CLASS};
 
+/// The caller's by-value argument (`parse_query()`'s `$query`, `set()`'s `$value`) as PHP holds it, for the
+/// assignment PHP makes from it.
+pub(crate) enum Argument {
+    /// The argument itself, unconverted: the very value PHP passed.
+    Passed(Value),
+    /// A callable that returns the caller's own variable.
+    Accessor(Value),
+}
+
+impl Argument {
+    /// The two arguments the helpers take: the value or the accessor, and whether it is the accessor.
+    fn values(&self) -> [Value; 2] {
+        match self {
+            Argument::Passed(value) => [value.clone(), Value::Bool(false)],
+            Argument::Accessor(accessor) => [accessor.clone(), Value::Bool(true)],
+        }
+    }
+}
+
+thread_local! {
+    /// Whether a class overrides `fill_query_vars()`, by class name, as asked in this request.
+    static FILL_OVERRIDES: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+}
+
+/// Forgets which classes override `fill_query_vars()`: the request that declared them is over.
+pub(crate) fn forget_overrides() {
+    FILL_OVERRIDES.with(|known| known.borrow_mut().clear());
+}
+
 /// A `WP_Query` object, the state last written to it or read from it, and a by-reference native's accessor.
 pub(crate) struct QuerySync<'a> {
     object: &'a Value,
@@ -55,9 +84,11 @@ pub(crate) struct QuerySync<'a> {
     by_reference: Cell<Option<bool>>,
     /// The properties the rules assigned whole since the state was last written ([`QueryThis::replaced`]).
     whole: RefCell<Vec<&'static str>>,
-    /// The accessor of the caller's by-value argument (`parse_query()`'s `$query`, `set()`'s `$value`): it returns
-    /// the caller's own variable, references inside it included.
-    argument: Option<Value>,
+    /// The caller's by-value argument (`parse_query()`'s `$query`, `set()`'s `$value`), references inside it
+    /// included.
+    argument: Option<Argument>,
+    /// The object's class.
+    class: String,
 }
 
 impl<'a> QuerySync<'a> {
@@ -76,12 +107,19 @@ impl<'a> QuerySync<'a> {
             by_reference: Cell::new(None),
             whole: RefCell::new(Vec::new()),
             argument: None,
+            class: String::new(),
         }
     }
 
-    /// The same, with the accessor of the caller's by-value argument (see the module's docs).
-    pub(crate) fn with_argument(mut self, argument: Option<Value>) -> Self {
+    /// The same, with the caller's by-value argument (see the module's docs).
+    pub(crate) fn with_argument(mut self, argument: Option<Argument>) -> Self {
         self.argument = argument;
+        self
+    }
+
+    /// The same, for an object of `class`.
+    pub(crate) fn of_class(mut self, class: &str) -> Self {
+        self.class = class.to_owned();
         self
     }
 
@@ -242,33 +280,49 @@ impl<'a> QuerySync<'a> {
     }
 
     /// `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` made on the object from the
-    /// caller's own array or object, when the native was given its accessor ([`QueryThis::kept_argument`]).
+    /// caller's own array or object, when the native kept it ([`QueryThis::kept_argument`]).
     fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
         let Some(argument) = &self.argument else {
             return Ok(false);
         };
-        let args = [self.object.clone(), argument.clone()];
+        let [value, accessor] = argument.values();
+        let args = [self.object.clone(), value, accessor];
         self.on_object(state, "query_keep_argument", &args)?;
         Ok(true)
     }
 
     /// `$this->query_vars[ $query_var ] = $value` made on the object from the caller's own array, when the native
-    /// was given its accessor ([`QueryThis::kept_value`]).
+    /// kept it ([`QueryThis::kept_value`]).
     fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
         let Some(argument) = &self.argument else {
             return Ok(false);
         };
-        let args = [self.object.clone(), arg(query_var)?, argument.clone()];
+        let [value, accessor] = argument.values();
+        let args = [self.object.clone(), arg(query_var)?, value, accessor];
         self.on_object(state, "query_keep_value", &args)?;
         Ok(true)
     }
 
     /// `$this->query_vars = $this->fill_query_vars( $this->query_vars )` made on the object, where its class
     /// overrides `fill_query_vars()` ([`QueryThis::refilled`]).
+    /// Where it is `WP_Query`'s own, nothing is written, called or read.
     fn refilled(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        let args = [self.object.clone()];
-        let answer = self.on_object(state, "query_refill", &args)?;
-        Ok(matches!(answer, PhpValue::Bool(true)))
+        if !self.overrides_fill()? {
+            return Ok(false);
+        }
+        self.on_object(state, "query_refill", std::slice::from_ref(self.object))?;
+        Ok(true)
+    }
+
+    /// Whether the object's class overrides `fill_query_vars()`; asked of PHP once a request for each class.
+    fn overrides_fill(&self) -> Result<bool, QueryError> {
+        if let Some(known) = FILL_OVERRIDES.with(|known| known.borrow().get(&self.class).copied()) {
+            return Ok(known);
+        }
+        let answer = ran(|| helper("query_overrides_fill", std::slice::from_ref(self.object)))?;
+        let overrides = matches!(answer, PhpValue::Bool(true));
+        FILL_OVERRIDES.with(|known| known.borrow_mut().insert(self.class.clone(), overrides));
+        Ok(overrides)
     }
 }
 

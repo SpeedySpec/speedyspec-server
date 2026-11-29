@@ -112,6 +112,14 @@ pub(crate) fn helper(name: &str, args: &[Value]) -> Result<Value, Thrown> {
     php(&format!("{HELPERS}{name}"), args)
 }
 
+/// Calls one of the classes' file's helpers, its answer passed through unconverted: the very value PHP returned,
+/// so an array keeps the references inside it when it goes back to PHP.
+pub(crate) fn helper_untouched(name: &str, args: &[Value]) -> Result<Value, Thrown> {
+    speedyspec_php::Callable::new(Value::Str(format!("{HELPERS}{name}")))
+        .call(args)
+        .map_err(|failure| Thrown(failure.exception))
+}
+
 /// `$object->$method( ...$args )` for a public method.
 pub(crate) fn method(object: &Value, name: &str, args: &[Value]) -> Result<Value, Thrown> {
     let callable = Value::Array(vec![

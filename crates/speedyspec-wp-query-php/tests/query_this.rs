@@ -517,19 +517,27 @@ fn main() {
         r#"
         // Phase 4's parse_query() body: wp_parse_args() hands an array on as it is, so $this->query and
         // $this->query_vars hold the caller's references (L830-L831), and a write the method makes through one (`p`)
-        // reaches the caller's variable. On the class itself and on a subclass's object.
+        // reaches the caller's variable. On the class itself and on a subclass's object, with the argument alone
+        // ('native') and with its accessor ('accessor').
         class Speedyspec_Argument_Query extends WP_Query {}
         function speedyspec_parse_query(WP_Query $q, $query = '') {
             N\query_parse_query($q, $query, static function &() use (&$query) { return $query; });
         }
-        $run = static function (string $class, bool $native) {
+        $parse = static function (WP_Query $q, $query, string $how) {
+            match ($how) {
+                'stock' => $q->parse_query($query),
+                'native' => N\query_parse_query($q, $query),
+                'accessor' => speedyspec_parse_query($q, $query),
+            };
+        };
+        $run = static function (string $class, string $how) use ($parse) {
             $y = 1;
             $p = '12abc';
             $old = 1;
             $q = new $class();
             $q->query_vars['speedyspec_old'] = &$old;
             $query = array('cat' => '5', 'speedyspec_ref' => &$y, 'p' => &$p);
-            $native ? speedyspec_parse_query($q, $query) : $q->parse_query($query);
+            $parse($q, $query, $how);
             $after = array($p, $q->query['p'], $q->query_vars['p'], $query['p']);
             $y = 2;
             $followed = array($q->query['speedyspec_ref'], $q->query_vars['speedyspec_ref']);
@@ -538,32 +546,50 @@ fn main() {
         };
         $out = array();
         foreach (array('WP_Query', 'Speedyspec_Argument_Query') as $class) {
-            $native = $run($class, true);
-            $stock = $run($class, false);
-            $out[$class] = $native === $stock && array(12, 12, 12, 12) === $native[0] && array(2, 2) === $native[1]
-                && 9 === $native[2] && 1 === $native[3];
+            $stock = $run($class, 'stock');
+            foreach (array('native', 'accessor') as $how) {
+                $native = $run($class, $how);
+                $out[$class . ' ' . $how] = $native === $stock && array(12, 12, 12, 12) === $native[0]
+                    && array(2, 2) === $native[1] && 9 === $native[2] && 1 === $native[3];
+            }
         }
         // An object's properties are handed on the same way.
-        $object = static function (bool $native) {
+        $object = static function (string $how) use ($parse) {
             $y = 1;
             $o = new stdClass();
             $o->cat = '5';
             $o->speedyspec_ref = &$y;
             $q = new WP_Query();
-            $native ? speedyspec_parse_query($q, $o) : $q->parse_query($o);
+            $parse($q, $o, $how);
             $y = 2;
             return array($q->query['speedyspec_ref'], $q->query_vars['speedyspec_ref'], $q->query, $q->query_vars);
         };
-        $native = $object(true);
-        $out['object'] = $native === $object(false) && 2 === $native[0] && 2 === $native[1];
+        foreach (array('native', 'accessor') as $how) {
+            $native = $object($how);
+            $out['object ' . $how] = $native === $object('stock') && 2 === $native[0] && 2 === $native[1];
+        }
+        // A NAN in the array is not equal to itself in PHP; the array is handed on as it is all the same.
+        $nan = static function (string $how) use ($parse) {
+            $y = 1;
+            $q = new WP_Query();
+            $parse($q, array('speedyspec_nan' => NAN, 'speedyspec_ref' => &$y), $how);
+            $y = 2;
+            return array(
+                is_nan($q->query['speedyspec_nan']), is_nan($q->query_vars['speedyspec_nan']),
+                $q->query['speedyspec_ref'], $q->query_vars['speedyspec_ref'],
+            );
+        };
+        foreach (array('stock', 'native', 'accessor') as $how) {
+            $out['nan ' . $how] = array(true, true, 2, 2) === $nan($how);
+        }
         // A string is parsed, not handed on: nothing changes there.
         $t = new WP_Query();
         speedyspec_parse_query($t, 'cat=5&p=12abc');
         $u = new WP_Query();
         $u->parse_query('cat=5&p=12abc');
         $out['string'] = $t->query === $u->query && $t->query_vars === $u->query_vars;
-        return array_fill_keys(array('WP_Query', 'Speedyspec_Argument_Query', 'object', 'string'), true) === $out
-            ?: var_export(array($out, $run('WP_Query', true), $run('WP_Query', false)), true);
+        return (10 === count($out) && array(true) === array_values(array_unique($out)))
+            ?: var_export(array($out, $run('WP_Query', 'native'), $run('WP_Query', 'stock')), true);
         "#,
     );
 
@@ -575,21 +601,70 @@ fn main() {
         function speedyspec_set(WP_Query $q, $query_var, $value) {
             N\query_set($q, $query_var, $value, static function &() use (&$value) { return $value; });
         }
-        $run = static function (bool $native) {
+        $run = static function (string $how) {
+            $set = static function (WP_Query $q, $query_var, $value) use ($how) {
+                match ($how) {
+                    'stock' => $q->set($query_var, $value),
+                    'native' => N\query_set($q, $query_var, $value),
+                    'accessor' => speedyspec_set($q, $query_var, $value),
+                };
+            };
             $y = 1;
             $q = new WP_Query();
             $q->query_vars = array('cat' => '5');
             $value = array('a' => &$y, 'deep' => array('b' => &$y), 'c' => 3);
-            $native ? speedyspec_set($q, 'speedyspec_list', $value) : $q->set('speedyspec_list', $value);
-            $native ? speedyspec_set($q, 'speedyspec_plain', 'x') : $q->set('speedyspec_plain', 'x');
+            $set($q, 'speedyspec_list', $value);
+            $set($q, 'speedyspec_plain', 'x');
             $y = 2;
             $followed = array($q->query_vars['speedyspec_list']['a'], $q->query_vars['speedyspec_list']['deep']['b']);
             $q->query_vars['speedyspec_list']['a'] = 9;
             return array($followed, $y, $q->query_vars);
         };
+        $native = $run('native');
+        $stock = $run('stock');
+        return ($native === $stock && $run('accessor') === $stock && array(2, 2) === $native[0] && 9 === $native[1])
+            ?: var_export(array($native, $stock), true);
+        "#,
+    );
+
+    yes(
+        "answers_keep_references",
+        r#"
+        // get() returns the entry, or the default, as it is, and get_search_stopwords() the property: PHP's copy of
+        // an array shares the references inside it, both ways. fill_query_vars() answers its own copy of its
+        // argument, filled.
+        $run = static function (bool $native) {
+            $get = static fn (WP_Query $q, ...$args) => $native ? N\query_get($q, ...$args) : $q->get(...$args);
+            $y = 1;
+            $w = 1;
+            $q = new WP_Query();
+            $q->query_vars = array('cat' => '5', 'speedyspec_null' => null);
+            $q->query_vars['speedyspec_list'] = array('a' => &$y, 'deep' => array('b' => &$y));
+            $default = array('d' => &$w);
+            $hit = $get($q, 'speedyspec_list');
+            $miss = $get($q, 'speedyspec_missing', $default);
+            $null = $get($q, 'speedyspec_null', $default);
+            $y = 2;
+            $w = 2;
+            $followed = array($hit['a'], $hit['deep']['b'], $miss['d'], $null['d']);
+            $hit['a'] = 8;
+            $miss['d'] = 9;
+            $plain = array($get($q, 'cat'), $get($q, 'speedyspec_missing'), $get($q, 'speedyspec_missing', 7));
+            (function () use (&$y) { $this->stopwords = array('the', 'r' => &$y); })->call($q);
+            $stopwords = $native
+                ? N\query_get_search_stopwords($q)
+                : (fn () => $this->get_search_stopwords())->call($q);
+            $y = 3;
+            $filled_in = array('cat' => '5');
+            $filled_in['r'] = &$w;
+            $filled = $native ? N\query_fill_query_vars($q, $filled_in) : $q->fill_query_vars($filled_in);
+            $w = 4;
+            return array($followed, $y, $w, $plain, $stopwords, $filled, $filled_in, $q->query_vars);
+        };
         $native = $run(true);
         $stock = $run(false);
-        return ($native === $stock && array(2, 2) === $native[0] && 9 === $native[1])
+        return ($native === $stock && array(2, 2, 2, 2) === $native[0] && 3 === $native[4]['r']
+            && 4 === $native[5]['r'] && '' === $native[5]['error'] && !isset($native[6]['error']))
             ?: var_export(array($native, $stock), true);
         "#,
     );

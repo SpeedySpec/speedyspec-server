@@ -71,23 +71,30 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         ("date_build_time_query", date_build_time_query),
         ("date_sanitize_relation", date_sanitize_relation),
     ];
-    natives
+    // An exception a port kept while the work went on is what WordPress would have thrown, whatever the native
+    // made of it.
+    fn settled(out: R) -> R {
+        match take_parked() {
+            Some(exception) => Err(NativeError::Rethrow(exception)),
+            None => out,
+        }
+    }
+    let converted = natives
         .into_iter()
         .chain(crate::query_native::NATIVES)
         .map(|(name, body)| {
             native::function(&format!("{NATIVE}{name}"), move |x| {
-                entered(|| {
-                    let out = body(x);
-                    // An exception a port kept while the work went on is what WordPress would have thrown, whatever
-                    // the native made of it.
-                    match take_parked() {
-                        Some(exception) => Err(NativeError::Rethrow(exception)),
-                        None => out,
-                    }
-                })
+                entered(|| settled(body(x)))
             })
-        })
-        .collect()
+        });
+    let untouched = crate::query_native::UNTOUCHED_NATIVES
+        .into_iter()
+        .map(|(name, body)| {
+            native::raw_function(&format!("{NATIVE}{name}"), move |args| {
+                entered(|| settled(body(args)))
+            })
+        });
+    converted.chain(untouched).collect()
 }
 
 /// A query error as PHP sees it (see the module's docs).

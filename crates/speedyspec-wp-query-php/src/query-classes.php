@@ -570,14 +570,14 @@ namespace SpeedySpec\WpQuery\Php
     /**
      * `$query->query = wp_parse_args( $argument() ); $query->query_vars = $query->query;` in `WP_Query`'s scope, as
      * parse_query() assigns an array or object argument: the copies share the references inside the caller's value,
-     * which `$argument` returns.
+     * which `$argument` is, or returns when it is the caller's accessor.
      */
-    function query_keep_argument(object $query, callable $argument): void
+    function query_keep_argument(object $query, $argument, bool $accessor): void
     {
         $assign = \Closure::bind(
-            static function (object $q) use ($argument): void
+            static function (object $q) use ($argument, $accessor): void
             {
-                $q->query = query_argument_array($argument());
+                $q->query = query_argument_array($accessor ? $argument() : $argument);
                 $q->query_vars = $q->query;
             },
             null,
@@ -587,15 +587,15 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
-     * `$query->query_vars[ $query_var ] = $value()` in `WP_Query`'s scope, as set() assigns: the copy shares the
-     * references inside the caller's array, which `$value` returns.
+     * `$query->query_vars[ $query_var ] = $value` in `WP_Query`'s scope, as set() assigns: the copy shares the
+     * references inside the caller's array, which `$value` is, or returns when it is the caller's accessor.
      */
-    function query_keep_value(object $query, $query_var, callable $value): void
+    function query_keep_value(object $query, $query_var, $value, bool $accessor): void
     {
         $assign = \Closure::bind(
-            static function (object $q) use ($query_var, $value): void
+            static function (object $q) use ($query_var, $value, $accessor): void
             {
-                $q->query_vars[$query_var] = $value();
+                $q->query_vars[$query_var] = $accessor ? $value() : $value;
             },
             null,
             'WP_Query'
@@ -604,19 +604,52 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
-     * `$query->query_vars = $query->fill_query_vars( $query->query_vars )` in `WP_Query`'s scope, as parse_query()
-     * fills the vars, where the object's class overrides fill_query_vars(): the property then keeps exactly the
-     * references the override's answer holds.
-     *
-     * @return bool
-     *   Whether the statement ran; false where fill_query_vars() is `WP_Query`'s own.
+     * Whether the object's class overrides `WP_Query::fill_query_vars()`.
      */
-    function query_refill(object $query): bool
+    function query_overrides_fill(object $query): bool
     {
-        if ('WP_Query' === (new \ReflectionMethod($query, 'fill_query_vars'))->getDeclaringClass()->getName())
-        {
-            return false;
-        }
+        return 'WP_Query' !== (new \ReflectionMethod($query, 'fill_query_vars'))->getDeclaringClass()->getName();
+    }
+
+    /**
+     * `$query->query_vars[ $query_var ]` read in `WP_Query`'s scope, as get() returns it: PHP's copy of an array
+     * shares the references inside it.
+     *
+     * @return mixed
+     */
+    function query_var_of(object $query, $query_var)
+    {
+        $read = \Closure::bind(static fn (object $q) => $q->query_vars[$query_var], null, 'WP_Query');
+        return $read($query);
+    }
+
+    /**
+     * An array with entry changes written into it in place, as fill_query_vars() fills its own copy of its
+     * argument: the references inside the caller's array stay.
+     *
+     * @param list<array{0: string, 1: list<int|string>, 2: bool, 3: mixed}> $entries
+     *   The changes ({@see query_write_through()}).
+     * @return array<int|string, mixed>
+     */
+    function query_filled(array $query_vars, array $entries): array
+    {
+        query_write_through(
+            static function &() use (&$query_vars)
+            {
+                return $query_vars;
+            },
+            $entries
+        );
+        return $query_vars;
+    }
+
+    /**
+     * `$query->query_vars = $query->fill_query_vars( $query->query_vars )` in `WP_Query`'s scope, as parse_query()
+     * fills the vars, for an object whose class overrides fill_query_vars(): the property then keeps exactly the
+     * references the override's answer holds.
+     */
+    function query_refill(object $query): void
+    {
         $fill = \Closure::bind(
             static function (object $q): void
             {
@@ -626,7 +659,6 @@ namespace SpeedySpec\WpQuery\Php
             'WP_Query'
         );
         $fill($query);
-        return true;
     }
 
     /**

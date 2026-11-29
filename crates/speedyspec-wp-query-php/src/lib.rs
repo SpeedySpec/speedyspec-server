@@ -54,10 +54,10 @@
 //! entry by entry so the references inside it stay, unless the rules replaced it whole, as PHP's assignment drops
 //! them (`query_state`). The statements that move references between arrays (`$this->query = $this->query_vars`,
 //! the assignments from `parse_query()`'s and `set()`'s array arguments, an overridden `fill_query_vars()`'s answer)
-//! are made on the object in PHP, the arguments through an accessor of the caller's variable (`query_this`,
-//! `query_native`). Only a reference inside a value a native returns cannot cross
-//! (`compat/query-parse/breaks.json`). An exact `WP_Query` runs every step in Rust and a subclass's object has each
-//! `$this->` step called on it (`query_this`).
+//! are made on the object in PHP, from the caller's own value, which the native takes unconverted (`query_this`,
+//! `query_native`). An array `get()`, `fill_query_vars()` or `get_search_stopwords()` answers goes back as PHP holds
+//! it, so the references inside it are in the caller's copy too. An exact `WP_Query` runs every step in Rust and a
+//! subclass's object has each `$this->` step called on it (`query_this`).
 //! The parser's ports are PHP adapters bound in the container ([`PhpTaxQuery`], [`PhpTerms`], [`PhpUsers`],
 //! [`PhpPostObjects`], [`PhpRequest`], [`PhpFormatting`], [`PhpTranslator`], [`PhpObjectValues`]), each giving its
 //! contract's neutral answer where its PHP target is not declared; [`QueryArea::ports`] lets a PHP object bound at
@@ -337,6 +337,7 @@ impl NativeArea for QueryArea {
         // A request that ended without its end (a fatal error, an aborted worker) leaves nothing behind.
         codec::clear_live();
         codec::reset_depth();
+        query_this::forget_overrides();
         self.shared.multisite.set(None);
         let _ = adapters::take_parked();
         if let Err(err) = speedyspec_php::eval("speedyspec://wp-query-classes", CLASSES) {
@@ -347,6 +348,7 @@ impl NativeArea for QueryArea {
     fn request_end(&self) {
         codec::clear_live();
         codec::reset_depth();
+        query_this::forget_overrides();
         self.shared.multisite.set(None);
         let _ = adapters::take_parked();
     }
