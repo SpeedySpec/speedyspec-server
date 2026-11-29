@@ -41,6 +41,7 @@ jobs:
           --exclude speedyspec-cqrs-php
           --exclude speedyspec-wp-db-php --exclude speedyspec-wp-object-cache-php --exclude speedyspec-wp-options-php
           --exclude speedyspec-wp-meta-php --exclude speedyspec-wp-posts-php --exclude speedyspec-wp-query-php
+          --exclude speedyspec-wp-taxonomy-php
           --exclude speedyspec-wp-cron-php
           --exclude speedyspec-wp-text-diff-php --exclude speedyspec-wp-shortcode-php
           --exclude speedyspec-data-corpus --exclude speedyspec-data-sqlite --exclude speedyspec-data-postgres
@@ -179,6 +180,9 @@ jobs:
           # <db>_query for the meta and date query replays, <db>_query_classes and <db>_query_errors for the PHP tests,
           # <db>_query_wordpress for WordPress's own.
           scripts/linux-php.sh cargo test -p speedyspec-wp-query-php --test compat --test errors --test classes --test release --test wordpress --test get_meta_sql
+          # <db>_taxonomy_registry for the registry replay, <db>_taxonomy_php, <db>_taxonomy_errors and
+          # <db>_taxonomy_replacement for the PHP tests, <db>_taxonomy_wordpress for WordPress's own.
+          scripts/linux-php.sh cargo test -p speedyspec-wp-taxonomy-php --test compat --test registry --test errors --test release --test replacement --test consumers --test wordpress
           # <db>_posts_read, as compat/posts-read/setup.php seeds it (the registry and the replay), <db>_posts_write
           # for the post-writing replay, <db>_posts_read_php for the errors and replacement tests (the read and write
           # seeds in turn), and <db>_posts_wordpress for WordPress's own.

@@ -1,0 +1,71 @@
+[package]
+name = "speedyspec-wp-taxonomy-php"
+version = "0.1.0"
+publish = false
+description = "WordPress's WP_Taxonomy and taxonomy registry functions in PHP, native over the Rust taxonomy rules."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "taxonomy"
+role = "php"
+
+[dependencies]
+speedyspec-compat.workspace = true
+speedyspec-container.workspace = true
+speedyspec-container-php.workspace = true
+speedyspec-php.workspace = true
+speedyspec-php-ext.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-taxonomy = { path = "../speedyspec-wp-taxonomy" }
+speedyspec-wp-taxonomy-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-data.workspace = true
+speedyspec-data-mysql = { path = "../speedyspec-data-mysql" }
+speedyspec-data-query = { path = "../speedyspec-data-query" }
+speedyspec-hooks-memory.workspace = true
+speedyspec-wp-db = { path = "../speedyspec-wp-db" }
+speedyspec-wp-db-php = { path = "../speedyspec-wp-db-php" }
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-hooks-php.workspace = true
+speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
+speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
+speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
+speedyspec-wp-rewrite = { path = "../speedyspec-wp-rewrite" }
+speedyspec-wp-rewrite-php = { path = "../speedyspec-wp-rewrite-php" }
+serde_json = "1"
+sha2 = "0.11"
+ureq = "3"
+
+[[test]]
+name = "registry"
+harness = false
+
+[[test]]
+name = "compat"
+harness = false
+
+[[test]]
+name = "errors"
+harness = false
+
+[[test]]
+name = "release"
+harness = false
+
+[[test]]
+name = "replacement"
+harness = false
+
+[[test]]
+name = "wordpress"
+harness = false
+
+[[test]]
+name = "consumers"
+harness = false
