@@ -1,0 +1,10 @@
+Copied from WordPress/wordpress-develop at 7.2-RC2: commit a2c645986d9a662b5f595e604dca6f7b95d830db ("WordPress 7.2 RC 2.", trunk@65604).
+wordpress-develop has no 7.2-RC2 git tag; this is the commit whose src/wp-includes/version.php is '7.2-RC2-src'.
+
+tests/phpunit/tests/taxonomy.php (Tests_Taxonomy), term/wpTaxonomy.php (Tests_WP_Taxonomy),
+taxonomy/getObjectTaxonomies.php (Tests_Taxonomy_GetObjectTaxonomies) and taxonomy/isTaxonomyViewable.php
+(Tests_Taxonomy_IsTaxonomyViewable) unchanged, under the class names as file names (PHPUnit 11 finds a test class by
+its file name).
+
+taxonomy.php also tests terms (wp_insert_term(), term_exists(), get_term() and the rest): those are WordPress's own
+PHP in the prepared release until the taxonomy port's later phases, and they read the native registry.

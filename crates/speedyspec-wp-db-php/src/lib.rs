@@ -31,7 +31,8 @@ use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php_ext::Value;
 use speedyspec_wp_db::{
-    MemoryWpdbState, WPDB_STATE, NativeWpdb, WpDbConfig, WpDbParts, WpdbState, register_wpdb_handlers,
+    MemoryWpdbState, NativeWpdb, WPDB_STATE, WpDbConfig, WpDbParts, WpdbState,
+    register_wpdb_handlers,
 };
 use speedyspec_wp_db_contracts::WpDbError;
 use speedyspec_wp_hooks::WpHookApi;

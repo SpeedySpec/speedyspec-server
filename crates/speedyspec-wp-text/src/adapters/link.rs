@@ -25,7 +25,10 @@ impl HostLinkContext {
     ///     The context.
     pub fn new(kses: Rc<KsesApi>, home: &[u8]) -> HostLinkContext {
         let host = wp_parse_url(home).and_then(|p| p.host).unwrap_or_default();
-        HostLinkContext { kses, hosts: vec![host.to_ascii_lowercase()] }
+        HostLinkContext {
+            kses,
+            hosts: vec![host.to_ascii_lowercase()],
+        }
     }
 }
 
@@ -35,8 +38,14 @@ impl LinkContext for HostLinkContext {
         let Some(parts) = wp_parse_url(&link) else {
             return Ok(false);
         };
-        let protocols = self.kses.allowed_protocols().map_err(crate::api_sanitize::kses_error)?;
-        let allowed = parts.scheme.as_deref().is_some_and(|s| protocols.0.iter().any(|p| &**p == s));
+        let protocols = self
+            .kses
+            .allowed_protocols()
+            .map_err(crate::api_sanitize::kses_error)?;
+        let allowed = parts
+            .scheme
+            .as_deref()
+            .is_some_and(|s| protocols.0.iter().any(|p| &**p == s));
         Ok(allowed && parts.host.is_some_and(|h| self.hosts.contains(&h)))
     }
 }

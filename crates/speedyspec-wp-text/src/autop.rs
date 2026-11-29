@@ -19,7 +19,10 @@ use crate::strings::{PHP_TRIM_DEFAULT, StrReplace, StrtrTable, php_trim, replace
 /// @return
 ///     The result, borrowed when no tag changed.
 pub fn wp_replace_in_html_tags<'a>(haystack: &'a [u8], pairs: &[(&[u8], &[u8])]) -> Cow<'a, [u8]> {
-    let mut chunks: Vec<Cow<'a, [u8]>> = wp_html_split(haystack).into_iter().map(Cow::Borrowed).collect();
+    let mut chunks: Vec<Cow<'a, [u8]>> = wp_html_split(haystack)
+        .into_iter()
+        .map(Cow::Borrowed)
+        .collect();
     let mut changed = false;
     if let [(needle, replace)] = pairs {
         for chunk in chunks.iter_mut().skip(1).step_by(2) {
@@ -29,9 +32,17 @@ pub fn wp_replace_in_html_tags<'a>(haystack: &'a [u8], pairs: &[(&[u8], &[u8])])
             }
         }
     } else {
-        let table = StrtrTable::new(pairs.iter().map(|(a, b)| (a.to_vec(), b.to_vec())).collect());
+        let table = StrtrTable::new(
+            pairs
+                .iter()
+                .map(|(a, b)| (a.to_vec(), b.to_vec()))
+                .collect(),
+        );
         for chunk in chunks.iter_mut().skip(1).step_by(2) {
-            if pairs.iter().any(|(needle, _)| memmem::find(chunk, needle).is_some()) {
+            if pairs
+                .iter()
+                .any(|(needle, _)| memmem::find(chunk, needle).is_some())
+            {
                 *chunk = Cow::Owned(strtr(chunk, &table).into_owned());
                 changed = true;
             }
@@ -119,7 +130,9 @@ pub(crate) static PATTERNS: LazyLock<AutopPatterns> = LazyLock::new(|| {
         preserve: Pattern::php(r"/<(script|style|svg|math).*?<\/\1>/s"),
         newline_br: Pattern::php(r"|(?<!<br />)\s*\n|"),
         block_br: Pattern::php(&format!(r"!(</?{b}[^>]*>)\s*<br />!")),
-        br_before_block: Pattern::php(r"!<br />(\s*</?(?:p|li|div|dl|dd|dt|th|pre|td|ul|ol)[^>]*>)!"),
+        br_before_block: Pattern::php(
+            r"!<br />(\s*</?(?:p|li|div|dl|dd|dt|th|pre|td|ul|ol)[^>]*>)!",
+        ),
         last_newline: Pattern::php(r"|\n</p>$|"),
     }
 });
@@ -138,13 +151,23 @@ fn contains(text: &[u8], needle: &[u8]) -> bool {
     memmem::find(text, needle).is_some()
 }
 
-static CRLF: LazyLock<StrReplace> =
-    LazyLock::new(|| StrReplace::new(vec![(b"\r\n".to_vec(), b"\n".to_vec()), (b"\r".to_vec(), b"\n".to_vec())]));
+static CRLF: LazyLock<StrReplace> = LazyLock::new(|| {
+    StrReplace::new(vec![
+        (b"\r\n".to_vec(), b"\n".to_vec()),
+        (b"\r".to_vec(), b"\n".to_vec()),
+    ])
+});
 static BR_FORMS: LazyLock<StrReplace> = LazyLock::new(|| {
-    StrReplace::new(vec![(b"<br>".to_vec(), b"<br />".to_vec()), (b"<br/>".to_vec(), b"<br />".to_vec())])
+    StrReplace::new(vec![
+        (b"<br>".to_vec(), b"<br />".to_vec()),
+        (b"<br/>".to_vec(), b"<br />".to_vec()),
+    ])
 });
 static WPNL: LazyLock<StrReplace> = LazyLock::new(|| {
-    StrReplace::new(vec![(b" <!-- wpnl --> ".to_vec(), b"\n".to_vec()), (b"<!-- wpnl -->".to_vec(), b"\n".to_vec())])
+    StrReplace::new(vec![
+        (b" <!-- wpnl --> ".to_vec(), b"\n".to_vec()),
+        (b"<!-- wpnl -->".to_vec(), b"\n".to_vec()),
+    ])
 });
 
 /// WordPress's `wpautop()`, transcribed pass for pass on PCRE2: the reference the faster `wpautop` is checked
@@ -217,7 +240,10 @@ pub fn wpautop_reference(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
     }
 
     text = replace(&p.many_newlines, text, b"\n\n");
-    let flags = SplitFlags { delim_capture: false, no_empty: true };
+    let flags = SplitFlags {
+        delim_capture: false,
+        no_empty: true,
+    };
     let paragraphs = preg_split(&p.paragraph_split, &text, -1, flags).unwrap_or_default();
     let mut joined = Vec::with_capacity(text.len() + paragraphs.len() * 8);
     for paragraph in paragraphs {

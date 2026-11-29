@@ -16,7 +16,10 @@ fn main() {
     for (name, content) in common::corpus() {
         let tags = common::narrowed(&content);
         group.throughput(Throughput::Bytes(content.len() as u64));
-        for (label, scanner) in [("hand", &hand as &dyn ShortcodeScanner), ("fancy-regex", &fancy)] {
+        for (label, scanner) in [
+            ("hand", &hand as &dyn ShortcodeScanner),
+            ("fancy-regex", &fancy),
+        ] {
             group.bench_with_input(BenchmarkId::new(label, &name), &content, |b, content| {
                 b.iter(|| scanner.scan(black_box(content), &tags).count())
             });

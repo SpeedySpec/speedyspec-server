@@ -81,7 +81,11 @@ fn legacy_formatting(source: &str) -> String {
     // Names also used as hook names (`apply_filters( 'sanitize_title', ... )`) stay as they are.
     let hooks: Vec<String> = source
         .match_indices("apply_filters(")
-        .filter_map(|(at, _)| source[at + "apply_filters(".len()..].trim_start().strip_prefix('\''))
+        .filter_map(|(at, _)| {
+            source[at + "apply_filters(".len()..]
+                .trim_start()
+                .strip_prefix('\'')
+        })
         .filter_map(|rest| rest.split('\'').next())
         .map(str::to_string)
         .collect();
@@ -133,11 +137,18 @@ fn rate_pair(a: &str, b: &str, bytes: usize) -> (f64, f64) {
             other => panic!("{other:?}"),
         }
     };
-    (0..8).fold((0.0, 0.0), |(best_a, best_b), _| (f64::max(best_a, round(a)), f64::max(best_b, round(b))))
+    (0..8).fold((0.0, 0.0), |(best_a, best_b), _| {
+        (f64::max(best_a, round(a)), f64::max(best_b, round(b)))
+    })
 }
 
 fn set_docs(docs: &[Vec<u8>]) {
-    let list = Value::Array(docs.iter().enumerate().map(|(i, d)| (Key::Int(i as i64), Value::Bytes(d.clone()))).collect());
+    let list = Value::Array(
+        docs.iter()
+            .enumerate()
+            .map(|(i, d)| (Key::Int(i as i64), Value::Bytes(d.clone())))
+            .collect(),
+    );
     speedyspec_php::set_global("bench_docs", &list).unwrap();
 }
 
@@ -157,33 +168,57 @@ fn main() {
         println!("skipped: set SPEEDYSPEC_TEXT_BENCH=1 to run the PHP benchmark");
         return;
     }
-    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("formatting")).expect("the pinned release");
+    let release =
+        speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("formatting"))
+            .expect("the pinned release");
     let out = tempfile::tempdir().unwrap();
     let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let kses = KsesArea::new(container.clone(), hooks.api());
     let text = TextArea::new(container.clone(), hooks.api(), kses.api());
-    let areas: Vec<Rc<dyn NativeArea>> =
-        vec![twins_area(), Rc::new(ContainerArea::new("bench", container)), Rc::new(hooks), Rc::new(kses), Rc::new(text)];
-    let php = Php::boot(BootOptions { hooks: Rc::new(MemoryHooks::new()), preload: &[], areas }).expect("PHP boots");
+    let areas: Vec<Rc<dyn NativeArea>> = vec![
+        twins_area(),
+        Rc::new(ContainerArea::new("bench", container)),
+        Rc::new(hooks),
+        Rc::new(kses),
+        Rc::new(text),
+    ];
+    let php = Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    })
+    .expect("PHP boots");
     php.restart_request().unwrap();
     let setup = format!(
         "define('SPEEDYSPEC_COMPAT_WP_ROOT', {:?}); define('SPEEDYSPEC_COMPAT_PORT', true); require {:?}; return true;",
         format!("{}/", root.display()),
-        speedyspec_compat::compat_dir().join("formatting/setup.php").display().to_string()
+        speedyspec_compat::compat_dir()
+            .join("formatting/setup.php")
+            .display()
+            .to_string()
     );
     speedyspec_php::eval("setup", &setup).expect("the release loads");
     let source = std::fs::read_to_string(release.join("wp-includes/formatting.php")).unwrap();
     speedyspec_php::eval("legacy", &legacy_formatting(&source)).expect("legacy formatting loads");
 
-    println!("{:<28} {:<12} {:>13} {:>13} {:>7} {:>6}", "function", "group", "native MB/s", "legacy MB/s", "ratio", "met");
+    println!(
+        "{:<28} {:<12} {:>13} {:>13} {:>7} {:>6}",
+        "function", "group", "native MB/s", "legacy MB/s", "ratio", "met"
+    );
     let mut missed = Vec::new();
     // SPEEDYSPEC_TEXT_BENCH_ONLY=name times one function (and skips the chain).
     let only = std::env::var("SPEEDYSPEC_TEXT_BENCH_ONLY").ok();
-    for function in FUNCTIONS.iter().filter(|f| only.as_deref().is_none_or(|o| o == **f)) {
-        let posts: Vec<Vec<u8>> =
-            inputs(function).into_iter().filter(|(s, _)| s.contains("/whole_posts/")).map(|(_, b)| b).collect();
+    for function in FUNCTIONS
+        .iter()
+        .filter(|f| only.as_deref().is_none_or(|o| o == **f))
+    {
+        let posts: Vec<Vec<u8>> = inputs(function)
+            .into_iter()
+            .filter(|(s, _)| s.contains("/whole_posts/"))
+            .map(|(_, b)| b)
+            .collect();
         let mut groups: Vec<(&str, Vec<Vec<u8>>)> = Vec::new();
         // The short inputs, less the crafted PCRE backtrack cases: they measure the documented backtrack-limit break
         // (PHP gives up where the port finishes), not throughput.
@@ -253,11 +288,17 @@ fn main() {
         return true;"#,
     )
     .unwrap();
-    let posts: Vec<Vec<u8>> =
-        inputs("wptexturize").into_iter().filter(|(s, _)| s.contains("/whole_posts/")).map(|(_, b)| b).collect();
+    let posts: Vec<Vec<u8>> = inputs("wptexturize")
+        .into_iter()
+        .filter(|(s, _)| s.contains("/whole_posts/"))
+        .map(|(_, b)| b)
+        .collect();
     for (group, docs) in [("whole_posts", posts), ("page", vec![page("wptexturize")])] {
         set_docs(&docs);
-        let (native, legacy) = ("apply_filters('bench_native', $d)", "apply_filters('bench_legacy', $d)");
+        let (native, legacy) = (
+            "apply_filters('bench_native', $d)",
+            "apply_filters('bench_legacy', $d)",
+        );
         if let Err(why) = agree(native, legacy) {
             panic!("the native and legacy chains differ on {group}: {why}");
         }
@@ -280,8 +321,16 @@ fn main() {
             "the_content chain",
             "",
             "",
-            if ratio >= CHAIN_FLOOR && swap >= SWAP_FLOOR { "yes" } else { "NO" },
-            if ratio >= CHAIN_TARGET { "met" } else { "not met" }
+            if ratio >= CHAIN_FLOOR && swap >= SWAP_FLOOR {
+                "yes"
+            } else {
+                "NO"
+            },
+            if ratio >= CHAIN_TARGET {
+                "met"
+            } else {
+                "not met"
+            }
         );
     }
     // A pre_user_url-style pair on short URLs: where the crossing costs most against the work.
@@ -291,7 +340,10 @@ fn main() {
         .map(|(_, b)| b)
         .collect();
     set_docs(&urls);
-    let (swapped, unswapped) = ("apply_filters('bench_pair', $d)", "apply_filters('bench_pair_unswapped', $d)");
+    let (swapped, unswapped) = (
+        "apply_filters('bench_pair', $d)",
+        "apply_filters('bench_pair_unswapped', $d)",
+    );
     if let Err(why) = agree(swapped, unswapped) {
         panic!("the swapped and unswapped URL pairs differ: {why}");
     }

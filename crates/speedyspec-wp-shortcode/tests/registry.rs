@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use speedyspec_wp_shortcode::MemoryRegistry;
 use speedyspec_wp_shortcode_contracts::{
-    ParsedAtts, PhpValue, ShortcodeError, ShortcodeHandler, ShortcodeRegistry, ShortcodeTagNames, TagName,
+    ParsedAtts, PhpValue, ShortcodeError, ShortcodeHandler, ShortcodeRegistry, ShortcodeTagNames,
+    TagName,
 };
 
 struct Echo;
@@ -19,7 +20,10 @@ fn tag(n: &str) -> TagName {
 }
 
 fn names(r: &MemoryRegistry) -> Vec<Vec<u8>> {
-    r.tag_names().iter().map(|t| t.as_bytes().to_vec()).collect()
+    r.tag_names()
+        .iter()
+        .map(|t| t.as_bytes().to_vec())
+        .collect()
 }
 
 #[test]

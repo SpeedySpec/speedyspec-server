@@ -5,4 +5,6 @@ mod channel;
 mod protocol;
 
 pub use channel::{AsyncChannel, Channel};
-pub use protocol::{GenerationRole, PROTOCOL, SocketInfo, SocketKind, ToGeneration, ToKeeper};
+pub use protocol::{
+    GenerationRole, PROTOCOL, ResetKey, SocketInfo, SocketKind, ToGeneration, ToKeeper,
+};

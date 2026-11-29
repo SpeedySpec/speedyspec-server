@@ -7,7 +7,7 @@ use speedyspec_wp_utf8::is_valid_utf8;
 pub use crate::accents::remove_accents;
 use crate::helpers::utf8_uri_encode;
 use crate::preg::{Pattern, preg_replace};
-use crate::strings::{StrReplace, mb_strtolower, php_trim, replace_one, PHP_TRIM_DEFAULT};
+use crate::strings::{PHP_TRIM_DEFAULT, StrReplace, mb_strtolower, php_trim, replace_one};
 use crate::strip_tags;
 
 /// The `$context` WordPress passes to `sanitize_title()` and its filter.
@@ -72,28 +72,85 @@ static TITLE: LazyLock<TitlePatterns> = LazyLock::new(|| TitlePatterns {
 
 /// One `str_replace()` over a list of searches with one replacement.
 fn replace_all(searches: &[&str], replace: &[u8]) -> StrReplace {
-    StrReplace::new(searches.iter().map(|s| (s.as_bytes().to_vec(), replace.to_vec())).collect())
+    StrReplace::new(
+        searches
+            .iter()
+            .map(|s| (s.as_bytes().to_vec(), replace.to_vec()))
+            .collect(),
+    )
 }
 
 /// The `'save'` context's four `str_replace()` calls and its final one, in order.
 static SAVE: LazyLock<[StrReplace; 5]> = LazyLock::new(|| {
     [
         replace_all(&["%c2%a0", "%e2%80%91", "%e2%80%93", "%e2%80%94"], b"-"),
-        replace_all(&["&nbsp;", "&#8209;", "&#160;", "&ndash;", "&#8211;", "&mdash;", "&#8212;"], b"-"),
         replace_all(
             &[
-                "%c2%ad", "%c2%a1", "%c2%bf", "%c2%ab", "%c2%bb", "%e2%80%b9", "%e2%80%ba", "%e2%80%98", "%e2%80%99",
-                "%e2%80%9c", "%e2%80%9d", "%e2%80%9a", "%e2%80%9b", "%e2%80%9e", "%e2%80%9f", "%e2%80%a2", "%c2%a9",
-                "%c2%ae", "%c2%b0", "%e2%80%a6", "%e2%84%a2", "%c2%b4", "%cb%8a", "%cc%81", "%cd%81", "%cc%80",
-                "%cc%84", "%cc%8c", "%e2%80%8b", "%e2%80%8c", "%e2%80%8d", "%e2%80%8e", "%e2%80%8f", "%e2%80%aa",
-                "%e2%80%ab", "%e2%80%ac", "%e2%80%ad", "%e2%80%ae", "%ef%bb%bf", "%ef%bf%bc",
+                "&nbsp;", "&#8209;", "&#160;", "&ndash;", "&#8211;", "&mdash;", "&#8212;",
+            ],
+            b"-",
+        ),
+        replace_all(
+            &[
+                "%c2%ad",
+                "%c2%a1",
+                "%c2%bf",
+                "%c2%ab",
+                "%c2%bb",
+                "%e2%80%b9",
+                "%e2%80%ba",
+                "%e2%80%98",
+                "%e2%80%99",
+                "%e2%80%9c",
+                "%e2%80%9d",
+                "%e2%80%9a",
+                "%e2%80%9b",
+                "%e2%80%9e",
+                "%e2%80%9f",
+                "%e2%80%a2",
+                "%c2%a9",
+                "%c2%ae",
+                "%c2%b0",
+                "%e2%80%a6",
+                "%e2%84%a2",
+                "%c2%b4",
+                "%cb%8a",
+                "%cc%81",
+                "%cd%81",
+                "%cc%80",
+                "%cc%84",
+                "%cc%8c",
+                "%e2%80%8b",
+                "%e2%80%8c",
+                "%e2%80%8d",
+                "%e2%80%8e",
+                "%e2%80%8f",
+                "%e2%80%aa",
+                "%e2%80%ab",
+                "%e2%80%ac",
+                "%e2%80%ad",
+                "%e2%80%ae",
+                "%ef%bb%bf",
+                "%ef%bf%bc",
             ],
             b"",
         ),
         replace_all(
             &[
-                "%e2%80%80", "%e2%80%81", "%e2%80%82", "%e2%80%83", "%e2%80%84", "%e2%80%85", "%e2%80%86",
-                "%e2%80%87", "%e2%80%88", "%e2%80%89", "%e2%80%8a", "%e2%80%a8", "%e2%80%a9", "%e2%80%af",
+                "%e2%80%80",
+                "%e2%80%81",
+                "%e2%80%82",
+                "%e2%80%83",
+                "%e2%80%84",
+                "%e2%80%85",
+                "%e2%80%86",
+                "%e2%80%87",
+                "%e2%80%88",
+                "%e2%80%89",
+                "%e2%80%8a",
+                "%e2%80%a8",
+                "%e2%80%a9",
+                "%e2%80%af",
             ],
             b"-",
         ),
@@ -104,7 +161,8 @@ static SAVE: LazyLock<[StrReplace; 5]> = LazyLock::new(|| {
 /// `preg_replace()` with WordPress's own patterns; on a PCRE failure PHP returns `null`, which the next step reads
 /// as `""`.
 fn replace(pattern: &Pattern, subject: &[u8], replacement: &[u8]) -> Vec<u8> {
-    preg_replace(pattern, subject, replacement, None).map_or_else(|_| Vec::new(), |(out, _)| out.into_owned())
+    preg_replace(pattern, subject, replacement, None)
+        .map_or_else(|_| Vec::new(), |(out, _)| out.into_owned())
 }
 
 /// `sanitize_title_with_dashes()` as a literal transcription with WordPress's patterns: the oracle for
@@ -173,7 +231,12 @@ static USER: LazyLock<UserPatterns> = LazyLock::new(|| UserPatterns {
 ///     `wp_strip_all_tags( $username )`.
 /// @return
 ///     The sanitized user name.
-pub fn sanitize_user_core(username: &[u8], strict: bool, locale: &str, strip_all_tags: impl Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
+pub fn sanitize_user_core(
+    username: &[u8],
+    strict: bool,
+    locale: &str,
+    strip_all_tags: impl Fn(&[u8]) -> Vec<u8>,
+) -> Vec<u8> {
     let p = &*USER;
     let stripped = strip_all_tags(username);
     let name = remove_accents(&stripped, locale).into_owned();
@@ -242,7 +305,10 @@ fn slug_tail(title: &[u8]) -> Vec<u8> {
         let b = title[i];
         if b == b'&' && title.get(i + 1).is_some_and(|&c| c != b'\n') {
             // `.+?;`: the byte after `&` (any but a newline), then up to the first `;`, with no newline before it.
-            let end = title[i + 2..].iter().position(|&c| c == b'\n' || c == b';').map(|n| i + 2 + n);
+            let end = title[i + 2..]
+                .iter()
+                .position(|&c| c == b'\n' || c == b';')
+                .map(|n| i + 2 + n);
             if let Some(end) = end.filter(|&e| title[e] == b';') {
                 i = end + 1;
                 continue;

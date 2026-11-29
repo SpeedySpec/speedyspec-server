@@ -108,19 +108,31 @@ impl NativeCallbacks for NativeTable {
                     payload: Some(Rc::new(exception)),
                 }),
                 // PHP is unwinding (a fatal error, `exit()`); speedyspec-php raises nothing while an exit is pending.
-                Fail::Native(NativeError::Silent) => CallbackFailure::Work(HookError::message("PHP is unwinding")),
+                Fail::Native(NativeError::Silent) => {
+                    CallbackFailure::Work(HookError::message("PHP is unwinding"))
+                }
                 Fail::Text(e) => CallbackFailure::Work(hook_error(e)),
             })
         };
-        Some(NativeBody { name, run: Rc::new(run) })
+        Some(NativeBody {
+            name,
+            run: Rc::new(run),
+        })
     }
 }
 
 /// A use case's error as a hook error the hooks bridge understands: a kses error is unwrapped to the payload it
 /// carries (a PHP exception, or the bridge's unwinding mark).
 fn hook_error(e: TextError) -> HookError {
-    if let Some(KsesError::Foreign { payload, .. }) = e.payload.as_ref().and_then(|p| p.downcast_ref::<KsesError>()) {
-        return HookError { message: e.message, payload: Some(payload.0.clone()) };
+    if let Some(KsesError::Foreign { payload, .. }) = e
+        .payload
+        .as_ref()
+        .and_then(|p| p.downcast_ref::<KsesError>())
+    {
+        return HookError {
+            message: e.message,
+            payload: Some(payload.0.clone()),
+        };
     }
     speedyspec_wp_text::text_hook_error(e)
 }
@@ -159,12 +171,20 @@ impl SwapNativeCallbacks {
     ///     Where the bodies come from.
     /// @return
     ///     The decorator.
-    pub fn new(inner: Rc<dyn CommandHandler<AddFilter>>, natives: Rc<dyn NativeCallbacks>) -> SwapNativeCallbacks {
+    pub fn new(
+        inner: Rc<dyn CommandHandler<AddFilter>>,
+        natives: Rc<dyn NativeCallbacks>,
+    ) -> SwapNativeCallbacks {
         SwapNativeCallbacks { inner, natives }
     }
 
     fn swap(&self, callback: Callback) -> Callback {
-        let Callback::Foreign { value, id: Some(id), .. } = &callback else {
+        let Callback::Foreign {
+            value,
+            id: Some(id),
+            ..
+        } = &callback
+        else {
             return callback;
         };
         let name = match value {
@@ -182,7 +202,10 @@ impl SwapNativeCallbacks {
             return callback;
         };
         let fallback = PhpCallable(Callable::new(value.clone()));
-        Callback::Rust { id: id.clone(), run: Rc::new(RustCallback { body, fallback }) }
+        Callback::Rust {
+            id: id.clone(),
+            run: Rc::new(RustCallback { body, fallback }),
+        }
     }
 }
 
@@ -205,7 +228,8 @@ pub fn install(container: &Container, natives: Rc<dyn NativeCallbacks>) {
         let Some(inner) = resolved.downcast_ref::<Rc<dyn CommandHandler<AddFilter>>>() else {
             return Ok(resolved);
         };
-        let decorated: Rc<dyn CommandHandler<AddFilter>> = Rc::new(SwapNativeCallbacks::new(inner.clone(), natives.clone()));
+        let decorated: Rc<dyn CommandHandler<AddFilter>> =
+            Rc::new(SwapNativeCallbacks::new(inner.clone(), natives.clone()));
         Ok(Rc::new(decorated) as Resolved)
     });
 }

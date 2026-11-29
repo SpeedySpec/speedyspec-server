@@ -21,7 +21,11 @@ const MAX_INPUT_NESTING_LEVEL: usize = 64;
 pub fn parse_str(input: &[u8]) -> Value {
     let input = until_nul(input);
     let mut top: Vec<(Key, Value)> = Vec::new();
-    for (count, token) in input.split(|&b| b == b'&').filter(|t| !t.is_empty()).enumerate() {
+    for (count, token) in input
+        .split(|&b| b == b'&')
+        .filter(|t| !t.is_empty())
+        .enumerate()
+    {
         if count >= MAX_INPUT_VARS {
             break;
         }
@@ -53,7 +57,10 @@ fn strlen(buf: &[u8], at: usize) -> usize {
 /// What a variable name resolves to.
 enum Target {
     /// Walk these keys (`None` appends), creating arrays, then store at the last key.
-    Store { walk: Vec<Option<Vec<u8>>>, last: Option<Vec<u8>> },
+    Store {
+        walk: Vec<Option<Vec<u8>>>,
+        last: Option<Vec<u8>>,
+    },
     /// Nested past `max_input_nesting_level`: the whole top-level variable is dropped.
     TooDeep(Vec<u8>),
 }
@@ -80,7 +87,10 @@ fn register(var_name: &[u8], value: Vec<u8>, top: &mut Vec<(Key, Value)>) {
         return;
     }
     let target = match bracket {
-        None => Target::Store { walk: Vec::new(), last: Some(buf[..var_len].to_vec()) },
+        None => Target::Store {
+            walk: Vec::new(),
+            last: Some(buf[..var_len].to_vec()),
+        },
         Some(ip) => resolve(buf, ip, var_len),
     };
     match target {
@@ -112,7 +122,11 @@ fn resolve(mut buf: Vec<u8>, mut ip: usize, var_len: usize) -> Target {
         let next_index = if buf[ip] == b']' {
             None
         } else {
-            match buf[ip..].iter().position(|&b| b == b']' || b == 0).filter(|&i| buf[ip + i] == b']') {
+            match buf[ip..]
+                .iter()
+                .position(|&b| b == b']' || b == 0)
+                .filter(|&i| buf[ip + i] == b']')
+            {
                 None => {
                     buf[index_s - 1] = b'_';
                     let mut p = index_s;
@@ -122,7 +136,10 @@ fn resolve(mut buf: Vec<u8>, mut ip: usize, var_len: usize) -> Target {
                         }
                         p += 1;
                     }
-                    return Target::Store { walk, last: read(&buf, index) };
+                    return Target::Store {
+                        walk,
+                        last: read(&buf, index),
+                    };
                 }
                 Some(i) => {
                     ip += i;
@@ -137,14 +154,19 @@ fn resolve(mut buf: Vec<u8>, mut ip: usize, var_len: usize) -> Target {
         if buf[ip] == b'[' {
             buf[ip] = 0;
         } else {
-            return Target::Store { walk, last: read(&buf, index) };
+            return Target::Store {
+                walk,
+                last: read(&buf, index),
+            };
         }
     }
 }
 
 /// `php_is_forbidden_variable_name()`: a name that became `__Host-` or `__Secure-` only through mangling.
 fn forbidden(mangled: &[u8], pre_mangled: &[u8]) -> bool {
-    [&b"__Host-"[..], b"__Secure-"].iter().any(|p| mangled.starts_with(p) && !pre_mangled.starts_with(p))
+    [&b"__Host-"[..], b"__Secure-"]
+        .iter()
+        .any(|p| mangled.starts_with(p) && !pre_mangled.starts_with(p))
 }
 
 /// `ZEND_HANDLE_NUMERIC_STR()`: a canonical decimal integer becomes an int key.
@@ -154,7 +176,11 @@ fn symtable_key(key: &[u8]) -> Key {
         && digits.iter().all(u8::is_ascii_digit)
         && (digits == b"0" || digits[0] != b'0')
         && key != b"-0";
-    if canonical && let Ok(n) = std::str::from_utf8(key).expect("ASCII digits").parse::<i64>() {
+    if canonical
+        && let Ok(n) = std::str::from_utf8(key)
+            .expect("ASCII digits")
+            .parse::<i64>()
+    {
         return Key::Int(n);
     }
     // The hook value type has string keys only; a key that isn't UTF-8 is read lossily (ledgered).
@@ -164,7 +190,10 @@ fn symtable_key(key: &[u8]) -> Key {
 /// The key `$array[] = ...` uses: one past the largest int key, or 0; `None` past `PHP_INT_MAX`, where PHP's
 /// `zend_hash_next_index_insert()` fails and the value is dropped.
 fn next_key(table: &[(Key, Value)]) -> Option<Key> {
-    let max = table.iter().filter_map(|(k, _)| if let Key::Int(n) = k { Some(*n) } else { None }).max();
+    let max = table
+        .iter()
+        .filter_map(|(k, _)| if let Key::Int(n) = k { Some(*n) } else { None })
+        .max();
     match max {
         None => Some(Key::Int(0)),
         Some(n) => n.checked_add(1).map(Key::Int),
@@ -172,7 +201,13 @@ fn next_key(table: &[(Key, Value)]) -> Option<Key> {
 }
 
 /// Walks `walk`, creating or replacing arrays as PHP does, then stores the value.
-fn store(top: &mut Vec<(Key, Value)>, walk: &[Option<Vec<u8>>], last: Option<Vec<u8>>, value: Vec<u8>, pre: &[u8]) {
+fn store(
+    top: &mut Vec<(Key, Value)>,
+    walk: &[Option<Vec<u8>>],
+    last: Option<Vec<u8>>,
+    value: Vec<u8>,
+    pre: &[u8],
+) {
     let mut table = top;
     for step in walk {
         let at = match step {
@@ -202,7 +237,9 @@ fn store(top: &mut Vec<(Key, Value)>, walk: &[Option<Vec<u8>>], last: Option<Vec
                 }
             }
         };
-        let Value::Array(inner) = &mut table[at].1 else { unreachable!("made an array above") };
+        let Value::Array(inner) = &mut table[at].1 else {
+            unreachable!("made an array above")
+        };
         table = inner;
     }
     let value = bytes_value(value);

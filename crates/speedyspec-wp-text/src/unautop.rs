@@ -66,7 +66,12 @@ pub fn shortcode_unautop<'a>(text: &'a [u8], tags: &[TagName], spaces: &[u8]) ->
     if tags.is_empty() || memchr::memchr(b'[', text).is_none() {
         return Cow::Borrowed(text);
     }
-    run(Pattern::try_php(&unautop_pattern(tags, spaces)).ok().as_ref(), text)
+    run(
+        Pattern::try_php(&unautop_pattern(tags, spaces))
+            .ok()
+            .as_ref(),
+        text,
+    )
 }
 
 /// The cached pattern: the tags' generation and the spaces fragment it was built for, and the pattern (`None` when
@@ -97,7 +102,13 @@ impl Unautop {
     ///     `wp_spaces_regexp()`.
     /// @return
     ///     The text, borrowed when there are no tags or nothing matched.
-    pub fn run<'a>(&self, text: &'a [u8], tags: &[TagName], generation: u64, spaces: &[u8]) -> Cow<'a, [u8]> {
+    pub fn run<'a>(
+        &self,
+        text: &'a [u8],
+        tags: &[TagName],
+        generation: u64,
+        spaces: &[u8],
+    ) -> Cow<'a, [u8]> {
         // Every match has a `[` after `<p>` and spaces; text without one can't change.
         if tags.is_empty() || memchr::memchr(b'[', text).is_none() {
             return Cow::Borrowed(text);
@@ -110,7 +121,9 @@ impl Unautop {
             match &*cache {
                 Some((g, s, pattern)) if *g == generation && s == spaces => pattern.clone(),
                 _ => {
-                    let pattern = Pattern::try_php(&unautop_pattern(tags, spaces)).ok().map(Rc::new);
+                    let pattern = Pattern::try_php(&unautop_pattern(tags, spaces))
+                        .ok()
+                        .map(Rc::new);
                     *cache = Some((generation, spaces.to_vec(), pattern.clone()));
                     pattern
                 }

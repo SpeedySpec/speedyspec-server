@@ -26,7 +26,10 @@ use crate::xml::esc_xml_after_check;
 ///     The same message as a `TextError`, keeping the hook error's payload (a PHP exception object, for the PHP
 ///     surface to rethrow).
 pub fn text_error(e: HookError) -> TextError {
-    TextError { message: e.message, payload: e.payload }
+    TextError {
+        message: e.message,
+        payload: e.payload,
+    }
 }
 
 /// The hook names `EscapeApi` fires, hashed once.
@@ -70,7 +73,11 @@ impl EscapeApi {
     ///     Where deprecations are reported.
     /// @return
     ///     The facade.
-    pub fn new(hooks: Rc<WpHookApi>, settings: Rc<dyn SiteSettings>, diagnostics: Rc<dyn Diagnostics>) -> EscapeApi {
+    pub fn new(
+        hooks: Rc<WpHookApi>,
+        settings: Rc<dyn SiteSettings>,
+        diagnostics: Rc<dyn Diagnostics>,
+    ) -> EscapeApi {
         EscapeApi {
             hooks,
             settings,
@@ -88,12 +95,24 @@ impl EscapeApi {
     }
 
     /// `apply_filters( $hook, $safe, $original )`, through the fast path when nothing listens.
-    fn filter(&self, name: &HookName, safe: Vec<u8>, original: &[u8]) -> Result<HookValue, TextError> {
+    fn filter(
+        &self,
+        name: &HookName,
+        safe: Vec<u8>,
+        original: &[u8],
+    ) -> Result<HookValue, TextError> {
         let safe = php_string(safe);
-        if self.hooks.skip_if_empty(name, Count::Filters).map_err(text_error)? {
+        if self
+            .hooks
+            .skip_if_empty(name, Count::Filters)
+            .map_err(text_error)?
+        {
             return Ok(safe);
         }
-        let out = self.hooks.apply_filters(name, safe, vec![php_string(original.to_vec())]).map_err(text_error)?;
+        let out = self
+            .hooks
+            .apply_filters(name, safe, vec![php_string(original.to_vec())])
+            .map_err(text_error)?;
         Ok(out.read().into_owned())
     }
 
@@ -125,7 +144,11 @@ impl EscapeApi {
         charset: Option<&str>,
         double_encode: bool,
     ) -> Result<Vec<u8>, TextError> {
-        if text.is_empty() || !text.iter().any(|b| matches!(b, b'&' | b'<' | b'>' | b'"' | b'\'')) {
+        if text.is_empty()
+            || !text
+                .iter()
+                .any(|b| matches!(b, b'&' | b'<' | b'>' | b'"' | b'\''))
+        {
             return Ok(text.to_vec());
         }
         let blog_charset;
@@ -238,7 +261,8 @@ impl EscapeApi {
     /// @return
     ///     Whether they look like UTF-8 by WordPress's old test.
     pub fn seems_utf8(&self, text: &[u8]) -> Result<bool, TextError> {
-        self.diagnostics.deprecated_function("seems_utf8", "6.9.0", "wp_is_valid_utf8()")?;
+        self.diagnostics
+            .deprecated_function("seems_utf8", "6.9.0", "wp_is_valid_utf8()")?;
         Ok(seems_utf8_core(text))
     }
 
@@ -249,7 +273,8 @@ impl EscapeApi {
     /// @return
     ///     `wp_slash( $gpc )`.
     pub fn addslashes_gpc(&self, value: &HookValue) -> Result<HookValue, TextError> {
-        self.diagnostics.deprecated_function("addslashes_gpc", "7.0.0", "wp_slash()")?;
+        self.diagnostics
+            .deprecated_function("addslashes_gpc", "7.0.0", "wp_slash()")?;
         Ok(wp_slash_value(value))
     }
 }

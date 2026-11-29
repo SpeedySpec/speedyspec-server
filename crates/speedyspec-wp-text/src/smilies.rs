@@ -59,10 +59,13 @@ pub fn smilies_search_pattern(table: &[(Vec<u8>, Vec<u8>)], spaces: &[u8]) -> Op
     Some(out)
 }
 
-
 /// `convert_smilies()`'s patterns.
-static SMILEY_SPLIT: LazyLock<(Pattern, Pattern)> =
-    LazyLock::new(|| (Pattern::php("/(<[^>]*>)/U"), Pattern::php("/^<(code|pre|style|script|textarea)[^>]*>/")));
+static SMILEY_SPLIT: LazyLock<(Pattern, Pattern)> = LazyLock::new(|| {
+    (
+        Pattern::php("/(<[^>]*>)/U"),
+        Pattern::php("/^<(code|pre|style|script|textarea)[^>]*>/"),
+    )
+});
 
 /// The smileys for one first byte, in the search's (`krsort()`) order, without that byte.
 type Group = Vec<Vec<u8>>;
@@ -80,7 +83,9 @@ impl HandSmilies {
         sorted.sort_unstable_by(|a, b| b.cmp(a));
         let mut groups: Vec<Option<Group>> = vec![None; 256];
         for smiley in sorted {
-            groups[usize::from(smiley[0])].get_or_insert_with(Vec::new).push(smiley[1..].to_vec());
+            groups[usize::from(smiley[0])]
+                .get_or_insert_with(Vec::new)
+                .push(smiley[1..].to_vec());
         }
         HandSmilies { groups }
     }
@@ -109,12 +114,19 @@ impl HandSmilies {
         }
         group
             .iter()
-            .find(|rest| text[at + 1..].starts_with(rest) && HandSmilies::space_after(text, at + 1 + rest.len()))
+            .find(|rest| {
+                text[at + 1..].starts_with(rest)
+                    && HandSmilies::space_after(text, at + 1 + rest.len())
+            })
             .map(|rest| 1 + rest.len())
     }
 
     /// `preg_replace_callback( $wp_smiliessearch, ..., $text )`.
-    fn replace<'a>(&self, text: &'a [u8], translate: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Cow<'a, [u8]> {
+    fn replace<'a>(
+        &self,
+        text: &'a [u8],
+        translate: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Cow<'a, [u8]> {
         let mut out: Option<Vec<u8>> = None;
         let mut copied = 0;
         let mut i = 0;
@@ -157,7 +169,8 @@ impl SmileyEngine {
     ///     The hand matcher when `search` is exactly what `smilies_init()` builds from `smileys` with the default
     ///     spaces, else the compiled pattern; `None` when PCRE rejects the search.
     pub fn new(search: &[u8], smileys: &[Vec<u8>]) -> Option<SmileyEngine> {
-        let table: Vec<(Vec<u8>, Vec<u8>)> = smileys.iter().map(|s| (s.clone(), Vec::new())).collect();
+        let table: Vec<(Vec<u8>, Vec<u8>)> =
+            smileys.iter().map(|s| (s.clone(), Vec::new())).collect();
         if smilies_search_pattern(&table, DEFAULT_SPACES).as_deref() == Some(search) {
             return Some(SmileyEngine::Hand(HandSmilies::new(smileys)));
         }
@@ -179,7 +192,11 @@ impl SmileyEngine {
         matches!(self, SmileyEngine::Hand(_))
     }
 
-    fn replace<'a>(&self, text: &'a [u8], translate: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Cow<'a, [u8]> {
+    fn replace<'a>(
+        &self,
+        text: &'a [u8],
+        translate: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Cow<'a, [u8]> {
         match self {
             SmileyEngine::Hand(hand) => hand.replace(text, translate),
             SmileyEngine::Pattern(pattern) => {
@@ -202,9 +219,21 @@ impl SmileyEngine {
 ///     `translate_smiley()`, given each matched smiley.
 /// @return
 ///     The text with smileys replaced outside tags and outside `code`, `pre`, `style`, `script` and `textarea`.
-pub fn convert_smilies_reference<'a>(text: &'a [u8], engine: &SmileyEngine, translate: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Cow<'a, [u8]> {
+pub fn convert_smilies_reference<'a>(
+    text: &'a [u8],
+    engine: &SmileyEngine,
+    translate: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+) -> Cow<'a, [u8]> {
     let (split, ignore_open) = &*SMILEY_SPLIT;
-    let Ok(pieces) = preg_split(split, text, -1, SplitFlags { delim_capture: true, no_empty: false }) else {
+    let Ok(pieces) = preg_split(
+        split,
+        text,
+        -1,
+        SplitFlags {
+            delim_capture: true,
+            no_empty: false,
+        },
+    ) else {
         return Cow::Borrowed(text);
     };
     let mut out: Vec<u8> = Vec::with_capacity(text.len() + 64);
@@ -221,14 +250,21 @@ pub fn convert_smilies_reference<'a>(text: &'a [u8], engine: &SmileyEngine, tran
             piece = engine.replace(content, translate);
             changed |= matches!(piece, Cow::Owned(_));
         }
-        if !ignore.is_empty() && content.len() == ignore.len() + 3 && content.starts_with(b"</") && content.ends_with(b">")
+        if !ignore.is_empty()
+            && content.len() == ignore.len() + 3
+            && content.starts_with(b"</")
+            && content.ends_with(b">")
             && content[2..content.len() - 1] == ignore[..]
         {
             ignore.clear();
         }
         out.extend_from_slice(&piece);
     }
-    if changed || out != text { Cow::Owned(out) } else { Cow::Borrowed(text) }
+    if changed || out != text {
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 /// The tags `convert_smilies()` skips the content of.
@@ -239,7 +275,10 @@ fn ignored_open(piece: &[u8]) -> Option<&'static [u8]> {
     if piece.first() != Some(&b'<') || !piece.contains(&b'>') {
         return None;
     }
-    IGNORED.iter().copied().find(|name| piece[1..].starts_with(name))
+    IGNORED
+        .iter()
+        .copied()
+        .find(|name| piece[1..].starts_with(name))
 }
 
 /// `convert_smilies()` once smileys are on and the search is set.
@@ -256,11 +295,18 @@ fn ignored_open(piece: &[u8]) -> Option<&'static [u8]> {
 /// @return
 ///     The text with smileys replaced outside tags and outside `code`, `pre`, `style`, `script` and `textarea`;
 ///     borrowed when nothing changed.
-pub fn convert_smilies_core<'a>(text: &'a [u8], engine: &SmileyEngine, translate: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Cow<'a, [u8]> {
+pub fn convert_smilies_core<'a>(
+    text: &'a [u8],
+    engine: &SmileyEngine,
+    translate: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+) -> Cow<'a, [u8]> {
     let mut out: Option<Vec<u8>> = None;
     let mut ignore: Option<&'static [u8]> = None;
     let mut at = 0;
-    let mut text_piece = |piece: &[u8], at_piece: usize, ignore: Option<&'static [u8]>, out: &mut Option<Vec<u8>>| {
+    let mut text_piece = |piece: &[u8],
+                          at_piece: usize,
+                          ignore: Option<&'static [u8]>,
+                          out: &mut Option<Vec<u8>>| {
         // `strlen( $content ) > 0 && '<' !== $content[0]`: a `<` with no `>` after it starts a text piece that is
         // left alone too.
         if ignore.is_none()

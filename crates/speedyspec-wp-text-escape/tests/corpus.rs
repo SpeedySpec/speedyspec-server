@@ -18,7 +18,10 @@ struct Harness {
 fn harness() -> Harness {
     let diagnostics = Rc::new(RecordingDiagnostics::default());
     let api = EscapeApi::new(
-        Rc::new(WpHookApi::new(Rc::new(MemoryHookStore::new()), Rc::new(IgnoreDeprecations))),
+        Rc::new(WpHookApi::new(
+            Rc::new(MemoryHookStore::new()),
+            Rc::new(IgnoreDeprecations),
+        )),
         Rc::new(FixedSiteSettings::default()),
         diagnostics.clone(),
     );
@@ -45,7 +48,9 @@ fn esc_attr() {
 
 #[test]
 fn esc_textarea() {
-    check("esc_textarea", |api, t| from_value(&api.esc_textarea(t).unwrap()));
+    check("esc_textarea", |api, t| {
+        from_value(&api.esc_textarea(t).unwrap())
+    });
 }
 
 #[test]
@@ -60,7 +65,9 @@ fn esc_js() {
 
 #[test]
 fn tag_escape() {
-    check("tag_escape", |api, t| from_value(&api.tag_escape(t).unwrap()));
+    check("tag_escape", |api, t| {
+        from_value(&api.tag_escape(t).unwrap())
+    });
 }
 
 #[test]

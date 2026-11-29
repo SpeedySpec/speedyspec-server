@@ -5,7 +5,22 @@ use speedyspec_wp_shortcode::{HandAttsParser, RegexAttsParser};
 use speedyspec_wp_shortcode_contracts::AttsParser;
 
 const PIECES: &[&[u8]] = &[
-    b"a", b"0", b"1", b"=", b"\"", b"'", b"\\", b"<", b">", b"-", b" ", b"\n", b"\t", b"\xC2\xA0", b"x", b"\x0B",
+    b"a",
+    b"0",
+    b"1",
+    b"=",
+    b"\"",
+    b"'",
+    b"\\",
+    b"<",
+    b">",
+    b"-",
+    b" ",
+    b"\n",
+    b"\t",
+    b"\xC2\xA0",
+    b"x",
+    b"\x0B",
 ];
 
 proptest! {

@@ -14,7 +14,11 @@ static PARTIAL_ENTITY: LazyLock<Pattern> = LazyLock::new(|| Pattern::php("/&[^;\
 
 /// PHP's `array_slice($list, 0, $length)`: a negative length stops that many items from the end.
 fn slice_front<T>(mut list: Vec<T>, length: i64) -> Vec<T> {
-    let keep = if length >= 0 { (length as usize).min(list.len()) } else { list.len().saturating_sub(length.unsigned_abs() as usize) };
+    let keep = if length >= 0 {
+        (length as usize).min(list.len())
+    } else {
+        list.len().saturating_sub(length.unsigned_abs() as usize)
+    };
     list.truncate(keep);
     list
 }
@@ -31,18 +35,31 @@ fn slice_front<T>(mut list: Vec<T>, length: i64) -> Vec<T> {
 ///     Whether the word count type starts with `characters` and the charset is UTF-8, so characters are counted.
 /// @return
 ///     The trimmed text.
-pub fn wp_trim_words_core(text: &[u8], num_words: i64, more: &[u8], count_characters: bool) -> Vec<u8> {
+pub fn wp_trim_words_core(
+    text: &[u8],
+    num_words: i64,
+    more: &[u8],
+    count_characters: bool,
+) -> Vec<u8> {
     let text = wp_strip_all_tags_core(text, false);
     let limit = num_words.saturating_add(1);
     let collapsed;
     let (mut words, sep): (Vec<&[u8]>, &[u8]) = if count_characters {
-        collapsed = preg_replace(&WHITESPACE, &text, b" ", None).map_or_else(|_| text.clone(), |(out, _)| out);
+        collapsed = preg_replace(&WHITESPACE, &text, b" ", None)
+            .map_or_else(|_| text.clone(), |(out, _)| out);
         // A failed /./u match (invalid UTF-8) leaves PHP with no characters.
-        let characters = preg_match_all_group(&CHARACTER, php_trim(&collapsed, b" "), 0).unwrap_or_default();
+        let characters =
+            preg_match_all_group(&CHARACTER, php_trim(&collapsed, b" "), 0).unwrap_or_default();
         (slice_front(characters, limit), b"")
     } else {
-        let flags = SplitFlags { delim_capture: false, no_empty: true };
-        (preg_split(&WHITESPACE, &text, limit, flags).unwrap_or_default(), b" ")
+        let flags = SplitFlags {
+            delim_capture: false,
+            no_empty: true,
+        };
+        (
+            preg_split(&WHITESPACE, &text, limit, flags).unwrap_or_default(),
+            b" ",
+        )
     };
     let cut = words.len() as i64 > num_words;
     if cut {
@@ -69,7 +86,8 @@ pub fn wp_trim_words_core(text: &[u8], num_words: i64, more: &[u8], count_charac
 pub fn wp_html_excerpt(text: &[u8], count: i64, more: &[u8]) -> Vec<u8> {
     let stripped = wp_strip_all_tags_core(text, true);
     let excerpt = mbstring_substr_utf8(&stripped, count);
-    let excerpt = preg_replace(&PARTIAL_ENTITY, &excerpt, b"", None).map_or_else(|_| Vec::new(), |(out, _)| out.into_owned());
+    let excerpt = preg_replace(&PARTIAL_ENTITY, &excerpt, b"", None)
+        .map_or_else(|_| Vec::new(), |(out, _)| out.into_owned());
     if *stripped != excerpt[..] {
         let mut out = php_trim(&excerpt, PHP_TRIM_DEFAULT).to_vec();
         out.extend_from_slice(more);

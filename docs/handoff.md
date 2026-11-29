@@ -52,9 +52,37 @@ releases UDP in this order:
 2. `Endpoint::close(0x5353, …)` for every open connection.
 3. Wait 50 ms (`CLOSE_FLUSH`). `close` only queues the close packets, and they must leave from the shared socket: if
    they go out from another address, clients ignore them and the connection hangs until its idle timeout.
-4. `Endpoint::rebind(throwaway local socket)`. The old endpoint stops reading the shared socket at once, and finishes
-   closing on its own.
+4. `Endpoint::rebind(throwaway local socket)`, **twice**. The old endpoint stops reading the shared socket at once, and
+   finishes closing on its own. One rebind is not enough: quinn keeps reading the previous socket until a packet
+   arrives on the new one, and nothing ever sends to a throwaway. The second rebind makes the first throwaway the
+   previous socket and drops the endpoint's copy of the shared one.
 5. Stop the Salvo server and drop the endpoint (its `wait_idle` runs in the background).
+
+With a single rebind, the old generation kept reading the shared socket until it exited, through the whole trial. It
+took a share of the next generation's packets and dropped them (an unknown connection ID under its own key), so the
+next generation's clients lost packets at random for about a second after every handoff. Retransmission hid most of
+it, but a client that loses several retransmissions in a row backs off past its idle timeout. `handoff_under_load` hit
+this once on macOS CI: an HTTP/3 request started during the second trial stalled in `recv_response` until
+`ConnectionError(Timeout)`, 30 s later. Logging with process IDs showed the retired generation still answering
+packets on the shared socket until it exited. `released_generation_stops_reading_the_shared_socket` (in
+`tests/serving.rs`) fails with one rebind.
+
+A close can also miss the client: the packet is lost, or it leaves after the rebind, from the throwaway socket. The
+client's next packets then reach the next generation on the shared socket. With quinn's defaults that generation could
+do nothing for it: every endpoint signs its connection IDs and its stateless reset tokens with random keys of its
+own, so it drops the packets as carrying an invalid connection ID, and the client waits out its idle timeout (30 s).
+
+So every generation's endpoint is built with the same `ResetKey` (32 random bytes), which the keeper makes when it
+starts, passes in `Hello`, and carries across its own re-exec. Each endpoint signs its stateless reset tokens with
+HMAC-SHA256 under that key, and keys its connection IDs (`HashedConnectionIdGenerator`) with a value derived from
+it. The next generation recognises a connection the last one issued and answers its next packet with a stateless
+reset the client accepts (RFC 9000 §10.3). The client then sees `ConnectionError::Reset` and reconnects, which
+`next_generation_resets_a_connection_whose_upgrade_close_was_lost` (in `tests/serving.rs`) proves through a relay
+that drops the close.
+
+This covers a client that sends something after the lost close. A client with nothing left to send (its request
+already acknowledged, waiting for the response) still waits for its own idle timeout or keep-alive. A generation
+whose keeper is too old to send a key makes its own: resets then work within that generation, not across the handoff.
 
 HTTP/1.1 keep-alive connections race a graceful close: a client may send a request on a connection just as the
 server closes it. So while draining, the old generation answers HTTP/1.x with `Connection: close`, and stops
@@ -72,7 +100,7 @@ Keeper K, old generation N, new generation N+1 (`speedyspec-server-handoff`, pro
 **Start or crash restart:**
 
 1. K binds every socket and spawns a generation with its channel on fd 3.
-2. K → `Hello { sockets }` + fds.
+2. K → `Hello { sockets, quic_reset_key }` + fds.
 3. The generation prepares everything and → `Ready`.
 4. K → `StartUdp`.
 5. K notifies systemd once, the first time.
@@ -112,8 +140,8 @@ it runs the upgrade above with the confirmed binary as N+1, trial included. A fa
 **The keeper re-executing itself:** when a trial is confirmed for a version newer than the keeper's own, the keeper
 waits until N has been reaped (after `execve` nothing could reap it), then clears close-on-exec on the listening
 sockets, `keeper.sock`'s listener, `server.lock` and N+1's channel, and `execve`s the confirmed binary as
-`run --config <same>`, with those fd numbers, N+1's PID and version, and the confirmed binary's path as JSON in
-`SPEEDYSPEC_KEEPER_STATE`. The new keeper adopts them (it sets close-on-exec again so generations do not inherit them),
+`run --config <same>`, with those fd numbers, N+1's PID and version, the confirmed binary's path and the QUIC reset
+key as JSON in `SPEEDYSPEC_KEEPER_STATE`. The new keeper adopts them (it sets close-on-exec again so generations do not inherit them),
 waits on N+1 by PID from a thread (it is still the parent, so `waitpid` works), and logs `keeper_reexecuted`. N+1
 never notices. Before the re-exec, a binary that needs a newer protocol than the keeper speaks is refused.
 

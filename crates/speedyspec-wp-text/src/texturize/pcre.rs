@@ -8,21 +8,27 @@ use std::sync::LazyLock;
 
 use speedyspec_wp_shortcode_contracts::TagName;
 
-use crate::preg::{Pattern, PregError, SplitFlags, preg_match, preg_match_all_group, preg_replace, preg_split};
+use crate::preg::{
+    Pattern, PregError, SplitFlags, preg_match, preg_match_all_group, preg_replace, preg_split,
+};
 use crate::strings::{PHP_TRIM_DEFAULT, php_trim, replace_one};
 
 use super::primes::wptexturize_primes;
 use super::tables::{APOS_FLAG, OPEN_Q_FLAG, OPEN_SQ_FLAG};
-use super::{TexturizeScope, TexturizeTables, Texturizer, pushpop_element, texturize_shortcode_regex};
+use super::{
+    TexturizeScope, TexturizeTables, Texturizer, pushpop_element, texturize_shortcode_regex,
+};
 
 // formatting.php, wptexturize() and _get_wptexturize_split_regex().
-static SHORTCODE_NAMES: LazyLock<Pattern> = LazyLock::new(|| Pattern::php(r"@\[/?([^<>&/\[\]\x00-\x20=]++)@"));
+static SHORTCODE_NAMES: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::php(r"@\[/?([^<>&/\[\]\x00-\x20=]++)@"));
 const HTML_REGEX: &str = r"<(?(?=!--)!(?:-(?!->)[^\-]*+)*+(?:-->)?|[^>]*>?)";
 static SPLIT_HTML: LazyLock<Pattern> = LazyLock::new(|| Pattern::php(&format!("/({HTML_REGEX})/")));
 static AMPERSAND: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::php(r"/&(?!#(?:\d+|x[a-f0-9]+);|[a-z1-4]{1,8};)/i"));
 static TIMES_PROBE: LazyLock<Pattern> = LazyLock::new(|| Pattern::php(r"/(?<=\d)x\d/"));
-pub(crate) static TIMES: LazyLock<Pattern> = LazyLock::new(|| Pattern::php(r"/\b(\d(?(?<=0)[\d\.,]+|[\d\.,]*))x(\d[\d\.,]*)\b/"));
+pub(crate) static TIMES: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::php(r"/\b(\d(?(?<=0)[\d\.,]+|[\d\.,]*))x(\d[\d\.,]*)\b/"));
 
 /// The split and match patterns for one set of shortcode names.
 struct ShortcodePatterns {
@@ -73,17 +79,32 @@ pub(crate) fn ampersands(text: Vec<u8>) -> Result<Vec<u8>, PregError> {
 }
 
 /// Texturizes one text chunk that is neither a tag nor inside a no-texturize element.
-pub(crate) fn texturize_chunk(chunk: &[u8], tables: &TexturizeTables) -> Result<Vec<u8>, PregError> {
+pub(crate) fn texturize_chunk(
+    chunk: &[u8],
+    tables: &TexturizeTables,
+) -> Result<Vec<u8>, PregError> {
     let mut curl = tables.static_replace.apply(chunk).into_owned();
     if memchr::memchr(b'\'', &curl).is_some() {
         curl = replace_all(&tables.apos_patterns, curl)?;
-        curl = wptexturize_primes(&curl, &tables.single_primes, &tables.prime, OPEN_SQ_FLAG, &tables.closing_single_quote)?;
+        curl = wptexturize_primes(
+            &curl,
+            &tables.single_primes,
+            &tables.prime,
+            OPEN_SQ_FLAG,
+            &tables.closing_single_quote,
+        )?;
         curl = replace_one(&curl, APOS_FLAG, &tables.apos).into_owned();
         curl = replace_one(&curl, OPEN_SQ_FLAG, &tables.opening_single_quote).into_owned();
     }
     if memchr::memchr(b'"', &curl).is_some() {
         curl = replace_all(&tables.quote_patterns, curl)?;
-        curl = wptexturize_primes(&curl, &tables.double_primes, &tables.double_prime, OPEN_Q_FLAG, &tables.closing_quote)?;
+        curl = wptexturize_primes(
+            &curl,
+            &tables.double_primes,
+            &tables.double_prime,
+            OPEN_Q_FLAG,
+            &tables.closing_quote,
+        )?;
         curl = replace_one(&curl, OPEN_Q_FLAG, &tables.opening_quote).into_owned();
     }
     if memchr::memchr(b'-', &curl).is_some() {
@@ -104,7 +125,11 @@ pub(crate) fn found_tags(text: &[u8], registered: &[TagName]) -> Result<Vec<TagN
         return Ok(Vec::new());
     }
     let mentioned = preg_match_all_group(&SHORTCODE_NAMES, text, 1)?;
-    Ok(registered.iter().filter(|t| mentioned.contains(&t.as_bytes())).cloned().collect())
+    Ok(registered
+        .iter()
+        .filter(|t| mentioned.contains(&t.as_bytes()))
+        .cloned()
+        .collect())
 }
 
 impl Texturizer for PcreTexturizer {
@@ -120,7 +145,10 @@ impl Texturizer for PcreTexturizer {
         let found = found_tags(text, scope.shortcode_tags)?;
         let shortcodes = (!found.is_empty()).then(|| self.shortcode_patterns(&found));
         let split = shortcodes.as_ref().map_or(&*SPLIT_HTML, |s| &s.split);
-        let flags = SplitFlags { delim_capture: true, no_empty: true };
+        let flags = SplitFlags {
+            delim_capture: true,
+            no_empty: true,
+        };
         let chunks = preg_split(split, text, -1, flags)?;
         let mut tags_stack: Vec<Vec<u8>> = Vec::new();
         let mut shortcodes_stack: Vec<Vec<u8>> = Vec::new();

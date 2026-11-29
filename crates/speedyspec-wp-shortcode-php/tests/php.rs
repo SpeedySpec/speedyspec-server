@@ -12,9 +12,11 @@ use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
-use speedyspec_wp_shortcode::ShortcodeApi;
-use speedyspec_wp_shortcode_contracts::{AttKey, ParsedAtts, PhpValue, ShortcodeError, ShortcodeHandler};
 use speedyspec_wp_kses_contracts::{AllowedSpec, Kses, KsesError, Protocols};
+use speedyspec_wp_shortcode::ShortcodeApi;
+use speedyspec_wp_shortcode_contracts::{
+    AttKey, ParsedAtts, PhpValue, ShortcodeError, ShortcodeHandler,
+};
 use speedyspec_wp_shortcode_php::ShortcodeArea;
 
 /// WordPress functions the adapters call, as WordPress defines them (translation is the identity here).
@@ -32,15 +34,30 @@ const CASES: &[(&str, Case)] = &[
     ("embed_swap", case_embed_swap),
     ("rust_handler_name", case_rust_handler_name),
     ("php_filters_apply", case_php_filters_apply),
-    ("direct_do_shortcode_tag_unconverted", case_direct_do_shortcode_tag_unconverted),
+    (
+        "direct_do_shortcode_tag_unconverted",
+        case_direct_do_shortcode_tag_unconverted,
+    ),
     ("invalid_utf8_deprecation", case_invalid_utf8_deprecation),
     ("doing_it_wrong_reaches_php", case_doing_it_wrong),
     ("handler_exception_propagates", case_handler_exception),
     ("array_result_converts_like_php", case_array_result),
-    ("recursive_array_result_converts_like_php", case_unconvertible_result),
-    ("throwing_error_handler_escapes", case_throwing_error_handler),
-    ("html_tags_with_empty_tagnames_uses_registry", case_html_tags_empty_tagnames),
-    ("kses_rewrites_quoted_attributes", case_kses_rewrites_quoted_attributes),
+    (
+        "recursive_array_result_converts_like_php",
+        case_unconvertible_result,
+    ),
+    (
+        "throwing_error_handler_escapes",
+        case_throwing_error_handler,
+    ),
+    (
+        "html_tags_with_empty_tagnames_uses_registry",
+        case_html_tags_empty_tagnames,
+    ),
+    (
+        "kses_rewrites_quoted_attributes",
+        case_kses_rewrites_quoted_attributes,
+    ),
     ("kses_failure_reaches_php", case_kses_failure),
     ("html_split_is_rust", case_html_split_is_rust),
 ];
@@ -51,7 +68,11 @@ fn run(php: &Php, code: &str) -> Result<Value, String> {
 
 fn expect_php(php: &Php, code: &str, want: Value) -> Result<(), String> {
     let got = run(php, code)?;
-    if got == want { Ok(()) } else { Err(format!("{code}\n  got  {got:?}\n  want {want:?}")) }
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{code}\n  got  {got:?}\n  want {want:?}"))
+    }
 }
 
 fn s(v: &str) -> Value {
@@ -59,7 +80,11 @@ fn s(v: &str) -> Value {
 }
 
 fn reset(php: &Php) -> Result<(), String> {
-    run(php, "remove_all_shortcodes(); $GLOBALS['notices'] = []; return null;").map(|_| ())
+    run(
+        php,
+        "remove_all_shortcodes(); $GLOBALS['notices'] = []; return null;",
+    )
+    .map(|_| ())
 }
 
 fn case_functions_declared(php: &Php) -> Result<(), String> {
@@ -94,10 +119,26 @@ fn case_functions_declared(php: &Php) -> Result<(), String> {
 
 fn case_global_is_registry(php: &Php) -> Result<(), String> {
     reset(php)?;
-    expect_php(php, "add_shortcode('x', 'strtoupper'); return $GLOBALS['shortcode_tags']['x'];", s("strtoupper"))?;
-    expect_php(php, "$GLOBALS['shortcode_tags'] = []; return shortcode_exists('x');", Value::Bool(false))?;
-    expect_php(php, "$GLOBALS['shortcode_tags']['direct'] = fn() => 'D'; return do_shortcode('[direct]');", s("D"))?;
-    expect_php(php, "remove_shortcode('direct'); return array_keys($GLOBALS['shortcode_tags']);", Value::Array(vec![]))
+    expect_php(
+        php,
+        "add_shortcode('x', 'strtoupper'); return $GLOBALS['shortcode_tags']['x'];",
+        s("strtoupper"),
+    )?;
+    expect_php(
+        php,
+        "$GLOBALS['shortcode_tags'] = []; return shortcode_exists('x');",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "$GLOBALS['shortcode_tags']['direct'] = fn() => 'D'; return do_shortcode('[direct]');",
+        s("D"),
+    )?;
+    expect_php(
+        php,
+        "remove_shortcode('direct'); return array_keys($GLOBALS['shortcode_tags']);",
+        Value::Array(vec![]),
+    )
 }
 
 fn case_php_handler(php: &Php) -> Result<(), String> {
@@ -128,8 +169,17 @@ fn case_embed_swap(php: &Php) -> Result<(), String> {
 struct Caption;
 
 impl ShortcodeHandler for Caption {
-    fn call(&self, atts: &ParsedAtts, content: Option<&[u8]>, _: &[u8]) -> Result<PhpValue, ShortcodeError> {
-        let width = atts.iter().find(|(k, _)| **k == AttKey::Str(b"width".to_vec())).map(|(_, v)| v.to_vec()).unwrap_or_default();
+    fn call(
+        &self,
+        atts: &ParsedAtts,
+        content: Option<&[u8]>,
+        _: &[u8],
+    ) -> Result<PhpValue, ShortcodeError> {
+        let width = atts
+            .iter()
+            .find(|(k, _)| **k == AttKey::Str(b"width".to_vec()))
+            .map(|(_, v)| v.to_vec())
+            .unwrap_or_default();
         Ok(PhpValue::Str(format!(
             "<figure w={}>{}</figure>",
             String::from_utf8_lossy(&width),
@@ -202,7 +252,9 @@ fn case_invalid_utf8_deprecation(php: &Php) -> Result<(), String> {
                 speedyspec_hooks::Key::Int(1),
                 Value::Array(vec![(
                     speedyspec_hooks::Key::Int(0),
-                    s("preg_match_all(): Passing null to parameter #2 ($subject) of type string is deprecated"),
+                    s(
+                        "preg_match_all(): Passing null to parameter #2 ($subject) of type string is deprecated",
+                    ),
                 )]),
             ),
         ]),
@@ -221,8 +273,18 @@ fn case_doing_it_wrong(php: &Php) -> Result<(), String> {
             (
                 speedyspec_hooks::Key::Int(1),
                 Value::Array(vec![
-                    (speedyspec_hooks::Key::Int(0), s("add_shortcode|Invalid shortcode name: bad tag. Do not use spaces or reserved characters: & / < > [ ] =|4.4.0")),
-                    (speedyspec_hooks::Key::Int(1), s("do_shortcode_tag|Attempting to parse a shortcode without a valid callback: gone|4.3.0")),
+                    (
+                        speedyspec_hooks::Key::Int(0),
+                        s(
+                            "add_shortcode|Invalid shortcode name: bad tag. Do not use spaces or reserved characters: & / < > [ ] =|4.4.0",
+                        ),
+                    ),
+                    (
+                        speedyspec_hooks::Key::Int(1),
+                        s(
+                            "do_shortcode_tag|Attempting to parse a shortcode without a valid callback: gone|4.3.0",
+                        ),
+                    ),
                 ]),
             ),
         ]),
@@ -252,7 +314,10 @@ fn case_array_result(php: &Php) -> Result<(), String> {
            return [$out, $warned];"#,
         Value::Array(vec![
             (speedyspec_hooks::Key::Int(0), s("<Array>")),
-            (speedyspec_hooks::Key::Int(1), s("Array to string conversion")),
+            (
+                speedyspec_hooks::Key::Int(1),
+                s("Array to string conversion"),
+            ),
         ]),
     )
 }
@@ -281,7 +346,12 @@ fn case_throwing_error_handler(php: &Php) -> Result<(), String> {
            restore_error_handler();
            return $seen;"#,
         Value::Array(vec![
-            (speedyspec_hooks::Key::Int(0), s("preg_match_all(): Passing null to parameter #2 ($subject) of type string is deprecated")),
+            (
+                speedyspec_hooks::Key::Int(0),
+                s(
+                    "preg_match_all(): Passing null to parameter #2 ($subject) of type string is deprecated",
+                ),
+            ),
             (speedyspec_hooks::Key::Int(1), s("Undefined array key 6")),
         ]),
     )
@@ -289,7 +359,11 @@ fn case_throwing_error_handler(php: &Php) -> Result<(), String> {
 
 fn case_html_tags_empty_tagnames(php: &Php) -> Result<(), String> {
     reset(php)?;
-    expect_php(php, "add_shortcode('q', fn() => 'Q'); return do_shortcodes_in_html_tags('<[q]>', false, []);", s("<Q>"))
+    expect_php(
+        php,
+        "add_shortcode('q', fn() => 'Q'); return do_shortcodes_in_html_tags('<[q]>', false, []);",
+        s("<Q>"),
+    )
 }
 
 /// `wp_kses_one_attr()` as a double: it marks the attribute it is given, and fails as a kses filter would when the
@@ -297,7 +371,12 @@ fn case_html_tags_empty_tagnames(php: &Php) -> Result<(), String> {
 struct MarkingKses;
 
 impl Kses for MarkingKses {
-    fn kses(&self, content: &[u8], _: &AllowedSpec, _: Option<&Protocols>) -> Result<Vec<u8>, KsesError> {
+    fn kses(
+        &self,
+        content: &[u8],
+        _: &AllowedSpec,
+        _: Option<&Protocols>,
+    ) -> Result<Vec<u8>, KsesError> {
         Ok(content.to_vec())
     }
     fn one_attr(&self, attr: &[u8], _: &[u8]) -> Result<Vec<u8>, KsesError> {
@@ -343,7 +422,11 @@ fn main() -> ExitCode {
     shortcodes.register_rust_handler("img_caption_shortcode", Rc::new(Caption));
     let _api: Rc<ShortcodeApi> = shortcodes.api();
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(shortcodes)];
-    let php = match Php::boot(BootOptions { hooks: Rc::new(MemoryHooks::new()), preload: &[], areas }) {
+    let php = match Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    }) {
         Ok(php) => php,
         Err(err) => {
             println!("FAILED: boot: {err}");
@@ -365,14 +448,22 @@ fn main() -> ExitCode {
         }
     }
     drop(php);
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// `wp_html_split()` runs in Rust, with no PHP function of that name: a `>` inside a comment does not end it, as it
 /// does not for `get_html_split_regex()`, so the shortcode in the comment stays unrun.
 fn case_html_split_is_rust(php: &Php) -> Result<(), String> {
     reset(php)?;
-    expect_php(php, "return function_exists('wp_html_split');", Value::Bool(false))?;
+    expect_php(
+        php,
+        "return function_exists('wp_html_split');",
+        Value::Bool(false),
+    )?;
     expect_php(
         php,
         "add_shortcode('x', fn() => 'X'); return do_shortcode('<!-- a > [x] --> [x] <![CDATA[ > [x] ]]>');",

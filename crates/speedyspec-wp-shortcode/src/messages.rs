@@ -3,8 +3,12 @@
 use std::rc::Rc;
 
 use speedyspec_container::Container;
-use speedyspec_cqrs::{Command, CommandHandler, Query, QueryHandler, bind_command_handler, bind_query_handler};
-use speedyspec_wp_shortcode_contracts::{ParsedAtts, PhpValue, ShortcodeError, ShortcodeHandler, TagSet};
+use speedyspec_cqrs::{
+    Command, CommandHandler, Query, QueryHandler, bind_command_handler, bind_query_handler,
+};
+use speedyspec_wp_shortcode_contracts::{
+    ParsedAtts, PhpValue, ShortcodeError, ShortcodeHandler, TagSet,
+};
 
 use crate::ShortcodeApi;
 

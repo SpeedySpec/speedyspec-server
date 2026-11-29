@@ -65,13 +65,21 @@ pub(crate) fn stripcslashes(s: &[u8]) -> Vec<u8> {
             continue;
         }
         if c == b'x' && s.get(i + 1).is_some_and(u8::is_ascii_hexdigit) {
-            let digits = s[i + 1..].iter().take(2).take_while(|b| b.is_ascii_hexdigit()).count();
+            let digits = s[i + 1..]
+                .iter()
+                .take(2)
+                .take_while(|b| b.is_ascii_hexdigit())
+                .count();
             let text = std::str::from_utf8(&s[i + 1..i + 1 + digits]).expect("hex digits");
             out.push(u8::from_str_radix(text, 16).expect("hex"));
             i += 1 + digits;
             continue;
         }
-        let digits = s[i..].iter().take(3).take_while(|b| (b'0'..=b'7').contains(b)).count();
+        let digits = s[i..]
+            .iter()
+            .take(3)
+            .take_while(|b| (b'0'..=b'7').contains(b))
+            .count();
         if digits > 0 {
             let text = std::str::from_utf8(&s[i..i + digits]).expect("octal digits");
             out.push(u32::from_str_radix(text, 8).expect("octal") as u8);
@@ -114,7 +122,10 @@ pub(crate) fn assemble<'a>(found: impl Iterator<Item = Found<'a>>) -> ParsedAtts
         match f {
             // `! empty( $m[1] )`: a name of "0" falls through, and later groups don't exist.
             Found::Named(name, value) if name != b"0" => {
-                atts.insert(AttKey::from_php(name.to_ascii_lowercase()), stripcslashes(value));
+                atts.insert(
+                    AttKey::from_php(name.to_ascii_lowercase()),
+                    stripcslashes(value),
+                );
             }
             Found::Named(..) => {}
             Found::Quoted(v) if !v.is_empty() => atts.push(stripcslashes(v)),
@@ -131,9 +142,18 @@ pub(crate) fn assemble<'a>(found: impl Iterator<Item = Found<'a>>) -> ParsedAtts
 }
 
 /// Runs the whole function around a matcher over the normalized text.
-pub(crate) fn parse_with(text: &[u8], matches: impl for<'a> Fn(&'a [u8]) -> Vec<Found<'a>>) -> AttsParse {
+pub(crate) fn parse_with(
+    text: &[u8],
+    matches: impl for<'a> Fn(&'a [u8]) -> Vec<Found<'a>>,
+) -> AttsParse {
     match normalize_spaces(text) {
-        Some(text) => AttsParse { atts: assemble(matches(&text).into_iter()), null_subject: false },
-        None => AttsParse { atts: ParsedAtts::new(), null_subject: true },
+        Some(text) => AttsParse {
+            atts: assemble(matches(&text).into_iter()),
+            null_subject: false,
+        },
+        None => AttsParse {
+            atts: ParsedAtts::new(),
+            null_subject: true,
+        },
     }
 }

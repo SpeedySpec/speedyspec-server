@@ -32,13 +32,21 @@ impl PrimePatterns {
     }
 }
 
-fn replace(pattern: &Pattern, text: Vec<u8>, replacement: &[u8]) -> Result<(Vec<u8>, usize), PregError> {
+fn replace(
+    pattern: &Pattern,
+    text: Vec<u8>,
+    replacement: &[u8],
+) -> Result<(Vec<u8>, usize), PregError> {
     let (out, count) = preg_replace(pattern, &text, replacement, None)?;
     Ok((if count == 0 { text } else { out.into_owned() }, count))
 }
 
 fn count(haystack: &[u8], needle: &[u8]) -> usize {
-    if needle.is_empty() { 0 } else { memmem::find_iter(haystack, needle).count() }
+    if needle.is_empty() {
+        0
+    } else {
+        memmem::find_iter(haystack, needle).count()
+    }
 }
 
 /// `wptexturize_primes( $haystack, $needle, $prime, $open_quote, $close_quote )`.
@@ -70,8 +78,13 @@ pub(crate) fn wptexturize_primes(
                 s = closed;
                 if closed_count == 0 {
                     let flag_period = [FLAG, b"."].concat();
-                    let pos = memmem::rfind(&s, &flag_period).or_else(|| memmem::rfind(&s, FLAG)).unwrap_or(0);
-                    s.splice(pos..(pos + FLAG.len()).min(s.len()), close_quote.iter().copied());
+                    let pos = memmem::rfind(&s, &flag_period)
+                        .or_else(|| memmem::rfind(&s, FLAG))
+                        .unwrap_or(0);
+                    s.splice(
+                        pos..(pos + FLAG.len()).min(s.len()),
+                        close_quote.iter().copied(),
+                    );
                 }
                 s = replace(&patterns.prime, s, prime)?.0;
                 s = replace(&patterns.flag_after_digit, s, prime)?.0;

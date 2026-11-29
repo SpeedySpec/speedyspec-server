@@ -17,7 +17,10 @@ static TABLE: LazyLock<(AhoCorasick, Vec<&'static str>)> = LazyLock::new(|| {
         .match_kind(MatchKind::LeftmostLongest)
         .build(entries.iter().map(|(character, _)| *character))
         .expect("the entity table builds");
-    (automaton, entries.iter().map(|(_, entity)| *entity).collect())
+    (
+        automaton,
+        entries.iter().map(|(_, entity)| *entity).collect(),
+    )
 });
 
 /// `htmlentities2()`: every character with an HTML 4.01 entity becomes that entity, and every `&` that does not
@@ -43,11 +46,13 @@ pub fn htmlentities2(text: &[u8]) -> Vec<u8> {
 /// `[A-Za-z]{0,4}\w{2,3};|#[0-9]{2,3};` at the start of `s` (the text after an `&`), with the regex's backtracking.
 fn entity_shaped(s: &[u8]) -> bool {
     let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
-    let letters = s.iter().take(4).take_while(|b| b.is_ascii_alphabetic()).count();
+    let letters = s
+        .iter()
+        .take(4)
+        .take_while(|b| b.is_ascii_alphabetic())
+        .count();
     let named = (0..=letters).any(|a| {
-        (2..=3).any(|b| {
-            s.len() > a + b && s[a..a + b].iter().all(word) && s[a + b] == b';'
-        })
+        (2..=3).any(|b| s.len() > a + b && s[a..a + b].iter().all(word) && s[a + b] == b';')
     });
     let numeric = s.first() == Some(&b'#')
         && (2..=3).any(|n| {

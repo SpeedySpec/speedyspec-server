@@ -37,9 +37,14 @@ impl TextApi {
         if !ext.is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_slice())) {
             return Ok(img);
         }
-        let src = self.d.smilies.includes_url(&[&b"images/smilies/"[..], &img].concat())?;
+        let src = self
+            .d
+            .smilies
+            .includes_url(&[&b"images/smilies/"[..], &img].concat())?;
         let site = self.d.smilies.site_url()?;
-        let src = self.filter(&self.hook("smilies_src"), bytes_value(src), || vec![bytes_value(img.clone()), bytes_value(site)])?;
+        let src = self.filter(&self.hook("smilies_src"), bytes_value(src), || {
+            vec![bytes_value(img.clone()), bytes_value(site)]
+        })?;
         let src = to_php_string(&src).unwrap_or_default();
         let url = to_php_string(&self.esc_url(&src, None, b"display")?).unwrap_or_default();
         let alt = to_php_string(&self.d.escape.esc_attr(smiley)?).unwrap_or_default();

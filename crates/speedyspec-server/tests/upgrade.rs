@@ -486,8 +486,10 @@ async fn handoff_under_load() {
                     // The upgrade close is expected; a retry must succeed at once.
                     // A connection still in its handshake can only get a bare transport close (RFC 9000 §10.2.3).
                     // A graceful H3_NO_ERROR termination is a server going away, which clients retry (RFC 9114 §5.2).
+                    // A connection whose upgrade close was lost is reset by the next generation (RFC 9000 §10.3).
                     Err(err)
                         if err.contains("21331")
+                            || err.contains("Undefined(Reset)")
                             || err.contains("H3_NO_ERROR")
                             || err.contains("0x5353")
                             || err.contains("APPLICATION_ERROR")

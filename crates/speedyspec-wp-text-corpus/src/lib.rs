@@ -32,7 +32,10 @@ pub enum Php {
     /// An ordered PHP array.
     Array(Vec<(PhpKey, Php)>),
     /// The call threw.
-    Threw { class: String, message: String },
+    Threw {
+        class: String,
+        message: String,
+    },
     /// Anything else the recorder can report (an object, a callback), kept as recorded.
     Other(Value),
 }
@@ -249,9 +252,7 @@ fn all_cases() -> Vec<Case> {
                 .results
                 .get(&s.name)
                 .and_then(|steps| steps.first())
-                .unwrap_or_else(|| {
-                    panic!("the corpus fixture has no result for {}", s.name)
-                });
+                .unwrap_or_else(|| panic!("the corpus fixture has no result for {}", s.name));
             let step = &s.steps[0];
             Case {
                 scenario: s.name.clone(),
@@ -285,10 +286,7 @@ pub fn assert_corpus(function: &str, run: impl Fn(&[Php]) -> Php) {
 /// recorder's diagnostics: a list of `[kind, function, ...arguments]`), and panics listing every case it gets wrong.
 pub fn assert_corpus_reporting(function: &str, run: impl Fn(&[Php]) -> (Php, Php)) {
     let cases = cases(function);
-    assert!(
-        !cases.is_empty(),
-        "the corpus has no cases for {function}"
-    );
+    assert!(!cases.is_empty(), "the corpus has no cases for {function}");
     let wrong = mismatches(&cases, run);
     assert!(
         wrong.is_empty(),

@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use semver::Version;
 use serde_json::Value;
 use speedyspec_server_handoff::{
-    AsyncChannel, Channel, GenerationRole, PROTOCOL, SocketInfo, SocketKind, ToGeneration, ToKeeper,
+    AsyncChannel, Channel, GenerationRole, PROTOCOL, ResetKey, SocketInfo, SocketKind,
+    ToGeneration, ToKeeper,
 };
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
@@ -73,6 +74,8 @@ pub(crate) struct Keeper {
     pub(crate) activated: tokio::sync::Notify,
     next_id: AtomicU64,
     commands: std::sync::OnceLock<mpsc::UnboundedSender<KeeperCommand>>,
+    /// Given to every generation, and carried across the keeper's own re-exec.
+    reset_key: ResetKey,
 }
 
 impl Keeper {
@@ -124,6 +127,7 @@ impl Keeper {
                     config: absolute(&self.config_path),
                     sockets: infos,
                     role,
+                    quic_reset_key: Some(self.reset_key.clone()),
                 },
                 &fds,
             )
@@ -439,6 +443,7 @@ async fn run_async(config_path: &Path) -> Result<(), String> {
         activated: tokio::sync::Notify::new(),
         commands: std::sync::OnceLock::new(),
         next_id: AtomicU64::new(1),
+        reset_key: crate::serving::random_reset_key(),
     });
     let socket = control::socket_path(&keeper.config.run_dir);
     match control::serve(&socket, Arc::new(KeeperControl(keeper.clone())), managed) {
@@ -485,6 +490,10 @@ struct SavedKeeper {
     lock: Option<i32>,
     generation: (u32, Option<Version>, i32),
     confirmed: PathBuf,
+    /// Absent from a keeper too old to have one: the new keeper makes its own, and the generation it adopts keeps
+    /// whatever key it has until it is replaced.
+    #[serde(default)]
+    reset_key: Option<ResetKey>,
 }
 
 /// Supervises generations until the keeper is told to stop: crash restarts, upgrades and their trials, reloads, and
@@ -857,6 +866,7 @@ impl Keeper {
                 channel_fd,
             ),
             confirmed: binary.to_path_buf(),
+            reset_key: Some(self.reset_key.clone()),
         };
         tracing::info!(event = "keeper_reexecuting", binary = %binary.display());
         let err = std::process::Command::new(binary)
@@ -899,6 +909,10 @@ async fn resume(
         activated: tokio::sync::Notify::new(),
         commands: std::sync::OnceLock::new(),
         next_id: AtomicU64::new(1),
+        reset_key: saved
+            .reset_key
+            .clone()
+            .unwrap_or_else(crate::serving::random_reset_key),
     });
     let mut carry = Carry {
         lock: saved.lock,

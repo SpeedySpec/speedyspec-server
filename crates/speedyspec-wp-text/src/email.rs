@@ -63,7 +63,11 @@ pub fn is_email_core(email: &[u8]) -> EmailCheck<'_> {
             return EmailCheck::Invalid("sub_hyphen_limits");
         }
         let label = sub.strip_suffix(b"\n").unwrap_or(sub);
-        if label.is_empty() || !label.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'-') {
+        if label.is_empty()
+            || !label
+                .iter()
+                .all(|&b| b.is_ascii_alphanumeric() || b == b'-')
+        {
             return EmailCheck::Invalid("sub_invalid_chars");
         }
     }
@@ -114,11 +118,20 @@ pub fn sanitize_email_core(email: &[u8]) -> (Vec<u8>, Option<&'static str>) {
     }
     let new_subs: Vec<Vec<u8>> = subs
         .into_iter()
-        .map(|sub| php_trim(sub, TRIM_HYPHEN).iter().copied().filter(|b| b.is_ascii_alphanumeric() || *b == b'-').collect::<Vec<u8>>())
+        .map(|sub| {
+            php_trim(sub, TRIM_HYPHEN)
+                .iter()
+                .copied()
+                .filter(|b| b.is_ascii_alphanumeric() || *b == b'-')
+                .collect::<Vec<u8>>()
+        })
         .filter(|sub| !sub.is_empty())
         .collect();
     if new_subs.len() < 2 {
         return invalid("domain_no_valid_subs");
     }
-    ([local.as_slice(), b"@", &new_subs.join(&b'.')].concat(), None)
+    (
+        [local.as_slice(), b"@", &new_subs.join(&b'.')].concat(),
+        None,
+    )
 }

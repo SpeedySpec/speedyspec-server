@@ -194,7 +194,8 @@ pub fn strip_tags(text: &[u8]) -> Cow<'_, [u8]> {
 }
 
 // formatting.php, wp_strip_all_tags().
-static SCRIPT_STYLE: LazyLock<Pattern> = LazyLock::new(|| Pattern::php("@<(script|style)[^>]*?>.*?</\\1>@si"));
+static SCRIPT_STYLE: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::php("@<(script|style)[^>]*?>.*?</\\1>@si"));
 
 /// WordPress's `wp_strip_all_tags()` for a string: drops `<script>` and `<style>` elements with their contents,
 /// strips the remaining tags, optionally collapses whitespace, and trims.
@@ -211,7 +212,11 @@ pub fn wp_strip_all_tags_core(text: &[u8], remove_breaks: bool) -> Cow<'_, [u8]>
     // The element pattern needs `<script` or `<style` (any case).
     let opens_element = memchr::memchr_iter(b'<', text).any(|at| {
         let rest = &text[at + 1..];
-        rest.get(..6).is_some_and(|w| w.eq_ignore_ascii_case(b"script")) || rest.get(..5).is_some_and(|w| w.eq_ignore_ascii_case(b"style"))
+        rest.get(..6)
+            .is_some_and(|w| w.eq_ignore_ascii_case(b"script"))
+            || rest
+                .get(..5)
+                .is_some_and(|w| w.eq_ignore_ascii_case(b"style"))
     });
     let without_scripts = if !opens_element {
         Cow::Borrowed(text)
@@ -227,7 +232,9 @@ pub fn wp_strip_all_tags_core(text: &[u8], remove_breaks: bool) -> Cow<'_, [u8]>
     };
     // `/[\r\n\t ]+/` to one space.
     let collapsed = if remove_breaks {
-        Cow::Owned(crate::sanitize::collapse_runs(&stripped, |b| matches!(b, b'\r' | b'\n' | b'\t' | b' ')))
+        Cow::Owned(crate::sanitize::collapse_runs(&stripped, |b| {
+            matches!(b, b'\r' | b'\n' | b'\t' | b' ')
+        }))
     } else {
         stripped
     };

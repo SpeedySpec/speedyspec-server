@@ -24,9 +24,18 @@ impl FixedSmilies {
     ///     `site_url()`.
     /// @return
     ///     The smilies.
-    pub fn new(table: Vec<(Vec<u8>, Vec<u8>)>, includes_base: Vec<u8>, site_url: Vec<u8>) -> FixedSmilies {
+    pub fn new(
+        table: Vec<(Vec<u8>, Vec<u8>)>,
+        includes_base: Vec<u8>,
+        site_url: Vec<u8>,
+    ) -> FixedSmilies {
         let search = smilies_search_pattern(&table, DEFAULT_SPACES);
-        FixedSmilies { table, search, includes_base, site_url }
+        FixedSmilies {
+            table,
+            search,
+            includes_base,
+            site_url,
+        }
     }
 
     /// WordPress's default `$wpsmiliestrans` (from `smilies_init()`).
@@ -83,7 +92,10 @@ impl FixedSmilies {
             (":!:", "\u{2757}"),
             (":?:", "\u{2753}"),
         ];
-        let pairs = table.iter().map(|(s, i)| (s.as_bytes().to_vec(), i.as_bytes().to_vec())).collect();
+        let pairs = table
+            .iter()
+            .map(|(s, i)| (s.as_bytes().to_vec(), i.as_bytes().to_vec()))
+            .collect();
         FixedSmilies::new(pairs, includes_base.to_vec(), site_url.to_vec())
     }
 }
@@ -98,7 +110,11 @@ impl Smilies for FixedSmilies {
     }
 
     fn image(&self, smiley: &[u8]) -> Result<Option<Vec<u8>>, TextError> {
-        Ok(self.table.iter().find(|(s, _)| s == smiley).map(|(_, i)| i.clone()))
+        Ok(self
+            .table
+            .iter()
+            .find(|(s, _)| s == smiley)
+            .map(|(_, i)| i.clone()))
     }
 
     fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, TextError> {

@@ -19,12 +19,22 @@ type Bench = Criterion<CpuTime>;
 type Run<'a> = &'a dyn Fn(&[u8]) -> Php;
 
 fn bench(c: &mut Bench, function: &str, run: Run<'_>) {
-    for case in cases(function).iter().filter(|c| c.args.len() == 1 && c.args[0].bytes().is_some()) {
-        assert_eq!(run(case.args[0].bytes().unwrap()), case.returned, "{}", case.scenario);
+    for case in cases(function)
+        .iter()
+        .filter(|c| c.args.len() == 1 && c.args[0].bytes().is_some())
+    {
+        assert_eq!(
+            run(case.args[0].bytes().unwrap()),
+            case.returned,
+            "{}",
+            case.scenario
+        );
     }
     let inputs = short_inputs(function);
     let mut group = c.benchmark_group(function);
-    group.throughput(Throughput::Bytes(inputs.iter().map(Vec::len).sum::<usize>() as u64));
+    group.throughput(Throughput::Bytes(
+        inputs.iter().map(Vec::len).sum::<usize>() as u64,
+    ));
     group.bench_function("short", |b| {
         b.iter(|| {
             for input in &inputs {
@@ -42,16 +52,39 @@ fn string(bytes: &[u8]) -> Value {
 fn sanitize(c: &mut Bench) {
     let api: Rc<TextApi> = Rc::new(api());
     register_text_filters(&api, &api.deps().hooks, FilterContext { admin: false }).unwrap();
-    bench(c, "esc_url", &|t| from_value(&api.esc_url(t, None, b"display").unwrap()));
-    bench(c, "sanitize_title", &|t| from_value(&api.sanitize_title(&string(t), b"", &SanitizeContext::Save).unwrap()));
-    bench(c, "sanitize_title_with_dashes", &|t| Php::Str(sanitize_title_with_dashes(t, &SanitizeContext::Display)));
-    bench(c, "sanitize_file_name", &|t| from_value(&api.sanitize_file_name(t).unwrap()));
-    bench(c, "sanitize_key", &|t| from_value(&api.sanitize_key(&string(t)).unwrap()));
-    bench(c, "sanitize_text_field", &|t| from_value(&api.sanitize_text_field(&string(t)).unwrap()));
-    bench(c, "sanitize_html_class", &|t| from_value(&api.sanitize_html_class(t, b"").unwrap()));
-    bench(c, "is_email", &|t| from_value(&api.is_email(&string(t), &Value::Bool(false)).unwrap()));
-    bench(c, "sanitize_email", &|t| from_value(&api.sanitize_email(t).unwrap()));
-    bench(c, "remove_accents", &|t| Php::Str(api.remove_accents(t, None).unwrap().into_owned()));
+    bench(c, "esc_url", &|t| {
+        from_value(&api.esc_url(t, None, b"display").unwrap())
+    });
+    bench(c, "sanitize_title", &|t| {
+        from_value(
+            &api.sanitize_title(&string(t), b"", &SanitizeContext::Save)
+                .unwrap(),
+        )
+    });
+    bench(c, "sanitize_title_with_dashes", &|t| {
+        Php::Str(sanitize_title_with_dashes(t, &SanitizeContext::Display))
+    });
+    bench(c, "sanitize_file_name", &|t| {
+        from_value(&api.sanitize_file_name(t).unwrap())
+    });
+    bench(c, "sanitize_key", &|t| {
+        from_value(&api.sanitize_key(&string(t)).unwrap())
+    });
+    bench(c, "sanitize_text_field", &|t| {
+        from_value(&api.sanitize_text_field(&string(t)).unwrap())
+    });
+    bench(c, "sanitize_html_class", &|t| {
+        from_value(&api.sanitize_html_class(t, b"").unwrap())
+    });
+    bench(c, "is_email", &|t| {
+        from_value(&api.is_email(&string(t), &Value::Bool(false)).unwrap())
+    });
+    bench(c, "sanitize_email", &|t| {
+        from_value(&api.sanitize_email(t).unwrap())
+    });
+    bench(c, "remove_accents", &|t| {
+        Php::Str(api.remove_accents(t, None).unwrap().into_owned())
+    });
 }
 
 criterion_group! {

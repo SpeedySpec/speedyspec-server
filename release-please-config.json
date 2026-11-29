@@ -409,6 +409,16 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-wp-taxonomy": {
+      "component": "speedyspec-wp-taxonomy",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-taxonomy-php": {
+      "component": "speedyspec-wp-taxonomy-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-abilities": {
       "component": "speedyspec-abilities",
       "skip-github-release": true,

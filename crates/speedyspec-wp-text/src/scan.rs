@@ -13,7 +13,11 @@ pub(crate) fn pass<'a>(
     trigger: u8,
     matcher: impl FnMut(&[u8], usize, &mut Vec<u8>) -> Option<usize>,
 ) -> Cow<'a, [u8]> {
-    run(subject, |s, from| memchr(trigger, &s[from..]).map(|at| from + at), matcher)
+    run(
+        subject,
+        |s, from| memchr(trigger, &s[from..]).map(|at| from + at),
+        matcher,
+    )
 }
 
 /// [`pass`], with candidates where `needle` occurs.
@@ -23,7 +27,11 @@ pub(crate) fn pass_needle<'a>(
     matcher: impl FnMut(&[u8], usize, &mut Vec<u8>) -> Option<usize>,
 ) -> Cow<'a, [u8]> {
     let finder = Finder::new(needle);
-    run(subject, |s, from| finder.find(&s[from..]).map(|at| from + at), matcher)
+    run(
+        subject,
+        |s, from| finder.find(&s[from..]).map(|at| from + at),
+        matcher,
+    )
 }
 
 fn run<'a>(
@@ -59,7 +67,10 @@ fn run<'a>(
 }
 
 /// Runs a pass on an owned or borrowed text, keeping it owned only when it changed.
-pub(crate) fn then<'a>(text: Cow<'a, [u8]>, run: impl FnOnce(&[u8]) -> Cow<'_, [u8]>) -> Cow<'a, [u8]> {
+pub(crate) fn then<'a>(
+    text: Cow<'a, [u8]>,
+    run: impl FnOnce(&[u8]) -> Cow<'_, [u8]>,
+) -> Cow<'a, [u8]> {
     match text {
         Cow::Borrowed(b) => run(b),
         Cow::Owned(o) => match run(&o) {

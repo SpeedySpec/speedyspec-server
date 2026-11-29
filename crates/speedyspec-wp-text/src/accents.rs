@@ -51,7 +51,14 @@ impl LocaleGroup {
                 ("ẞ", "SS"),
                 ("ß", "ss"),
             ],
-            LocaleGroup::Danish => &[("Æ", "Ae"), ("æ", "ae"), ("Ø", "Oe"), ("ø", "oe"), ("Å", "Aa"), ("å", "aa")],
+            LocaleGroup::Danish => &[
+                ("Æ", "Ae"),
+                ("æ", "ae"),
+                ("Ø", "Oe"),
+                ("ø", "oe"),
+                ("Å", "Aa"),
+                ("å", "aa"),
+            ],
             LocaleGroup::Catalan => &[("l·l", "ll")],
             LocaleGroup::SerbianBosnian => &[("Đ", "DJ"), ("đ", "dj")],
         }
@@ -109,7 +116,12 @@ static LATIN1_DOUBLE: LazyLock<StrReplace> = LazyLock::new(|| {
         (b"\xf0", b"dh"),
         (b"\xfe", b"th"),
     ];
-    StrReplace::new(pairs.iter().map(|(a, b)| (a.to_vec(), b.to_vec())).collect())
+    StrReplace::new(
+        pairs
+            .iter()
+            .map(|(a, b)| (a.to_vec(), b.to_vec()))
+            .collect(),
+    )
 });
 
 /// WordPress's `remove_accents()`.

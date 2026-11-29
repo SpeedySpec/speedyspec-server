@@ -37,7 +37,10 @@ pub fn zeroise(number: &[u8], threshold: i64) -> Vec<u8> {
 /// @return
 ///     It without trailing `/` and `\`.
 pub fn untrailingslashit(value: &[u8]) -> &[u8] {
-    let end = value.iter().rposition(|&b| b != b'/' && b != b'\\').map_or(0, |i| i + 1);
+    let end = value
+        .iter()
+        .rposition(|&b| b != b'/' && b != b'\\')
+        .map_or(0, |i| i + 1);
     &value[..end]
 }
 
@@ -55,7 +58,10 @@ pub fn trailingslashit(value: &[u8]) -> Vec<u8> {
 fn basename<'a>(path: &'a [u8], suffix: &[u8]) -> &'a [u8] {
     let end = path.iter().rposition(|&b| b != b'/').map_or(0, |i| i + 1);
     let trimmed = &path[..end];
-    let base = &trimmed[trimmed.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1)..];
+    let base = &trimmed[trimmed
+        .iter()
+        .rposition(|&b| b == b'/')
+        .map_or(0, |i| i + 1)..];
     match base.strip_suffix(suffix) {
         Some(stem) if !suffix.is_empty() && !stem.is_empty() => stem,
         _ => base,
@@ -77,12 +83,20 @@ pub fn wp_basename(path: &[u8], suffix: &[u8]) -> Vec<u8> {
 }
 
 /// `wp_basename()`'s `str_replace( array( '%2F', '%5C' ), '/', ... )`.
-static SLASHES: LazyLock<StrReplace> =
-    LazyLock::new(|| StrReplace::new(vec![(b"%2F".to_vec(), b"/".to_vec()), (b"%5C".to_vec(), b"/".to_vec())]));
+static SLASHES: LazyLock<StrReplace> = LazyLock::new(|| {
+    StrReplace::new(vec![
+        (b"%2F".to_vec(), b"/".to_vec()),
+        (b"%5C".to_vec(), b"/".to_vec()),
+    ])
+});
 
 /// `wp_iso_descrambler()`'s two patterns.
-static ISO: LazyLock<(Pattern, Pattern)> =
-    LazyLock::new(|| (Pattern::php("#\\=\\?(.+)\\?Q\\?(.+)\\?\\=#i"), Pattern::php("#\\=([0-9a-f]{2})#i")));
+static ISO: LazyLock<(Pattern, Pattern)> = LazyLock::new(|| {
+    (
+        Pattern::php("#\\=\\?(.+)\\?Q\\?(.+)\\?\\=#i"),
+        Pattern::php("#\\=([0-9a-f]{2})#i"),
+    )
+});
 
 /// WordPress's `wp_iso_descrambler()`: decodes an RFC 2047 `Q`-encoded header word.
 ///
@@ -105,7 +119,8 @@ pub fn wp_iso_descrambler(subject: &[u8]) -> Cow<'_, [u8]> {
 }
 
 /// `wp_make_link_relative()`'s pattern.
-static LINK_RELATIVE: LazyLock<Pattern> = LazyLock::new(|| Pattern::php("|^(https?:)?//[^/]+(/?.*)|i"));
+static LINK_RELATIVE: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::php("|^(https?:)?//[^/]+(/?.*)|i"));
 
 /// WordPress's `wp_make_link_relative()`.
 ///
@@ -119,7 +134,11 @@ pub fn wp_make_link_relative(link: &[u8]) -> Cow<'_, [u8]> {
 
 /// `url_shorten()`'s `str_replace( array( 'https://', 'http://', 'www.' ), '', $url )`.
 static URL_PREFIXES: LazyLock<StrReplace> = LazyLock::new(|| {
-    StrReplace::new(vec![(b"https://".to_vec(), Vec::new()), (b"http://".to_vec(), Vec::new()), (b"www.".to_vec(), Vec::new())])
+    StrReplace::new(vec![
+        (b"https://".to_vec(), Vec::new()),
+        (b"http://".to_vec(), Vec::new()),
+        (b"www.".to_vec(), Vec::new()),
+    ])
 });
 
 /// WordPress's `url_shorten()`.
@@ -190,7 +209,11 @@ pub fn utf8_uri_encode(text: &[u8], length: usize, encode_ascii: bool) -> Vec<u8
     let mut octets = 1;
     for &value in text {
         if value < 128 {
-            let encoded = if encode_ascii { crate::strings::rawurlencode(&[value]) } else { vec![value] };
+            let encoded = if encode_ascii {
+                crate::strings::rawurlencode(&[value])
+            } else {
+                vec![value]
+            };
             if length != 0 && out.len() + encoded.len() > length {
                 break;
             }
@@ -210,7 +233,11 @@ pub fn utf8_uri_encode(text: &[u8], length: usize, encode_ascii: bool) -> Vec<u8
             if values.len() == octets {
                 for &v in &values {
                     // PHP's dechex(): no leading zero, but every byte here is >= 0x80.
-                    out.extend_from_slice(&[b'%', HEX[usize::from(v >> 4)], HEX[usize::from(v & 15)]]);
+                    out.extend_from_slice(&[
+                        b'%',
+                        HEX[usize::from(v >> 4)],
+                        HEX[usize::from(v & 15)],
+                    ]);
                 }
                 values.clear();
                 octets = 1;
@@ -244,12 +271,20 @@ pub fn wp_truncate_slug(slug: &[u8], length: i64) -> Vec<u8> {
     if slug_length > length {
         let decoded = urldecode(&slug);
         if decoded == slug {
-            let keep = if length < 0 { slug_length.saturating_add(length) } else { length };
+            let keep = if length < 0 {
+                slug_length.saturating_add(length)
+            } else {
+                length
+            };
             slug.truncate(usize::try_from(keep).unwrap_or(0));
         } else if length < 0 {
             slug.clear();
         } else {
-            slug = utf8_uri_encode(&decoded, usize::try_from(length).unwrap_or(usize::MAX), true);
+            slug = utf8_uri_encode(
+                &decoded,
+                usize::try_from(length).unwrap_or(usize::MAX),
+                true,
+            );
         }
     }
     let end = slug.iter().rposition(|&b| b != b'-').map_or(0, |i| i + 1);
@@ -268,7 +303,11 @@ pub fn wp_truncate_slug(slug: &[u8], length: i64) -> Vec<u8> {
 ///     PHP's `rand( $min, $max )`.
 /// @return
 ///     The obfuscated address, `@` always as `&#64;`; invalid bytes are copied as they are.
-pub fn antispambot_core(email: &[u8], hex_encoding: i64, rand: &mut dyn FnMut(i64, i64) -> i64) -> Vec<u8> {
+pub fn antispambot_core(
+    email: &[u8],
+    hex_encoding: i64,
+    rand: &mut dyn FnMut(i64, i64) -> i64,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(email.len() * 4);
     let mut at = 0;
     while at < email.len() {
