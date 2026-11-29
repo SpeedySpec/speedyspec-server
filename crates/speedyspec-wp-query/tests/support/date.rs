@@ -218,10 +218,12 @@ impl TestNotices {
 }
 
 impl Notices for TestNotices {
-    fn doing_it_wrong(&self, function: &str, message: &str, version: &str) {
-        self.raised
-            .borrow_mut()
-            .push((function.into(), message.into(), version.into()));
+    fn doing_it_wrong(&self, function: &str, message: &[u8], version: &str) {
+        self.raised.borrow_mut().push((
+            function.into(),
+            String::from_utf8_lossy(message).into_owned(),
+            version.into(),
+        ));
     }
 }
 
@@ -297,7 +299,8 @@ fn format_time(t: i64) -> String {
 }
 
 impl DateParser for TestDates {
-    fn parse(&self, text: &[u8], timezone: &str) -> Result<Option<String>, QueryError> {
+    fn parse(&self, text: &[u8], timezone: &[u8]) -> Result<Option<String>, QueryError> {
+        let timezone = &*String::from_utf8_lossy(timezone);
         // new DateTimeZone( $timezone ) first: a zone it does not know is its exception.
         let Some(offset) = fixed_offset(timezone).or_else(|| {
             ZONE_OFFSETS
@@ -337,7 +340,7 @@ pub struct TestEscaper {
 }
 
 impl Escaper for TestEscaper {
-    fn esc_html(&self, text: &PhpValue) -> Result<String, QueryError> {
+    fn esc_html(&self, text: &PhpValue) -> Result<Vec<u8>, QueryError> {
         self.asked.borrow_mut().push(text.clone());
         if let PhpValue::Object { class, .. } = text {
             return Err(QueryError::Thrown {
@@ -351,7 +354,8 @@ impl Escaper for TestEscaper {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
             .replace('"', "&quot;")
-            .replace('\'', "&#039;"))
+            .replace('\'', "&#039;")
+            .into_bytes())
     }
 }
 
@@ -470,7 +474,9 @@ pub fn date_table(scenarios: &[Scenario]) -> DateTable {
         let options = TestOptions::default();
         for (step, record) in scenario.steps.iter().zip(&scenario.recorded) {
             apply_option_step(&options, step);
-            let zone = wp_timezone_string(&options).unwrap();
+            let zone =
+                String::from_utf8_lossy(&to_php_string(&wp_timezone_string(&options).unwrap()))
+                    .into_owned();
             if record["returned"].get("threw").is_some() {
                 continue;
             }

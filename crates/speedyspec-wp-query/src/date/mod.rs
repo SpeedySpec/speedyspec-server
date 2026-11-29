@@ -387,6 +387,22 @@ impl DateQueryApi {
         Ok(())
     }
 
+    /// `new DateTimeZone( wp_timezone_string() )` (functions.php L157)'s argument, as the constructor reads it in a
+    /// file without `strict_types`: a string's bytes as they are, a scalar as `(string)`, a `Stringable` object its
+    /// `__toString()`, and anything else its `TypeError`.
+    pub(super) fn timezone(&self) -> Result<Vec<u8>, QueryError> {
+        let zone = wp_timezone_string(&*self.options)?;
+        let error =
+            || crate::php::type_error("DateTimeZone::__construct", 1, "timezone", "string", &zone);
+        match &zone {
+            PhpValue::Array(_) | PhpValue::Enum { .. } => Err(error()),
+            PhpValue::Object { .. } | PhpValue::Custom { .. } => {
+                self.strings.to_string(&zone)?.ok_or_else(error)
+            }
+            other => Ok(to_php_string(other)),
+        }
+    }
+
     /// `build_value( $compare, $value )` (L823) with `compare` as PHP holds it: `switch` compares it loosely.
     pub fn build_value_of(
         &self,
@@ -459,8 +475,8 @@ impl DateQueries for DateQueryApi {
         self.get_sql_with(&self.native(owner.clone()), &mut state)
     }
 
-    fn build_value(&self, compare: &str, value: &PhpValue) -> Option<PhpValue> {
-        values::build_value(values::Branch::of(compare.as_bytes()), value)
+    fn build_value(&self, compare: &[u8], value: &PhpValue) -> Option<PhpValue> {
+        values::build_value(values::Branch::of(compare), value)
     }
 
     fn build_mysql_datetime(
@@ -501,22 +517,23 @@ impl DateQueries for DateQueryApi {
     }
 }
 
-/// `wp_timezone_string()` (functions.php L128): the `timezone_string` option when it is set, otherwise
-/// `gmt_offset` as `±HH:MM` (`5.5` is `+05:30`, `-3.75` is `-03:45`).
-pub fn wp_timezone_string(options: &dyn Options) -> Result<String, QueryError> {
+/// `wp_timezone_string()` (functions.php L128): the `timezone_string` option as it is when it is set (any value
+/// `empty()` does not reject, bytes and all), otherwise `gmt_offset` as `±HH:MM` (`5.5` is `+05:30`, `-3.75` is
+/// `-03:45`).
+pub fn wp_timezone_string(options: &dyn Options) -> Result<PhpValue, QueryError> {
     let timezone = get_option(options, "timezone_string")?;
     if !is_empty(&timezone) {
-        return Ok(lossy(&to_php_string(&timezone)));
+        return Ok(timezone);
     }
     let offset = to_float(&get_option(options, "gmt_offset")?);
     let hours = float_to_int(offset);
     let minutes = offset - hours as f64;
     let sign = if offset < 0.0 { '-' } else { '+' };
-    Ok(format!(
+    Ok(string(format!(
         "{sign}{:02}:{:02}",
         hours.unsigned_abs(),
         float_to_int((minutes * 60.0).abs())
-    ))
+    )))
 }
 
 /// `get_option( $name )` as a PHP value; a hook failure stays a hook failure.
@@ -531,11 +548,6 @@ fn get_option(options: &dyn Options, name: &str) -> Result<PhpValue, QueryError>
 /// A hook value as a PHP value (a foreign opaque value reads as null).
 fn php(value: &HookValue) -> PhpValue {
     from_hook_value(value).unwrap_or(PhpValue::Null)
-}
-
-/// Bytes as text, as the contract's `String`s carry them.
-fn lossy(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// `(int) $float`: truncation toward zero, 0 for NaN and the infinities.

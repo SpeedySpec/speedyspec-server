@@ -20,7 +20,7 @@ use speedyspec_wp_query_contracts::{
     DateParser, Escaper, MetaTables, Notices, ObjectStrings, QueryError,
 };
 
-use crate::codec::{Thrown, helper, method, php, string, to_php};
+use crate::codec::{Thrown, from_php, helper, method, php, string, to_php};
 
 /// The key the date parser port is bound at.
 pub const DATE_PARSER: &str = "SpeedySpec\\WpQuery\\DateParser";
@@ -106,23 +106,20 @@ fn bytes_of(value: &Value) -> Option<Vec<u8>> {
     }
 }
 
-/// Text PHP answered, for a port whose answer is text (a formatted date, escaped HTML).
-fn text_of(value: &Value) -> Option<String> {
-    bytes_of(value).map(|b| String::from_utf8_lossy(&b).into_owned())
-}
-
 /// `date_create( $text, new DateTimeZone( $timezone ) )` formatted in that zone, PHP's own, so the dates follow
 /// PHP's parser and clock (the compat recorder's frozen one included).
 pub struct PhpDateParser;
 
 impl DateParser for PhpDateParser {
-    fn parse(&self, text: &[u8], timezone: &str) -> Result<Option<String>, QueryError> {
+    fn parse(&self, text: &[u8], timezone: &[u8]) -> Result<Option<String>, QueryError> {
         if is_parked() {
             return Err(stopped());
         }
-        let answer = helper("date_in_zone", &[string(text), string(timezone.as_bytes())])
-            .map_err(thrown_error)?;
-        Ok(text_of(&answer))
+        // The zone goes to `new DateTimeZone()` as its bytes, so a bad one's exception names them as they are.
+        let answer =
+            helper("date_in_zone", &[string(text), string(timezone)]).map_err(thrown_error)?;
+        // `format( 'Y-m-d H:i:s' )` is ASCII.
+        Ok(bytes_of(&answer).and_then(|b| String::from_utf8(b).ok()))
     }
 }
 
@@ -130,13 +127,13 @@ impl DateParser for PhpDateParser {
 pub struct PhpNotices;
 
 impl Notices for PhpNotices {
-    fn doing_it_wrong(&self, function: &str, message: &str, version: &str) {
+    fn doing_it_wrong(&self, function: &str, message: &[u8], version: &str) {
         if is_parked() || !exists("_doing_it_wrong") {
             return;
         }
         let args = [
             string(function.as_bytes()),
-            string(message.as_bytes()),
+            string(message),
             string(version.as_bytes()),
         ];
         if let Err(thrown) = php("_doing_it_wrong", &args) {
@@ -149,27 +146,36 @@ impl Notices for PhpNotices {
 pub struct PhpEscaper;
 
 impl Escaper for PhpEscaper {
-    fn esc_html(&self, text: &PhpValue) -> Result<String, QueryError> {
+    fn esc_html(&self, text: &PhpValue) -> Result<Vec<u8>, QueryError> {
         if is_parked() {
             return Err(stopped());
         }
         let value = to_php(text).map_err(thrown_error)?;
         let answer = php("esc_html", &[value]).map_err(thrown_error)?;
-        Ok(text_of(&answer).unwrap_or_default())
+        Ok(bytes_of(&answer).unwrap_or_default())
     }
 }
 
 /// `_get_meta_table( $type )`'s answer from `$wpdb->{$type}meta`, set and not empty, as meta.php reads it: wpdb
-/// sets the core meta tables, and a plugin sets its own.
+/// sets the core meta tables, and a plugin sets its own. The property's value is answered as it is (a string's
+/// bytes, or any other value `empty()` does not reject).
 pub struct PhpMetaTables;
 
 impl MetaTables for PhpMetaTables {
-    fn meta_table(&self, ty: &[u8]) -> Option<Vec<u8>> {
+    fn meta_table(&self, ty: &[u8]) -> Option<PhpValue> {
         if is_parked() {
             return None;
         }
-        match helper("meta_table", &[string(ty)]) {
-            Ok(answer) => bytes_of(&answer),
+        let answer = match helper("meta_table", &[string(ty)]) {
+            Ok(answer) => answer,
+            Err(thrown) => {
+                thrown_error(thrown);
+                return None;
+            }
+        };
+        match from_php(&answer) {
+            Ok(PhpValue::Bool(false)) => None,
+            Ok(table) => Some(table),
             Err(thrown) => {
                 thrown_error(thrown);
                 None
@@ -233,20 +239,20 @@ impl<P: ?Sized + 'static> Resolved<P> {
 }
 
 impl DateParser for Resolved<dyn DateParser> {
-    fn parse(&self, text: &[u8], timezone: &str) -> Result<Option<String>, QueryError> {
+    fn parse(&self, text: &[u8], timezone: &[u8]) -> Result<Option<String>, QueryError> {
         self.port()?.parse(text, timezone)
     }
 }
 
 impl Notices for Resolved<dyn Notices> {
-    fn doing_it_wrong(&self, function: &str, message: &str, version: &str) {
+    fn doing_it_wrong(&self, function: &str, message: &[u8], version: &str) {
         let port = self.port().unwrap_or_else(|_| self.fallback.clone());
         port.doing_it_wrong(function, message, version);
     }
 }
 
 impl Escaper for Resolved<dyn Escaper> {
-    fn esc_html(&self, text: &PhpValue) -> Result<String, QueryError> {
+    fn esc_html(&self, text: &PhpValue) -> Result<Vec<u8>, QueryError> {
         self.port()?.esc_html(text)
     }
 }
@@ -258,7 +264,7 @@ impl ObjectStrings for Resolved<dyn ObjectStrings> {
 }
 
 impl MetaTables for Resolved<dyn MetaTables> {
-    fn meta_table(&self, ty: &[u8]) -> Option<Vec<u8>> {
+    fn meta_table(&self, ty: &[u8]) -> Option<PhpValue> {
         let port = self.port().unwrap_or_else(|_| self.fallback.clone());
         port.meta_table(ty)
     }

@@ -480,20 +480,14 @@ fn meta_tables_are_wpdbs_properties() {
         ("my-type", None),
     ] {
         assert_eq!(
-            single.meta_table(ty.as_bytes()).as_deref(),
-            table.map(str::as_bytes),
+            single.meta_table(ty.as_bytes()),
+            table.map(s),
             "single site: {ty:?}"
         );
     }
     let multisite = WpdbMetaTables::new(wpdb.clone(), true);
-    assert_eq!(
-        multisite.meta_table(b"blog").as_deref(),
-        Some(b"wp_blogmeta".as_slice())
-    );
-    assert_eq!(
-        multisite.meta_table(b"site").as_deref(),
-        Some(b"wp_sitemeta".as_slice())
-    );
+    assert_eq!(multisite.meta_table(b"blog"), Some(s("wp_blogmeta")));
+    assert_eq!(multisite.meta_table(b"site"), Some(s("wp_sitemeta")));
     assert_eq!(multisite.meta_table(b"thing"), None, "not registered here");
 
     // get_sql() for a type without a meta table is WordPress's false, though wpdb would name `wp_foometa`.
@@ -717,7 +711,7 @@ fn get_sql_for_clause_called_directly() {
     let mut clause = assoc(vec![("key", s("b")), ("value", list(vec![s("1"), s("2")]))]);
     let parent = assoc(vec![("relation", s("AND"))]);
     let sql = api
-        .get_sql_for_clause(&mut state, &HookValue::Null, &mut clause, &parent, "7")
+        .get_sql_for_clause(&mut state, &HookValue::Null, &mut clause, &parent, b"7")
         .unwrap();
     assert_eq!(
         sql.join,
@@ -793,7 +787,7 @@ fn latin1_bytes_reach_the_sql_unchanged() {
             &HookValue::Null,
             &mut clause,
             &assoc(vec![]),
-            "",
+            b"",
         )
         .unwrap();
     assert_eq!(

@@ -5,8 +5,8 @@ use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_stri
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
 
+use super::DateQueryApi;
 use super::validate::days_of_mktime_month;
-use super::{DateQueryApi, wp_timezone_string};
 use crate::php::{is_numeric, string, type_error};
 
 /// What `build_mysql_datetime()` returns when `date_create()` fails: `gmdate( 'Y-m-d H:i:s', 0 )` (L942).
@@ -166,7 +166,7 @@ impl DateQueryApi {
                         })
                         .collect(),
                     None => {
-                        let timezone = wp_timezone_string(&*self.options)?;
+                        let timezone = self.timezone()?;
                         let text = match datetime {
                             PhpValue::Object { .. } | PhpValue::Custom { .. } => {
                                 subject("date_create", 1, "datetime")?
@@ -195,7 +195,7 @@ impl DateQueryApi {
         let part = |name: &str| get(&parts, name).map(to_php_int);
         let year = match part("year") {
             Some(year) => year,
-            None => self.current_year(&wp_timezone_string(&*self.options)?)?,
+            None => self.current_year(&self.timezone()?)?,
         };
         let month = part("month").unwrap_or(if default_to_max { 12 } else { 1 });
         let day = part("day").unwrap_or_else(|| {

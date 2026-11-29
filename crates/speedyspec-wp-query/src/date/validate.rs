@@ -5,10 +5,11 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_string};
 use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
-use super::{CLASS, DateQueryApi, DateQueryThis, lossy};
+use super::{CLASS, DateQueryApi, DateQueryThis};
 use crate::php::{
     identical, is_numeric, list, nullable_int_arg, number, string, truthy, type_error,
 };
+use crate::walk::concat;
 
 /// The columns WordPress knows (L482-L490), by table, in its order.
 const KNOWN_COLUMNS: [(&str, &[&str]); 3] = [
@@ -116,14 +117,18 @@ impl DateQueryApi {
                     _ => false,
                 };
                 if !between {
-                    // esc_html() of each value as WordPress passes it (L404-L407).
-                    let error = format!(
-                        "Invalid value {} for {}. Expected value should be between {} and {}.",
-                        code(&self.escaper.esc_html(&value)?),
-                        code(&self.escaper.esc_html(&string(key))?),
-                        code(&self.escaper.esc_html(&int(min))?),
-                        code(&self.escaper.esc_html(&max)?),
-                    );
+                    // esc_html() of each value as WordPress passes it (L404-L407), its bytes as they are.
+                    let error = concat(&[
+                        b"Invalid value ",
+                        &code(&self.escaper.esc_html(&value)?),
+                        b" for ",
+                        &code(&self.escaper.esc_html(&string(key))?),
+                        b". Expected value should be between ",
+                        &code(&self.escaper.esc_html(&int(min))?),
+                        b" and ",
+                        &code(&self.escaper.esc_html(&max)?),
+                        b".",
+                    ]);
                     self.notices.doing_it_wrong(CLASS, &error, "4.1.0");
                     valid = false;
                 }
@@ -136,38 +141,40 @@ impl DateQueryApi {
         }
 
         let numeric = |key: &str| get(query, key).filter(|v| is_numeric(v));
-        let mut message = String::new();
+        let mut message: Vec<u8> = Vec::new();
         match (numeric("day"), numeric("month"), numeric("year")) {
             (Some(day), Some(month), Some(year)) => {
-                let source = format!(
-                    "{}-{}-{}",
-                    lossy(&to_php_string(year)),
-                    lossy(&to_php_string(month)),
-                    lossy(&to_php_string(day))
-                );
+                let source = concat(&[
+                    &to_php_string(year),
+                    b"-",
+                    &to_php_string(month),
+                    b"-",
+                    &to_php_string(day),
+                ]);
                 if !self.wp_checkdate(month, day, year, &source)? {
-                    message = format!(
-                        "The following values do not describe a valid date: year {}, month {}, day {}.",
-                        code(&self.escaper.esc_html(year)?),
-                        code(&self.escaper.esc_html(month)?),
-                        code(&self.escaper.esc_html(day)?),
-                    );
+                    message = concat(&[
+                        b"The following values do not describe a valid date: year ",
+                        &code(&self.escaper.esc_html(year)?),
+                        b", month ",
+                        &code(&self.escaper.esc_html(month)?),
+                        b", day ",
+                        &code(&self.escaper.esc_html(day)?),
+                        b".",
+                    ]);
                     valid = false;
                 }
             }
             (Some(day), Some(month), None) => {
                 // Without a year, a leap year (2012) allows 29 February (L440-L455).
-                let source = format!(
-                    "2012-{}-{}",
-                    lossy(&to_php_string(month)),
-                    lossy(&to_php_string(day))
-                );
+                let source = concat(&[b"2012-", &to_php_string(month), b"-", &to_php_string(day)]);
                 if !self.wp_checkdate(month, day, &PhpValue::Int(2012), &source)? {
-                    message = format!(
-                        "The following values do not describe a valid date: month {}, day {}.",
-                        code(&self.escaper.esc_html(month)?),
-                        code(&self.escaper.esc_html(day)?),
-                    );
+                    message = concat(&[
+                        b"The following values do not describe a valid date: month ",
+                        &code(&self.escaper.esc_html(month)?),
+                        b", day ",
+                        &code(&self.escaper.esc_html(day)?),
+                        b".",
+                    ]);
                     valid = false;
                 }
             }
@@ -185,14 +192,14 @@ impl DateQueryApi {
     fn mktime_year(&self, year: &PhpValue) -> Result<Option<i64>, QueryError> {
         let year = match nullable_int_arg("mktime", 6, "year", year)? {
             Some(year) => year,
-            None => self.current_year("UTC")?,
+            None => self.current_year(b"UTC")?,
         };
         Ok(Some(mktime_century(year)).filter(|y| y.abs() <= MAX_YEAR))
     }
 
     /// The year of `new DateTime( 'now', new DateTimeZone( $timezone ) )`, from
     /// [`DateParser`](speedyspec_wp_query_contracts::DateParser): a bad zone is the exception PHP throws.
-    pub(super) fn current_year(&self, timezone: &str) -> Result<i64, QueryError> {
+    pub(super) fn current_year(&self, timezone: &[u8]) -> Result<i64, QueryError> {
         let now = self
             .dates
             .parse(b"now", timezone)?
@@ -220,7 +227,7 @@ impl DateQueryApi {
         month: &PhpValue,
         day: &PhpValue,
         year: &PhpValue,
-        source: &str,
+        source: &[u8],
     ) -> Result<bool, QueryError> {
         let valid = checkdate(to_php_int(month), to_php_int(day), to_php_int(year));
         let filtered = self.filter("wp_checkdate", &PhpValue::Bool(valid), &[string(source)])?;
@@ -313,8 +320,8 @@ impl DateQueryApi {
 }
 
 /// `<code>$text</code>`.
-fn code(text: &str) -> String {
-    format!("<code>{text}</code>")
+fn code(text: &[u8]) -> Vec<u8> {
+    concat(&[b"<code>", text, b"</code>"])
 }
 
 /// `mktime()`'s two-digit years: 0-69 are 2000-2069, 70-100 are 1970-2000.

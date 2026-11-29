@@ -237,7 +237,7 @@ impl MetaQueryApi {
             return Ok(PhpValue::Bool(false));
         };
         state.table_aliases = PhpValue::Array(Vec::new());
-        state.meta_table = PhpValue::Str(table);
+        state.meta_table = table;
         let id = crate::walk::concat(&[&self.text(ty)?, b"_id"]);
         state.meta_id_column = self.sanitize_key(&id)?;
         state.primary_table = primary_table.clone();
@@ -617,7 +617,7 @@ impl MetaQueries for MetaQueryApi {
         owner: &HookValue,
         clause: &mut PhpValue,
         parent_query: &PhpValue,
-        clause_key: &str,
+        clause_key: &[u8],
     ) -> Result<ClauseSql, QueryError> {
         let parent: &[(PhpKey, PhpValue)] = match parent_query {
             PhpValue::Array(items) => items,

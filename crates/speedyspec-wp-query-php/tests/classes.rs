@@ -581,5 +581,53 @@ fn main() {
         "#,
     );
 
+    // The contract round: the time zone and the notices are bytes, and the option and the meta table property
+    // reach PHP as WordPress hands them on.
+    yes(
+        "time_zone_option_reaches_date_time_zone_as_it_is",
+        r#"
+        $query = [['before' => ['month' => 3]]];
+        $out = [];
+        foreach (["caf\xE9", ['UTC'], 5] as $zone) {
+            $answer = fn () => $zone;
+            add_filter('pre_option_timezone_string', $answer);
+            try { (new WP_Date_Query($query))->get_sql(); $out[] = 'none'; }
+            catch (Throwable $e) { $out[] = get_class($e) . ': ' . $e->getMessage(); }
+            remove_filter('pre_option_timezone_string', $answer);
+        }
+        $expected = [
+            "DateInvalidTimeZoneException: DateTimeZone::__construct(): Unknown or bad timezone (caf\xE9)",
+            'TypeError: DateTimeZone::__construct(): Argument #1 ($timezone) must be of type string, array given',
+            'DateInvalidTimeZoneException: DateTimeZone::__construct(): Unknown or bad timezone (5)',
+        ];
+        return $expected === $out ?: bin2hex(var_export($out, true));
+        "#,
+    );
+
+    yes(
+        "notices_keep_their_bytes",
+        r#"
+        add_filter('pre_option_blog_charset', fn () => 'ISO-8859-1');
+        $GLOBALS['notices'] = [];
+        add_action('doing_it_wrong_run', function ($function, $message) { $GLOBALS['notices'][] = $message; }, 10, 2);
+        new WP_Date_Query([['month' => "\xE9"]]);
+        $expected = ["Invalid value <code>\xE9</code> for <code>month</code>. Expected value should be between <code>1</code> and <code>12</code>."];
+        return $expected === $GLOBALS['notices'] ?: bin2hex(var_export($GLOBALS['notices'], true));
+        "#,
+    );
+
+    yes(
+        "meta_table_property_is_used_as_it_is",
+        r#"
+        global $wpdb;
+        $wpdb->widgetmeta = 42;
+        $mq = new WP_Meta_Query([['key' => 'a']]);
+        $join = $mq->get_sql('widget', 'wp_widgets', 'ID')['join'];
+        unset($wpdb->widgetmeta);
+        return (42 === $mq->meta_table && ' INNER JOIN 42 ON ( wp_widgets.ID = 42.widget_id )' === $join)
+            ?: var_export([$mq->meta_table, $join], true);
+        "#,
+    );
+
     support::finish(failures);
 }

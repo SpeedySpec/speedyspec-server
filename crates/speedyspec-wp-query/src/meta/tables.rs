@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_query_contracts::MetaTables;
 
@@ -43,7 +44,7 @@ impl WpdbMetaTables {
 
 impl MetaTables for WpdbMetaTables {
     /// `$wpdb->{$type}meta` when it is set and not empty (`empty()`: `""` and `"0"` are not tables).
-    fn meta_table(&self, ty: &[u8]) -> Option<Vec<u8>> {
+    fn meta_table(&self, ty: &[u8]) -> Option<PhpValue> {
         // wpdb's property names are ASCII; a type that is not names no property wpdb sets.
         let property = format!("{}meta", std::str::from_utf8(ty).ok()?);
         let table = match self.registered.iter().find(|(p, _)| *p == property) {
@@ -55,6 +56,6 @@ impl MetaTables for WpdbMetaTables {
             }
             None => return None,
         };
-        (!matches!(table.as_str(), "" | "0")).then(|| table.into_bytes())
+        (!matches!(table.as_str(), "" | "0")).then(|| PhpValue::Str(table.into_bytes()))
     }
 }

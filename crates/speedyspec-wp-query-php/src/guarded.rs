@@ -83,7 +83,7 @@ impl MetaQueries for GuardedMeta {
         owner: &HookValue,
         clause: &mut PhpValue,
         parent_query: &PhpValue,
-        clause_key: &str,
+        clause_key: &[u8],
     ) -> Result<ClauseSql, QueryError> {
         guarded(|| {
             self.0
@@ -142,7 +142,7 @@ impl DateQueries for GuardedDate {
         guarded(|| self.0.get_sql(state, owner))
     }
 
-    fn build_value(&self, compare: &str, value: &PhpValue) -> Option<PhpValue> {
+    fn build_value(&self, compare: &[u8], value: &PhpValue) -> Option<PhpValue> {
         self.0.build_value(compare, value)
     }
 

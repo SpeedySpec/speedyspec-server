@@ -101,7 +101,7 @@ fn run_step(
         "compat_date_build_value" => {
             let compare = text_arg(&args[0]);
             let value = api
-                .build_value(&compare, &arg(1))
+                .build_value(compare.as_bytes(), &arg(1))
                 .unwrap_or(PhpValue::Bool(false));
             Ok(with_notices(vec![("value", value)]))
         }
@@ -315,7 +315,7 @@ fn notices_match_recording() {
 #[test]
 fn timezone_from_gmt_offset() {
     let options = TestOptions::default();
-    assert_eq!(wp_timezone_string(&options).unwrap(), "+00:00");
+    assert_eq!(wp_timezone_string(&options).unwrap(), s("+00:00"));
     for (offset, zone) in [
         ("5.5", "+05:30"),
         ("-3.75", "-03:45"),
@@ -335,7 +335,7 @@ fn timezone_from_gmt_offset() {
             .unwrap();
         assert_eq!(
             wp_timezone_string(&options).unwrap(),
-            zone,
+            s(zone),
             "gmt_offset {offset:?}"
         );
     }
@@ -347,7 +347,7 @@ fn timezone_from_gmt_offset() {
             HookValue::Null,
         )
         .unwrap();
-    assert_eq!(wp_timezone_string(&options).unwrap(), "America/Chicago");
+    assert_eq!(wp_timezone_string(&options).unwrap(), s("America/Chicago"));
 }
 
 /// The `TypeError` a call raises, with PHP's message.
@@ -711,7 +711,10 @@ fn option_failures_propagate() {
         )
         .contains("timezone_string")
     );
-    assert!(options_error(wp_timezone_string(&*world.options)).contains("timezone_string"));
+    assert!(
+        options_error(wp_timezone_string(&*world.options).map(|_| String::new()))
+            .contains("timezone_string")
+    );
 }
 
 /// SQL text is bytes: a latin1 date string reaches `date_create()` (the [`DateParser`] port) byte for byte, and a
