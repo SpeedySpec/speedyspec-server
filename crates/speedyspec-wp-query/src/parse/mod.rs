@@ -144,6 +144,7 @@ impl QueryParserApi {
         state.posts = None;
         state.query = None;
         state.query_vars = Some(PhpValue::Array(Vec::new()));
+        this.replaced("query_vars");
         state.queried_object = None;
         state.queried_object_id = None;
         state.post_count = int(0);

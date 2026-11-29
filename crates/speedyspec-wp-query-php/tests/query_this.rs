@@ -118,7 +118,7 @@ fn main() {
         $s = new WP_Query();
         $s->query_vars = SEARCH_VARS;
         // The accessor is the property's, as get_posts()'s `$q = &$this->query_vars` makes it.
-        N\query_parse_search($s, $s->query_vars, static function (...$v) use ($s) {
+        N\query_parse_search($s, $s->query_vars, static function &(...$v) use ($s) {
             if ($v) { $s->query_vars = $v[0]; }
             return $s->query_vars;
         });
@@ -186,7 +186,7 @@ fn main() {
         r#"
         // Phase 4's WP_Query::parse_tax_query() body, the vars by reference.
         function speedyspec_parse_tax_query(WP_Query $q, &$query_vars) {
-            N\query_parse_tax_query($q, $query_vars, static function (...$v) use (&$query_vars) { if ($v) { $query_vars = $v[0]; } return $query_vars; });
+            N\query_parse_tax_query($q, $query_vars, static function &(...$v) use (&$query_vars) { if ($v) { $query_vars = $v[0]; } return $query_vars; });
         }
         function speedyspec_seen_vars($q) {
             $GLOBALS['seen'][] = $q->query_vars['category__in'] ?? 'missing';
@@ -281,7 +281,7 @@ fn main() {
         $ids = new Speedyspec_Ids();
         $ids->{'5'} = '2';
         $vars = array('tag__in' => $ids, 'category__in' => new ArrayObject(array('7', '3')));
-        N\query_parse_tax_query(new WP_Query(), $vars, static function (...$v) use (&$vars) {
+        N\query_parse_tax_query(new WP_Query(), $vars, static function &(...$v) use (&$vars) {
             if ($v) { $vars = $v[0]; }
             return $vars;
         });
@@ -307,7 +307,7 @@ fn main() {
         add_filter('post_search_columns', 'speedyspec_search_columns_edit', 10, 3);
         // Phase 4's WP_Query::parse_search() body, the vars by reference.
         function speedyspec_parse_search(WP_Query $q, &$query_vars) {
-            return N\query_parse_search($q, $query_vars, static function (...$v) use (&$query_vars) {
+            return N\query_parse_search($q, $query_vars, static function &(...$v) use (&$query_vars) {
                 if ($v) { $query_vars = $v[0]; }
                 return $query_vars;
             });
@@ -377,6 +377,105 @@ fn main() {
         return (2 === $q->query_vars['speedyspec_ref'] && 2 === $q->query_vars['nested']['r']
             && $q->query_vars === $s->query_vars)
             ?: var_export(array($q->query_vars, $s->query_vars), true);
+        "#,
+    );
+
+    yes(
+        "whole_replacements_break_references",
+        r#"
+        // parse_query( $query ) replaces query_vars whole (init(), then `= $this->query`, L829-L831): PHP drops the
+        // references the old array held, so a plugin's variable is not written through.
+        $y = 1;
+        $q = new WP_Query();
+        $q->query_vars = array();
+        $q->query_vars['cat'] = &$y;
+        N\query_parse_query($q, array('cat' => '7'));
+        $z = 1;
+        $s = new WP_Query();
+        $s->query_vars = array();
+        $s->query_vars['cat'] = &$z;
+        $s->parse_query(array('cat' => '7'));
+        // Changed in place (parse_query() with no argument), a reference stays one, as references_inside_arrays_survive
+        // pins; a later change to the plugin's variable shows only there.
+        $y2 = 1;
+        $r = new WP_Query();
+        $r->query_vars = array('cat' => '5');
+        $r->query_vars['speedyspec_ref'] = &$y2;
+        N\query_parse_query($r);
+        $untouched = array($y, $z);
+        $y2 = 2;
+        $y = 3;
+        $z = 3;
+        return (array(1, 1) === $untouched && '7' === $q->query_vars['cat'] && '7' === $s->query_vars['cat']
+            && $q->query_vars === $s->query_vars && 2 === $r->query_vars['speedyspec_ref'])
+            ?: var_export(array($untouched, $q->query_vars['cat'], $s->query_vars['cat']), true);
+        "#,
+    );
+
+    yes(
+        "accessor_writes_keep_references",
+        r#"
+        // Phase 4's parse_search() body over the property: the method's in-place changes reach the caller's variable
+        // entry by entry, so a plugin's reference inside the vars stays one, as with stock's reference.
+        function speedyspec_ref_search(WP_Query $q, &$query_vars) {
+            return N\query_parse_search($q, $query_vars, static function &(...$v) use (&$query_vars) {
+                if ($v) { $query_vars = $v[0]; }
+                return $query_vars;
+            });
+        }
+        function speedyspec_ref_columns($columns) { return $columns; }
+        add_filter('post_search_columns', 'speedyspec_ref_columns');
+        $y = 1;
+        $q = new WP_Query();
+        $q->query_vars = SEARCH_VARS;
+        $q->query_vars['speedyspec_ref'] = &$y;
+        speedyspec_ref_search($q, $q->query_vars);
+        $z = 1;
+        $s = new WP_Query();
+        $s->query_vars = SEARCH_VARS;
+        $s->query_vars['speedyspec_ref'] = &$z;
+        (fn () => $this->parse_search($this->query_vars))->call($s);
+        $y = 2;
+        $z = 2;
+        return (2 === $q->query_vars['speedyspec_ref'] && $q->query_vars === $s->query_vars)
+            ?: var_export(array($q->query_vars, $s->query_vars), true);
+        "#,
+    );
+
+    yes(
+        "subclass_steps_see_the_aliased_vars",
+        r#"
+        // A subclass's is_main_query() and parse_search_terms(), called inside parse_search() over the property,
+        // see the vars as the method has changed them, and what they change through the property is kept.
+        class Speedyspec_Watching_Query extends WP_Query {
+            public $seen = array();
+            public function is_main_query() {
+                $this->seen[] = array('is_main_query', $this->query_vars['s'], $this->query_vars['search_terms_count'] ?? null);
+                $this->query_vars['speedyspec_main'] = 1;
+                return false;
+            }
+            protected function parse_search_terms($terms) {
+                $this->seen[] = array('parse_search_terms', $this->query_vars['search_terms_count'], $this->query_vars['speedyspec_main'] ?? null);
+                $this->query_vars['speedyspec_terms'] = 1;
+                return parent::parse_search_terms($terms);
+            }
+        }
+        function speedyspec_watched_search(WP_Query $q, &$query_vars) {
+            return N\query_parse_search($q, $query_vars, static function &(...$v) use (&$query_vars) {
+                if ($v) { $query_vars = $v[0]; }
+                return $query_vars;
+            });
+        }
+        $vars = array('s' => 'the\\ foo bar', 'sentence' => '', 'exact' => '', 'search_columns' => array());
+        $q = new Speedyspec_Watching_Query();
+        $q->query_vars = $vars;
+        $sql = speedyspec_watched_search($q, $q->query_vars);
+        $s = new Speedyspec_Watching_Query();
+        $s->query_vars = $vars;
+        $stock_sql = (fn () => $this->parse_search($this->query_vars))->call($s);
+        return ($q->seen === $s->seen && $q->query_vars === $s->query_vars && $sql === $stock_sql
+            && 1 === $q->query_vars['speedyspec_main'] && 1 === $q->query_vars['speedyspec_terms'])
+            ?: var_export(array($q->seen, $s->seen, $q->query_vars, $s->query_vars), true);
         "#,
     );
 

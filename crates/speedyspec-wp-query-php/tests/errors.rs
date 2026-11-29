@@ -12,7 +12,9 @@ use std::rc::Rc;
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_query_contracts::{META_QUERIES, MetaQueries, QueryError};
+use speedyspec_wp_query_contracts::{
+    DATE_QUERIES, DateQueries, META_QUERIES, MetaQueries, ObjectValues, QueryError,
+};
 
 const PREPARE: &str = "compat_date_options_table(); wp_cache_flush(); \
     $GLOBALS['speedyspec_thrown'] = new RuntimeException('from a callback'); \
@@ -159,6 +161,7 @@ fn main() {
     );
 
     rust_caller_drains_what_it_met(&booted, &setup, &mut failures);
+    build_value_drains_what_was_kept(&booted, &setup, &mut failures);
 
     support::finish(failures);
 }
@@ -240,5 +243,41 @@ fn rust_caller_drains_what_it_met(booted: &support::Booted, setup: &str, failure
             .as_ref()
             .is_ok_and(|v| speedyspec_php::object_id(v).is_some()),
         &back,
+    );
+}
+
+/// The date rules' `build_value()` for a Rust caller is guarded too: an exception kept before it (a port a Rust
+/// caller asked directly, outside the guarded rules) is drained there, its answer `false`, and a PHP query in the same
+/// request then runs as it normally does.
+fn build_value_drains_what_was_kept(booted: &support::Booted, setup: &str, failures: &mut usize) {
+    let php = &booted.php;
+    php.restart_request().unwrap();
+    php.eval("speedyspec://query/setup", setup).unwrap();
+    let object = php
+        .eval(
+            "speedyspec://query/case",
+            "return $GLOBALS['speedyspec_trap'] = new class { \
+             public function __isset($name) { throw new RuntimeException('from __isset'); } };",
+        )
+        .unwrap();
+    let held = speedyspec_wp_query_php::from_php(&object).unwrap();
+    let objects: Rc<dyn ObjectValues> = booted
+        .container
+        .make_port(speedyspec_wp_query_php::OBJECT_VALUES)
+        .unwrap();
+    // The port keeps the exception for a native function to rethrow; no native function is running.
+    let kept = objects.property(&held, b"anything");
+    let dates: Rc<dyn DateQueries> = booted.container.make_port(DATE_QUERIES).unwrap();
+    let list = PhpValue::Array(vec![(PhpKey::Int(0), PhpValue::Str(b"3".to_vec()))]);
+    let built = dates.build_value(b"IN", &list);
+    let after = php.eval(
+        "speedyspec://query/case",
+        "return '(3)' === (new WP_Date_Query(array()))->build_value('IN', array('3'));",
+    );
+    support::check(
+        failures,
+        "build_value_drains_what_was_kept",
+        kept.is_err() && built.is_none() && matches!(after, Ok(Value::Bool(true))),
+        (&kept, &built, &after),
     );
 }

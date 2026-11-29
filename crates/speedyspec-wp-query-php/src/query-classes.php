@@ -502,6 +502,44 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
+     * Whether a by-reference native's accessor returns the caller's variable by reference.
+     */
+    function query_returns_reference(callable $accessor): bool
+    {
+        return (new \ReflectionFunction(\Closure::fromCallable($accessor)))->returnsReference();
+    }
+
+    /**
+     * Writes entry changes into the variable an accessor returns by reference, in place, so the references inside it
+     * stay as WordPress's own in-place writes leave them.
+     *
+     * @param list<array{0: string, 1: list<int|string>, 2: bool, 3: mixed}> $entries
+     *   The changes: an unused name, the keys down to the entry, whether it is assigned (else unset), the value.
+     */
+    function query_write_through(callable $accessor, array $entries): void
+    {
+        $root = &$accessor();
+        foreach ($entries as [, $path, $assign, $value])
+        {
+            $last = \array_pop($path);
+            $slot = &$root;
+            foreach ($path as $key)
+            {
+                $slot = &$slot[$key];
+            }
+            if ($assign)
+            {
+                $slot[$last] = $value;
+            }
+            else
+            {
+                unset($slot[$last]);
+            }
+            unset($slot);
+        }
+    }
+
+    /**
      * Calls `$query->parse_tax_query( $query->query_vars )` from `WP_Query`'s scope, passing the property itself by
      * reference, as parse_query() does.
      */
@@ -596,7 +634,7 @@ namespace SpeedySpec\WpQuery\Php
      *
      * @return array<int|string, mixed>
      */
-    function query_array_cast(object $value): array
+    function query_array_cast($value): array
     {
         return (array) $value;
     }

@@ -44,6 +44,28 @@ pub trait QueryThis {
         given: Option<&mut PhpValue>,
     ) -> Result<(), QueryError>;
 
+    /// The body assigned `property` a new value whole (`$this->query_vars = array()` in `init()`, or `= $this->query`
+    /// in `parse_query()`, L829-L831) rather than changing it in place: PHP then keeps none of the references the old
+    /// value held, so a `$this` that writes the state back writes this property whole. Nothing by default.
+    fn replaced(&self, property: &'static str) {
+        let _ = property;
+    }
+
+    /// Before a `$this->` step the running method calls while it holds `given`, its by-reference query vars
+    /// (`parse_search()`'s `$this->is_main_query()` and `$this->parse_search_terms()`): a `$this` whose steps run in
+    /// PHP hands them to the caller's variable, which an override reaches when it is the property. Nothing by
+    /// default.
+    fn lend_vars(&self, given: &PhpValue) -> Result<(), QueryError> {
+        let _ = given;
+        Ok(())
+    }
+
+    /// After that step: reads `given` back from the caller's variable. Nothing by default.
+    fn reclaim_vars(&self, given: &mut PhpValue) -> Result<(), QueryError> {
+        let _ = given;
+        Ok(())
+    }
+
     /// `$this->init()` (L559), as `parse_query()` calls it (L829).
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError>;
 

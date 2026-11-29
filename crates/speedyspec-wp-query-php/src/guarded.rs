@@ -145,7 +145,8 @@ impl DateQueries for GuardedDate {
     }
 
     fn build_value(&self, compare: &[u8], value: &PhpValue) -> Option<PhpValue> {
-        self.0.build_value(compare, value)
+        // It casts a live object through PHP: an exception kept meanwhile is drained, and the answer is `false`.
+        guarded(|| Ok(self.0.build_value(compare, value))).unwrap_or(None)
     }
 
     fn build_mysql_datetime(

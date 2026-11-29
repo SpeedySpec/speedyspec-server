@@ -50,8 +50,10 @@
 //! is exposed as natives under the same namespace with the `query_` prefix (`query_native`), each given a `WP_Query`
 //! object first. The worker does not declare `WP_Query` yet (a class is declared only once the whole of it is
 //! native): the natives run on objects of stock WordPress's class. The object's properties are mapped to the
-//! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included, an array property written back
-//! entry by entry so the references inside it stay (`query_state`); an exact
+//! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included; an array property is written back
+//! entry by entry so the references inside it stay, unless the rules replaced it whole, as PHP's assignment drops
+//! them (`query_state`). References inside a native's arguments cannot cross (`compat/query-parse/breaks.json`). An
+//! exact
 //! `WP_Query` runs every step in Rust and a subclass's object has each `$this->` step called on it (`query_this`).
 //! The parser's ports are PHP adapters bound in the container ([`PhpTaxQuery`], [`PhpTerms`], [`PhpUsers`],
 //! [`PhpPostObjects`], [`PhpRequest`], [`PhpFormatting`], [`PhpTranslator`], [`PhpObjectValues`]), each giving its

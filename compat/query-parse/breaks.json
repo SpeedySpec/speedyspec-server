@@ -1,4 +1,21 @@
 {
-  "breaks": [],
+  "breaks": [
+    {
+      "scenario": "query-parse:references-in-arguments",
+      "category": "technical",
+      "input": "A PHP reference inside an array a caller passes to a native: $q->parse_query( array( 'cat' => &$y ) ), or the by-reference vars' entries when a native is called with a copy",
+      "php": "wp_parse_args() hands the array on as it is, so $this->query and $this->query_vars hold the caller's reference, and a later change to $y shows in them (and a write to the var reaches $y).",
+      "port": "The argument crosses into the native by value: its entries are plain values, and the properties the rules assign from it hold copies. A reference already inside the object's own properties, or inside the variable a by-reference accessor returns by reference, is kept: those are changed entry by entry in place.",
+      "why": "Inexpressible in the value the rules carry: PhpValue holds values, not PHP references, and a native function's arguments reach it dereferenced. Keeping one would need the native to edit the caller's argument array in PHP rather than reason over its value, which no by-value argument allows."
+    },
+    {
+      "scenario": "query-parse:query-copied-from-query-vars",
+      "category": "technical",
+      "input": "parse_query() with an empty argument on a query whose $query is not set, while $query_vars holds a plugin's reference ($q->query_vars['x'] = &$y)",
+      "php": "$this->query = $this->query_vars (L833) copies the array, and PHP's copy shares the reference: $this->query['x'] follows $y too.",
+      "port": "$query was null or unset, so the mapper assigns it whole from the rules' value: $this->query['x'] holds the value $y had, not the reference. $this->query_vars keeps the reference (it is changed in place).",
+      "why": "Inexpressible in the state: the rules see two equal values, not that one is a copy sharing the other's references, so the mapper cannot tell which entries PHP's copy would have shared."
+    }
+  ],
   "wordpress_tests": []
 }

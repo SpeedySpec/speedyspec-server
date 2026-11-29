@@ -131,8 +131,11 @@ impl QueryParserApi {
             let parsed = self.ports.formatting.parse_args(query)?;
             state.query = Some(parsed.clone());
             state.query_vars = Some(parsed);
+            this.replaced("query");
+            this.replaced("query_vars");
         } else if !on_isset(&state.query) {
             state.query = Some(state.query_vars.clone().unwrap_or(PhpValue::Null));
+            this.replaced("query");
         }
         let given = state.query_vars.clone().unwrap_or(PhpValue::Null);
         let filled = this.fill_query_vars(state, &given)?;

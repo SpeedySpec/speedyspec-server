@@ -111,7 +111,14 @@ impl QueryParserApi {
         let given = read(query_vars, &string("s"))?;
         let mut s = stripslashes(&string_arg(strings, "stripslashes", 1, "string", &given)?);
         write(strings, query_vars, &string("s"), PhpValue::Str(s.clone()))?;
-        if self.ports.request.get_param_is_empty(b"s") && this.is_main_query(state)? {
+        if self.ports.request.get_param_is_empty(b"s") && {
+            this.lend_vars(query_vars)?;
+            let main = this.is_main_query(state);
+            let reclaimed = this.reclaim_vars(query_vars);
+            let main = main?;
+            reclaimed?;
+            main
+        } {
             s = urldecode(&s);
             write(strings, query_vars, &string("s"), PhpValue::Str(s.clone()))?;
         }
@@ -140,7 +147,11 @@ impl QueryParserApi {
                     PhpValue::Int(found),
                 )?;
                 let matches = list(matches.into_iter().map(PhpValue::Str).collect());
-                let terms = this.parse_search_terms(state, &matches)?;
+                this.lend_vars(query_vars)?;
+                let terms = this.parse_search_terms(state, &matches);
+                let reclaimed = this.reclaim_vars(query_vars);
+                let terms = terms?;
+                reclaimed?;
                 write(strings, query_vars, &string("search_terms"), terms)?;
                 // If the search string has only short terms or stopwords, or is 10+ terms long, match it as sentence.
                 let terms = read(query_vars, &string("search_terms"))?;

@@ -17,7 +17,7 @@
 //! that changes them through the property they alias (`get_posts()`'s `$query_vars = &$this->query_vars`) changes
 //! what the rest of the method reads, as WordPress's reference does.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
@@ -38,6 +38,11 @@ pub(crate) struct QuerySync<'a> {
     setter: Option<Value>,
     /// The caller's query vars as last assigned or read through the accessor (at first, the ones it passed).
     sent: RefCell<Option<PhpValue>>,
+    /// Whether the accessor returns the caller's variable by reference, so changes can be written into it entry by
+    /// entry; asked once.
+    by_reference: Cell<Option<bool>>,
+    /// The properties the rules assigned whole since the state was last written ([`QueryThis::replaced`]).
+    whole: RefCell<Vec<&'static str>>,
 }
 
 impl<'a> QuerySync<'a> {
@@ -53,23 +58,39 @@ impl<'a> QuerySync<'a> {
             last: RefCell::new(state.clone()),
             setter,
             sent: RefCell::new(given.cloned()),
+            by_reference: Cell::new(None),
+            whole: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Notes that the rules assigned `property` whole: it is written whole next time.
+    pub(crate) fn mark(&self, property: &'static str) {
+        let mut whole = self.whole.borrow_mut();
+        if !whole.contains(&property) {
+            whole.push(property);
+        }
+    }
+
+    /// Writes what `state` changed since the state was last written or read, the marked properties whole.
+    pub(crate) fn write_back(&self, state: &QueryState) -> Result<(), crate::codec::Thrown> {
+        query_state::write(
+            self.object,
+            &self.last.borrow(),
+            state,
+            &self.whole.borrow(),
+        )?;
+        self.whole.borrow_mut().clear();
+        *self.last.borrow_mut() = state.clone();
+        Ok(())
     }
 
     pub(crate) fn object(&self) -> &Value {
         self.object
     }
 
-    /// The state last written to the object or read from it.
-    pub(crate) fn last(&self) -> QueryState {
-        self.last.borrow().clone()
-    }
-
     /// Writes what `state` changed to the object.
     fn push(&self, state: &QueryState) -> Result<(), QueryError> {
-        query_state::write(self.object, &self.last.borrow(), state).map_err(thrown_error)?;
-        *self.last.borrow_mut() = state.clone();
-        Ok(())
+        self.write_back(state).map_err(thrown_error)
     }
 
     /// Reads the object back into `state`.
@@ -80,24 +101,61 @@ impl<'a> QuerySync<'a> {
         Ok(())
     }
 
-    /// Assigns `given` through the accessor, when there is one and the vars changed since the caller's variable was
-    /// last assigned or read: it then holds what the running method holds.
+    /// Writes `given` into the caller's variable through the accessor, when there is one and the vars changed since
+    /// the variable was last assigned or read: it then holds what the running method holds. The rules change the
+    /// vars in place, so where the accessor returns the variable by reference the changes are written entry by
+    /// entry ([`query_state::entry_changes`]), keeping the references inside it as WordPress's in-place writes do;
+    /// otherwise, or where the order cannot be reached that way, the vars are assigned whole.
     pub(crate) fn publish(&self, given: Option<&PhpValue>) -> Result<(), QueryError> {
         let (Some(setter), Some(given)) = (&self.setter, given) else {
             return Ok(());
         };
-        if self.sent.borrow().as_ref() == Some(given) {
+        let sent = self.sent.borrow().clone();
+        if sent.as_ref() == Some(given) {
             return Ok(());
         }
-        let value = arg(given)?;
-        call(setter, &[value]).map_err(thrown_error)?;
+        let changes = match (&sent, given) {
+            (Some(PhpValue::Array(was)), PhpValue::Array(now)) if self.returns_reference()? => {
+                query_state::entry_changes(was, now)
+            }
+            _ => None,
+        };
+        match changes {
+            Some(changes) => {
+                let entries = query_state::entry_values("", changes).map_err(thrown_error)?;
+                ran(|| {
+                    helper(
+                        "query_write_through",
+                        &[setter.clone(), query_state::list(entries)],
+                    )
+                })?;
+            }
+            None => {
+                let value = arg(given)?;
+                call(setter, &[value]).map_err(thrown_error)?;
+            }
+        }
         *self.sent.borrow_mut() = Some(given.clone());
         Ok(())
     }
 
+    /// Whether the accessor returns the caller's variable by reference (`static function &( ...$v )`).
+    fn returns_reference(&self) -> Result<bool, QueryError> {
+        if let Some(known) = self.by_reference.get() {
+            return Ok(known);
+        }
+        let Some(setter) = &self.setter else {
+            return Ok(false);
+        };
+        let answer = ran(|| helper("query_returns_reference", std::slice::from_ref(setter)))?;
+        let known = matches!(answer, PhpValue::Bool(true));
+        self.by_reference.set(Some(known));
+        Ok(known)
+    }
+
     /// Reads the caller's variable back through the accessor into `given`, when a callback changed it since it was
     /// last assigned (only a variable that aliases what the callback reaches can change).
-    fn adopt(&self, given: Option<&mut PhpValue>) -> Result<(), QueryError> {
+    pub(crate) fn adopt(&self, given: Option<&mut PhpValue>) -> Result<(), QueryError> {
         let (Some(setter), Some(given)) = (&self.setter, given) else {
             return Ok(());
         };
@@ -178,6 +236,7 @@ fn tax_property_of(state: &QueryState, name: &str) -> Result<PhpValue, QueryErro
 pub(crate) struct ExactQuery<'a> {
     api: &'a QueryParserApi,
     native: NativeQuery<'a>,
+    sync: &'a QuerySync<'a>,
 }
 
 impl<'a> ExactQuery<'a> {
@@ -186,6 +245,7 @@ impl<'a> ExactQuery<'a> {
         ExactQuery {
             api,
             native: api.native(sync.object().clone()).exposed(sync),
+            sync,
         }
     }
 }
@@ -193,6 +253,10 @@ impl<'a> ExactQuery<'a> {
 impl QueryThis for ExactQuery<'_> {
     fn owner(&self) -> HookValue {
         self.native.owner()
+    }
+
+    fn replaced(&self, property: &'static str) {
+        self.sync.mark(property);
     }
 
     fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
@@ -296,6 +360,20 @@ impl<'a> PhpQueryThis<'a> {
 impl QueryThis for PhpQueryThis<'_> {
     fn owner(&self) -> HookValue {
         self.sync.object().clone()
+    }
+
+    fn replaced(&self, property: &'static str) {
+        self.sync.mark(property);
+    }
+
+    /// The caller's variable gets the vars before an override runs, as WordPress's reference would hold them.
+    fn lend_vars(&self, given: &PhpValue) -> Result<(), QueryError> {
+        self.sync.publish(Some(given))
+    }
+
+    /// What an override changed through the caller's variable is what the method goes on with.
+    fn reclaim_vars(&self, given: &mut PhpValue) -> Result<(), QueryError> {
+        self.sync.adopt(Some(given))
     }
 
     fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {

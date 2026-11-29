@@ -7,12 +7,15 @@
 //! Rust ([`ExactQuery`]); a subclass's object has each `$this->method()` step called on it ([`PhpQueryThis`]).
 //!
 //! WordPress's by-reference `&$query_vars` (`parse_tax_query()`, `parse_search()`) is an accessor: the native takes
-//! the vars and a callable that assigns the caller's variable when given a value and answers it when given none.
-//! Before each hook given `$this` the native assigns the vars (when they changed), after it reads them back (a
-//! callback reaches them when they are the property itself, as in `get_posts()`), and at return assigns them again
-//! when the method changed them, so the caller's variable holds what WordPress's reference would.
-//! `WP_Query::parse_tax_query()` in phase 4 is the one statement `N\query_parse_tax_query( $this, $query_vars,
-//! static function ( ...$v ) use ( &$query_vars ) { if ( $v ) { $query_vars = $v[0]; } return $query_vars; } );`.
+//! the vars and a callable that assigns the caller's variable when given a value, and returns it, by reference, when
+//! given none. Before each hook given `$this` (and each overridden `$this->` step `parse_search()` calls on a
+//! subclass's object) the native writes the vars into the variable when they changed, and after it reads them back
+//! (a callback reaches them when they are the property itself, as in `get_posts()`); at return it writes them again
+//! when the method changed them. The writes go entry by entry into the variable the accessor returns by reference, so
+//! the references inside it stay as WordPress's in-place writes keep them; an accessor that does not return by
+//! reference is assigned the vars whole. `WP_Query::parse_tax_query()` in phase 4 is the one statement
+//! `N\query_parse_tax_query( $this, $query_vars, static function &( ...$v ) use ( &$query_vars ) { if ( $v ) {
+//! $query_vars = $v[0]; } return $query_vars; } );`.
 //!
 //! `WP_Query` itself is not declared by the worker yet: these are called on objects of stock WordPress's class.
 
@@ -92,7 +95,7 @@ fn with_query<T>(
         let this = PhpQueryThis::new(&sync);
         body(api, &this, &mut state, vars)
     };
-    let written = query_state::write(object, &sync.last(), &state);
+    let written = sync.write_back(&state);
     let published = sync.publish(given.as_ref().map(|_| &*vars));
     let out = out.map_err(fail)?;
     written.map_err(thrown)?;

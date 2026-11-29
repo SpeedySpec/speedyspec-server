@@ -487,7 +487,8 @@ impl DateQueries for DateQueryApi {
     }
 
     fn build_value(&self, compare: &[u8], value: &PhpValue) -> Option<PhpValue> {
-        // Infallible in the contract: a cast PHP failed answers `false` (the binding rethrows what it kept).
+        // Infallible in the contract: a cast PHP failed answers `false` (the binding's guarded rules drain what it
+        // kept, and its PHP class goes through the fallible `build_value_of()`).
         values::build_value(&*self.objects, values::Branch::of(compare), value).unwrap_or(None)
     }
 
