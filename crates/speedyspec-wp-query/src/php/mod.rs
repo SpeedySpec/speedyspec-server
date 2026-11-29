@@ -89,15 +89,18 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
 /// The PHP built-in `function` of `args` through this crate's port of it, for checking the ports against PHP's own
 /// answers (the compat recording's `compat_php` steps): `sort` (the sorted array), `array_unique`, `absint`,
 /// `intval`, `int_cast` (`(int)`), `is_scalar`, `empty`, `loose_equal` (`==`), `loose_not_equal` (`!=`) and
-/// `preg_replace_cat` (`parse_query()`'s `cat` pattern). Objects convert as [`NoObjectStrings`](crate::NoObjectStrings)
-/// converts them. Not an API: the crate's tests call it.
-pub fn call_builtin(function: &str, args: &[PhpValue]) -> Result<PhpValue, QueryError> {
-    let strings = crate::walk::NoObjectStrings;
+/// `preg_replace_cat` (`parse_query()`'s `cat` pattern). An object converts through `strings`, as PHP runs its
+/// `__toString()`. Not an API: the crate's tests call it.
+pub fn call_builtin(
+    strings: &dyn ObjectStrings,
+    function: &str,
+    args: &[PhpValue],
+) -> Result<PhpValue, QueryError> {
     let arg = |i: usize| args.get(i).cloned().unwrap_or(PhpValue::Null);
     Ok(match function {
-        "sort" => sort::php_sort(&strings, &arg(0))?,
+        "sort" => sort::php_sort(strings, &arg(0))?,
         "array_unique" => match arg(0) {
-            PhpValue::Array(items) => PhpValue::Array(sort::array_unique(&strings, &items)?),
+            PhpValue::Array(items) => PhpValue::Array(sort::array_unique(strings, &items)?),
             other => return Err(type_error("array_unique", 1, "array", "array", &other)),
         },
         "absint" => PhpValue::Int(cast::absint(&arg(0))),
@@ -106,7 +109,7 @@ pub fn call_builtin(function: &str, args: &[PhpValue]) -> Result<PhpValue, Query
         "empty" => PhpValue::Bool(is_empty(&arg(0))),
         "loose_equal" => PhpValue::Bool(loose_eq(&arg(0), &arg(1))),
         "loose_not_equal" => PhpValue::Bool(!loose_eq(&arg(0), &arg(1))),
-        "preg_replace_cat" => patterns::preg_replace(&strings, &patterns::CAT, b"", &arg(0))?,
+        "preg_replace_cat" => patterns::preg_replace(strings, &patterns::CAT, b"", &arg(0))?,
         other => panic!("no port of the PHP built-in {other}"),
     })
 }
@@ -168,6 +171,38 @@ pub(crate) fn append(list: &mut PhpValue, value: PhpValue) -> Result<(), QueryEr
             "Cannot use object of type {class} as array"
         ))),
         _ => Err(thrown("Cannot use a scalar value as an array")),
+    }
+}
+
+/// `implode( $glue, $pieces )` (`$pieces` the second argument, as WordPress passes it): each entry as interpolation
+/// converts it; anything but an array is PHP's `TypeError`.
+pub(crate) fn implode(
+    strings: &dyn ObjectStrings,
+    glue: &[u8],
+    pieces: &PhpValue,
+) -> Result<Vec<u8>, QueryError> {
+    let PhpValue::Array(items) = pieces else {
+        return Err(type_error("implode", 2, "array", "?array", pieces));
+    };
+    let mut out = Vec::new();
+    for (i, (_, piece)) in items.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(glue);
+        }
+        out.extend(crate::walk::interpolate(strings, piece)?);
+    }
+    Ok(out)
+}
+
+/// The values `foreach ( $value as $entry )` visits: an array's entries and a plain object's properties, in order;
+/// nothing for any other value (PHP only warns).
+pub(crate) fn foreach_values(value: &PhpValue) -> Vec<PhpValue> {
+    match value {
+        PhpValue::Array(items)
+        | PhpValue::Object {
+            properties: items, ..
+        } => items.iter().map(|(_, v)| v.clone()).collect(),
+        _ => Vec::new(),
     }
 }
 

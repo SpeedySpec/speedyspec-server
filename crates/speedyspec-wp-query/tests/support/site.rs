@@ -12,7 +12,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{HookError, HookName, HookValue};
 use speedyspec_wp_query_contracts::{
     Formatting, ObjectStrings, ParsedTaxQuery, PostObjects, QueryError, QueryVarTaxonomy, Request,
-    TaxQuery, Terms, Users,
+    TaxQuery, Terms, Translator, Users,
 };
 
 use super::parse::{entries, field};
@@ -841,8 +841,46 @@ impl Formatting for SiteFormatting {
         Ok(PhpValue::Str(trimmed[start..].to_vec()))
     }
 
+    /// `mb_strtolower( $term )` (PHP 8.5, UTF-8): Unicode's full lower-case mapping (`İ` is `i̇`), each invalid
+    /// byte sequence `?`.
     fn search_lowercase(&self, term: &[u8]) -> Result<Vec<u8>, QueryError> {
-        Ok(term.to_ascii_lowercase())
+        let mut out = Vec::with_capacity(term.len());
+        for chunk in term.utf8_chunks() {
+            out.extend(chunk.valid().to_lowercase().into_bytes());
+            if !chunk.invalid().is_empty() {
+                out.push(b'?');
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// setup.php's `_x()`: no translation, but the `gettext_with_context` and `gettext_with_context_default` filters
+/// `translate_with_gettext_context()` runs, so a helper can translate (`compat_filter_gettext_stopwords`).
+pub struct SiteTranslator {
+    pub hooks: Rc<WpHookApi>,
+}
+
+impl Translator for SiteTranslator {
+    fn translate_with_context(&self, text: &str, context: &str) -> Result<PhpValue, QueryError> {
+        let args = |translation: HookValue| {
+            vec![
+                translation,
+                HookValue::Str(text.into()),
+                HookValue::Str(context.into()),
+                HookValue::Str("default".into()),
+            ]
+        };
+        let mut translation = HookValue::Str(text.into());
+        for hook in ["gettext_with_context", "gettext_with_context_default"] {
+            let mut given = args(translation);
+            let value = given.remove(0);
+            translation = self
+                .hooks
+                .apply_filters(&HookName::from(hook), value, given)
+                .map_err(|e| QueryError::Hook(e.message))?;
+        }
+        Ok(from_hook_value(&translation).unwrap_or(PhpValue::Null))
     }
 }
 

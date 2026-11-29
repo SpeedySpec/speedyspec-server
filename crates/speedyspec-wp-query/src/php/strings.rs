@@ -112,8 +112,6 @@ pub(crate) fn str_replace(search: &[u8], replacement: &[u8], subject: &[u8]) -> 
 
 /// `stripslashes( $string )`: each backslash removed and the byte after it kept, `\0` the NUL byte, a doubled
 /// backslash one backslash, and a lone backslash at the end dropped.
-// Called once `parse_query()` and `parse_search()` are in Rust; the tests reach it now.
-#[allow(dead_code)]
 pub(crate) fn stripslashes(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

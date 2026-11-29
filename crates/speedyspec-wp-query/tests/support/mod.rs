@@ -8,6 +8,7 @@
 
 pub mod date;
 pub mod parse;
+pub mod replay;
 pub mod site;
 
 use std::cell::RefCell;
@@ -188,6 +189,14 @@ pub fn list(values: Vec<PhpValue>) -> PhpValue {
             .map(|(i, v)| (PhpKey::Int(i as i64), v))
             .collect(),
     )
+}
+
+/// The values of an array, in order; nothing for anything else.
+pub fn list_values(value: &PhpValue) -> Vec<PhpValue> {
+    match value {
+        PhpValue::Array(items) => items.iter().map(|(_, v)| v.clone()).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// An array with string keys, in order.

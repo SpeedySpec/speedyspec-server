@@ -1,8 +1,8 @@
 //! `preg_*` over PCRE2 (the static PHP's own version, `vendor/pcre2-sys`) with WordPress's exact patterns, in byte
 //! mode as WordPress writes them (no `u` modifier).
 //!
-//! Each pattern is WordPress's literal, its delimiters dropped (PCRE2 takes the body; none of these has a
-//! modifier), compiled once.
+//! Each pattern is WordPress's literal, its delimiters dropped (PCRE2 takes the body), compiled once. The one
+//! modifier among them, `i`, is written inline as `(?i)`, which PCRE2 reads as PHP reads the modifier.
 
 use std::sync::OnceLock;
 
@@ -72,6 +72,38 @@ impl Pattern {
             })
     }
 
+    /// `preg_match_all( $pattern, $subject, $matches )` of bytes: `$matches[0]`, every match in order.
+    pub(crate) fn find_all(&self, subject: &[u8]) -> Result<Vec<Vec<u8>>, QueryError> {
+        self.regex()
+            .find_iter(subject)
+            .map(|found| {
+                found
+                    .map(|m| m.as_bytes().to_vec())
+                    .map_err(|e| QueryError::Thrown {
+                        class: "Error".into(),
+                        message: format!("preg_match_all() of {} failed: {e}", self.source),
+                    })
+            })
+            .collect()
+    }
+
+    /// `preg_match( $pattern, $subject, $matches )` of bytes: `$matches[ $group ]` of the first match, `None` where
+    /// nothing matches.
+    pub(crate) fn capture(
+        &self,
+        subject: &[u8],
+        group: usize,
+    ) -> Result<Option<Vec<u8>>, QueryError> {
+        let captures = self
+            .regex()
+            .captures(subject)
+            .map_err(|e| QueryError::Thrown {
+                class: "Error".into(),
+                message: format!("preg_match() of {} failed: {e}", self.source),
+            })?;
+        Ok(captures.map(|c| c.get(group).map_or(Vec::new(), |m| m.as_bytes().to_vec())))
+    }
+
     /// `preg_split( $pattern, $subject )` of bytes (no limit, no flags): the pieces between the matches, the empty
     /// ones included, as a list.
     pub(crate) fn split(&self, subject: &[u8]) -> Result<PhpValue, QueryError> {
@@ -117,6 +149,26 @@ pub(crate) static TAGS_IN: Pattern = Pattern::new("/[,\\r\\n\\t ]+/", "[,\\r\\n\
 
 /// `'/[+\r\n\t ]+/'`: the `tag` all-of separator (L1363).
 pub(crate) static TAGS_AND: Pattern = Pattern::new("/[+\\r\\n\\t ]+/", "[+\\r\\n\\t ]+");
+
+/// `'/".*?("|$)|((?<=[\t ",+])|^)[^\t ",+]+/'`: `parse_search()`'s tokenizer, a quoted phrase (to its closing quote
+/// or the end) or a run of anything but tabs, spaces, quotes, commas and pluses (L1472).
+pub(crate) static SEARCH_TOKENS: Pattern = Pattern::new(
+    "/\".*?(\"|$)|((?<=[\\t \",+])|^)[^\\t \",+]+/",
+    "\".*?(\"|$)|((?<=[\\t \",+])|^)[^\\t \",+]+",
+);
+
+/// `'/^".+"$/'`: a search term that is a quoted phrase (L1587).
+pub(crate) static QUOTED_TERM: Pattern = Pattern::new("/^\".+\"$/", "^\".+\"$");
+
+/// `'/^[a-z\-]$/i'`: a one-letter search term, or a dash (L1594).
+pub(crate) static ONE_LETTER: Pattern = Pattern::new("/^[a-z\\-]$/i", "(?i)^[a-z\\-]$");
+
+/// `'/(?:\s|^)\-/'`: a search holding an excluded term (L1670).
+pub(crate) static EXCLUDED_TERM: Pattern = Pattern::new("/(?:\\s|^)\\-/", "(?:\\s|^)\\-");
+
+/// `'/RAND\(([0-9]+)\)/i'`: `RAND()` with a seed in an orderby (L1767).
+pub(crate) static RAND_SEED: Pattern =
+    Pattern::new("/RAND\\(([0-9]+)\\)/i", "(?i)RAND\\(([0-9]+)\\)");
 
 /// `preg_replace( $pattern, $replacement, $subject )` with `subject` as PHP takes an `array|string` parameter: an
 /// array replaced entry by entry (keys kept, each entry converted as interpolation converts it: an array is

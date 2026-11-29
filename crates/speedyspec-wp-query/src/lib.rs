@@ -14,7 +14,8 @@
 //! functions.php's, over the options contract.
 //!
 //! The SQL is WordPress's, byte for byte: the same joins, aliases, indentation and `wpdb::prepare()`
-//! calls, replayed against the recordings in `compat/meta-query` and `compat/date-query`. It is bytes throughout, as
+//! calls, replayed against the recordings in `compat/meta-query`, `compat/date-query` and `compat/query-parse` (the
+//! search `WHERE` and `ORDER BY` clauses and the orderby values included). It is bytes throughout, as
 //! PHP's strings are, so a value that is not UTF-8 (a latin1 site's `é`) reaches the SQL unchanged. Each property,
 //! step answer and value is converted to a string where WordPress converts it, not before: a `Stringable` object is
 //! its `__toString()` there (through the [`ObjectStrings`](speedyspec_wp_query_contracts::ObjectStrings) port), and

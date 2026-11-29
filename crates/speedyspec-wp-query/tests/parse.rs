@@ -14,339 +14,27 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use speedyspec_php_serialize::semantics::{is_empty, to_array};
-use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
-use speedyspec_wp_hooks::WpHookApi;
-use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
-use speedyspec_wp_options_contracts::Options;
+use speedyspec_php_serialize::semantics::is_empty;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::{
-    NativeQuery, NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
-    ParserPorts, PlainFormatting, PlainObjects, QueryExposure, QueryParserApi, QueryThis, VarsRef,
-    php_builtins, query_vars_hash,
+    NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn, ParserPorts,
+    PlainFormatting, PlainObjects, QueryExposure, QueryParserApi, QueryThis, VarsRef, php_builtins,
+    query_vars_hash,
 };
 use speedyspec_wp_query_contracts::conformance::query_parser_suite;
 use speedyspec_wp_query_contracts::{QueryError, QueryFlags, QueryParser, QueryState};
 use support::date::TestOptions;
 use support::parse::{
-    Baselines, SeenHook, TestObject, add_helper, arg, entries, field, flags, owner,
-    parse_scenarios, plain, record, recorded_hooks, remove_helper, reported, rest_scenarios,
+    Baselines, entries, field, flags, owner, parse_scenarios, plain, reported, rest_scenarios,
     set_prop,
 };
-use support::site::{
-    SiteFormatting, SitePosts, SiteRequest, SiteStrings, SiteTaxQuery, SiteTerms, SiteUsers,
-    sanitize_title_with_dashes,
+use support::replay::{
+    OverrideQuery, RecordedState, World, answer, args, assert_state, assert_state_of, attempt,
+    prefix, recorded_state, returned, state_from, without_php_errors,
 };
+use support::site::SiteStrings;
 use support::{Scenario, TestWpdb, assoc, hooks, list, php_key, s};
-
-/// One scenario's world: the hooks, wpdb, options and site doubles, and the parser over them.
-struct World {
-    hooks: Rc<WpHookApi>,
-    wpdb: Rc<TestWpdb>,
-    options: Rc<TestOptions>,
-    users: Rc<SiteUsers>,
-    request: Rc<SiteRequest>,
-    tax: Rc<SiteTaxQuery>,
-    object: Rc<TestObject>,
-    api: QueryParserApi,
-}
-
-impl World {
-    fn new() -> World {
-        let hooks = hooks();
-        let wpdb = Rc::new(TestWpdb::new());
-        let options = Rc::new(TestOptions::default());
-        let users = Rc::new(SiteUsers::default());
-        let request = Rc::new(SiteRequest::default());
-        let tax = Rc::new(SiteTaxQuery::default());
-        // default-filters.php's one filter sanitize_title_for_query() depends on, as setup.php hooks it.
-        hooks
-            .add_filter(
-                &HookName::from("sanitize_title"),
-                Callback::rust("sanitize_title_with_dashes", sanitize_title_with_dashes),
-                &HookValue::Int(10),
-                3,
-            )
-            .unwrap();
-        let api = QueryParserApi::new(ParserPorts {
-            hooks: hooks.clone(),
-            wpdb: wpdb.clone(),
-            options: options.clone(),
-            tax_query: tax.clone(),
-            terms: Rc::new(SiteTerms),
-            users: users.clone(),
-            posts: Rc::new(SitePosts),
-            request: request.clone(),
-            formatting: Rc::new(SiteFormatting {
-                hooks: hooks.clone(),
-            }),
-            translator: Rc::new(NoTranslations),
-            objects: Rc::new(PlainObjects),
-            strings: Rc::new(SiteStrings),
-        });
-        World {
-            hooks,
-            wpdb,
-            options,
-            users,
-            request,
-            tax,
-            object: Rc::new(TestObject::default()),
-            api,
-        }
-    }
-
-    /// The `$this` of the step's `WP_Query`, written to and read from [`TestObject`] around each hook.
-    fn this(&self) -> NativeQuery<'_> {
-        self.api.native(owner()).exposed(&*self.object)
-    }
-
-    /// setup.php's `compat_query_environment()`: the options (as the strings MySQL holds), the main query, `$_GET`,
-    /// the admin screen and the current user.
-    fn environment(&self, options: &PhpValue, main: bool, get: &PhpValue, admin: bool, user: i64) {
-        for name in [
-            "show_on_front",
-            "page_on_front",
-            "page_for_posts",
-            "wp_page_for_privacy_policy",
-            "permalink_structure",
-        ] {
-            self.options.delete_option(name).unwrap();
-        }
-        if let PhpValue::Array(items) = options {
-            for (k, v) in items {
-                let name = String::from_utf8(speedyspec_php_serialize::semantics::to_php_string(
-                    &match k {
-                        PhpKey::Int(i) => PhpValue::Int(*i),
-                        PhpKey::Str(t) => PhpValue::Str(t.clone()),
-                    },
-                ))
-                .unwrap();
-                let stored = speedyspec_php_serialize::semantics::to_php_string(v);
-                self.options
-                    .force(&name, to_hook_value(&PhpValue::Str(stored)));
-            }
-        }
-        self.request.main.set(main);
-        self.request.admin.set(admin);
-        *self.request.get.borrow_mut() = match get {
-            PhpValue::Array(items) => items
-                .iter()
-                .map(|(k, v)| {
-                    let name = match k {
-                        PhpKey::Int(i) => i.to_string().into_bytes(),
-                        PhpKey::Str(t) => t.clone(),
-                    };
-                    (name, v.clone())
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        self.users.current.set(user);
-        self.object.seen.borrow_mut().clear();
-        self.wpdb.take_notices();
-    }
-
-    /// A step that only sets the scenario up: `add_action()`, `add_filter()`, `remove_action()` or
-    /// `remove_filter()` of one of setup.php's helpers (through its Rust twin). Answers false for any other step, and
-    /// for a helper without a twin (the search helpers, which later work replays).
-    fn setup_step(&self, step: &serde_json::Value) -> bool {
-        let args = step["args"].as_array().unwrap();
-        let text = |i: usize| args[i].as_str().unwrap();
-        match step["call"].as_str().unwrap() {
-            "add_action" | "add_filter" => add_helper(
-                &self.hooks,
-                &self.object,
-                text(0),
-                text(1),
-                args[2].as_i64().unwrap(),
-                args.get(3).and_then(serde_json::Value::as_i64).unwrap_or(1),
-            ),
-            "remove_action" | "remove_filter" => {
-                remove_helper(&self.hooks, text(0), text(1), args[2].as_i64().unwrap());
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// setup.php's `compat_query_environment()` from a `compat_parse_query` step's arguments after the query:
-    /// options, main query, `$_GET`, admin screen and user (each its default when not given).
-    fn step_environment(&self, given: &[PhpValue]) {
-        let empty = PhpValue::Array(Vec::new());
-        let truth = |i: usize| given.get(i).is_some_and(|v| !is_empty(v));
-        self.environment(
-            given.get(1).unwrap_or(&empty),
-            truth(2),
-            given.get(3).unwrap_or(&empty),
-            truth(4),
-            given
-                .get(5)
-                .map_or(0, speedyspec_php_serialize::semantics::to_php_int),
-        );
-    }
-
-    /// The notices since the last step, as setup.php's `compat_diagnostics()` lists them.
-    fn notices(&self) -> PhpValue {
-        self.wpdb.take_notices()
-    }
-}
-
-/// A recorded step's report without `php_errors` (PHP's engine warnings and deprecations), which replays ignore.
-fn without_php_errors(report: &PhpValue) -> PhpValue {
-    PhpValue::Array(
-        entries(report)
-            .iter()
-            .filter(|(k, _)| *k != php_key("php_errors"))
-            .cloned()
-            .collect(),
-    )
-}
-
-/// What `compat_attempt()` reports for an answer: `returned`, or `threw` and `message` for PHP's throwable.
-fn attempt(outcome: Result<PhpValue, QueryError>) -> Vec<(&'static str, PhpValue)> {
-    match outcome {
-        Ok(value) => vec![("returned", plain(&value))],
-        Err(QueryError::Type(message)) => {
-            vec![("threw", s("TypeError")), ("message", s(&message))]
-        }
-        Err(QueryError::Thrown { class, message }) => {
-            vec![("threw", s(&class)), ("message", s(&message))]
-        }
-        // setup.php's compat_throw(), through its twin.
-        Err(QueryError::Hook(message)) if message.starts_with("compat_throw on ") => {
-            vec![("threw", s("RuntimeException")), ("message", s(&message))]
-        }
-        Err(other) => panic!("an error PHP does not raise here: {other}"),
-    }
-}
-
-/// A recorded state, rebuilt in full: its class, the properties, the hooks and the notices.
-struct RecordedState {
-    class: PhpValue,
-    props: Vec<(String, PhpValue)>,
-    hooks: Vec<SeenHook>,
-    notices: PhpValue,
-    /// A `Compat_Query_Override`'s overridden calls.
-    calls: Option<PhpValue>,
-}
-
-fn recorded_state(baselines: &Baselines, state: &PhpValue) -> RecordedState {
-    RecordedState {
-        class: field(state, "class").cloned().unwrap(),
-        props: baselines.state(state),
-        hooks: recorded_hooks(baselines, field(state, "hooks").unwrap()),
-        notices: field(state, "notices").cloned().unwrap(),
-        calls: field(state, "calls").cloned(),
-    }
-}
-
-impl RecordedState {
-    /// A recorded property's value, when the query holds it.
-    fn prop(&self, name: &str) -> Option<&PhpValue> {
-        self.props.iter().find(|(n, _)| n == name).map(|(_, v)| v)
-    }
-
-    /// The `tax_query` that `new WP_Tax_Query()` built: as the `parse_tax_query` recorder saw it, before a helper
-    /// after it changed it, else as the query holds it at the end.
-    fn built_tax_query(&self) -> Option<PhpValue> {
-        self.hooks
-            .iter()
-            .filter(|h| h.hook == "parse_tax_query")
-            .find_map(|h| {
-                h.state
-                    .as_ref()
-                    .and_then(|s| s.iter().find(|(n, _)| n == "tax_query"))
-                    .map(|(_, v)| v.clone())
-            })
-            .or_else(|| self.prop("tax_query").cloned())
-    }
-}
-
-/// What `compat_attempt()` recorded: `returned`, or `threw` and `message`.
-fn answer(recorded: &PhpValue) -> PhpValue {
-    PhpValue::Array(
-        entries(recorded)
-            .iter()
-            .filter(|(k, _)| {
-                ["returned", "threw", "message"]
-                    .iter()
-                    .any(|n| *k == php_key(n))
-            })
-            .cloned()
-            .collect(),
-    )
-}
-
-/// Asserts a replayed query's state equals the recorded one, property by property in order, then the hooks the
-/// recorders saw and the notices.
-fn assert_state(context: &str, world: &World, state: &QueryState, recorded: &RecordedState) {
-    assert_state_of(context, world, "WP_Query", state, recorded);
-}
-
-/// [`assert_state`] for a query of `class`.
-fn assert_state_of(
-    context: &str,
-    world: &World,
-    class: &str,
-    state: &QueryState,
-    recorded: &RecordedState,
-) {
-    assert_eq!(recorded.class, s(class), "{context}: class");
-    let actual = reported(state);
-    for (i, (expected, got)) in recorded.props.iter().zip(actual.iter()).enumerate() {
-        assert_eq!(expected, got, "{context}: property {i}");
-    }
-    assert_eq!(
-        recorded.props.len(),
-        actual.len(),
-        "{context}: the set properties"
-    );
-    assert_eq!(
-        *world.object.seen.borrow(),
-        recorded.hooks,
-        "{context}: hooks"
-    );
-    assert_eq!(world.notices(), recorded.notices, "{context}: notices");
-}
-
-/// A recorded step's `returned` value.
-fn returned(scenario: &Scenario, i: usize) -> PhpValue {
-    record(&scenario.recorded[i]["returned"])
-}
-
-/// The arguments of a step, decoded as setup.php's `compat_value()` makes them.
-fn args(step: &serde_json::Value) -> Vec<PhpValue> {
-    step["args"].as_array().unwrap().iter().map(arg).collect()
-}
-
-/// A [`QueryState`] holding the recorded properties: each declared property from `props`, unset where missing.
-fn state_from(props: &[(String, PhpValue)]) -> QueryState {
-    let mut state = QueryState::default();
-    for (name, _) in support::parse::slots(&QueryState::default()) {
-        if !props.iter().any(|(n, _)| n == name) {
-            unset_prop(&mut state, name);
-        }
-    }
-    for (name, value) in props {
-        set_prop(&mut state, name, value.clone());
-    }
-    state
-}
-
-/// `unset( $q->$name )` of a declared property.
-fn unset_prop(state: &mut QueryState, name: &str) {
-    match name {
-        "query" => state.query = None,
-        "queried_object" => state.queried_object = None,
-        "queried_object_id" => state.queried_object_id = None,
-        "request" => state.request = None,
-        "posts" => state.posts = None,
-        "post" => state.post = None,
-        "comments" => state.comments = None,
-        "comment" => state.comment = None,
-        other => panic!("the recordings unset no {other}"),
-    }
-}
 
 #[test]
 fn php_semantics_match_recording() {
@@ -362,7 +50,7 @@ fn php_semantics_match_recording() {
             };
             let function = std::str::from_utf8(function).unwrap();
             let given: Vec<PhpValue> = entries(&call[1]).iter().map(|(_, v)| v.clone()).collect();
-            let outcome = php_builtins::call(function, &given);
+            let outcome = php_builtins::call(&SiteStrings, function, &given);
             let mut report = match (function, outcome) {
                 ("sort", Ok(sorted)) => vec![("returned", PhpValue::Bool(true)), ("array", sorted)],
                 (_, outcome) => attempt(outcome),
@@ -701,7 +389,7 @@ fn conformance() {
     parser_cases(&api);
 }
 
-/// The `query_parser_suite` cases this task fills, run here against the neutral parser until the platform's suite
+/// The `query_parser_suite` cases phase 2 fills, run here against the neutral parser until the platform's suite
 /// holds them: WordPress 7.2-RC2's answers from the `fill-get-set`, `errors` and `init-and-reparse` scenarios.
 fn parser_cases(p: &dyn QueryParser) {
     let on = || Some(PhpValue::Bool(true));
@@ -866,6 +554,159 @@ fn parser_cases(p: &dyn QueryParser) {
     assert!(!p.is_main_query(&HookValue::Null), "not_the_main_query");
 
     parse_cases(p);
+    search_cases(p);
+}
+
+/// The search, stopword, orderby and order cases of `query_parser_suite`, WordPress 7.2-RC2's answers (the
+/// `search-sentence-and-exact`, `search-order`, `search-terms`, `search-stopwords`, `orderby-allowed-keys`,
+/// `orderby-rand-and-unknown`, `odd-values` and `order` scenarios) over the neutral ports: nobody logged in, no
+/// translation, an ASCII lowercase. The search is exact, so its SQL holds no placeholder escape.
+fn search_cases(p: &dyn QueryParser) {
+    // parse_order().
+    assert_eq!(p.parse_order(&s("asc")), "ASC", "parse_order_asc");
+    assert_eq!(p.parse_order(&s("Asc")), "ASC", "parse_order_asc");
+    assert_eq!(p.parse_order(&s(" asc")), "DESC", "parse_order_padded");
+    assert_eq!(
+        p.parse_order(&list(vec![s("ASC")])),
+        "DESC",
+        "parse_order_not_a_string"
+    );
+    assert_eq!(
+        p.parse_order(&PhpValue::Null),
+        "DESC",
+        "parse_order_not_a_string"
+    );
+
+    // parse_orderby() over a meta query without clauses.
+    let mut state = QueryState {
+        meta_query: Some(PhpValue::Object {
+            class: "WP_Meta_Query".into(),
+            properties: vec![(PhpKey::Str(b"clauses".to_vec()), list(vec![]))],
+        }),
+        ..QueryState::default()
+    };
+    let mut orderby = |value: PhpValue| p.parse_orderby(&mut state, &value).unwrap();
+    assert_eq!(
+        orderby(s("post_date")),
+        Some(b"wp_posts.post_date".to_vec()),
+        "parse_orderby_post_column"
+    );
+    assert_eq!(
+        orderby(s("title")),
+        Some(b"wp_posts.post_title".to_vec()),
+        "parse_orderby_alias"
+    );
+    assert_eq!(
+        orderby(s("rand")),
+        Some(b"RAND()".to_vec()),
+        "parse_orderby_rand"
+    );
+    assert_eq!(
+        orderby(s("rand(05)")),
+        Some(b"RAND(5)".to_vec()),
+        "parse_orderby_rand_seed"
+    );
+    assert_eq!(orderby(s("Title")), None, "parse_orderby_unknown");
+    assert_eq!(orderby(PhpValue::Int(5)), None, "parse_orderby_unknown");
+    assert!(
+        matches!(p.parse_orderby(&mut QueryState::default(), &s("title")),
+            Err(QueryError::Thrown { class, message }) if class == "Error"
+                && message == "Call to a member function get_clauses() on false"),
+        "parse_orderby_without_meta_query"
+    );
+
+    // get_search_stopwords(): the list, then the cached answer.
+    let mut state = QueryState::default();
+    let stopwords = p.get_search_stopwords(&mut state).unwrap();
+    assert_eq!(entries(&stopwords).len(), 29, "stopwords_default");
+    assert_eq!(entries(&stopwords)[0].1, s("about"), "stopwords_default");
+    assert_eq!(entries(&stopwords)[28].1, s("www"), "stopwords_default");
+    assert_eq!(
+        state.stopwords.as_ref(),
+        Some(&stopwords),
+        "stopwords_default"
+    );
+    let mut state = QueryState {
+        stopwords: Some(list(vec![s("x")])),
+        ..QueryState::default()
+    };
+    assert_eq!(
+        p.get_search_stopwords(&mut state).unwrap(),
+        list(vec![s("x")]),
+        "stopwords_cached"
+    );
+
+    // parse_search_terms().
+    let terms = list(
+        [
+            "\"foo\"",
+            "\" spaced \"",
+            "'quoted'",
+            "a",
+            "-",
+            "The",
+            "x",
+            "9",
+        ]
+        .into_iter()
+        .map(s)
+        .collect(),
+    );
+    assert_eq!(
+        p.parse_search_terms(&mut QueryState::default(), &terms)
+            .unwrap(),
+        list(vec![s("foo"), s(" spaced "), s("quoted"), s("9")]),
+        "search_terms_checked"
+    );
+
+    // parse_search(): an exact search, anonymous.
+    let mut state = QueryState::default();
+    let mut vars = assoc(vec![("s", s("foo bar")), ("exact", s("1"))]);
+    let sql = p
+        .parse_search(&mut state, &HookValue::Null, &mut vars)
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(sql).unwrap(),
+        " AND (((wp_posts.post_title LIKE 'foo') OR (wp_posts.post_excerpt LIKE 'foo') OR \
+         (wp_posts.post_content LIKE 'foo')) AND ((wp_posts.post_title LIKE 'bar') OR \
+         (wp_posts.post_excerpt LIKE 'bar') OR (wp_posts.post_content LIKE 'bar')))  AND \
+         (wp_posts.post_password = '') ",
+        "parse_search_exact_anonymous"
+    );
+    assert_eq!(
+        vars,
+        assoc(vec![
+            ("s", s("foo bar")),
+            ("exact", s("1")),
+            ("search_terms_count", PhpValue::Int(2)),
+            ("search_terms", list(vec![s("foo"), s("bar")])),
+            ("search_orderby_title", list(vec![])),
+        ]),
+        "parse_search_exact_anonymous"
+    );
+
+    // parse_search_order().
+    let order = |vars: PhpValue| {
+        String::from_utf8(p.parse_search_order(&QueryState::default(), &vars).unwrap()).unwrap()
+    };
+    assert_eq!(
+        order(assoc(vec![
+            ("search_terms_count", PhpValue::Int(1)),
+            ("search_orderby_title", list(vec![s("x")])),
+            ("s", s("x")),
+        ])),
+        "x DESC",
+        "search_order_one_term"
+    );
+    assert_eq!(
+        order(assoc(vec![
+            ("search_terms_count", s("2")),
+            ("search_orderby_title", list(vec![s("x"), s("y")])),
+            ("s", s("a\t-b")),
+        ])),
+        "(CASE WHEN x AND y THEN 2 WHEN x OR y THEN 3 ELSE 6 END)",
+        "search_order_excluded_term"
+    );
 }
 
 /// The `parse_query()` and `parse_tax_query()` cases of `query_parser_suite`, WordPress 7.2-RC2's answers (the
@@ -1068,16 +909,6 @@ fn parse_cases(p: &dyn QueryParser) {
 
 // ---- parse_query() and parse_tax_query() ----
 
-/// The prefix a step's scenario is counted under: its name up to the first `-` (`front`, `conditionals`, `hooks`…).
-fn prefix(scenario: &Scenario) -> String {
-    scenario
-        .name
-        .split('-')
-        .next()
-        .unwrap_or(&scenario.name)
-        .to_owned()
-}
-
 /// Replays `compat_parse_query` step `i` of `scenario` on `world` (a REST request when `rest`): the environment,
 /// `new WP_Tax_Query()` answering the recorded tax query, then `parse_query()` on a new query, its answer and the
 /// state compared with the recording. Answers the state and the recorded state.
@@ -1112,185 +943,6 @@ fn replay_parse_query(
         &expected,
     );
     (state, expected)
-}
-
-/// `$this` as `Compat_Query_Override` (compat/query-parse/setup.php) is: each method its `$compat_overrides` names
-/// is recorded (method, arguments and the flags at the call) and answers as the entry says; the rest are
-/// WordPress's own bodies, in Rust.
-struct OverrideQuery<'a> {
-    api: &'a QueryParserApi,
-    object: &'a TestObject,
-    overrides: Vec<(PhpKey, PhpValue)>,
-    calls: RefCell<Vec<PhpValue>>,
-}
-
-impl OverrideQuery<'_> {
-    /// The entry for `method`, when it is overridden.
-    fn entry(&self, method: &str) -> Option<PhpValue> {
-        self.overrides
-            .iter()
-            .find(|(k, _)| *k == php_key(method))
-            .map(|(_, v)| v.clone())
-    }
-
-    /// `compat_on( $method, $args )`: records the call when `method` is overridden, and answers its entry.
-    fn on(&self, state: &QueryState, method: &str, args: Vec<PhpValue>) -> Option<PhpValue> {
-        let entry = self.entry(method)?;
-        self.calls.borrow_mut().push(assoc(vec![
-            ("method", s(method)),
-            ("args", plain(&list(args))),
-            ("flags", flags(state)),
-        ]));
-        Some(entry)
-    }
-
-    /// The `$this` that reads the query's objects.
-    fn native(&self) -> NativeQuery<'_> {
-        self.api.native(owner())
-    }
-}
-
-impl QueryThis for OverrideQuery<'_> {
-    fn owner(&self) -> HookValue {
-        owner()
-    }
-
-    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
-        self.object.write(state, given)
-    }
-
-    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.object.read(state)
-    }
-
-    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.api.init_with(self, state);
-        if let Some(entry) = self.on(state, "init", vec![]) {
-            for (name, value) in to_array(entry) {
-                let PhpKey::Str(name) = name else {
-                    panic!("a property name")
-                };
-                set_prop(state, std::str::from_utf8(&name).unwrap(), value);
-            }
-        }
-        Ok(())
-    }
-
-    fn fill_query_vars(
-        &self,
-        state: &mut QueryState,
-        query_vars: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        let filled = self.api.fill_query_vars_with(self, query_vars)?;
-        let Some(entry) = self.on(state, "fill_query_vars", vec![query_vars.clone()]) else {
-            return Ok(filled);
-        };
-        let mut filled = Some(filled);
-        let mut scratch = QueryState {
-            query_vars: filled.take(),
-            ..QueryState::default()
-        };
-        for (name, value) in to_array(entry) {
-            let name = match name {
-                PhpKey::Int(i) => PhpValue::Int(i),
-                PhpKey::Str(t) => PhpValue::Str(t),
-            };
-            self.api.set_with(self, &mut scratch, &name, value)?;
-        }
-        Ok(scratch.query_vars.unwrap())
-    }
-
-    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
-        let current = match &vars {
-            VarsRef::Property => state.query_vars.clone().unwrap_or(PhpValue::Null),
-            VarsRef::Given(v) => (**v).clone(),
-        };
-        if let Some(entry) = self.on(state, "parse_tax_query", vec![current]) {
-            for (name, value) in to_array(entry) {
-                let PhpKey::Str(name) = name else {
-                    panic!("a var name")
-                };
-                // `$query_vars[ $name ] = $value`, on the property itself here.
-                assert!(
-                    matches!(vars, VarsRef::Property),
-                    "parse_query() passes the property"
-                );
-                self.api
-                    .set_with(self, state, &PhpValue::Str(name), value)?;
-            }
-        }
-        self.api.parse_tax_query_with(self, state, vars)
-    }
-
-    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        match self.on(state, "is_main_query", vec![]) {
-            Some(entry) => Ok(!is_empty(&entry)),
-            None => Ok(self.api.is_main_query_with(self, state)),
-        }
-    }
-
-    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        if self
-            .on(state, "set_404", vec![])
-            .is_some_and(|entry| entry == s("skip"))
-        {
-            return Ok(());
-        }
-        self.api.set_404_with(self, state)
-    }
-
-    fn get(
-        &self,
-        state: &mut QueryState,
-        query_var: &PhpValue,
-        default_value: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        if let Some(PhpValue::Array(entry)) =
-            self.on(state, "get", vec![query_var.clone(), default_value.clone()])
-            && let Some((_, value)) = entry.iter().find(|(k, _)| {
-                speedyspec_php_serialize::semantics::to_array_key(query_var).as_ref() == Some(k)
-            })
-        {
-            return Ok(value.clone());
-        }
-        self.api.get_with(self, state, query_var, default_value)
-    }
-
-    fn parse_search_terms(
-        &self,
-        state: &mut QueryState,
-        terms: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        self.api.parse_search_terms_with(self, state, terms)
-    }
-
-    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.api.get_search_stopwords_with(self, state)
-    }
-
-    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
-        let query = match self.on(state, "parse_query", vec![query.clone()]) {
-            Some(entry) if entry != PhpValue::Null => entry,
-            _ => query.clone(),
-        };
-        self.api.parse_query_with(self, state, &query)
-    }
-
-    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.api.get_queried_object_with(self, state)
-    }
-
-    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.native().meta_clauses(state)
-    }
-
-    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.native().tax_queries(state)
-    }
-
-    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.native().tax_queried_terms(state)
-    }
 }
 
 /// Replays a `compat_query_subclass` step whose method is `parse_query` (`compat_query_subclass()`): the request

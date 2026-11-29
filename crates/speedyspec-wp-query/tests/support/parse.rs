@@ -540,6 +540,9 @@ pub fn recorded_hooks(baselines: &Baselines, hooks: &PhpValue) -> Vec<SeenHook> 
 pub struct TestObject {
     pub state: RefCell<Option<QueryState>>,
     pub seen: Rc<RefCell<Vec<SeenHook>>>,
+    /// The `$GLOBALS` the helpers read (`compat_exclusion_prefix`, `compat_locale`), as `global:replace` and the
+    /// search environment set them.
+    pub globals: RefCell<Vec<(String, PhpValue)>>,
 }
 
 impl QueryExposure for TestObject {
@@ -557,6 +560,37 @@ impl QueryExposure for TestObject {
 }
 
 impl TestObject {
+    /// `$GLOBALS[ $name ] = $value`.
+    pub fn set_global(&self, name: &str, value: PhpValue) {
+        let mut globals = self.globals.borrow_mut();
+        match globals.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) => slot.1 = value,
+            None => globals.push((name.to_owned(), value)),
+        }
+    }
+
+    /// `$GLOBALS[ $name ] ?? null`.
+    pub fn global(&self, name: &str) -> Option<PhpValue> {
+        self.globals
+            .borrow()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .filter(|v| *v != PhpValue::Null)
+    }
+
+    /// A helper's record of a hook given the query: its fields, then the query's class and state as the object
+    /// holds them now (`compat_filter_search_columns`).
+    fn note_with_state(&self, hook: &str, fields: Vec<(&str, PhpValue)>) {
+        let state = self.state.borrow().as_ref().map(reported);
+        self.seen.borrow_mut().push(SeenHook {
+            hook: hook.to_owned(),
+            class: state.as_ref().map(|_| "WP_Query".to_owned()),
+            state,
+            fields: fields.into_iter().map(|(k, v)| (php_key(k), v)).collect(),
+        });
+    }
+
     /// `compat_action_record( $q )`: the hook, and the query's class and state as the object holds them now.
     fn record(&self, hook: &str) {
         let state = self.state.borrow().as_ref().map(reported);
@@ -712,6 +746,56 @@ pub fn add_helper(
             let mut prefixed = b"t-".to_vec();
             prefixed.extend(text(&args[0]));
             Ok(to_hook_value(&PhpValue::Str(prefixed)))
+        }),
+        "compat_filter_stopwords" => Box::new(move |args| {
+            let stopwords = php(&args[0]);
+            object.note(
+                "wp_search_stopwords",
+                vec![("stopwords", stopwords.clone())],
+            );
+            // array_values( array_diff( $stopwords, array( 'the' ) ) ), then 'foo'.
+            let mut kept: Vec<PhpValue> = super::list_values(&stopwords)
+                .into_iter()
+                .filter(|w| speedyspec_php_serialize::semantics::to_php_string(w) != b"the")
+                .collect();
+            kept.push(s("foo"));
+            Ok(to_hook_value(&super::list(kept)))
+        }),
+        "compat_filter_stopwords_scalar" => Box::new(move |args| {
+            object.note("wp_search_stopwords", vec![("stopwords", php(&args[0]))]);
+            Ok(HookValue::Str("the".into()))
+        }),
+        "compat_filter_search_columns" => Box::new(move |args| {
+            object.note_with_state(
+                "post_search_columns",
+                vec![("search_columns", php(&args[0])), ("search", php(&args[1]))],
+            );
+            Ok(to_hook_value(&super::list(vec![
+                s("post_title"),
+                s("post_bogus"),
+            ])))
+        }),
+        "compat_filter_exclusion_prefix" => Box::new(move |args| {
+            let prefix = php(&args[0]);
+            object.note(
+                "wp_query_search_exclusion_prefix",
+                vec![("prefix", prefix.clone())],
+            );
+            Ok(to_hook_value(
+                &object.global("compat_exclusion_prefix").unwrap_or(prefix),
+            ))
+        }),
+        "compat_filter_gettext_stopwords" => Box::new(move |args| {
+            let context = php(&args[2]);
+            let locale = object.global("compat_locale");
+            if context == s("Comma-separated list of search stopwords in your language")
+                && locale
+                    .as_ref()
+                    .is_some_and(|l| !speedyspec_php_serialize::semantics::is_empty(l))
+            {
+                return Ok(to_hook_value(&s(",, f\u{fc}r ,\tdie,DER,\u{130}")));
+            }
+            Ok(args[0].clone())
         }),
         "compat_throw" => {
             Box::new(move |_| Err(HookError::message(format!("compat_throw on {name}"))))

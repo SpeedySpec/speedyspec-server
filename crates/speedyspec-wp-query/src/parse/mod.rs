@@ -8,7 +8,9 @@
 //!
 //! `parse_query()` is a Composed Method over `query` (the arguments, the casts, the request flags, the home page),
 //! `flags` (the singular or archive flags), `tax` (`parse_tax_query()`) and `front` (the front, posts and privacy
-//! pages); `vars` reads and writes the query vars as PHP reads and writes an offset.
+//! pages); `vars` reads and writes the query vars as PHP reads and writes an offset. `search` is
+//! `parse_search()`, its terms, stopwords and order, and `orderby` is `parse_orderby()` and `parse_order()`, each one
+//! method body to one function, byte for byte.
 //!
 //! The parser reaches everything outside it through [`ParserPorts`] (Ports and Adapters): the hooks, wpdb and
 //! options contracts, the query contracts' `TaxQuery`, `Terms` and `Users` (code not ported yet), and its
@@ -19,7 +21,9 @@ mod flags;
 mod front;
 mod hash;
 pub(crate) mod neutral;
+mod orderby;
 mod query;
+mod search;
 mod tax;
 mod this;
 mod vars;
@@ -197,58 +201,64 @@ impl QueryParserApi {
         self.parse_tax_query_body(this, state, vars)
     }
 
-    /// `parse_search( &$query_vars )` (L1456).
+    /// `parse_search( &$query_vars )` (L1456): the search `WHERE` clause, `query_vars` changed by reference (`s`,
+    /// `search_terms_count`, `search_terms`, `search_orderby_title`). It calls `$this->is_main_query()` only where
+    /// `$_GET['s']` is empty, and `$this->parse_search_terms()`; the `post_search_columns` filter gets `$this`.
     pub fn parse_search_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _query_vars: &mut PhpValue,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &mut PhpValue,
     ) -> Result<Vec<u8>, QueryError> {
-        not_yet!("parse_search()")
+        self.parse_search_body(this, state, query_vars)
     }
 
-    /// `parse_search_terms( $terms )` (L1579).
+    /// `parse_search_terms( $terms )` (L1579): the terms that are not one letter, a dash or one of
+    /// `$this->get_search_stopwords()`, trimmed of their quotes.
     pub fn parse_search_terms_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _terms: &PhpValue,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        terms: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        not_yet!("parse_search_terms()")
+        self.parse_search_terms_body(this, state, terms)
     }
 
-    /// `get_search_stopwords()` (L1615).
+    /// `get_search_stopwords()` (L1615): `state.stopwords` when set, else the translated, filtered list, stored
+    /// there as the `wp_search_stopwords` filter answers it.
     pub fn get_search_stopwords_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
-        not_yet!("get_search_stopwords()")
+        self.get_search_stopwords_body(this, state)
     }
 
-    /// `parse_search_order( &$query_vars )` (L1662).
+    /// `parse_search_order( &$query_vars )` (L1662): the search `ORDER BY` clause. It calls nothing a subclass can
+    /// override and changes nothing.
     pub fn parse_search_order_with(
         &self,
         _this: &dyn QueryThis,
         _state: &QueryState,
-        _query_vars: &PhpValue,
+        query_vars: &PhpValue,
     ) -> Result<Vec<u8>, QueryError> {
-        not_yet!("parse_search_order()")
+        self.parse_search_order_body(query_vars)
     }
 
-    /// `parse_orderby( $orderby )` (L1721).
+    /// `parse_orderby( $orderby )` (L1721): the `ORDER BY` value, `None` for WordPress's `false`. It reads
+    /// `$this->meta_query->get_clauses()` through `this`.
     pub fn parse_orderby_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _orderby: &PhpValue,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        orderby: &PhpValue,
     ) -> Result<Option<Vec<u8>>, QueryError> {
-        not_yet!("parse_orderby()")
+        self.parse_orderby_body(this, state, orderby)
     }
 
-    /// `parse_order( $order )` (L1849).
-    pub fn parse_order_with(&self, _this: &dyn QueryThis, _order: &PhpValue) -> &'static str {
-        not_yet!("parse_order()")
+    /// `parse_order( $order )` (L1849): `ASC` or `DESC`.
+    pub fn parse_order_with(&self, _this: &dyn QueryThis, order: &PhpValue) -> &'static str {
+        self.parse_order_body(order)
     }
 
     /// `set_404()` (L1866): `is_feed` kept across `init_query_flags()`, `is_404` set, then the `set_404` action with
