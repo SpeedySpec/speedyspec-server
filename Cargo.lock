@@ -6475,8 +6475,6 @@ dependencies = [
  "speedyspec-wp-meta-sql",
  "speedyspec-wp-object-cache-contracts",
  "speedyspec-wp-object-cache-php",
- "speedyspec-wp-options-php",
- "speedyspec-wp-query-php",
  "tempfile",
  "ureq",
 ]
