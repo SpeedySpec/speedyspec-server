@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-query-php"
-version = "0.4.0"
+version = "0.5.0"
 publish = false
 description = "WordPress's WP_Meta_Query and WP_Date_Query classes as native PHP over the Rust meta and date query rules, and WP_Query's parse side as natives."
 edition.workspace = true
