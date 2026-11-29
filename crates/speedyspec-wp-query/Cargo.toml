@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-query"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "WordPress's query classes in Rust: WP_Meta_Query's and WP_Date_Query's rules over the query contracts."
 edition.workspace = true
