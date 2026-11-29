@@ -7,6 +7,30 @@
       "php": "Never returns. sanitize_query() treats the array `column` (or `compare`) as a nested query (L236); that query lacks its own `column`, so it inherits its parent's (L208), which is the same array, and is sanitized as a query again, without end, until PHP's memory runs out (a fatal error nothing can catch).",
       "port": "Raises QueryError::Recursion at the point WordPress would descend into the inherited array for the second time: a nested query whose inherited `column` or `compare` is the query itself. Every other query, however deep, is sanitized as WordPress sanitizes it (300 levels are tested).",
       "why": "No input may make a query run away (design: Security). A request carrying such a date_query would otherwise exhaust a worker's memory."
+    },
+    {
+      "scenario": "date-query:array-access-answers",
+      "category": "technical",
+      "input": "A subclass whose get_sql_for_clause() or get_sql_for_query() override answers an ArrayAccess or Countable object (an ArrayObject) as the whole answer, or as its 'where' or 'join'",
+      "php": "get_sql_for_query() reads the answer with $clause_sql['where'], count( $clause_sql['where'] ), $clause_sql['where'][0] and array_merge( …, $clause_sql['join'] ) (L646-L663): an ArrayAccess object answers offsetGet(), a Countable one count(), so such an answer works (array_merge() still needs an array).",
+      "port": "The walk reads the answer as a PHP value: an object used as an array is PHP's Error 'Cannot use object of type ArrayObject as array', and count() of it count()'s TypeError, at the point WordPress reads it.",
+      "why": "Expressible through a PHP helper that reads the offsets and the count on the PHP side, but only an override can give such an answer and none is known (WordPress's own answers are arrays): recorded now, to be lifted through that helper if a plugin needs it."
+    },
+    {
+      "scenario": "date-query:engine-warnings-and-deprecations",
+      "category": "technical",
+      "input": "Any query for which PHP itself warns or deprecates inside WordPress's class: an array interpolated into the SQL ('Array to string conversion'), an undefined array key ('Undefined array key'), null passed to an internal string function ('Passing null to parameter … is deprecated'), a float with a fraction passed to mktime() ('Implicit conversion from float … loses precision')",
+      "php": "PHP raises the E_WARNING or E_DEPRECATED and carries on with the value it coerced.",
+      "port": "The natives coerce exactly as PHP does and carry on with the same value, so the SQL, the state, the answers and the _doing_it_wrong() notices are the same, but they raise no E_WARNING or E_DEPRECATED. The compat replays compare every field but php_errors for this reason.",
+      "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (ruled in Task 2)."
+    },
+    {
+      "scenario": "date-query:non-utf8-array-keys",
+      "category": "technical",
+      "input": "A query array with a string key that is not valid UTF-8, passed to any WP_Date_Query method: new WP_Date_Query( array( \"caf\\xE9\" => array( 'year' => 2026 ) ) )",
+      "php": "Array keys are bytes; such a key names a nested query, which sanitize_query() renumbers.",
+      "port": "The native call raises TypeError 'Argument #2 cannot be passed to Rust: an array key is not valid UTF-8': the platform's PHP-to-Rust value (speedyspec-hooks Key) carries string keys as UTF-8. Values are bytes, so a non-UTF-8 date string or compare reaches date_create() and the SQL unchanged; only array keys are affected.",
+      "why": "The key type belongs to the platform's hooks value, shared by every area; carrying byte keys is a change there, not in the query classes. No date query key WordPress reads is anything but ASCII."
     }
   ],
   "wordpress_tests": []
