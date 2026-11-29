@@ -463,3 +463,70 @@ fn unhooked_search_columns_skip_the_object() {
     }));
     assert_eq!(counted(&world), (1, 1), "post_search_columns hooked");
 }
+
+#[test]
+fn objects_reset_and_foreach_as_php_8_5_does() {
+    // PHP 8.5.12: `reset()` of an object is deprecated, not an error, and `foreach` over one visits its public
+    // properties. Only a caller, an override or a hook handing over objects reaches these.
+    let world = World::new();
+    let object = |properties: Vec<(&[u8], PhpValue)>| PhpValue::Object {
+        class: "A".into(),
+        properties: properties
+            .into_iter()
+            .map(|(k, v)| (PhpKey::Str(k.to_vec()), v))
+            .collect(),
+    };
+
+    // parse_search_order()'s single-term arm: `reset( $q['search_orderby_title'] ) . ' DESC'`.
+    let titles = object(vec![(b"a", s("(t LIKE 'x')")), (b"b", s("y"))]);
+    let vars = assoc(vec![
+        ("search_terms_count", PhpValue::Int(1)),
+        ("search_orderby_title", titles),
+    ]);
+    assert_eq!(
+        world
+            .api
+            .parse_search_order_with(&world.this(), &QueryState::default(), &vars)
+            .unwrap(),
+        b"(t LIKE 'x') DESC".to_vec()
+    );
+
+    // parse_search_terms(): `foreach ( $terms as $term )` sees `foo` and `a` (dropped, one letter), not the
+    // private `bar`.
+    let terms = object(vec![
+        (b"\0A\0p", s("bar")),
+        (b"r", s("foo")),
+        (b"s", s("a")),
+    ]);
+    let mut state = QueryState::default();
+    assert_eq!(
+        world
+            .api
+            .parse_search_terms_with(&world.this(), &mut state, &terms)
+            .unwrap(),
+        list(vec![s("foo")])
+    );
+
+    // parse_orderby(): `reset()` takes clauses that are an object, and `array_keys()` raises PHP's TypeError.
+    let clauses = PhpValue::Object {
+        class: "stdClass".into(),
+        properties: vec![(PhpKey::Str(b"c".to_vec()), assoc(vec![("key", s("k"))]))],
+    };
+    let mut state = QueryState {
+        meta_query: Some(PhpValue::Object {
+            class: "WP_Meta_Query".into(),
+            properties: vec![(PhpKey::Str(b"clauses".to_vec()), clauses)],
+        }),
+        ..QueryState::default()
+    };
+    match world
+        .api
+        .parse_orderby_with(&world.this(), &mut state, &s("k"))
+    {
+        Err(speedyspec_wp_query_contracts::QueryError::Type(m)) => assert_eq!(
+            m,
+            "array_keys(): Argument #1 ($array) must be of type array, stdClass given"
+        ),
+        other => panic!("{other:?}"),
+    }
+}

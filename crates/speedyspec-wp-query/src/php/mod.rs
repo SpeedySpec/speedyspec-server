@@ -194,15 +194,60 @@ pub(crate) fn implode(
     Ok(out)
 }
 
-/// The values `foreach ( $value as $entry )` visits: an array's entries and a plain object's properties, in order;
-/// nothing for any other value (PHP only warns).
+/// Whether a property name, as `serialize()` writes it, is a public property: a private (`"\0Class\0name"`) or
+/// protected (`"\0*\0name"`) one starts with a NUL byte.
+fn is_public(name: &PhpKey) -> bool {
+    !matches!(name, PhpKey::Str(s) if s.first() == Some(&0))
+}
+
+/// The values `foreach ( $value as $entry )` visits, in order, from `WP_Query`'s methods: an array's entries; an
+/// object's public properties (a plain object's, and an enum case's `name`, the one property its value holds); and
+/// nothing for anything else (PHP only warns).
+///
+/// A live object (the PHP binding's marker) visits nothing here: only PHP can walk it (an `Iterator` or its
+/// properties), and the parser's ports do not offer that walk.
 pub(crate) fn foreach_values(value: &PhpValue) -> Vec<PhpValue> {
+    match value {
+        PhpValue::Array(items) => items.iter().map(|(_, v)| v.clone()).collect(),
+        PhpValue::Object { properties, .. } => properties
+            .iter()
+            .filter(|(k, _)| is_public(k))
+            .map(|(_, v)| v.clone())
+            .collect(),
+        PhpValue::Enum { case, .. } => vec![string(case)],
+        _ => Vec::new(),
+    }
+}
+
+/// `reset( $array )`: an array's first entry, `false` for an empty one. PHP 8.5 still takes an object (with a
+/// deprecation PHP only reports): its first property whatever its visibility, `false` for none, and an enum case
+/// its `name`. Anything else is PHP's `TypeError`.
+///
+/// A live object (the PHP binding's marker) answers `false` here, as one without properties does: only PHP can read
+/// its property table, and the parser's ports do not offer it.
+pub(crate) fn reset(value: &PhpValue) -> Result<PhpValue, QueryError> {
+    let first = |items: &[(PhpKey, PhpValue)]| {
+        items
+            .first()
+            .map_or(PhpValue::Bool(false), |(_, v)| v.clone())
+    };
     match value {
         PhpValue::Array(items)
         | PhpValue::Object {
             properties: items, ..
-        } => items.iter().map(|(_, v)| v.clone()).collect(),
-        _ => Vec::new(),
+        } => Ok(first(items)),
+        PhpValue::Enum { case, .. } => Ok(string(case)),
+        PhpValue::Custom { .. } => Ok(PhpValue::Bool(false)),
+        other => Err(type_error("reset", 1, "array", "array", other)),
+    }
+}
+
+/// `array_key_first( $array )`: an array's first key (`None`, PHP's null, for an empty one); anything else is PHP's
+/// `TypeError`.
+pub(crate) fn array_key_first(value: &PhpValue) -> Result<Option<PhpKey>, QueryError> {
+    match value {
+        PhpValue::Array(items) => Ok(items.first().map(|(k, _)| k.clone())),
+        other => Err(type_error("array_key_first", 1, "array", "array", other)),
     }
 }
 
@@ -491,5 +536,106 @@ mod tests {
         assert_eq!(two_digits(&PhpValue::Int(-5)), "-5");
         assert_eq!(two_digits(&string("x")), "00");
         assert_eq!(two_digits(&PhpValue::Float(45.9)), "45");
+    }
+
+    /// An object with `properties` in order, named as `serialize()` names them.
+    fn object(class: &str, properties: Vec<(&[u8], PhpValue)>) -> PhpValue {
+        PhpValue::Object {
+            class: class.into(),
+            properties: properties
+                .into_iter()
+                .map(|(k, v)| (PhpKey::Str(k.to_vec()), v))
+                .collect(),
+        }
+    }
+
+    /// `class A { private $p = 'priv'; protected $q = 'prot'; public $r = 'pub'; }`.
+    fn mixed_visibility() -> PhpValue {
+        object(
+            "A",
+            vec![
+                (b"\0A\0p", string("priv")),
+                (b"\0*\0q", string("prot")),
+                (b"r", string("pub")),
+            ],
+        )
+    }
+
+    /// The static PHP 8.5.12 CLI's answers: `reset()` of an object is deprecated, not an error, and answers its first
+    /// property of any visibility (`priv` for [`mixed_visibility`]), `false` for none, an enum case its `name`;
+    /// a string, null or int is the `TypeError`. `array_key_first()` of a string is its `TypeError` too.
+    #[test]
+    fn reset_takes_an_object_as_php_8_5_does() {
+        assert_eq!(reset(&mixed_visibility()).unwrap(), string("priv"));
+        assert_eq!(
+            reset(&object(
+                "B",
+                vec![(b"x", string("one")), (b"y", string("two"))]
+            ))
+            .unwrap(),
+            string("one")
+        );
+        assert_eq!(
+            reset(&object("stdClass", vec![])).unwrap(),
+            PhpValue::Bool(false)
+        );
+        let case = PhpValue::Enum {
+            class: "E".into(),
+            case: "A".into(),
+        };
+        assert_eq!(reset(&case).unwrap(), string("A"));
+        assert_eq!(
+            reset(&list(vec![string("x"), string("y")])).unwrap(),
+            string("x")
+        );
+        assert_eq!(reset(&list(vec![])).unwrap(), PhpValue::Bool(false));
+        for (value, given) in [
+            (string("str"), "string"),
+            (PhpValue::Null, "null"),
+            (PhpValue::Int(5), "int"),
+        ] {
+            match reset(&value) {
+                Err(QueryError::Type(m)) => assert_eq!(
+                    m,
+                    format!("reset(): Argument #1 ($array) must be of type array, {given} given")
+                ),
+                other => panic!("{other:?}"),
+            }
+        }
+        match array_key_first(&string("x")) {
+            Err(QueryError::Type(m)) => assert_eq!(
+                m,
+                "array_key_first(): Argument #1 ($array) must be of type array, string given"
+            ),
+            other => panic!("{other:?}"),
+        }
+        let keyed = PhpValue::Array(vec![
+            (PhpKey::Int(3), string("x")),
+            (PhpKey::Int(1), string("y")),
+        ]);
+        assert_eq!(array_key_first(&keyed).unwrap(), Some(PhpKey::Int(3)));
+        assert_eq!(array_key_first(&list(vec![])).unwrap(), None);
+    }
+
+    /// The static PHP 8.5.12 CLI's answers: `foreach` over an object outside its class visits its public properties
+    /// in order (`pub` for [`mixed_visibility`]); over an enum case its `name`; over a string or null nothing (PHP
+    /// warns).
+    #[test]
+    fn foreach_visits_public_properties_as_php_does() {
+        assert_eq!(foreach_values(&mixed_visibility()), vec![string("pub")]);
+        assert_eq!(
+            foreach_values(&object(
+                "stdClass",
+                vec![(b"a", PhpValue::Int(1)), (b"b", PhpValue::Int(2))]
+            )),
+            vec![PhpValue::Int(1), PhpValue::Int(2)]
+        );
+        let case = PhpValue::Enum {
+            class: "U".into(),
+            case: "X".into(),
+        };
+        assert_eq!(foreach_values(&case), vec![string("X")]);
+        assert_eq!(foreach_values(&string("abc")), Vec::<PhpValue>::new());
+        assert_eq!(foreach_values(&PhpValue::Null), Vec::<PhpValue>::new());
     }
 }

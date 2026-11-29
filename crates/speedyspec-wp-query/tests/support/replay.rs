@@ -21,8 +21,8 @@ use super::parse::{
     recorded_hooks, remove_helper, reported, set_prop,
 };
 use super::site::{
-    SiteFormatting, SitePosts, SiteRequest, SiteStrings, SiteTaxQuery, SiteTerms, SiteTranslator,
-    SiteUsers, sanitize_title_with_dashes,
+    Lookups, SiteFormatting, SitePosts, SiteRequest, SiteStrings, SiteTaxQuery, SiteTerms,
+    SiteTranslator, SiteUsers, sanitize_title_with_dashes,
 };
 use super::{Scenario, TestWpdb, assoc, hooks, list, php_key, s};
 
@@ -32,6 +32,10 @@ pub struct World {
     pub wpdb: Rc<TestWpdb>,
     pub options: Rc<TestOptions>,
     pub users: Rc<SiteUsers>,
+    pub terms: Rc<SiteTerms>,
+    pub posts: Rc<SitePosts>,
+    /// The lookups the term, post and user doubles were asked, in order.
+    pub lookups: Rc<Lookups>,
     pub request: Rc<SiteRequest>,
     pub tax: Rc<SiteTaxQuery>,
     pub object: Rc<TestObject>,
@@ -45,7 +49,17 @@ impl World {
         let hooks = hooks();
         let wpdb = Rc::new(TestWpdb::new());
         let options = Rc::new(TestOptions::default());
-        let users = Rc::new(SiteUsers::default());
+        let lookups = Rc::new(Lookups::default());
+        let users = Rc::new(SiteUsers {
+            lookups: lookups.clone(),
+            ..SiteUsers::default()
+        });
+        let terms = Rc::new(SiteTerms {
+            lookups: lookups.clone(),
+        });
+        let posts = Rc::new(SitePosts {
+            lookups: lookups.clone(),
+        });
         let request = Rc::new(SiteRequest::default());
         let tax = Rc::new(SiteTaxQuery::default());
         // default-filters.php's one filter sanitize_title_for_query() depends on, as setup.php hooks it.
@@ -62,9 +76,9 @@ impl World {
             wpdb: wpdb.clone(),
             options: options.clone(),
             tax_query: tax.clone(),
-            terms: Rc::new(SiteTerms),
+            terms: terms.clone(),
             users: users.clone(),
-            posts: Rc::new(SitePosts),
+            posts: posts.clone(),
             request: request.clone(),
             formatting: Rc::new(SiteFormatting {
                 hooks: hooks.clone(),
@@ -80,6 +94,9 @@ impl World {
             wpdb,
             options,
             users,
+            terms,
+            posts,
+            lookups,
             request,
             tax,
             object: Rc::new(TestObject::default()),
@@ -103,6 +120,29 @@ impl World {
         admin: bool,
         user: i64,
     ) {
+        self.set_options(options);
+        self.request.main.set(main);
+        self.request.admin.set(admin);
+        *self.request.get.borrow_mut() = match get {
+            PhpValue::Array(items) => items
+                .iter()
+                .map(|(k, v)| {
+                    let name = match k {
+                        PhpKey::Int(i) => i.to_string().into_bytes(),
+                        PhpKey::Str(t) => t.clone(),
+                    };
+                    (name, v.clone())
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.users.current.set(user);
+        self.object.seen.borrow_mut().clear();
+        self.wpdb.take_notices();
+    }
+
+    /// setup.php's `compat_query_options()`: the options set as the strings MySQL holds them, the rest deleted.
+    pub fn set_options(&self, options: &PhpValue) {
         for name in [
             "show_on_front",
             "page_on_front",
@@ -126,24 +166,6 @@ impl World {
                     .force(&name, to_hook_value(&PhpValue::Str(stored)));
             }
         }
-        self.request.main.set(main);
-        self.request.admin.set(admin);
-        *self.request.get.borrow_mut() = match get {
-            PhpValue::Array(items) => items
-                .iter()
-                .map(|(k, v)| {
-                    let name = match k {
-                        PhpKey::Int(i) => i.to_string().into_bytes(),
-                        PhpKey::Str(t) => t.clone(),
-                    };
-                    (name, v.clone())
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        self.users.current.set(user);
-        self.object.seen.borrow_mut().clear();
-        self.wpdb.take_notices();
     }
 
     /// A step that only sets the scenario up: `add_action()`, `add_filter()`, `remove_action()` or
@@ -581,8 +603,13 @@ impl QueryThis for OverrideQuery<'_> {
         self.api.parse_query_with(self, state, &query)
     }
 
+    /// `Compat_Query_Override::get_queried_object()`: `get_post()` of the entry, without setting
+    /// `queried_object_id`.
     fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.api.get_queried_object_with(self, state)
+        match self.on(state, "get_queried_object", vec![]) {
+            Some(entry) => self.api.ports().posts.get_post(&entry),
+            None => self.api.get_queried_object_with(self, state),
+        }
     }
 
     fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {

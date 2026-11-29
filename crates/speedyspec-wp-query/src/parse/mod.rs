@@ -9,8 +9,9 @@
 //! `parse_query()` is a Composed Method over `query` (the arguments, the casts, the request flags, the home page),
 //! `flags` (the singular or archive flags), `tax` (`parse_tax_query()`) and `front` (the front, posts and privacy
 //! pages); `vars` reads and writes the query vars as PHP reads and writes an offset. `search` is
-//! `parse_search()`, its terms, stopwords and order, and `orderby` is `parse_orderby()` and `parse_order()`, each one
-//! method body to one function, byte for byte.
+//! `parse_search()`, its terms, stopwords and order, `orderby` is `parse_orderby()` and `parse_order()`, and
+//! `queried` is `get_queried_object()` and `get_queried_object_id()`, each one method body to one function, byte
+//! for byte.
 //!
 //! The parser reaches everything outside it through [`ParserPorts`] (Ports and Adapters): the hooks, wpdb and
 //! options contracts, the query contracts' `TaxQuery`, `Terms` and `Users` (code not ported yet), and its
@@ -22,6 +23,7 @@ mod front;
 mod hash;
 pub(crate) mod neutral;
 mod orderby;
+mod queried;
 mod query;
 mod search;
 mod tax;
@@ -77,13 +79,6 @@ pub struct ParserPorts {
 /// `WP_Query`'s parse side, over [`ParserPorts`].
 pub struct QueryParserApi {
     ports: ParserPorts,
-}
-
-/// The rest of the parse side, which later work ports: until then calling it is a bug.
-macro_rules! not_yet {
-    ($method:literal) => {
-        unimplemented!(concat!("WP_Query::", $method, " is not ported yet"))
-    };
 }
 
 impl QueryParserApi {
@@ -304,22 +299,26 @@ impl QueryParserApi {
         )
     }
 
-    /// `get_queried_object()` (L4021).
+    /// `get_queried_object()` (L4021): `state.queried_object` while `isset()` holds for it (an explicit null
+    /// recomputes), else the term, post type, posts page, post or user the query is for, from the ports, with
+    /// `queried_object_id` set beside it. Each `$this->get()` and the read of `$this->tax_query->queried_terms` go
+    /// through `this`.
     pub fn get_queried_object_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
-        not_yet!("get_queried_object()")
+        self.get_queried_object_body(this, state)
     }
 
-    /// `get_queried_object_id()` (L4119).
+    /// `get_queried_object_id()` (L4119): `$this->get_queried_object()` through `this`, then
+    /// `state.queried_object_id ?? 0`.
     pub fn get_queried_object_id_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
-        not_yet!("get_queried_object_id()")
+        self.get_queried_object_id_body(this, state)
     }
 
     /// `is_main_query()` (L4877): `$GLOBALS['wp_the_query'] === $this`, for `this`'s owner.
@@ -335,11 +334,9 @@ impl QueryParserApi {
         name: &[u8],
     ) -> Result<PhpValue, QueryError> {
         match object {
-            Some(value @ (PhpValue::Object { .. } | PhpValue::Custom { .. })) => Ok(self
-                .ports
-                .objects
-                .property(value, name)?
-                .unwrap_or(PhpValue::Null)),
+            Some(value @ (PhpValue::Object { .. } | PhpValue::Custom { .. })) => {
+                self.property_of(value, name)
+            }
             _ => Ok(PhpValue::Null),
         }
     }

@@ -1,11 +1,14 @@
 //! compat/query-parse/setup.php's site as the parser's ports see it: the seed (posts, terms, users, taxonomies and
 //! post types, by ID and slug) and a double of each port answering from it, the way WordPress's own functions
 //! answer for that seed. The request double is set per step, the tax query double per step from the recording.
+//! The term, post and user doubles note each lookup `get_queried_object()` makes ([`Lookups`]), so a replay asserts
+//! what it was asked; a post type is the object the recording reports for it.
 
 use std::cell::{Cell, RefCell};
-
-use speedyspec_php_serialize::semantics::to_php_int;
 use std::rc::Rc;
+use std::sync::OnceLock;
+
+use speedyspec_php_serialize::semantics::{is_empty, to_php_int};
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks::WpHookApi;
@@ -291,10 +294,10 @@ pub fn wp_post(post: &SeedPost) -> PhpValue {
     )
 }
 
-/// A seeded term as `get_term()` returns it, with `_make_cat_compat()`'s properties already on a category, as
-/// the recording reports the queried term (the double does not re-implement `_make_cat_compat()`).
+/// A seeded term as `get_term()` returns it: a `WP_Term` with its row (`_make_cat_compat()` adds a category's
+/// compatibility properties after).
 pub fn wp_term(term: &SeedTerm) -> PhpValue {
-    let mut properties = vec![
+    let properties = vec![
         ("term_id", PhpValue::Int(term.id)),
         ("name", s(term.name)),
         ("slug", s(term.slug)),
@@ -306,16 +309,6 @@ pub fn wp_term(term: &SeedTerm) -> PhpValue {
         ("count", PhpValue::Int(1)),
         ("filter", s("raw")),
     ];
-    if term.taxonomy == "category" {
-        properties.extend([
-            ("cat_ID", PhpValue::Int(term.id)),
-            ("category_count", PhpValue::Int(1)),
-            ("category_description", s(&format!("About {}", term.slug))),
-            ("cat_name", s(term.name)),
-            ("category_nicename", s(term.slug)),
-            ("category_parent", PhpValue::Int(term.parent)),
-        ]);
-    }
     object("WP_Term", properties)
 }
 
@@ -362,8 +355,100 @@ fn text(value: &PhpValue) -> Vec<u8> {
     speedyspec_php_serialize::semantics::to_php_string(value)
 }
 
-/// The posts seam over the seed.
-pub struct SitePosts;
+/// What a double was asked: each lookup `get_queried_object()` makes, in order, with its arguments as given (a
+/// taxonomy or field name as a string).
+#[derive(Default)]
+pub struct Lookups {
+    calls: RefCell<Vec<(String, Vec<PhpValue>)>>,
+}
+
+impl Lookups {
+    fn note(&self, function: &str, args: Vec<PhpValue>) {
+        self.calls.borrow_mut().push((function.to_owned(), args));
+    }
+
+    /// The lookups since the last call, forgotten.
+    pub fn take(&self) -> Vec<(String, Vec<PhpValue>)> {
+        self.calls.take()
+    }
+}
+
+/// A string of bytes, as a lookup's argument is noted.
+fn bytes(text: &[u8]) -> PhpValue {
+    PhpValue::Str(text.to_vec())
+}
+
+/// The `WP_Post_Type` objects the recording reports (each `get_post_type_object()` answer it holds), by name, with
+/// every nested object (`labels`, `cap`) as the object it is.
+fn recorded_post_types() -> &'static Vec<(Vec<u8>, PhpValue)> {
+    static TYPES: OnceLock<Vec<(Vec<u8>, PhpValue)>> = OnceLock::new();
+    TYPES.get_or_init(|| {
+        let mut found: Vec<(Vec<u8>, PhpValue)> = Vec::new();
+        for scenario in super::parse::parse_scenarios() {
+            for step in &scenario.recorded {
+                collect_post_types(&super::parse::record(&step["returned"]), &mut found);
+            }
+        }
+        found
+    })
+}
+
+/// A value `compat_plain()` reported, as the value it was: `{class, props}` the object, nested ones too.
+fn unplain(value: &PhpValue) -> PhpValue {
+    match value {
+        PhpValue::Array(items)
+            if items.len() == 2
+                && items[0].0 == php_key("class")
+                && items[1].0 == php_key("props") =>
+        {
+            let PhpValue::Str(class) = &items[0].1 else {
+                panic!("a class name");
+            };
+            PhpValue::Object {
+                class: String::from_utf8(class.clone()).unwrap(),
+                properties: entries(&items[1].1)
+                    .iter()
+                    .map(|(k, v)| (k.clone(), unplain(v)))
+                    .collect(),
+            }
+        }
+        PhpValue::Array(items) => {
+            PhpValue::Array(items.iter().map(|(k, v)| (k.clone(), unplain(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// Every reported `WP_Post_Type` in `value`, added to `found` by name; the same name always reports the same object.
+fn collect_post_types(value: &PhpValue, found: &mut Vec<(Vec<u8>, PhpValue)>) {
+    let PhpValue::Array(items) = value else {
+        return;
+    };
+    if field(value, "class") == Some(&s("WP_Post_Type")) {
+        let object = unplain(value);
+        let Some(PhpValue::Str(name)) = field(field(value, "props").unwrap(), "name").cloned()
+        else {
+            panic!("a post type's name");
+        };
+        match found.iter().find(|(n, _)| *n == name) {
+            Some((_, seen)) => assert_eq!(
+                *seen, object,
+                "every recorded {name:?} post type is the same"
+            ),
+            None => found.push((name, object)),
+        }
+        return;
+    }
+    for (_, v) in items {
+        collect_post_types(v, found);
+    }
+}
+
+/// The posts seam over the seed. `get_post()` and `get_post_type_object()` note each call in `lookups`.
+#[derive(Default)]
+pub struct SitePosts {
+    pub lookups: Rc<Lookups>,
+}
 
 impl PostObjects for SitePosts {
     /// `get_page_by_path( $path, OBJECT, $post_type )` (post.php L6050): the posts of that type or attachments
@@ -407,7 +492,9 @@ impl PostObjects for SitePosts {
         Ok(found.map_or(PhpValue::Null, |p| wp_post(p)))
     }
 
+    /// `get_post( $post )`: the seeded post of that ID (an int, or a string of one), else null.
     fn get_post(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.lookups.note("get_post", vec![post.clone()]);
         let id = to_php_int(post);
         Ok(POSTS
             .iter()
@@ -415,8 +502,18 @@ impl PostObjects for SitePosts {
             .map_or(PhpValue::Null, wp_post))
     }
 
-    /// `get_post_type_object( $post_type )`: the registered type's name and the flags the parser reads.
+    /// `get_post_type_object( $post_type )`: null for anything but a registered type's name (`is_scalar()` and
+    /// `$wp_post_types[ $post_type ]`); the object the recording reports for a type it reports, else one with the
+    /// name and the flags `parse_query()` reads.
     fn post_type_object(&self, post_type: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.lookups
+            .note("post_type_object", vec![post_type.clone()]);
+        if !matches!(
+            post_type,
+            PhpValue::Str(_) | PhpValue::Int(_) | PhpValue::Float(_) | PhpValue::Bool(_)
+        ) {
+            return Ok(PhpValue::Null);
+        }
         let name = text(post_type);
         let known: &[(&str, bool, bool)] = &[
             ("post", false, false),
@@ -425,49 +522,112 @@ impl PostObjects for SitePosts {
             ("book", false, true),
             ("nobook", false, false),
         ];
-        Ok(known
+        let Some((n, hierarchical, archive)) = known
             .iter()
             .find(|(n, _, _)| n.as_bytes() == name.as_slice())
-            .map_or(PhpValue::Null, |(n, hierarchical, archive)| {
-                object(
-                    "WP_Post_Type",
-                    vec![
-                        ("name", s(n)),
-                        ("hierarchical", PhpValue::Bool(*hierarchical)),
-                        ("has_archive", PhpValue::Bool(*archive)),
-                    ],
-                )
-            }))
+        else {
+            return Ok(PhpValue::Null);
+        };
+        if let Some((_, recorded)) = recorded_post_types().iter().find(|(r, _)| *r == name) {
+            return Ok(recorded.clone());
+        }
+        Ok(object(
+            "WP_Post_Type",
+            vec![
+                ("name", s(n)),
+                ("hierarchical", PhpValue::Bool(*hierarchical)),
+                ("has_archive", PhpValue::Bool(*archive)),
+            ],
+        ))
     }
 }
 
-/// The term functions over the seed.
-pub struct SiteTerms;
+/// The seeded taxonomies' names, as `taxonomy_exists()` knows them.
+fn taxonomy_exists(taxonomy: &[u8]) -> bool {
+    taxonomies()
+        .iter()
+        .any(|t| text(&t.name).as_slice() == taxonomy)
+}
+
+/// A `WP_Error` with one error, as `new WP_Error( $code, $message )` holds it.
+pub fn wp_error(code: &str, message: &str) -> PhpValue {
+    object(
+        "WP_Error",
+        vec![
+            ("errors", assoc(vec![(code, list(vec![s(message)]))])),
+            ("error_data", PhpValue::Array(Vec::new())),
+            ("additional_data", PhpValue::Array(Vec::new())),
+        ],
+    )
+}
+
+/// The term functions over the seed, as WordPress 7.2-RC2's answer for it. `get_term()`, `get_term_by()` and
+/// `_make_cat_compat()` note each call in `lookups`.
+#[derive(Default)]
+pub struct SiteTerms {
+    pub lookups: Rc<Lookups>,
+}
+
+impl SiteTerms {
+    /// `get_term( $term, $taxonomy )` (taxonomy.php L998) for an ID: an empty term or an unregistered taxonomy is
+    /// a `WP_Error`; else `WP_Term::get_instance( $term, $taxonomy )`, which takes `(int) $term` and finds nothing
+    /// for 0 or for a term of another taxonomy, answered as null.
+    fn term(term: &PhpValue, taxonomy: &[u8]) -> PhpValue {
+        if is_empty(term) {
+            return wp_error("invalid_term", "Empty Term.");
+        }
+        if !taxonomy.is_empty() && !taxonomy_exists(taxonomy) {
+            return wp_error("invalid_taxonomy", "Invalid taxonomy.");
+        }
+        let id = to_php_int(term);
+        TERMS
+            .iter()
+            .find(|t| {
+                id != 0 && t.id == id && (taxonomy.is_empty() || t.taxonomy.as_bytes() == taxonomy)
+            })
+            .map_or(PhpValue::Null, wp_term)
+    }
+}
 
 impl Terms for SiteTerms {
     fn get_term(&self, term: &PhpValue, taxonomy: &[u8]) -> Result<PhpValue, QueryError> {
-        let id = to_php_int(term);
-        Ok(TERMS
-            .iter()
-            .find(|t| t.id == id && (taxonomy.is_empty() || t.taxonomy.as_bytes() == taxonomy))
-            .map_or(PhpValue::Null, wp_term))
+        self.lookups
+            .note("get_term", vec![term.clone(), bytes(taxonomy)]);
+        Ok(Self::term(term, taxonomy))
     }
 
+    /// `get_term_by( $field, $value, $taxonomy )` (taxonomy.php L1127): `false` for an unregistered taxonomy
+    /// (but for `term_taxonomy_id`), an empty slug or name, an unknown field, or no match; an ID field is
+    /// `get_term( (int) $value )` with null and errors made `false`.
     fn get_term_by(
         &self,
         field_name: &[u8],
         value: &PhpValue,
         taxonomy: &[u8],
     ) -> Result<PhpValue, QueryError> {
+        self.lookups.note(
+            "get_term_by",
+            vec![bytes(field_name), value.clone(), bytes(taxonomy)],
+        );
+        if field_name != b"term_taxonomy_id" && !taxonomy_exists(taxonomy) {
+            return Ok(PhpValue::Bool(false));
+        }
         let wanted = text(value);
-        let found = TERMS.iter().find(|t| {
-            t.taxonomy.as_bytes() == taxonomy
-                && match field_name {
-                    b"slug" => t.slug.as_bytes() == wanted.as_slice(),
-                    b"name" => t.name.as_bytes() == wanted.as_slice(),
-                    b"id" | b"term_id" | b"term_taxonomy_id" => t.id == to_php_int(value),
-                    _ => false,
-                }
+        if matches!(field_name, b"slug" | b"name") && wanted.is_empty() {
+            return Ok(PhpValue::Bool(false));
+        }
+        if matches!(field_name, b"id" | b"ID" | b"term_id") {
+            let term = Self::term(&PhpValue::Int(to_php_int(value)), taxonomy);
+            return Ok(match term {
+                PhpValue::Object { ref class, .. } if class == "WP_Term" => term,
+                _ => PhpValue::Bool(false),
+            });
+        }
+        let found = TERMS.iter().find(|t| match field_name {
+            b"slug" => t.taxonomy.as_bytes() == taxonomy && t.slug.as_bytes() == wanted.as_slice(),
+            b"name" => t.taxonomy.as_bytes() == taxonomy && t.name.as_bytes() == wanted.as_slice(),
+            b"term_taxonomy_id" => t.id == to_php_int(value),
+            _ => false,
         });
         Ok(found.map_or(PhpValue::Bool(false), wp_term))
     }
@@ -481,8 +641,42 @@ impl Terms for SiteTerms {
         Ok(value.clone())
     }
 
+    /// `_make_cat_compat( &$category )` (category.php L433): an object that is not a `WP_Error` gains `cat_ID`,
+    /// `category_count`, `category_description`, `cat_name`, `category_nicename` and `category_parent`, read
+    /// from its own `term_id`, `count`, `description`, `name`, `slug` and `parent`.
     fn make_cat_compat(&self, term: &PhpValue) -> Result<PhpValue, QueryError> {
-        Ok(term.clone())
+        self.lookups.note("make_cat_compat", vec![term.clone()]);
+        let PhpValue::Object { class, properties } = term else {
+            return Ok(term.clone());
+        };
+        if class == "WP_Error" {
+            return Ok(term.clone());
+        }
+        let own = |name: &str| {
+            properties
+                .iter()
+                .find(|(k, _)| *k == php_key(name))
+                .map_or(PhpValue::Null, |(_, v)| v.clone())
+        };
+        let mut properties = properties.clone();
+        for (compat, from) in [
+            ("cat_ID", "term_id"),
+            ("category_count", "count"),
+            ("category_description", "description"),
+            ("cat_name", "name"),
+            ("category_nicename", "slug"),
+            ("category_parent", "parent"),
+        ] {
+            let value = own(from);
+            match properties.iter_mut().find(|(k, _)| *k == php_key(compat)) {
+                Some((_, slot)) => *slot = value,
+                None => properties.push((php_key(compat), value)),
+            }
+        }
+        Ok(PhpValue::Object {
+            class: class.clone(),
+            properties,
+        })
     }
 
     fn taxonomies_for_attachments(&self) -> Result<PhpValue, QueryError> {
@@ -506,10 +700,12 @@ impl Terms for SiteTerms {
     }
 }
 
-/// The user functions over the seed, with the step's current user.
+/// The user functions over the seed, with the step's current user. `get_user_by()` and `get_userdata()` note each
+/// call in `lookups`.
 #[derive(Default)]
 pub struct SiteUsers {
     pub current: Cell<i64>,
+    pub lookups: Rc<Lookups>,
 }
 
 impl SiteUsers {
@@ -541,6 +737,8 @@ impl Users for SiteUsers {
     }
 
     fn get_user_by(&self, field_name: &[u8], value: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.lookups
+            .note("get_user_by", vec![bytes(field_name), value.clone()]);
         let wanted = text(value);
         let found = USERS.iter().find(|u| match field_name {
             b"slug" => u.nicename.as_bytes() == wanted.as_slice(),
@@ -552,6 +750,7 @@ impl Users for SiteUsers {
     }
 
     fn get_userdata(&self, user_id: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.lookups.note("get_userdata", vec![user_id.clone()]);
         Ok(Self::user(to_php_int(user_id)).map_or(PhpValue::Bool(false), wp_user))
     }
 }

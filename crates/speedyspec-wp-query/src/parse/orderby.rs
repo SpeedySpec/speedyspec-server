@@ -13,7 +13,7 @@ use super::{QueryParserApi, QueryThis};
 use crate::php::cast::{absint, int_cast};
 use crate::php::patterns::RAND_SEED;
 use crate::php::strings::sanitize_key_value;
-use crate::php::{identical, implode, loosely_equal, string, string_arg, type_error};
+use crate::php::{identical, implode, loosely_equal, reset, string, string_arg, type_error};
 use crate::walk::{concat, empty_offset, interpolate, offset};
 
 /// The orderby values `parse_orderby()` allows before the meta query's (L1725-L1747), in its order.
@@ -84,24 +84,21 @@ impl QueryParserApi {
         let mut primary_meta_query = PhpValue::Bool(false);
         let meta_clauses = this.meta_clauses(state)?;
         if !is_empty(&meta_clauses) {
-            primary_meta_query = match &meta_clauses {
-                PhpValue::Array(items) => items
-                    .first()
-                    .map_or(PhpValue::Bool(false), |(_, v)| v.clone()),
-                other => return Err(type_error("reset", 1, "array", "array", other)),
-            };
+            primary_meta_query = reset(&meta_clauses)?;
             if !empty_offset(&primary_meta_query, "key")? {
                 primary_meta_key = offset(&primary_meta_query, &PhpKey::Str(b"key".to_vec()))?;
                 allowed_keys.push(primary_meta_key.clone());
             }
             allowed_keys.push(string("meta_value"));
             allowed_keys.push(string("meta_value_num"));
-            if let PhpValue::Array(items) = &meta_clauses {
-                allowed_keys.extend(items.iter().map(|(k, _)| match k {
-                    PhpKey::Int(i) => PhpValue::Int(*i),
-                    PhpKey::Str(s) => PhpValue::Str(s.clone()),
-                }));
-            }
+            // `array_keys( $meta_clauses )`: an object passes `reset()` (deprecated) but not this.
+            let PhpValue::Array(items) = &meta_clauses else {
+                return Err(type_error("array_keys", 1, "array", "array", &meta_clauses));
+            };
+            allowed_keys.extend(items.iter().map(|(k, _)| match k {
+                PhpKey::Int(i) => PhpValue::Int(*i),
+                PhpKey::Str(s) => PhpValue::Str(s.clone()),
+            }));
         }
 
         // If RAND() contains a seed value, sanitize and add to allowed keys.

@@ -555,6 +555,222 @@ fn parser_cases(p: &dyn QueryParser) {
 
     parse_cases(p);
     search_cases(p);
+    queried_cases(p);
+}
+
+/// The `get_queried_object()` and `get_queried_object_id()` cases of `query_parser_suite`, WordPress 7.2-RC2's
+/// answers over the neutral ports, where no term, post, post type or user is found (`get_term()` null,
+/// `get_term_by()`, `get_user_by()` and `get_userdata()` false) and `page_for_posts` is unset. The cache is
+/// `isset( $this->queried_object )`, and the ID `queried_object_id ?? 0`.
+fn queried_cases(p: &dyn QueryParser) {
+    let on = || Some(PhpValue::Bool(true));
+    let fresh = |set: &dyn Fn(&mut QueryState)| {
+        let mut state = QueryState::default();
+        p.init(&mut state);
+        set(&mut state);
+        state
+    };
+    let object = |class: &str, props: Vec<(&str, PhpValue)>| PhpValue::Object {
+        class: class.into(),
+        properties: match assoc(props) {
+            PhpValue::Array(items) => items,
+            _ => unreachable!(),
+        },
+    };
+    let tax_query = |queried_terms: PhpValue| {
+        Some(object(
+            "WP_Tax_Query",
+            vec![("queried_terms", queried_terms)],
+        ))
+    };
+    // Both calls, as the recording makes them: the object, then the ID (and the state after).
+    let both = |state: &mut QueryState| -> (PhpValue, PhpValue) {
+        let object = p.get_queried_object(state).unwrap();
+        (object, p.get_queried_object_id(state).unwrap())
+    };
+    let nothing = (PhpValue::Null, PhpValue::Int(0));
+
+    // No query: null, and both slots set to null.
+    let mut state = fresh(&|_| {});
+    assert_eq!(both(&mut state), nothing, "queried_nothing");
+    assert_eq!(
+        (state.queried_object, state.queried_object_id),
+        (Some(PhpValue::Null), Some(PhpValue::Null)),
+        "queried_nothing_sets_null"
+    );
+
+    // The cache: anything set but null is the answer, with the ID as it is.
+    let post = object("WP_Post", vec![("ID", s("7"))]);
+    let mut state = fresh(&|st| {
+        st.queried_object = Some(s("junk"));
+        st.queried_object_id = Some(PhpValue::Int(5));
+    });
+    assert_eq!(
+        both(&mut state),
+        (s("junk"), PhpValue::Int(5)),
+        "queried_cached"
+    );
+    let mut state = fresh(&|st| {
+        st.queried_object = Some(assoc(vec![("ID", PhpValue::Int(1))]));
+        st.queried_object_id = Some(PhpValue::Null);
+    });
+    assert_eq!(
+        both(&mut state),
+        (assoc(vec![("ID", PhpValue::Int(1))]), PhpValue::Int(0)),
+        "queried_cached_null_id_is_0"
+    );
+    let mut state = fresh(&|st| {
+        st.flags.is_singular = on();
+        st.post = Some(post.clone());
+        st.queried_object = Some(PhpValue::Null);
+        st.queried_object_id = Some(PhpValue::Int(99));
+    });
+    assert_eq!(
+        both(&mut state),
+        (post.clone(), PhpValue::Int(7)),
+        "queried_explicit_null_recomputes"
+    );
+
+    // Terms: nothing found.
+    for (name, set) in [
+        ("queried_cat", ("is_category", "cat", s("5"))),
+        (
+            "queried_category_name",
+            ("is_category", "category_name", s("cat-a")),
+        ),
+        ("queried_tag_id", ("is_tag", "tag_id", s("6"))),
+        ("queried_tag", ("is_tag", "tag", s("tag-a"))),
+        ("queried_cat_empty", ("is_category", "cat", s("0"))),
+    ] {
+        let (flag, var, value) = set;
+        let mut state = fresh(&|st| {
+            match flag {
+                "is_category" => st.flags.is_category = on(),
+                _ => st.flags.is_tag = on(),
+            }
+            st.query_vars = Some(assoc(vec![(var, value.clone())]));
+        });
+        assert_eq!(both(&mut state), nothing, "{name}");
+    }
+    let mut state = fresh(&|st| st.flags.is_tax = on());
+    assert_eq!(both(&mut state), nothing, "queried_tax_without_tax_query");
+    let first_clause = |terms: PhpValue, field: &str| {
+        assoc(vec![(
+            "testtax",
+            assoc(vec![("terms", terms), ("field", s(field))]),
+        )])
+    };
+    for (name, queried_terms) in [
+        (
+            "queried_tax_term_id",
+            first_clause(list(vec![PhpValue::Int(7)]), "term_id"),
+        ),
+        (
+            "queried_tax_slug",
+            first_clause(list(vec![s("tax-slug2")]), "slug"),
+        ),
+        ("queried_tax_no_terms", first_clause(list(vec![]), "slug")),
+        (
+            "queried_tax_string_clause",
+            assoc(vec![("testtax", s("abc"))]),
+        ),
+        (
+            "queried_tax_object_terms",
+            first_clause(object("stdClass", vec![("a", s("x"))]), "slug"),
+        ),
+    ] {
+        let mut state = fresh(&|st| {
+            st.flags.is_tax = on();
+            st.tax_query = tax_query(queried_terms.clone());
+        });
+        assert_eq!(both(&mut state), nothing, "{name}");
+    }
+    // PHP's errors: array_key_first() of a string, reset() of a string, and an offset of an object.
+    for (name, queried_terms, error) in [
+        (
+            "queried_tax_terms_not_an_array",
+            s("abc"),
+            "array_key_first(): Argument #1 ($array) must be of type array, string given",
+        ),
+        (
+            "queried_tax_terms_string",
+            first_clause(s("abc"), "slug"),
+            "reset(): Argument #1 ($array) must be of type array, string given",
+        ),
+    ] {
+        let mut state = fresh(&|st| {
+            st.flags.is_tax = on();
+            st.tax_query = tax_query(queried_terms.clone());
+        });
+        assert!(
+            matches!(p.get_queried_object(&mut state), Err(QueryError::Type(m)) if m == error),
+            "{name}"
+        );
+    }
+    let mut state = fresh(&|st| {
+        st.flags.is_tax = on();
+        st.tax_query = tax_query(assoc(vec![("testtax", object("stdClass", vec![]))]));
+    });
+    assert!(
+        matches!(p.get_queried_object(&mut state),
+            Err(QueryError::Thrown { class, message })
+                if class == "Error" && message == "Cannot use object of type stdClass as array"),
+        "queried_tax_object_clause"
+    );
+
+    // Post types, the posts page and singular queries.
+    for (name, post_type) in [
+        ("queried_post_type", s("book")),
+        ("queried_post_types", list(vec![s("post"), s("book")])),
+        ("queried_post_types_empty", list(vec![])),
+    ] {
+        let mut state = fresh(&|st| {
+            st.flags.is_post_type_archive = on();
+            st.query_vars = Some(assoc(vec![("post_type", post_type.clone())]));
+        });
+        assert_eq!(both(&mut state), nothing, "{name}");
+    }
+    let mut state = fresh(&|st| st.flags.is_posts_page = on());
+    assert_eq!(both(&mut state), nothing, "queried_posts_page");
+    let mut state = fresh(&|st| {
+        st.flags.is_singular = on();
+        st.post = Some(post.clone());
+    });
+    assert_eq!(
+        both(&mut state),
+        (post.clone(), PhpValue::Int(7)),
+        "queried_singular_post"
+    );
+    let mut state = fresh(&|st| st.flags.is_singular = on());
+    assert_eq!(both(&mut state), nothing, "queried_singular_without_post");
+    let mut state = fresh(&|st| {
+        st.flags.is_singular = on();
+        st.post = Some(s("x"));
+    });
+    assert_eq!(
+        both(&mut state),
+        (s("x"), PhpValue::Int(0)),
+        "queried_singular_not_an_object"
+    );
+
+    // Authors: by ID the ID stays though no user is found; by name nothing.
+    for (name, vars, id) in [
+        ("queried_author_id", vec![("author", s("2"))], 2),
+        ("queried_author_ids", vec![("author", s("2,3"))], 2),
+        ("queried_author_negative", vec![("author", s("-2"))], -2),
+        ("queried_author_name", vec![("author_name", s("user-a"))], 0),
+        ("queried_author_zero", vec![("author", s("0"))], 0),
+    ] {
+        let mut state = fresh(&|st| {
+            st.flags.is_author = on();
+            st.query_vars = Some(assoc(vars.clone()));
+        });
+        assert_eq!(
+            both(&mut state),
+            (PhpValue::Null, PhpValue::Int(id)),
+            "{name}"
+        );
+    }
 }
 
 /// The search, stopword, orderby and order cases of `query_parser_suite`, WordPress 7.2-RC2's answers (the

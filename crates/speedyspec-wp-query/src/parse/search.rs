@@ -19,7 +19,7 @@ use crate::php::patterns::{EXCLUDED_TERM, ONE_LETTER, QUOTED_TERM, SEARCH_TOKENS
 use crate::php::sort::spaceship;
 use crate::php::strings::{esc_like, str_replace, stripslashes, trim_chars, urldecode};
 use crate::php::{
-    append, count, foreach_values, implode, list, string, string_arg, truthy, type_error,
+    append, count, foreach_values, implode, list, reset, string, string_arg, truthy, type_error,
     value_name,
 };
 use crate::walk::{concat, interpolate};
@@ -387,12 +387,7 @@ impl QueryParserApi {
         // `$query_vars['search_terms_count'] > 1`, which PHP evaluates as `1 < $count`.
         if spaceship(strings, &PhpValue::Int(1), &terms)? != Ordering::Less {
             // Single word or sentence search.
-            let first = match titles()? {
-                PhpValue::Array(items) => items
-                    .first()
-                    .map_or(PhpValue::Bool(false), |(_, v)| v.clone()),
-                other => return Err(type_error("reset", 1, "array", "array", &other)),
-            };
+            let first = reset(&titles()?)?;
             return Ok(concat(&[&interpolate(strings, &first)?, b" DESC"]));
         }
 
