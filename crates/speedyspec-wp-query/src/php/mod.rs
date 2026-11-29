@@ -250,6 +250,21 @@ pub(crate) fn reset(objects: &dyn ObjectValues, value: &PhpValue) -> Result<PhpV
     }
 }
 
+/// `(array) $value`: PHP's cast, a live object's through [`ObjectValues::array_cast`] (only PHP holds its property
+/// table), every other value as `speedyspec_php_serialize::semantics::to_array` casts it.
+pub(crate) fn to_array(
+    objects: &dyn ObjectValues,
+    value: PhpValue,
+) -> Result<Vec<(PhpKey, PhpValue)>, QueryError> {
+    match value {
+        PhpValue::Custom { .. } => match objects.array_cast(&value)? {
+            PhpValue::Array(items) => Ok(items),
+            _ => Ok(Vec::new()),
+        },
+        other => Ok(speedyspec_php_serialize::semantics::to_array(other)),
+    }
+}
+
 /// `array_key_first( $array )`: an array's first key (`None`, PHP's null, for an empty one); anything else is PHP's
 /// `TypeError`.
 pub(crate) fn array_key_first(value: &PhpValue) -> Result<Option<PhpKey>, QueryError> {
@@ -688,6 +703,32 @@ mod tests {
             assert_eq!(*value, Self::marker());
             Ok(string("priv"))
         }
+        fn array_cast(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
+            assert_eq!(*value, Self::marker());
+            Ok(PhpValue::Array(vec![
+                (PhpKey::Str(b"\0A\0p".to_vec()), string("priv")),
+                (PhpKey::Int(5), string("five")),
+            ]))
+        }
+    }
+
+    /// `(array)` of a live object is the port's (PHP's cast, mangled names and int keys included); a port written
+    /// before `array_cast()` casts it to `array()`. Every other value is cast in Rust.
+    #[test]
+    fn live_objects_are_cast_by_the_port() {
+        let live = LiveObjects::marker();
+        assert_eq!(
+            to_array(&LiveObjects, live.clone()).unwrap(),
+            vec![
+                (PhpKey::Str(b"\0A\0p".to_vec()), string("priv")),
+                (PhpKey::Int(5), string("five")),
+            ]
+        );
+        assert!(to_array(&PlainObjects, live).unwrap().is_empty());
+        assert_eq!(
+            to_array(&PlainObjects, string("x")).unwrap(),
+            vec![(PhpKey::Int(0), string("x"))]
+        );
     }
 
     /// A live object is walked and reset by the port, as PHP walks it: `foreach` visits its public properties and

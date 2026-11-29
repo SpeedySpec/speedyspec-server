@@ -2,7 +2,7 @@
 //! taxonomy query vars, the vars changed by reference as WordPress changes them, `$this->tax_query` built by the
 //! taxonomy port, then the `parse_tax_query` action with `$this`.
 
-use speedyspec_php_serialize::semantics::{array_merge, to_array};
+use speedyspec_php_serialize::semantics::array_merge;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
@@ -13,7 +13,7 @@ use crate::php::cast::{absint, int_cast};
 use crate::php::patterns::{TAGS_AND, TAGS_IN, TERMS_AND, TERMS_IN};
 use crate::php::sort::{array_unique, php_sort};
 use crate::php::strings::{str_contains_checked, urldecode};
-use crate::php::{append, identical, key, list, split_list, string, string_arg};
+use crate::php::{append, identical, key, list, split_list, string, string_arg, to_array};
 use crate::walk::interpolate;
 
 /// An array with string keys, in order.
@@ -87,7 +87,10 @@ impl QueryParserApi {
         value: PhpValue,
         map: impl Fn(&PhpValue) -> Result<PhpValue, QueryError>,
     ) -> Result<PhpValue, QueryError> {
-        let unique = array_unique(&*self.ports.strings, &to_array(value))?;
+        let unique = array_unique(
+            &*self.ports.strings,
+            &to_array(&*self.ports.objects, value)?,
+        )?;
         let mapped = unique
             .into_iter()
             .map(|(k, v)| Ok((k, map(&v)?)))
@@ -322,8 +325,9 @@ impl QueryParserApi {
         }
 
         let and = var("category__and");
-        if !empty(query_vars, &and)? && to_array(read(query_vars, &and)?).len() == 1 {
-            let only = to_array(read(query_vars, &and)?);
+        let objects = &*self.ports.objects;
+        if !empty(query_vars, &and)? && to_array(objects, read(query_vars, &and)?)?.len() == 1 {
+            let only = to_array(objects, read(query_vars, &and)?)?;
             write(strings, query_vars, &and, PhpValue::Array(only.clone()))?;
             if !isset(query_vars, &var("category__in"))? {
                 write(

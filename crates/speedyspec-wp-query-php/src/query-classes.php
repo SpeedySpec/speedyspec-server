@@ -569,6 +569,17 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
+     * `(array) $value` of an object, PHP's own cast: every property, private and protected names mangled, numeric
+     * names as int keys, an `ArrayObject`'s storage.
+     *
+     * @return array<int|string, mixed>
+     */
+    function query_array_cast(object $value): array
+    {
+        return (array) $value;
+    }
+
+    /**
      * `$value instanceof $class`.
      */
     function query_instance_of($value, string $class): bool

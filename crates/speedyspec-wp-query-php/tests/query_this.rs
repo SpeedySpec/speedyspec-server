@@ -268,5 +268,25 @@ fn main() {
         "#,
     );
 
+    yes(
+        "live_objects_cast_as_php_does",
+        r#"
+        // parse_tax_query()'s `(array) $query_vars['tag__in']` of objects: PHP's cast takes every property (the
+        // private and protected ones too) and an ArrayObject's storage; a filter's object answer is cast the same.
+        #[AllowDynamicProperties]
+        class Speedyspec_Ids { private $a = '4'; protected $b = '9'; }
+        $ids = new Speedyspec_Ids();
+        $ids->{'5'} = '2';
+        $vars = array('tag__in' => $ids, 'category__in' => new ArrayObject(array('7', '3')));
+        N\query_parse_tax_query(new WP_Query(), $vars, static function ($v) use (&$vars) { $vars = $v; });
+        function speedyspec_object_columns() { return new ArrayObject(array('post_title')); }
+        add_filter('post_search_columns', 'speedyspec_object_columns');
+        $sql = N\query_parse_search(new WP_Query(), SEARCH_VARS, null);
+        return (array(2, 4, 9) === $vars['tag__in'] && array(3, 7) === $vars['category__in']
+            && str_contains($sql, 'post_title LIKE') && !str_contains($sql, 'post_content'))
+            ?: var_export(array($vars['tag__in'], $vars['category__in'], $sql), true);
+        "#,
+    );
+
     support::finish(failures);
 }

@@ -14,7 +14,7 @@
 //!   functions.php), `sanitize_title_for_query()`, `wp_basename()`, and the search terms' lowercasing, which is PHP's
 //!   own `mb_strtolower()` always;
 //! - [`PhpTranslator`]: WordPress's `_x()`;
-//! - [`PhpObjectValues`]: property reads, `instanceof`, `serialize()`, and `foreach` and `reset()` of a live object,
+//! - [`PhpObjectValues`]: property reads, `instanceof`, `serialize()`, and `foreach`, `reset()` and `(array)` of a live object,
 //!   in `WP_Query`'s scope as its methods read and walk them.
 //!
 //! Each is bound in the container as its port's default ([`Resolved`]), so another implementation may replace it:
@@ -463,6 +463,14 @@ impl ObjectValues for PhpObjectValues {
         let given = arg(value)?;
         ran(|| helper("query_reset", &[given]))
     }
+
+    fn array_cast(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
+        if !is_object(value) {
+            return Ok(PhpValue::Array(Vec::new()));
+        }
+        let given = arg(value)?;
+        ran(|| helper("query_array_cast", &[given]))
+    }
 }
 
 impl TaxQuery for Resolved<dyn TaxQuery> {
@@ -624,6 +632,10 @@ impl ObjectValues for Resolved<dyn ObjectValues> {
 
     fn first_property(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
         self.port()?.first_property(value)
+    }
+
+    fn array_cast(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.port()?.array_cast(value)
     }
 }
 

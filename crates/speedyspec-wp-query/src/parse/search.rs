@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use speedyspec_php_serialize::semantics::{is_empty, to_array, to_array_key};
+use speedyspec_php_serialize::semantics::{is_empty, to_array_key};
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{Count, HookName};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
@@ -19,8 +19,8 @@ use crate::php::patterns::{EXCLUDED_TERM, ONE_LETTER, QUOTED_TERM, SEARCH_TOKENS
 use crate::php::sort::spaceship;
 use crate::php::strings::{esc_like, str_replace, stripslashes, trim_chars, urldecode};
 use crate::php::{
-    append, count, foreach_values, implode, list, reset, string, string_arg, truthy, type_error,
-    value_name,
+    append, count, foreach_values, implode, list, reset, string, string_arg, to_array, truthy,
+    type_error, value_name,
 };
 use crate::walk::{concat, interpolate};
 
@@ -182,7 +182,7 @@ impl QueryParserApi {
         )?;
         // Use only supported search columns: array_intersect() compares each as a string.
         let mut columns = Vec::new();
-        for (key, column) in to_array(filtered) {
+        for (key, column) in to_array(&*self.ports.objects, filtered)? {
             let text = interpolate(strings, &column)?;
             if SEARCH_COLUMNS
                 .iter()
