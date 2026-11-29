@@ -23,10 +23,23 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use speedyspec_server_handoff::ResetKey;
+
 use crate::listeners::{BoundTcp, BoundUdp, TlsFiles};
 
 /// The QUIC application close code a draining generation sends: "server upgrading, reconnect".
 pub const UPGRADE_CLOSE_CODE: u32 = 0x5353;
+
+/// A fresh QUIC reset key, for a keeper starting up (or a process serving on its own).
+pub fn random_reset_key() -> ResetKey {
+    use ring::rand::SecureRandom;
+
+    let mut bytes = [0u8; 32];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("the system random source works");
+    ResetKey::new(bytes)
+}
 
 /// How long a releasing QUIC endpoint gets to send its close packets before it moves off the shared socket.
 const CLOSE_FLUSH: Duration = Duration::from_millis(50);
@@ -48,6 +61,8 @@ struct TcpSlot {
 struct UdpSlot {
     socket: std::net::UdpSocket,
     tls: TlsFiles,
+    /// Signs this endpoint's stateless reset tokens; the same in every generation (see [`ResetKey`]).
+    reset_key: ResetKey,
     endpoint: Option<quinn::Endpoint>,
     running: Option<Running>,
 }
@@ -192,6 +207,24 @@ impl TcpSlot {
     }
 }
 
+/// Every generation's endpoint signs its stateless reset tokens and its connection IDs with keys from `reset_key`, so
+/// the next generation on the shared socket recognises a connection the last one issued (a CID it would otherwise
+/// drop as invalid) and resets it with a token the client accepts.
+fn endpoint_config(reset_key: &ResetKey) -> quinn::EndpointConfig {
+    let hmac = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, reset_key.as_bytes());
+    let tag = ring::hmac::sign(&hmac, b"speedyspec quic connection ids");
+    let cid_key = u64::from_le_bytes(
+        tag.as_ref()[..8]
+            .try_into()
+            .expect("a SHA-256 tag is longer than 8 bytes"),
+    );
+    let mut config = quinn::EndpointConfig::new(Arc::new(hmac));
+    config.cid_generator(move || {
+        Box::new(quinn_proto::HashedConnectionIdGenerator::from_key(cid_key))
+    });
+    config
+}
+
 impl UdpSlot {
     fn start(&mut self, router: &Arc<Router>) -> anyhow::Result<()> {
         if self.running.is_some() {
@@ -203,7 +236,7 @@ impl UdpSlot {
         let socket = self.socket.try_clone()?;
         socket.set_nonblocking(true)?;
         let endpoint = quinn::Endpoint::new(
-            quinn::EndpointConfig::default(),
+            endpoint_config(&self.reset_key),
             Some(config),
             socket,
             Arc::new(quinn::TokioRuntime),
@@ -219,8 +252,8 @@ impl UdpSlot {
 
     /// Releases the socket: nothing in this process reads it afterwards.
     /// Releases the socket at once: closes every connection with [`UPGRADE_CLOSE_CODE`], then moves the endpoint
-    /// onto a throwaway local socket, so it stops reading the shared one while its connections finish closing (a
-    /// closed endpoint refuses every new connection it sees, for as long as 3 × PTO).
+    /// onto a throwaway local socket (twice, see below), so it stops reading the shared one while its connections
+    /// finish closing (a closed endpoint refuses every new connection it sees, for as long as 3 × PTO).
     async fn release(&mut self) {
         if let Some(endpoint) = self.endpoint.take() {
             // Without a server config, a handshake arriving now is dropped (the client retransmits it, and the next
@@ -236,7 +269,13 @@ impl UdpSlot {
             } else {
                 "127.0.0.1:0"
             };
-            match std::net::UdpSocket::bind(throwaway).and_then(|socket| endpoint.rebind(socket)) {
+            // After `rebind`, quinn keeps reading the previous socket until a packet arrives on the new one, and none
+            // ever arrives on a throwaway. So rebind twice: the second makes the first throwaway the previous socket,
+            // and drops the endpoint's copy of the shared one. With one rebind, this generation kept taking a share
+            // of the next generation's packets until it exited.
+            let rebind =
+                || std::net::UdpSocket::bind(throwaway).and_then(|socket| endpoint.rebind(socket));
+            match rebind().and_then(|()| rebind()) {
                 Ok(()) => {}
                 Err(err) => {
                     tracing::warn!(event = "quic_rebind_failed", error = %err, "waiting for the endpoint to go idle instead");
@@ -260,6 +299,7 @@ impl Serving {
         udp: Vec<BoundUdp>,
         router: Router,
         read_udp: bool,
+        reset_key: &ResetKey,
     ) -> anyhow::Result<Serving> {
         let h3_ports: Vec<u16> = udp
             .iter()
@@ -302,6 +342,7 @@ impl Serving {
                 .map(|bound| UdpSlot {
                     socket: bound.socket,
                     tls: bound.tls,
+                    reset_key: reset_key.clone(),
                     endpoint: None,
                     running: None,
                 })

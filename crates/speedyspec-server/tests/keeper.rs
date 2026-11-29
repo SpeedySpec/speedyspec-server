@@ -298,6 +298,7 @@ fn protocol_mismatch_is_refused() {
                 config: "/nonexistent".into(),
                 sockets: vec![],
                 role: GenerationRole::Immutable,
+                quic_reset_key: None,
             },
             &[],
         )

@@ -1,5 +1,5 @@
-//! The messages. The protocol changes only by adding messages: receivers skip messages they do not know, so every
-//! keeper keeps speaking every version that has shipped.
+//! The messages. The protocol changes only by adding messages, or optional fields older receivers ignore: receivers
+//! skip messages they do not know, so every keeper keeps speaking every version that has shipped.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -19,6 +19,9 @@ pub enum ToGeneration {
         config: PathBuf,
         sockets: Vec<SocketInfo>,
         role: GenerationRole,
+        /// The keeper's QUIC reset key. A keeper too old to send one leaves the generation to make its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quic_reset_key: Option<ResetKey>,
     },
     /// Start reading the UDP sockets (HTTP/3).
     StartUdp,
@@ -78,4 +81,50 @@ pub struct SocketInfo {
 pub enum GenerationRole {
     Managed,
     Immutable,
+}
+
+/// The secret a generation makes its QUIC stateless reset tokens from (RFC 9000 §10.3). The keeper makes one and
+/// gives it to every generation, so a generation can reset a connection the one before it left: a client whose
+/// upgrade close was lost reconnects at its next packet instead of waiting out its idle timeout.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ResetKey([u8; 32]);
+
+impl ResetKey {
+    pub fn new(bytes: [u8; 32]) -> ResetKey {
+        ResetKey(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// Never prints the secret.
+impl std::fmt::Debug for ResetKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ResetKey(..)")
+    }
+}
+
+/// As 64 lowercase hex digits.
+impl Serialize for ResetKey {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let hex: String = self.0.iter().map(|b| format!("{b:02x}")).collect();
+        serializer.serialize_str(&hex)
+    }
+}
+
+impl<'de> Deserialize<'de> for ResetKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<ResetKey, D::Error> {
+        let hex = String::deserialize(deserializer)?;
+        let invalid = || serde::de::Error::custom("a QUIC reset key is 64 hex digits");
+        if hex.len() != 64 || !hex.is_ascii() {
+            return Err(invalid());
+        }
+        let mut bytes = [0u8; 32];
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| invalid())?;
+        }
+        Ok(ResetKey(bytes))
+    }
 }
