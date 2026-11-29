@@ -95,7 +95,7 @@ fn run_step(
                 ("relation", state.relation.clone()),
                 ("column", state.column.clone()),
                 ("compare", state.compare.clone()),
-                ("sql", s(&sql)),
+                ("sql", sql),
             ]))
         }
         "compat_date_build_value" => {
@@ -518,7 +518,7 @@ fn filters_fire_with_their_arguments() {
     let sql = world.api.get_sql(&state, &owner(&state)).unwrap();
     assert_eq!(
         sql,
-        " AND ( \n  MONTH( custom_date ) = 3\n) /* filtered wp_posts.post_date */"
+        s(" AND ( \n  MONTH( custom_date ) = 3\n) /* filtered wp_posts.post_date */")
     );
     let calls = calls.borrow();
     let names: Vec<&str> = calls.iter().map(|(n, _)| n.as_str()).collect();
@@ -575,7 +575,10 @@ fn runaway_is_detected_where_it_starts_and_deep_queries_pass() {
         deep = list(vec![deep]);
     }
     let state = api.construct(&deep, "post_date").unwrap();
-    let sql = api.get_sql(&state, &HookValue::Null).unwrap();
+    let PhpValue::Str(sql) = api.get_sql(&state, &HookValue::Null).unwrap() else {
+        panic!("not a string");
+    };
+    let sql = String::from_utf8(sql).unwrap();
     assert_eq!(sql.len(), 181_536);
     assert_eq!(sql.matches("MONTH( wp_posts.post_date ) = 3").count(), 1);
 
@@ -591,7 +594,7 @@ fn runaway_is_detected_where_it_starts_and_deep_queries_pass() {
     let state = api.construct(&ends, "post_date").unwrap();
     assert_eq!(
         api.get_sql(&state, &HookValue::Null).unwrap(),
-        " AND ( \n  MONTH( wp_posts.post_date ) = 3\n)"
+        s(" AND ( \n  MONTH( wp_posts.post_date ) = 3\n)")
     );
 
     // The endless case, a level down: the nested array lacks its own compare.
@@ -689,7 +692,15 @@ fn option_failures_propagate() {
         .api
         .construct(&assoc(vec![("week", PhpValue::Int(12))]), "post_date")
         .unwrap();
-    assert!(options_error(world.api.get_sql(&state, &HookValue::Null)).contains("start_of_week"));
+    assert!(
+        options_error(
+            world
+                .api
+                .get_sql(&state, &HookValue::Null)
+                .map(|_| String::new())
+        )
+        .contains("start_of_week")
+    );
     *world.options.failing.borrow_mut() = Some("timezone_string".into());
     assert!(
         options_error(

@@ -13,13 +13,33 @@ use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::{MetaQueryApi, WpdbMetaTables};
 use speedyspec_wp_query_contracts::MetaTables;
-use speedyspec_wp_query_contracts::{MetaQueries, MetaQueryState, MetaSql, QueryError};
+use speedyspec_wp_query_contracts::{MetaQueries, MetaQueryState, QueryError};
 use support::{Calls, Scenario, TestWpdb, add_named_filter, assoc, decode, list, s};
 
-fn sql_value(sql: &Option<MetaSql>) -> PhpValue {
-    match sql {
-        None => PhpValue::Bool(false),
-        Some(sql) => assoc(vec![("join", s(&sql.join)), ("where", s(&sql.where_))]),
+fn sql_value(sql: &PhpValue) -> PhpValue {
+    sql.clone()
+}
+
+/// `get_sql()`'s `join` and `where` as text.
+struct Parts {
+    join: String,
+    where_: String,
+}
+
+fn parts(sql: PhpValue) -> Parts {
+    let PhpValue::Array(items) = &sql else {
+        panic!("get_sql() gave {sql:?}");
+    };
+    let text = |name: &str| match items
+        .iter()
+        .find(|(k, _)| *k == speedyspec_php_serialize::PhpKey::Str(name.as_bytes().to_vec()))
+    {
+        Some((_, PhpValue::Str(s))) => String::from_utf8_lossy(s).into_owned(),
+        other => panic!("{name}: {other:?}"),
+    };
+    Parts {
+        join: text("join"),
+        where_: text("where"),
     }
 }
 
@@ -255,8 +275,8 @@ fn filters_fire_in_order() {
         ("1", assoc(vec![("key", s("force")), ("value", s("y"))])),
     ]);
     let mut state = api.construct(&query).unwrap();
-    let sql = api
-        .get_sql(
+    let sql = parts(
+        api.get_sql(
             &mut state,
             &HookValue::Str("the WP_Meta_Query".into()),
             "post",
@@ -264,8 +284,8 @@ fn filters_fire_in_order() {
             "ID",
             &HookValue::Str("c".into()),
         )
-        .unwrap()
-        .unwrap();
+        .unwrap(),
+    );
     assert!(
         sql.join
             .ends_with(" /* filtered post wp_posts.ID string */"),
@@ -346,8 +366,8 @@ fn clauses_carry_alias_and_cast() {
         (PhpKey::Int(0), assoc(vec![("key", s("k2"))])),
     ]);
     let mut state = api.construct(&query).unwrap();
-    let sql = api
-        .get_sql(
+    let sql = parts(
+        api.get_sql(
             &mut state,
             &HookValue::Null,
             "post",
@@ -355,8 +375,8 @@ fn clauses_carry_alias_and_cast() {
             "ID",
             &HookValue::Null,
         )
-        .unwrap()
-        .unwrap();
+        .unwrap(),
+    );
     assert_eq!(
         state.clauses,
         assoc(vec![
@@ -469,7 +489,7 @@ fn meta_tables_are_wpdbs_properties() {
         "ID",
         &HookValue::Null,
     );
-    assert!(matches!(sql, Ok(None)), "{sql:?}");
+    assert!(matches!(sql, Ok(PhpValue::Bool(false))), "{sql:?}");
     assert_eq!(state.meta_table, PhpValue::Null);
 }
 
@@ -524,8 +544,8 @@ fn relations_are_sanitized_as_wordpress_7_2_does() {
         ]),
         ..MetaQueryState::default()
     };
-    let sql = api
-        .get_sql(
+    let sql = parts(
+        api.get_sql(
             &mut state,
             &HookValue::Null,
             "post",
@@ -533,8 +553,8 @@ fn relations_are_sanitized_as_wordpress_7_2_does() {
             "ID",
             &HookValue::Null,
         )
-        .unwrap()
-        .unwrap();
+        .unwrap(),
+    );
     assert!(
         sql.where_.contains("\n  AND \n") && !sql.where_.contains("XOR"),
         "{}",

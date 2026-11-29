@@ -3,7 +3,7 @@
 
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_query_contracts::{ClauseSql, MetaQueryState, MetaSql, QueryError};
+use speedyspec_wp_query_contracts::{MetaQueryState, QueryError};
 
 use super::{MetaQueryApi, sanitize};
 
@@ -48,8 +48,8 @@ pub trait MetaQueryThis {
         meta_query: &PhpValue,
     ) -> Result<(), QueryError>;
 
-    /// `$this->get_sql_clauses()` (L444).
-    fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<MetaSql, QueryError>;
+    /// `$this->get_sql_clauses()` (L444), its answer as given.
+    fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<PhpValue, QueryError>;
 
     /// `$this->get_sql_for_query( $query, $depth )` (L477), which changes `query` by reference.
     fn get_sql_for_query(
@@ -57,7 +57,7 @@ pub trait MetaQueryThis {
         state: &mut MetaQueryState,
         query: &mut PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// `$this->get_sql_for_clause( $clause, $parent_query, $clause_key )` (L565), which changes `clause` by
     /// reference. `own` is the slot of `parent` that holds this very clause when `get_sql_for_query()` walks its
@@ -70,7 +70,7 @@ pub trait MetaQueryThis {
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
         clause_key: &PhpValue,
-    ) -> Result<ClauseSql, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// `$this->find_compatible_table_alias( $clause, $parent_query )` (L862); `own` as for
     /// [`get_sql_for_clause`](MetaQueryThis::get_sql_for_clause). `None` for `false`, else the answer as given.
@@ -173,7 +173,7 @@ impl MetaQueryThis for NativeMeta<'_> {
         self.api.construct_with(self, state, meta_query)
     }
 
-    fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<MetaSql, QueryError> {
+    fn get_sql_clauses(&self, state: &mut MetaQueryState) -> Result<PhpValue, QueryError> {
         self.api.get_sql_clauses_with(self, state)
     }
 
@@ -182,7 +182,7 @@ impl MetaQueryThis for NativeMeta<'_> {
         state: &mut MetaQueryState,
         query: &mut PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         self.api.get_sql_for_query_with(self, state, query, depth)
     }
 
@@ -193,7 +193,7 @@ impl MetaQueryThis for NativeMeta<'_> {
         parent: &[(PhpKey, PhpValue)],
         own: Option<usize>,
         clause_key: &PhpValue,
-    ) -> Result<ClauseSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         self.api
             .get_sql_for_clause_with(self, state, clause, parent, own, clause_key)
     }

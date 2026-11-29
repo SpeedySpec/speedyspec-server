@@ -24,7 +24,7 @@ use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::{HookApi, HookValue};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_query_contracts::{
-    DateParser, DateQueries, DateQueryState, Escaper, Notices, QueryError,
+    DateParser, DateQueries, DateQueryState, Escaper, Notices, ObjectStrings, QueryError,
 };
 
 use crate::hooks::{apply_filters, hook_error};
@@ -68,6 +68,7 @@ pub struct DateQueryApi {
     dates: Rc<dyn DateParser>,
     escaper: Rc<dyn Escaper>,
     notices: Rc<dyn Notices>,
+    strings: Rc<dyn ObjectStrings>,
     multisite: bool,
 }
 
@@ -90,8 +91,21 @@ impl DateQueryApi {
             dates,
             escaper,
             notices,
+            strings: Rc::new(crate::walk::NoObjectStrings),
             multisite,
         }
+    }
+
+    /// The same operations with `strings` converting an object WordPress would interpolate into the SQL (by
+    /// default none can be: [`NoObjectStrings`](crate::NoObjectStrings)).
+    pub fn with_strings(mut self, strings: Rc<dyn ObjectStrings>) -> Self {
+        self.strings = strings;
+        self
+    }
+
+    /// `"$value"`, as WordPress's interpolation makes it (an object's `__toString()`, or PHP's `Error`).
+    pub(crate) fn text(&self, value: &PhpValue) -> Result<String, QueryError> {
+        crate::walk::text(&*self.strings, value)
     }
 
     /// `apply_filters( $hook, $value, ...$args )` over PHP values.
@@ -186,7 +200,7 @@ impl DateQueryApi {
         state: &DateQueryState,
         query: &PhpValue,
     ) -> Result<bool, QueryError> {
-        let time_keys = Self::time_keys(state, "array_intersect", 1, "array")?;
+        // `array_intersect( $this->time_keys, array_keys( $query ) )`: PHP evaluates array_keys() first.
         let PhpValue::Array(items) = query else {
             return Err(crate::php::type_error(
                 "array_keys",
@@ -196,6 +210,7 @@ impl DateQueryApi {
                 query,
             ));
         };
+        let time_keys = Self::time_keys(state, "array_intersect", 1, "array")?;
         Ok(items.iter().any(|(k, _)| {
             let key = match k {
                 PhpKey::Str(name) => name.clone(),
@@ -297,10 +312,12 @@ impl DateQueryApi {
                 PhpKey::Str(name) => PhpValue::Str(name.clone()),
                 PhpKey::Int(i) => PhpValue::Int(*i),
             };
-            let time_key = Self::time_keys(state, "in_array", 2, "haystack")?
-                .iter()
-                .any(|(_, t)| identical(t, &key_value));
-            if !matches!(q, PhpValue::Array(_)) || time_key {
+            // `! is_array( $q ) || in_array( $key, $this->time_keys, true )`: the in_array() only for an array.
+            let first_order = !matches!(q, PhpValue::Array(_))
+                || Self::time_keys(state, "in_array", 2, "haystack")?
+                    .iter()
+                    .any(|(_, t)| identical(t, &key_value));
+            if first_order {
                 // A first-order value: trusted here, sanitized when the SQL is built (L232).
                 cleaned.push((key.clone(), q.clone()));
             } else {
@@ -427,7 +444,7 @@ impl DateQueries for DateQueryApi {
         self.validate_column_text(column.as_bytes())
     }
 
-    fn get_sql(&self, state: &DateQueryState, owner: &HookValue) -> Result<String, QueryError> {
+    fn get_sql(&self, state: &DateQueryState, owner: &HookValue) -> Result<PhpValue, QueryError> {
         let mut state = state.clone();
         self.get_sql_with(&self.native(owner.clone()), &mut state)
     }
@@ -463,7 +480,10 @@ impl DateQueries for DateQueryApi {
             second,
         )
         .ok()
-        .flatten()
+        .and_then(|time| match time {
+            PhpValue::Str(text) => Some(String::from_utf8_lossy(&text).into_owned()),
+            _ => None,
+        })
     }
 
     /// `sanitize_relation( $relation )` (L1067): `OR` when `strtoupper()` makes it `OR`, `AND` otherwise.

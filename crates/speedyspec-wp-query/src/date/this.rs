@@ -3,7 +3,7 @@
 
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_query_contracts::{ClauseSql, DateQueryState, MetaSql, QueryError};
+use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
 use super::DateQueryApi;
 use crate::meta::Exposure;
@@ -17,7 +17,7 @@ use crate::meta::Exposure;
 ///
 /// Each step gets the state, so an implementation that hands the object to other code first writes the state to it,
 /// and reads it back after. `get_sql_clauses()`, `get_sql_for_query()` and `get_sql_for_clause()` answer with the
-/// same `join`/`where` shapes as `WP_Meta_Query`'s ([`MetaSql`], [`ClauseSql`]); a date query's `join` is empty.
+/// `join`/`where` arrays WordPress's do, as PHP values (a date query's `join` is empty unless an override adds one).
 pub trait DateQueryThis {
     /// `$this`, as the `get_date_sql` filter receives it.
     fn owner(&self) -> HookValue;
@@ -66,7 +66,7 @@ pub trait DateQueryThis {
     ) -> Result<bool, QueryError>;
 
     /// `$this->get_sql_clauses()` (L594).
-    fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<MetaSql, QueryError>;
+    fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<PhpValue, QueryError>;
 
     /// `$this->get_sql_for_query( $query, $depth )` (L622).
     fn get_sql_for_query(
@@ -74,7 +74,7 @@ pub trait DateQueryThis {
         state: &mut DateQueryState,
         query: &PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// `$this->get_sql_for_clause( $query, $parent_query )` (L724).
     fn get_sql_for_clause(
@@ -82,15 +82,15 @@ pub trait DateQueryThis {
         state: &mut DateQueryState,
         query: &PhpValue,
         parent: &PhpValue,
-    ) -> Result<ClauseSql, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
-    /// `$this->build_mysql_datetime( $datetime, $default_to_max )` (L896); `None` for `false`.
+    /// `$this->build_mysql_datetime( $datetime, $default_to_max )` (L896), its answer as given.
     fn build_mysql_datetime(
         &self,
         state: &mut DateQueryState,
         datetime: &PhpValue,
         default_to_max: bool,
-    ) -> Result<Option<String>, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// `$this->build_value( $compare, $value )` (L823); `None` for `false`.
     fn build_value(
@@ -100,7 +100,7 @@ pub trait DateQueryThis {
         value: &PhpValue,
     ) -> Result<Option<PhpValue>, QueryError>;
 
-    /// `$this->build_time_query( $column, $compare, $hour, $minute, $second )` (L982); `None` for `false`.
+    /// `$this->build_time_query( $column, $compare, $hour, $minute, $second )` (L982), its answer as given.
     fn build_time_query(
         &self,
         state: &mut DateQueryState,
@@ -109,7 +109,7 @@ pub trait DateQueryThis {
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
-    ) -> Result<Option<String>, QueryError>;
+    ) -> Result<PhpValue, QueryError>;
 
     /// Hands `$this` to a filter (`get_date_sql`): `fire` runs it. A `$this` whose state lives apart from the
     /// object writes the state to the object first and reads it back after.
@@ -202,7 +202,7 @@ impl DateQueryThis for NativeDate<'_> {
         self.api.validate_date_values_with(self, state, date_query)
     }
 
-    fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<MetaSql, QueryError> {
+    fn get_sql_clauses(&self, state: &mut DateQueryState) -> Result<PhpValue, QueryError> {
         self.api.get_sql_clauses_with(self, state)
     }
 
@@ -211,7 +211,7 @@ impl DateQueryThis for NativeDate<'_> {
         state: &mut DateQueryState,
         query: &PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         self.api.get_sql_for_query_with(self, state, query, depth)
     }
 
@@ -220,7 +220,7 @@ impl DateQueryThis for NativeDate<'_> {
         state: &mut DateQueryState,
         query: &PhpValue,
         parent: &PhpValue,
-    ) -> Result<ClauseSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         self.api.get_sql_for_clause_with(self, state, query, parent)
     }
 
@@ -229,8 +229,10 @@ impl DateQueryThis for NativeDate<'_> {
         _state: &mut DateQueryState,
         datetime: &PhpValue,
         default_to_max: bool,
-    ) -> Result<Option<String>, QueryError> {
-        self.api.mysql_datetime(datetime, default_to_max).map(Some)
+    ) -> Result<PhpValue, QueryError> {
+        self.api
+            .mysql_datetime(datetime, default_to_max)
+            .map(|d| PhpValue::Str(d.into_bytes()))
     }
 
     fn build_value(
@@ -250,7 +252,7 @@ impl DateQueryThis for NativeDate<'_> {
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         self.api
             .build_time_query_with(self, state, column, compare, hour, minute, second)
     }

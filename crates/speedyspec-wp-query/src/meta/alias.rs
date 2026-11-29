@@ -136,9 +136,14 @@ pub(crate) fn find_compatible_table_alias(
             )
             .map_err(hook_error)
     })?;
-    Ok(match from_hook_value(&filtered) {
-        Ok(PhpValue::Bool(false)) => None,
-        Ok(other) => Some(other),
-        Err(_) => Some(PhpValue::Null),
-    })
+    // The PHP decorator carries every PHP value as one; only a value from outside PHP cannot be read, and PHP has
+    // no such value to store as the alias.
+    match from_hook_value(&filtered) {
+        Ok(PhpValue::Bool(false)) => Ok(None),
+        Ok(other) => Ok(Some(other)),
+        Err(_) => Err(QueryError::Hook(
+            "the meta_query_find_compatible_table_alias filter answered a value that is not PHP's"
+                .into(),
+        )),
+    }
 }

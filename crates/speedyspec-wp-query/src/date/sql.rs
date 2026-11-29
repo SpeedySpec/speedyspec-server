@@ -1,15 +1,12 @@
 //! `get_sql()` (L563) and what it builds from: `get_sql_for_query()` (L622), `get_sql_for_clause()` (L724),
 //! `build_time_query()` (L982) and `_wp_mysql_week()` (functions.php L7320).
 
-use speedyspec_php_serialize::semantics::{
-    bytes_truthy, get, is_empty, isset, to_php_int, to_php_string,
-};
-use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
-use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_query_contracts::{ClauseSql, DateQueryState, MetaSql, QueryError};
+use speedyspec_php_serialize::semantics::{get, is_empty, isset, to_php_int};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
+use speedyspec_wp_hooks_contracts::{Count, HookName, HookValue};
+use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
 use super::{DateQueryApi, DateQueryThis, lossy};
-use crate::hooks::apply_filters;
 use crate::php::{string, truthy as php_truthy, two_digits};
 
 /// How a date unit is compared (L771-L781).
@@ -37,109 +34,87 @@ const DATE_UNITS: [(Unit, &[&str]); 7] = [
 /// The operators whose values are lists, which `build_time_query()` cannot combine into one time (L991).
 const MULTI_VALUE: [&str; 4] = ["IN", "NOT IN", "BETWEEN", "NOT BETWEEN"];
 
-/// PHP's truth of a SQL fragment: `""` and `"0"` are false.
-fn truthy(text: &str) -> bool {
-    bytes_truthy(text.as_bytes())
-}
-
 impl DateQueryApi {
-    /// `get_sql()` (L563) with `this` for `$this->get_sql_clauses()`: the `WHERE` fragment (with its leading
-    /// ` AND `), through the `get_date_sql` filter with `this.owner()` as `$this` (L576).
+    /// `get_sql()` (L563) with `this` for `$this->get_sql_clauses()`: the answer's `where` (normally the `WHERE`
+    /// fragment with its leading ` AND `), through the `get_date_sql` filter with `this.owner()` as `$this` (L576),
+    /// whose answer is returned exactly as the filter answered it.
     pub fn get_sql_with(
         &self,
         this: &dyn DateQueryThis,
         state: &mut DateQueryState,
-    ) -> Result<String, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let sql = this.get_sql_clauses(state)?;
+        let where_ = crate::walk::offset(&sql, &crate::php::key("where"))?;
+        let hook = HookName::from("get_date_sql");
+        if self
+            .hooks
+            .skip_if_empty(&hook, Count::Filters)
+            .map_err(crate::hooks::hook_error)?
+        {
+            return Ok(where_);
+        }
         let owner = this.owner();
-        let mut where_ = Some(sql.where_);
+        let mut value = Some(to_hook_value(&where_));
         let filtered = this.expose(state, &mut || {
-            apply_filters(
-                &*self.hooks,
-                "get_date_sql",
-                HookValue::Str(where_.take().unwrap_or_default()),
-                vec![owner.clone()],
-            )
+            self.hooks
+                .apply_filters(
+                    &hook,
+                    value.take().unwrap_or(HookValue::Null),
+                    vec![owner.clone()],
+                )
+                .map_err(crate::hooks::hook_error)
         })?;
-        Ok(lossy(&to_php_string(&super::php(&filtered))))
+        from_hook_value(&filtered).map_err(|_| {
+            QueryError::Hook("the get_date_sql filter answered a value that is not PHP's".into())
+        })
     }
 
-    /// `get_sql_clauses()` (L594) with `this` for `$this->get_sql_for_query()`: ` AND ` before a non-empty `where`.
+    /// `get_sql_clauses()` (L594) with `this` for `$this->get_sql_for_query()`: ` AND ` before a non-empty
+    /// `where`; the answer is `array( 'join' => …, 'where' => … )`, or what an override answered.
     pub fn get_sql_clauses_with(
         &self,
         this: &dyn DateQueryThis,
         state: &mut DateQueryState,
-    ) -> Result<MetaSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let queries = state.queries.clone();
-        let mut sql = this.get_sql_for_query(state, &queries, 0)?;
-        if truthy(&sql.where_) {
-            sql.where_ = format!(" AND {}", sql.where_);
-        }
-        Ok(sql)
+        let sql = this.get_sql_for_query(state, &queries, 0)?;
+        crate::walk::and_where(&*self.strings, sql)
     }
 
     /// `get_sql_for_query( $query, $depth )` (L622) with `this` for its `$this->` calls, recursing once per nesting
     /// level of the (finite) query: each first-order clause compiled, each nested query recursed one level deeper,
     /// the empty ones dropped, and the rest joined by the level's relation with WordPress's line breaks and
-    /// two-space indentation. The joins a clause reports (none, unless a subclass adds some) are kept once each.
+    /// two-space indentation. The steps' answers are used as WordPress uses them, PHP's errors included.
     pub fn get_sql_for_query_with(
         &self,
         this: &dyn DateQueryThis,
         state: &mut DateQueryState,
         query: &PhpValue,
         depth: usize,
-    ) -> Result<MetaSql, QueryError> {
-        let PhpValue::Array(items) = query else {
-            return Ok(MetaSql::default());
-        };
-        let indent = "  ".repeat(depth);
-        let mut joins: Vec<String> = Vec::new();
-        let mut wheres: Vec<String> = Vec::new();
+    ) -> Result<PhpValue, QueryError> {
+        let mut chunks = crate::walk::Chunks::default();
         let mut relation: Option<&PhpValue> = None;
-        for (key, clause) in items {
-            if *key == PhpKey::Str(b"relation".to_vec()) {
-                relation = get(items, "relation");
-            } else if matches!(clause, PhpValue::Array(_)) {
-                if this.is_first_order_clause(state, clause)? {
-                    let parts = this.get_sql_for_clause(state, clause, query)?;
-                    wheres.push(match parts.where_.len() {
-                        0 => String::new(),
-                        1 => parts.where_[0].clone(),
-                        _ => format!("( {} )", parts.where_.join(" AND ")),
-                    });
-                    joins.extend(parts.join);
-                } else {
-                    let nested = this.get_sql_for_query(state, clause, depth + 1)?;
-                    wheres.push(nested.where_);
-                    joins.push(nested.join);
+        if let PhpValue::Array(items) = query {
+            for (key, clause) in items {
+                if *key == PhpKey::Str(b"relation".to_vec()) {
+                    relation = get(items, "relation");
+                } else if matches!(clause, PhpValue::Array(_)) {
+                    if this.is_first_order_clause(state, clause)? {
+                        let answer = this.get_sql_for_clause(state, clause, query)?;
+                        chunks.clause(&*self.strings, &answer)?;
+                    } else {
+                        let answer = this.get_sql_for_query(state, clause, depth + 1)?;
+                        chunks.subquery(&answer)?;
+                    }
                 }
             }
         }
-        // array_filter() drops the empty fragments (L680).
-        joins.retain(|j| truthy(j));
-        wheres.retain(|w| truthy(w));
-        let mut unique: Vec<String> = Vec::with_capacity(joins.len());
-        for join in joins {
-            if !unique.contains(&join) {
-                unique.push(join);
-            }
-        }
-        let join = unique.join(" ");
-        if wheres.is_empty() {
-            return Ok(MetaSql {
-                join,
-                where_: String::new(),
-            });
-        }
+        // `if ( empty( $relation ) ) $relation = 'AND';`, then the relation as it is interpolated.
         let relation = match relation {
-            Some(r) if !is_empty(r) => lossy(&to_php_string(r)),
+            Some(r) if !is_empty(r) => self.text(r)?,
             _ => "AND".to_owned(),
         };
-        let glue = format!(" \n  {indent}{relation} \n  {indent}");
-        Ok(MetaSql {
-            join,
-            where_: format!("( \n  {indent}{}\n{indent})", wheres.join(&glue)),
-        })
+        chunks.finish(&*self.strings, &relation, depth)
     }
 
     /// `get_sql_for_subquery( $query )` (L704): `$this->get_sql_for_clause( $query, array() )`.
@@ -148,7 +123,7 @@ impl DateQueryApi {
         this: &dyn DateQueryThis,
         state: &mut DateQueryState,
         query: &PhpValue,
-    ) -> Result<ClauseSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         this.get_sql_for_clause(state, query, &PhpValue::Array(Vec::new()))
     }
 
@@ -163,7 +138,7 @@ impl DateQueryApi {
         state: &mut DateQueryState,
         query: &PhpValue,
         _parent: &PhpValue,
-    ) -> Result<ClauseSql, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let empty = Vec::new();
         let fields: &[(PhpKey, PhpValue)] = match query {
             PhpValue::Array(items) => items,
@@ -174,21 +149,24 @@ impl DateQueryApi {
             _ => state.column.clone(),
         };
         // Both are interpolated into the SQL, so they are read as the strings they are interpolated as.
-        let column = lossy(&to_php_string(&this.validate_column(state, &column)?));
-        let compare = lossy(&to_php_string(&this.get_compare(state, query)?));
+        let column = this.validate_column(state, &column)?;
+        let column = self.text(&column)?;
+        let compare = this.get_compare(state, query)?;
+        let compare = self.text(&compare)?;
         let inclusive = get(fields, "inclusive").is_some_and(|v| !is_empty(v));
         let (lt, gt) = if inclusive { ("<=", ">=") } else { ("<", ">") };
 
-        let mut parts: Vec<String> = Vec::new();
-        // Range queries (L748-L753).
+        let mut parts: Vec<PhpValue> = Vec::new();
+        // Range queries (L748-L753): the datetime goes to prepare() as the step answered it.
         for (key, operator, default_to_max) in
             [("after", gt, !inclusive), ("before", lt, inclusive)]
         {
             if let Some(date) = get(fields, key).filter(|v| !is_empty(v)) {
-                let datetime = this
-                    .build_mysql_datetime(state, date, default_to_max)?
-                    .unwrap_or_default();
-                parts.push(self.prepare(&format!("{column} {operator} %s"), &[datetime]));
+                let datetime = this.build_mysql_datetime(state, date, default_to_max)?;
+                parts.push(string(self.prepare_values(
+                    &format!("{column} {operator} %s"),
+                    &[to_hook_value(&datetime)],
+                )));
             }
         }
 
@@ -203,34 +181,32 @@ impl DateQueryApi {
                 else {
                     continue;
                 };
-                let value = lossy(&to_php_string(&value));
-                parts.push(match unit {
+                let value = self.text(&value)?;
+                parts.push(string(match unit {
                     Unit::Week => format!("{} {compare} {value}", self.mysql_week(&column)?),
                     Unit::IsoWeekday => format!("WEEKDAY( {column} ) + 1 {compare} {value}"),
                     Unit::Function(f) => format!("{f}( {column} ) {compare} {value}"),
-                });
+                }));
                 break;
             }
         }
 
-        // Time queries (L788-L799); a missing unit is null.
+        // Time queries (L788-L799); a missing unit is null, and the answer is kept as the step gave it.
         if ["hour", "minute", "second"]
             .iter()
             .any(|k| isset(fields, k).is_some())
         {
             let unit = |k: &str| get(fields, k).cloned().unwrap_or(PhpValue::Null);
             let (hour, minute, second) = (unit("hour"), unit("minute"), unit("second"));
-            if let Some(time) = this
-                .build_time_query(state, &column, &compare, &hour, &minute, &second)?
-                .filter(|t| truthy(t))
-            {
+            let time = this.build_time_query(state, &column, &compare, &hour, &minute, &second)?;
+            if php_truthy(&time) {
                 parts.push(time);
             }
         }
-        Ok(ClauseSql {
-            join: Vec::new(),
-            where_: parts,
-        })
+        Ok(PhpValue::Array(vec![
+            (crate::php::key("where"), crate::php::list(parts)),
+            (crate::php::key("join"), PhpValue::Array(Vec::new())),
+        ]))
     }
 
     /// `build_time_query( $column, $compare, $hour, $minute, $second )` (L982) with `this` for
@@ -247,10 +223,10 @@ impl DateQueryApi {
         hour: &PhpValue,
         minute: &PhpValue,
         second: &PhpValue,
-    ) -> Result<Option<String>, QueryError> {
+    ) -> Result<PhpValue, QueryError> {
         let set = |v: &PhpValue| !matches!(v, PhpValue::Null);
         if !set(hour) && !set(minute) && !set(second) {
-            return Ok(None);
+            return Ok(PhpValue::Bool(false));
         }
         let units = [("HOUR", hour), ("MINUTE", minute), ("SECOND", second)];
 
@@ -261,11 +237,11 @@ impl DateQueryApi {
                 if let Some(value) = this.build_value(state, compare, v)? {
                     parts.push(format!(
                         "{unit}( {column} ) {compare} {}",
-                        lossy(&to_php_string(&value))
+                        self.text(&value)?
                     ));
                 }
             }
-            return Ok(Some(parts.join(" AND ")));
+            return Ok(string(parts.join(" AND ")));
         }
 
         // Cases where just one unit is set (L1012-L1027).
@@ -273,13 +249,13 @@ impl DateQueryApi {
         if let [(unit, value)] = only.as_slice()
             && let Some(value) = this.build_value(state, compare, value)?
         {
-            let value = lossy(&to_php_string(&value));
-            return Ok(Some(format!("{unit}( {column} ) {compare} {value}")));
+            let value = self.text(&value)?;
+            return Ok(string(format!("{unit}( {column} ) {compare} {value}")));
         }
 
         // Single units were already handled; hour and second without a minute is not supported (L1030).
         if !set(minute) {
-            return Ok(None);
+            return Ok(PhpValue::Bool(false));
         }
         let (mut format, mut time) = if set(hour) {
             ("%H.".to_owned(), format!("{}.", two_digits(hour)))
@@ -292,7 +268,7 @@ impl DateQueryApi {
             format.push_str("%s");
             time.push_str(&two_digits(second));
         }
-        Ok(Some(self.prepare(
+        Ok(string(self.prepare(
             &format!("DATE_FORMAT( {column}, %s ) {compare} %f"),
             &[format, time],
         )))
@@ -312,8 +288,13 @@ impl DateQueryApi {
     /// null is in a `WHERE` part.
     fn prepare(&self, query: &str, args: &[String]) -> String {
         let args: Vec<HookValue> = args.iter().map(|a| to_hook_value(&string(a))).collect();
+        self.prepare_values(query, &args)
+    }
+
+    /// `$wpdb->prepare( $query, ...$args )` with the arguments as PHP holds them.
+    fn prepare_values(&self, query: &str, args: &[HookValue]) -> String {
         self.wpdb
-            .prepare(Some(query.as_bytes()), &args)
+            .prepare(Some(query.as_bytes()), args)
             .map(|sql| lossy(&sql))
             .unwrap_or_default()
     }

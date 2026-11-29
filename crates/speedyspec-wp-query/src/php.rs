@@ -6,7 +6,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::QueryError;
 
 /// `zend_zval_value_name()`: how a `TypeError` names the value it was given.
-fn value_name(value: &PhpValue) -> String {
+pub(crate) fn value_name(value: &PhpValue) -> String {
     match value {
         PhpValue::Null | PhpValue::Ref(_) | PhpValue::ObjectRef(_) => "null".into(),
         PhpValue::Bool(true) => "true".into(),
@@ -111,8 +111,7 @@ pub(crate) fn append(list: &mut PhpValue, value: PhpValue) -> Result<(), QueryEr
                     PhpKey::Str(_) => None,
                 })
                 .max()
-                .unwrap_or(0)
-                .max(0);
+                .unwrap_or(0);
             items.push((PhpKey::Int(next), value));
             Ok(())
         }

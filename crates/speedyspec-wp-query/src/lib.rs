@@ -45,6 +45,8 @@ mod date;
 mod hooks;
 mod meta;
 mod php;
+mod walk;
 
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
+pub use walk::NoObjectStrings;
