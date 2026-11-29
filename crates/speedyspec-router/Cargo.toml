@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-router"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "A Laravel-style router with FastRoute's matching ideas, and WordPress's rule sets, query templates and permastructs."
 edition.workspace = true

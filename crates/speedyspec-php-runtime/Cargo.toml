@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-php-runtime"
-version = "1.6.1"
+version = "1.6.2"
 publish = false
 description = "The SpeedySpec PHP runtime: embedded PHP serving FastCGI, with the Rust WordPress API."
 edition.workspace = true
@@ -53,7 +53,6 @@ speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
 speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
 speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
-speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
 speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }
