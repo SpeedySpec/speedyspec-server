@@ -1,0 +1,384 @@
+{
+  "area": "query-parse-rest",
+  "scenarios": [
+    {
+      "name": "parseQuery-secondary_query_during_rest_request_can_be_home",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_parse_query",
+          "args": [
+            []
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "cat",
+                  "5"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "parseQuery-main_query_during_rest_request_is_not_home",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_parse_query",
+          "args": [
+            [],
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "cat",
+                  "5"
+                ]
+              ]
+            },
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rest-overrides",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_query_subclass",
+          "args": [
+            {
+              "array": [
+                [
+                  "is_main_query",
+                  true
+                ]
+              ]
+            },
+            "parse_query",
+            [
+              []
+            ]
+          ]
+        },
+        {
+          "call": "compat_query_subclass",
+          "args": [
+            {
+              "array": [
+                [
+                  "is_main_query",
+                  false
+                ]
+              ]
+            },
+            "parse_query",
+            [
+              []
+            ]
+          ]
+        },
+        {
+          "call": "compat_query_subclass",
+          "args": [
+            {
+              "array": [
+                [
+                  "is_main_query",
+                  true
+                ]
+              ]
+            },
+            "parse_query",
+            [
+              {
+                "array": [
+                  [
+                    "p",
+                    "1"
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "call": "compat_query_subclass",
+          "args": [
+            {
+              "array": [
+                [
+                  "is_main_query",
+                  true
+                ]
+              ]
+            },
+            "parse_query",
+            [
+              {
+                "array": [
+                  [
+                    "robots",
+                    "1"
+                  ]
+                ]
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rest-front-page",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_parse_query",
+          "args": [
+            [],
+            {
+              "array": [
+                [
+                  "show_on_front",
+                  "page"
+                ],
+                [
+                  "page_on_front",
+                  10
+                ],
+                [
+                  "page_for_posts",
+                  11
+                ]
+              ]
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            [],
+            {
+              "array": [
+                [
+                  "show_on_front",
+                  "page"
+                ],
+                [
+                  "page_on_front",
+                  10
+                ],
+                [
+                  "page_for_posts",
+                  11
+                ]
+              ]
+            },
+            false,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "page_id",
+                  "11"
+                ]
+              ]
+            },
+            {
+              "array": [
+                [
+                  "show_on_front",
+                  "page"
+                ],
+                [
+                  "page_on_front",
+                  10
+                ],
+                [
+                  "page_for_posts",
+                  11
+                ]
+              ]
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            [],
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            true,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "feed",
+                  "rss2"
+                ]
+              ]
+            },
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "random",
+                  "1"
+                ]
+              ]
+            },
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "array": [
+                [
+                  "random",
+                  "1"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rest-hooks",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "add_action",
+          "args": [
+            "parse_query",
+            "compat_action_record",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            [],
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "all",
+            "compat_action_record",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_parse_query",
+          "args": [
+            [],
+            {
+              "array": []
+            },
+            true,
+            {
+              "array": []
+            },
+            false,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}
