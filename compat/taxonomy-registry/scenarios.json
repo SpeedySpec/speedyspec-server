@@ -2446,6 +2446,84 @@
           ]
         }
       ]
+    },
+    {
+      "name": "ms-register",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "default_term": "Fiction",
+              "rewrite": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "topic",
+            [
+              "post",
+              "page"
+            ],
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "genre",
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ms-initial",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "category_base": "topics",
+              "permalinks": "/%postname%/"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

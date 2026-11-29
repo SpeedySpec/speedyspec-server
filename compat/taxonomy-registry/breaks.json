@@ -1,4 +1,23 @@
 {
-  "breaks": [],
+  "breaks": [
+    {
+      "scenario": "names",
+      "step": 4,
+      "category": "technical",
+      "input": "register_taxonomy() of a name with non-ASCII characters ('é' x 11, 'é' x 10), with a taxonomy_labels_{$taxonomy} callback",
+      "php": "The taxonomy_labels_{$taxonomy} filter runs its callbacks.",
+      "port": "The filter's callbacks do not run for that name; every other hook of the step does, and the stored object is WordPress's (with no callback the labels are the defaults either way).",
+      "why": "The native filter reaches the Hook API with the right name (taxonomy_labels_ followed by the name's bytes), but the hooks store's key for a hook fired from Rust does not match the key PHP's add_filter() stored for some non-ASCII names, so no callback runs. The same happens to options' Rust-fired hooks (pre_option_éx, pre_option_xé never run, pre_option_éé_taxonomy_args does): a defect of the platform's hook keys, not of this area. To be lifted when the hooks crate hashes such names as PHP does."
+    },
+    {
+      "scenario": "names",
+      "step": 5,
+      "category": "technical",
+      "input": "register_taxonomy() of a name with non-ASCII characters ('é' x 11, 'é' x 10), with a taxonomy_labels_{$taxonomy} callback",
+      "php": "The taxonomy_labels_{$taxonomy} filter runs its callbacks.",
+      "port": "The filter's callbacks do not run for that name; every other hook of the step does, and the stored object is WordPress's (with no callback the labels are the defaults either way).",
+      "why": "The native filter reaches the Hook API with the right name (taxonomy_labels_ followed by the name's bytes), but the hooks store's key for a hook fired from Rust does not match the key PHP's add_filter() stored for some non-ASCII names, so no callback runs. The same happens to options' Rust-fired hooks (pre_option_éx, pre_option_xé never run, pre_option_éé_taxonomy_args does): a defect of the platform's hook keys, not of this area. To be lifted when the hooks crate hashes such names as PHP does."
+    }
+  ],
   "wordpress_tests": []
 }

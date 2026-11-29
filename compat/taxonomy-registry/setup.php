@@ -224,16 +224,57 @@ final class SpeedySpecCompatAdminScreen
 $GLOBALS['speedyspec_compat_tax_log'] = [];
 
 /**
- * Records every taxonomy hook WordPress fires, by name and arguments, in order (an `all` callback).
+ * Records a taxonomy hook WordPress fires, by name and arguments, and hands the value on (a filter at the lowest
+ *  priority, so it sees what the hook was given before any other callback, as an `all` callback would).
+ *
+ *  Not an `all` callback: the port's options area cannot yet hand an `all` callback the hooks it fires from Rust.
  */
-function speedyspec_compat_tax_all(...$args): void
+function speedyspec_compat_tax_seen(...$args)
 {
-    $hook = (string) ($args[0] ?? '');
-    $taxonomy_hooks = '/^(registered_taxonomy|unregistered_taxonomy|register_.*taxonomy_args$|taxonomy_labels_|'
-        . '(un)?registered_taxonomy_for_object_type$|post_format_rewrite_base$|option_(category|tag)_base$)/';
-    if (preg_match($taxonomy_hooks, $hook))
+    $GLOBALS['speedyspec_compat_tax_log'][] = ['hook' => current_filter(), 'args' => speedyspec_compat_plain($args)];
+    return $args[0] ?? null;
+}
+
+/**
+ * The taxonomy hooks recorded for a taxonomy: the fixed ones, and those named after it.
+ *
+ * @return list<string>
+ */
+function speedyspec_compat_tax_hooks($taxonomy = null): array
+{
+    $hooks = ['registered_taxonomy', 'unregistered_taxonomy', 'register_taxonomy_args',
+        'registered_taxonomy_for_object_type', 'unregistered_taxonomy_for_object_type', 'post_format_rewrite_base',
+        'option_category_base', 'option_tag_base'];
+    $names = null === $taxonomy || !is_scalar($taxonomy) ? [] : [(string) $taxonomy];
+    if (null === $taxonomy)
     {
-        $GLOBALS['speedyspec_compat_tax_log'][] = ['hook' => $hook, 'args' => speedyspec_compat_plain(array_slice($args, 1))];
+        $names = ['category', 'post_tag', 'nav_menu', 'link_category', 'post_format', 'wp_theme',
+            'wp_template_part_area', 'wp_pattern_category'];
+    }
+    foreach ($names as $name)
+    {
+        $hooks[] = "registered_taxonomy_$name";
+        $hooks[] = "register_{$name}_taxonomy_args";
+        $hooks[] = "taxonomy_labels_$name";
+    }
+    return $hooks;
+}
+
+/**
+ * Adds or removes the recorder on a taxonomy's hooks.
+ */
+function speedyspec_compat_tax_watch(bool $on, $taxonomy = null): void
+{
+    foreach (speedyspec_compat_tax_hooks($taxonomy) as $hook)
+    {
+        if ($on)
+        {
+            add_filter($hook, 'speedyspec_compat_tax_seen', PHP_INT_MIN, 99);
+        }
+        else
+        {
+            remove_filter($hook, 'speedyspec_compat_tax_seen', PHP_INT_MIN);
+        }
     }
 }
 
@@ -353,12 +394,14 @@ function speedyspec_compat_tax_report(array $context, callable $work, $name = nu
 {
     global $wp_taxonomies, $wp, $wp_rewrite;
     $undo = speedyspec_compat_tax_context($context);
+    speedyspec_compat_tax_watch(true, $name);
     try
     {
         $result = $work();
     }
     finally
     {
+        speedyspec_compat_tax_watch(false, $name);
         $report = speedyspec_compat_tax_state($name);
         $undo();
     }
@@ -515,7 +558,9 @@ function compat_tax_viewable($taxonomy)
 function compat_tax_labels(array $vars): array
 {
     $tax = (object) $vars;
+    speedyspec_compat_tax_watch(true, $vars['name'] ?? null);
     $labels = get_taxonomy_labels($tax);
+    speedyspec_compat_tax_watch(false, $vars['name'] ?? null);
     return ['labels' => speedyspec_compat_plain($labels), 'argument' => speedyspec_compat_plain(get_object_vars($tax)), 'log' => speedyspec_compat_tax_drain()];
 }
 
@@ -578,7 +623,9 @@ function compat_tax_change_locale(string $locale): array
 {
     global $wp_taxonomies;
     add_action('change_locale', 'create_initial_taxonomies');
+    speedyspec_compat_tax_watch(true);
     do_action('change_locale', $locale);
+    speedyspec_compat_tax_watch(false);
     remove_action('change_locale', 'create_initial_taxonomies');
     $objects = [];
     foreach ((array) $wp_taxonomies as $key => $object)
@@ -834,6 +881,11 @@ add_filter('sanitize_title', 'sanitize_title_with_dashes', 10, 3);
 add_filter('pre_term_slug', 'sanitize_title');
 // The core post types register_taxonomy_for_object_type() checks.
 create_initial_post_types();
+// wp_load_translations_early() loads l10n.php once unless init has fired: run it now with init counted, so a later
+// call (wpdb's invalid-text check, sanitize_option()) loads nothing beside the stubs above.
+$GLOBALS['wp_actions']['init'] = 1;
+wp_load_translations_early();
+unset($GLOBALS['wp_actions']['init']);
 
 /**
  * Prepares each scenario: empty tables and cache, an empty registry, a fresh `$wp` and `$wp_rewrite`, no
@@ -856,8 +908,6 @@ function speedyspec_compat_area_setup(): void
     WP_Taxonomy::reset_default_labels();
     $GLOBALS['wp'] = new WP();
     $GLOBALS['wp_rewrite'] = new WP_Rewrite();
-    remove_action('all', 'speedyspec_compat_tax_all');
-    add_action('all', 'speedyspec_compat_tax_all');
     remove_action('doing_it_wrong_run', 'speedyspec_compat_tax_notice');
     add_action('doing_it_wrong_run', 'speedyspec_compat_tax_notice', 10, 3);
     $GLOBALS['speedyspec_compat_tax_log'] = [];
