@@ -19,10 +19,13 @@ namespace SpeedySpec\WpTaxonomy\Php
         return isset($GLOBALS['wp_taxonomies'][$taxonomy]);
     }
 
-    /** `$wp_taxonomies[ $taxonomy ]`, the live object. */
+    /**
+     * `$wp_taxonomies[ $taxonomy ]`, the live object; false when the global has none (a bound registry source
+     *  answers names only, so a name it knows may have no object here).
+     */
     function get($taxonomy)
     {
-        return $GLOBALS['wp_taxonomies'][$taxonomy];
+        return $GLOBALS['wp_taxonomies'][$taxonomy] ?? false;
     }
 
     /** `$wp_taxonomies[ $taxonomy ] = $object`. */
@@ -45,6 +48,14 @@ namespace SpeedySpec\WpTaxonomy\Php
             return null;
         }
         return get_object_vars($registry[$taxonomy]);
+    }
+
+    /** One property of a registered taxonomy: `[ $value ]` where `isset()`, null where not (or not registered). */
+    function field_of($taxonomy, string $field)
+    {
+        $registry = $GLOBALS['wp_taxonomies'] ?? array();
+        $object = is_array($registry) ? ($registry[$taxonomy] ?? null) : null;
+        return is_object($object) && isset($object->$field) ? array($object->$field) : null;
     }
 
     /** Every registered taxonomy's properties, by name. */
@@ -76,6 +87,10 @@ namespace SpeedySpec\WpTaxonomy\Php
     {
         $out = array();
         foreach ($keys as $key) {
+            // A name a bound source answers without an object in the global is left out.
+            if (!isset($GLOBALS['wp_taxonomies'][$key])) {
+                continue;
+            }
             $taxonomy = $GLOBALS['wp_taxonomies'][$key];
             $out[$key] = $names ? $taxonomy->name : $taxonomy;
         }

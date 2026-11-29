@@ -8,6 +8,10 @@ mod support;
 const SETUP: &str = r#"
 function guide_throwing($value = null) { throw $GLOBALS['guide_thrown'] = new RuntimeException('from a hook'); }
 function guide_same(callable $work) { try { $work(); } catch (RuntimeException $e) { return $e === $GLOBALS['guide_thrown']; } return false; }
+if (!function_exists('__')) {
+    function __($text, $domain = 'default') { return apply_filters('gettext', $text, $text, $domain); }
+    function _x($text, $context, $domain = 'default') { return apply_filters('gettext_with_context', $text, $text, $context, $domain); }
+}
 if (!function_exists('get_post_type_object')) {
     function get_post_type_object($post_type) { return 'post' === $post_type || 'page' === $post_type ? (object) array() : null; }
 }
@@ -65,6 +69,21 @@ fn main() {
              public function sanitize_title($title) { return $title; } } \
          SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpTaxonomy\\Formatting', fn () => new Guide_Throwing_Formatting(), true); \
          return guide_same(fn () => register_taxonomy('genre', 'post')) && !taxonomy_exists('genre');",
+    );
+    yes(
+        "an_option_hook_throws_through",
+        "add_filter('pre_option_permalink_structure', 'guide_throwing'); \
+         return guide_same(fn () => register_taxonomy('genre', 'post')) && !taxonomy_exists('genre');",
+    );
+    yes(
+        "gettext_throws_through_and_registers_nothing",
+        "WP_Taxonomy::reset_default_labels(); add_filter('gettext', 'guide_throwing'); \
+         return guide_same(fn () => register_taxonomy('genre', 'post')) && !taxonomy_exists('genre');",
+    );
+    yes(
+        "gettext_stops_the_initial_taxonomies",
+        "WP_Taxonomy::reset_default_labels(); $GLOBALS['wp_taxonomies'] = array(); add_filter('gettext', 'guide_throwing'); \
+         return guide_same(fn () => create_initial_taxonomies()) && array() === $GLOBALS['wp_taxonomies'];",
     );
     support::finish(failures);
 }

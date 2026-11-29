@@ -48,7 +48,8 @@ fn main() {
         "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpTaxonomy\\Taxonomies', fn () => new Guide_One_Taxonomy(), true); \
          return taxonomy_exists('only') && !taxonomy_exists('category') \
              && array('only' => 'only') === get_taxonomies() \
-             && array('only') === get_object_taxonomies('book') && true === is_taxonomy_hierarchical('only');",
+             && array('only') === get_object_taxonomies('book') && true === is_taxonomy_hierarchical('only') \
+             && false === get_taxonomy('only') && array() === get_taxonomies(array(), 'objects') && null === error_get_last();",
     );
     yes(
         "bound_rewrite_gets_the_rules",

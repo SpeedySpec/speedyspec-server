@@ -14,6 +14,7 @@ use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::{get, is_empty, to_array, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::{Count, HookApi, HookError, HookName, HookValue};
+use speedyspec_wp_options_contracts::OptionsError;
 use speedyspec_wp_taxonomy::{
     InitialContext, LabelPair, NAME_LENGTH_VERSION, ResolveContext, TaxonomyReader,
     add_object_type, add_rewrite_steps, check_name, default_labels, initial_calls,
@@ -72,6 +73,17 @@ fn hook_error(hook: HookError) -> NativeError {
         Some(exception) => NativeError::Rethrow(exception.clone()),
         None if hook.payload.is_some() => NativeError::Silent,
         None => NativeError::throw("Error", hook.message),
+    }
+}
+
+/// An options error as PHP sees it, as the options area maps it: a PHP exception rethrown (a hook callback's
+/// too), PHP unwinding (`exit()`) left alone, anything else an `Error`.
+fn options_error(error: OptionsError) -> NativeError {
+    match error {
+        OptionsError::Php(Value::Null) => NativeError::Silent,
+        OptionsError::Php(exception) => NativeError::Rethrow(exception),
+        OptionsError::Hook(hook) => hook_error(hook),
+        other => NativeError::throw("Error", other.to_string()),
     }
 }
 
@@ -159,7 +171,7 @@ fn permalink_structure(shared: &Shared) -> Result<bool, NativeError> {
     let value = shared
         .options
         .get_option("permalink_structure", None)
-        .map_err(|e| NativeError::throw("Error", e.to_string()))?;
+        .map_err(options_error)?;
     Ok(truthy(&value))
 }
 
@@ -374,7 +386,7 @@ fn create_initial_taxonomies(_: &[Value]) -> R {
         let value = shared
             .options
             .get_option(name, None)
-            .map_err(|e| NativeError::throw("Error", e.to_string()))?;
+            .map_err(options_error)?;
         rust(&value)
     };
     let mut ctx = InitialContext {
@@ -622,7 +634,7 @@ fn register_taxonomy(args: &[Value]) -> R {
             shared
                 .options
                 .update_option(&option, back(&id)?, Value::Null)
-                .map_err(|e| NativeError::throw("Error", e.to_string()))?;
+                .map_err(options_error)?;
         }
     }
     let vars = call_helper("cast", std::slice::from_ref(&object))?;

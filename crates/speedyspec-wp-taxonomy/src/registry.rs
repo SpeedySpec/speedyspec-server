@@ -199,6 +199,19 @@ impl Taxonomies for TaxonomyRegistry {
             .collect())
     }
 
+    fn exists(&self, name: &[u8]) -> Result<bool, TaxonomyError> {
+        Ok(self.taxonomies.contains_key(&TaxonomyName::new(name)))
+    }
+
+    fn field(&self, name: &[u8], field: &str) -> Result<Option<PhpValue>, TaxonomyError> {
+        Ok(self
+            .taxonomies
+            .get(&TaxonomyName::new(name))
+            .and_then(|state| state.get(field.as_bytes()))
+            .filter(|v| **v != PhpValue::Null)
+            .cloned())
+    }
+
     fn fields(&self, fields: &[&str]) -> Result<Vec<FieldRow>, TaxonomyError> {
         Ok(self
             .taxonomies

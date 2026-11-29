@@ -41,21 +41,20 @@ impl<'a> TaxonomyReader<'a> {
         Ok(object_taxonomies(&rows, object_types))
     }
 
-    /// `taxonomy_exists( $taxonomy )`: `is_string()` and registered.
+    /// `taxonomy_exists( $taxonomy )`: `is_string()` and registered, without reading the object.
     pub fn exists(&self, name: &PhpValue) -> Result<bool, TaxonomyError> {
         match name {
-            PhpValue::Str(bytes) => Ok(self.source.taxonomy(bytes)?.is_some()),
+            PhpValue::Str(bytes) => self.source.exists(bytes),
             _ => Ok(false),
         }
     }
 
-    /// `get_taxonomy( $taxonomy )`'s object properties, `None` where it answers `false`.
-    fn get(
-        &self,
-        name: &PhpValue,
-    ) -> Result<Option<speedyspec_wp_taxonomy_contracts::TaxonomyState>, TaxonomyError> {
+    /// `get_taxonomy( $taxonomy )->$field`, `None` where `get_taxonomy()` answers `false`; the property alone is read.
+    fn property(&self, name: &PhpValue, field: &str) -> Result<Option<PhpValue>, TaxonomyError> {
         match name {
-            PhpValue::Str(bytes) => Ok(self.source.taxonomy(bytes)?.map(|t| t.state)),
+            PhpValue::Str(bytes) if self.source.exists(bytes)? => Ok(Some(
+                self.source.field(bytes, field)?.unwrap_or(PhpValue::Null),
+            )),
             _ => Ok(None),
         }
     }
@@ -64,15 +63,15 @@ impl<'a> TaxonomyReader<'a> {
     /// unregistered taxonomy.
     pub fn is_hierarchical(&self, name: &PhpValue) -> Result<PhpValue, TaxonomyError> {
         Ok(self
-            .get(name)?
-            .map_or(PhpValue::Bool(false), |s| s.hierarchical))
+            .property(name, "hierarchical")?
+            .unwrap_or(PhpValue::Bool(false)))
     }
 
     /// `is_taxonomy_viewable( $taxonomy )` for a scalar: `publicly_queryable` as stored, `false` for a name that is
     /// not registered (or not a string). Given an object, WordPress reads that object's property: the caller's.
     pub fn is_viewable(&self, name: &PhpValue) -> Result<PhpValue, TaxonomyError> {
         Ok(self
-            .get(name)?
-            .map_or(PhpValue::Bool(false), |s| s.publicly_queryable))
+            .property(name, "publicly_queryable")?
+            .unwrap_or(PhpValue::Bool(false)))
     }
 }

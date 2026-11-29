@@ -187,6 +187,17 @@ impl Taxonomies for PhpBound {
             .collect())
     }
 
+    fn exists(&self, name: &[u8]) -> Result<bool, TaxonomyError> {
+        Ok(self.taxonomy(name)?.is_some())
+    }
+
+    fn field(&self, name: &[u8], field: &str) -> Result<Option<PhpValue>, TaxonomyError> {
+        Ok(self
+            .taxonomy(name)?
+            .and_then(|t| t.state.get(field.as_bytes()).cloned())
+            .filter(|v| *v != PhpValue::Null))
+    }
+
     fn fields(&self, fields: &[&str]) -> Result<Vec<FieldRow>, TaxonomyError> {
         Ok(self
             .taxonomies()?

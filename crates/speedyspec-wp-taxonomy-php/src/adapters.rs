@@ -179,6 +179,21 @@ impl Taxonomies for PhpTaxonomies {
             .collect())
     }
 
+    fn exists(&self, name: &[u8]) -> Result<bool, TaxonomyError> {
+        Ok(truthy(&call_helper("has", &[bytes(name)])?))
+    }
+
+    fn field(&self, name: &[u8], field: &str) -> Result<Option<PhpValue>, TaxonomyError> {
+        let found = rust_value(&call_helper(
+            "field_of",
+            &[bytes(name), Value::Str(field.into())],
+        )?)?;
+        Ok(match found {
+            PhpValue::Array(set) => set.into_iter().next().map(|(_, v)| v),
+            _ => None,
+        })
+    }
+
     fn fields(&self, fields: &[&str]) -> Result<Vec<FieldRow>, TaxonomyError> {
         let names = Value::Array(
             fields
@@ -486,6 +501,14 @@ impl Taxonomies for Resolved<dyn Taxonomies> {
 
     fn taxonomies(&self) -> Result<Vec<TaxonomyObject>, TaxonomyError> {
         self.port().taxonomies()
+    }
+
+    fn exists(&self, name: &[u8]) -> Result<bool, TaxonomyError> {
+        self.port().exists(name)
+    }
+
+    fn field(&self, name: &[u8], field: &str) -> Result<Option<PhpValue>, TaxonomyError> {
+        self.port().field(name, field)
     }
 
     fn fields(&self, fields: &[&str]) -> Result<Vec<FieldRow>, TaxonomyError> {
