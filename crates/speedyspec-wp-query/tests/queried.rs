@@ -759,3 +759,69 @@ fn live_terms_reset_through_the_objects_port() {
         )]
     );
 }
+
+/// RC2's `get_term_by()` tests `$field` strictly against `'slug'`, `'name'` and the ID fields, then through a loose
+/// `switch` of `slug`, `name` and `term_taxonomy_id`. A `Stringable` `term_id`, `id` or `ID` passes neither, so
+/// WordPress answers `false` where the string looks the term up by ID; a `Stringable` `slug` matches its `case`.
+/// The PHP 8.5.12 CLI agrees, running RC2's `get_term_by()` over stubbed lookups.
+#[test]
+fn get_term_by_field_compares_as_php_does() {
+    let world = World::new();
+    let stringable = |text: &str| PhpValue::Object {
+        class: "Compat_Stringable".into(),
+        properties: vec![(PhpKey::Str(b"text".to_vec()), s(text))],
+    };
+    let child = wp_term(TERMS.iter().find(|t| t.id == 9).unwrap());
+    let ask = |field: PhpValue, term: PhpValue| {
+        let clause = assoc(vec![("terms", list(vec![term])), ("field", field)]);
+        let mut state = tax_query_state(&world, clause);
+        let object = world.this().get_queried_object(&mut state).unwrap();
+        (object, taken(&world))
+    };
+
+    for text in ["term_id", "id", "ID"] {
+        assert_eq!(
+            ask(stringable(text), PhpValue::Int(9)),
+            (
+                PhpValue::Null,
+                vec![lookup(
+                    "get_term_by",
+                    vec![s(""), PhpValue::Int(9), s("wptests_tax")]
+                )]
+            ),
+            "Stringable {text}"
+        );
+    }
+    // The strings: `term_id` takes get_term(), `id` and `ID` get_term_by()'s ID path.
+    assert_eq!(
+        ask(s("term_id"), PhpValue::Int(9)),
+        (
+            child.clone(),
+            vec![lookup("get_term", vec![PhpValue::Int(9), s("wptests_tax")])]
+        )
+    );
+    for text in ["id", "ID"] {
+        assert_eq!(
+            ask(s(text), PhpValue::Int(9)),
+            (
+                child.clone(),
+                vec![lookup(
+                    "get_term_by",
+                    vec![s(text), PhpValue::Int(9), s("wptests_tax")]
+                )]
+            ),
+            "{text}"
+        );
+    }
+    // A Stringable `slug` matches the switch's `case 'slug':`.
+    assert_eq!(
+        ask(stringable("slug"), s("child")),
+        (
+            child,
+            vec![lookup(
+                "get_term_by",
+                vec![s("slug"), s("child"), s("wptests_tax")]
+            )]
+        )
+    );
+}

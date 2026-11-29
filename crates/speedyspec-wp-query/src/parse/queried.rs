@@ -28,6 +28,9 @@ fn taxonomy_name(key: &PhpKey) -> Vec<u8> {
     }
 }
 
+/// The cases of `get_term_by()`'s loose `switch ( $field )` (taxonomy.php L1160-L1173).
+const SWITCH_CASES: [&[u8]; 3] = [b"slug", b"name", b"term_taxonomy_id"];
+
 impl QueryParserApi {
     /// `$value->$name` as PHP reads it from outside the object: the property where `isset()` holds, else null (PHP
     /// warns of a missing property, and of a read on anything but an object).
@@ -66,14 +69,26 @@ impl QueryParserApi {
     }
 
     /// `get_term_by( $field, … )`'s `$field`, which the port takes as bytes: a string as it is, any other value as
-    /// the string get_term_by() compares it as. `true` is `'slug'`, the first case its loose `switch` matches;
-    /// every other non-string matches none of its fields, as `''` does, and a `Stringable` is its text.
+    /// the string get_term_by() compares it as (taxonomy.php L1127-L1173). Its `slug`, `name` and ID tests are
+    /// strict (`'id' === $field || 'ID' === $field || 'term_id' === $field`), so only a string takes them; its
+    /// loose `switch` then matches `slug`, `name` and `term_taxonomy_id`, and answers `false` for anything else.
+    ///
+    /// - `true` is `'slug'`, the first case the `switch` matches.
+    /// - A `Stringable` is its text where the `switch` matches it (`slug`, `name`, `term_taxonomy_id`), and `''`
+    ///   otherwise. An ID text (`term_id`, `id`, `ID`) is `''` too: it passes no strict test and no `case`, so
+    ///   WordPress answers `false`, as `''` does, where the string would look the term up by ID.
+    /// - Every other non-string matches none of its fields, as `''` does.
     fn term_field(&self, field: &PhpValue) -> Result<Vec<u8>, QueryError> {
         Ok(match field {
             PhpValue::Str(s) => s.clone(),
             PhpValue::Bool(true) => b"slug".to_vec(),
             PhpValue::Object { .. } | PhpValue::Custom { .. } => {
-                self.ports.strings.to_string(field)?.unwrap_or_default()
+                let text = self.ports.strings.to_string(field)?.unwrap_or_default();
+                if SWITCH_CASES.contains(&text.as_slice()) {
+                    text
+                } else {
+                    Vec::new()
+                }
             }
             PhpValue::Int(_) | PhpValue::Float(_) => to_php_string(field),
             _ => Vec::new(),
