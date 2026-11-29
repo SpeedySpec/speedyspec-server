@@ -787,8 +787,9 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
-     * `wp_parse_args( $args )`, or where functions.php is not loaded, `$args` unchanged: the `Formatting` port's
-     * neutral answer.
+     * `wp_parse_args( $args )`, or where functions.php is not loaded, what it does: an array as it is, an object's
+     * `get_object_vars()`, anything else through `wp_parse_str()` (native in every worker). This is the `Formatting`
+     * port's neutral answer.
      *
      * @return mixed
      */
@@ -798,7 +799,16 @@ namespace SpeedySpec\WpQuery\Php
         {
             return \wp_parse_args($args);
         }
-        return $args;
+        if (\is_object($args))
+        {
+            return \get_object_vars($args);
+        }
+        if (\is_array($args))
+        {
+            return $args;
+        }
+        \wp_parse_str($args, $parsed);
+        return $parsed;
     }
 
     /**

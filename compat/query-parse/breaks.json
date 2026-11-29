@@ -1,4 +1,29 @@
 {
-  "breaks": [],
+  "breaks": [
+    {
+      "scenario": "query-parse:non-utf8-array-keys",
+      "category": "technical",
+      "input": "A query (an array or a parsed string) with a string key that is not valid UTF-8, reaching any parse native or twin: new WP_Query( array( 'post_type' => array( \"\\xE9\" => 'post' ) ) ), or the URL ?post_type[%E9]=post, which PHP's own request parsing turns into exactly that array",
+      "php": "Array keys are bytes; stock WordPress parses the query, and the key stays in query_vars['post_type'] as it arrived.",
+      "port": "The native call raises an error instead: a TypeError naming the native function and the argument when the key arrives as one (an argument holding the query: Argument #N cannot be passed to Rust: an array key is not valid UTF-8), or, when a native reads it from a property such as query_vars, the call layer's 'the result cannot reach Rust: an array key is not valid UTF-8'. The platform's PHP-to-Rust value (speedyspec-hooks Key) carries string keys as UTF-8. Values are bytes, so a non-UTF-8 value reaches query_vars unchanged; only array keys are affected. Unlike the meta and date queries this is reachable from a URL, so a request can make the native throw where stock parses.",
+      "why": "The key type belongs to the platform's hooks value, shared by every area; carrying byte keys is a change there, not in the query classes. The request fails with a catchable error and no query runs; no result is wrong."
+    },
+    {
+      "scenario": "query-parse:engine-warnings-and-deprecations",
+      "category": "technical",
+      "input": "Any query for which PHP itself warns or deprecates inside WordPress's class: an array interpolated into a string ('Array to string conversion'), an undefined array key or offset read ('Undefined array key'), null passed to an internal string function ('Passing null to parameter #1 ($string) of type string is deprecated'), false autovivified as an array ('Automatic conversion of false to array is deprecated')",
+      "php": "PHP raises the E_WARNING or E_DEPRECATED and carries on with the value it coerced ('Array', null, '').",
+      "port": "The natives coerce exactly as PHP does and carry on with the same value, so query_vars, the is_* flags and the answers are the same, but they raise no E_WARNING or E_DEPRECATED. The compat replays compare every field but php_errors for this reason.",
+      "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (ruled in Task 2)."
+    },
+    {
+      "scenario": "query-parse:array-access-query-vars",
+      "category": "technical",
+      "input": "new WP_Query() with an ArrayAccess object (an ArrayObject) as the query, or as $query_vars reaching fill_query_vars(), parse_query() or the getters that read it",
+      "php": "The object is read with $array['p'], isset( $array['p'] ) and written with $array['p'] = …: an ArrayAccess object answers offsetGet(), offsetExists() and offsetSet(), so such a query works.",
+      "port": "vars.rs reads and writes the query as a PHP value: an object used as an array is PHP's Error 'Cannot use object of type ArrayObject as array', at the point WordPress reads it.",
+      "why": "Expressible; not yet fixed. The ObjectValues port has no offset operation today (property(), instance_of(), serialize(), public_properties(), first_property() and the array cast only), so lifting it takes a provided offset method on ObjectValues, with a neutral answer, and its PHP implementation calling offsetGet(), offsetExists() and offsetSet(). WordPress's own callers pass arrays or strings, and no plugin is known to pass an ArrayAccess object as a query."
+    }
+  ],
   "wordpress_tests": []
 }

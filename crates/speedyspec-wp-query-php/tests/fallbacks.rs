@@ -103,17 +103,39 @@ fn main() {
     );
 
     yes(
-        "a_string_query_is_handed_on_unchanged",
+        "a_string_query_is_parsed_without_wp_parse_args",
         r#"
         if (array() !== $declared) { return var_export($declared, true); }
-        // wp_parse_args() is not declared, so the string reaches fill_query_vars() as it is, and PHP's own error for
-        // an offset of a string is what WordPress would meet.
-        try {
-            N\query_parse_query(new WP_Query(), 'cat=5');
-            return 'no error';
-        } catch (TypeError $e) {
-            return 'Cannot access offset of type string on string' === $e->getMessage() ?: $e->getMessage();
+        // wp_parse_args() is not declared, so the helper does what it does: wp_parse_str() for a string.
+        // A bare worker has no formatting area; every real worker's wp_parse_str() is native, so this stands in for
+        // it (parse_str() is what it calls before its filter).
+        if (!function_exists('wp_parse_str')) {
+            eval('function wp_parse_str($input, &$result) { parse_str($input, $result); }');
         }
+        $q = new WP_Query();
+        N\query_parse_query($q, 'p=5&name=a');
+        return (array('p' => '5', 'name' => 'a') === array('p' => (string) $q->query_vars['p'], 'name' => $q->query_vars['name'])
+            && true === $q->is_single)
+            ?: var_export($q->query_vars, true);
+        "#,
+    );
+
+    yes(
+        "parse_args_does_what_wp_parse_args_does",
+        r#"
+        if (array() !== $declared) { return var_export($declared, true); }
+        // A bare worker has no formatting area; every real worker's wp_parse_str() is native, so this stands in for
+        // it (parse_str() is what it calls before its filter).
+        if (!function_exists('wp_parse_str')) {
+            eval('function wp_parse_str($input, &$result) { parse_str($input, $result); }');
+        }
+        $o = new stdClass();
+        $o->a = 1;
+        $f = 'SpeedySpec\\WpQuery\\Php\\query_parse_args';
+        return (array('x' => '1', 'y' => array('2')) === $f('x=1&y[]=2')
+            && array('a' => 1) === $f($o)
+            && array('k' => 'v') === $f(array('k' => 'v')))
+            ?: 'wrong';
         "#,
     );
 
@@ -305,12 +327,23 @@ fn ports_answer_neutrally(booted: &support::Booted, setup: &str, failures: &mut 
     }
 
     let formatting: Rc<dyn Formatting> = container.make_port(FORMATTING).unwrap();
+    // Only an array is the neutral answer for parse_args as it is: any other value is handled as wp_parse_args()
+    // handles it (an object's properties, wp_parse_str() for the rest), checked in the two yes() cases above.
     for value in values.iter().chain([&text(b"cat=5&tag=a")]) {
+        let not_array = !matches!(value, PhpValue::Array(_));
         for (name, ours, neutral) in [
             (
                 "parse_args",
-                formatting.parse_args(value),
-                PlainFormatting.parse_args(value),
+                if not_array {
+                    Ok(PhpValue::Null)
+                } else {
+                    formatting.parse_args(value)
+                },
+                if not_array {
+                    Ok(PhpValue::Null)
+                } else {
+                    PlainFormatting.parse_args(value)
+                },
             ),
             (
                 "sanitize_title_for_query",
