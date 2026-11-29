@@ -5480,6 +5480,7 @@ dependencies = [
  "speedyspec-wp-password-php",
  "speedyspec-wp-posts",
  "speedyspec-wp-posts-php",
+ "speedyspec-wp-query-php",
  "speedyspec-wp-rewrite",
  "speedyspec-wp-rewrite-php",
  "speedyspec-wp-shortcode-php",
@@ -6474,6 +6475,8 @@ dependencies = [
  "speedyspec-wp-meta-sql",
  "speedyspec-wp-object-cache-contracts",
  "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options-php",
+ "speedyspec-wp-query-php",
  "tempfile",
  "ureq",
 ]
@@ -6876,6 +6879,63 @@ dependencies = [
  "speedyspec-wp-text-contracts",
  "speedyspec-wp-text-escape",
  "speedyspec-wp-text-memory",
+]
+
+[[package]]
+name = "speedyspec-wp-query"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-data",
+ "speedyspec-php-serialize",
+ "speedyspec-wp-db",
+ "speedyspec-wp-db-contracts",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-query-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-query-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "707544be4769cf406ea6777e2ddc4b15966a2998e6ae926e25a4d2d8801e3e8b"
+dependencies = [
+ "speedyspec-php-serialize",
+ "speedyspec-wp-hooks-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-query-php"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.11.1",
+ "speedyspec-compat",
+ "speedyspec-container",
+ "speedyspec-container-php",
+ "speedyspec-data",
+ "speedyspec-data-mysql",
+ "speedyspec-data-query",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-php-serialize",
+ "speedyspec-wp-db",
+ "speedyspec-wp-db-contracts",
+ "speedyspec-wp-db-php",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
+ "speedyspec-wp-meta-php",
+ "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-options-php",
+ "speedyspec-wp-query",
+ "speedyspec-wp-query-contracts",
+ "ureq",
 ]
 
 [[package]]
