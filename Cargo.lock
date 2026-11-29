@@ -6648,7 +6648,6 @@ dependencies = [
 name = "speedyspec-wp-options-sql"
 version = "0.4.0"
 dependencies = [
- "md-5",
  "postgres",
  "speedyspec-cache",
  "speedyspec-cache-file",

@@ -5,7 +5,6 @@
 
 use std::rc::Rc;
 
-use md5::Digest;
 use speedyspec_data::{DbValue, Statement};
 use speedyspec_data_query::{Partial, Query};
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
@@ -119,6 +118,19 @@ impl SqlOptionRepository {
             Err(WpDbError::Hook(e)) => Err(OptionsError::Hook(e)),
             Err(_) => Ok(false),
         }
+    }
+}
+
+/// Why a compare-and-swap statement failed, with the size limit named when the server refused it for its size.
+fn swap_failed(message: &str) -> String {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("max_allowed_packet") || lower.contains("packet bigger") {
+        format!(
+            "the compare-and-swap statement is bigger than the server's max_allowed_packet (it carries the \
+             expected value as hex, twice its size, and the new value): {message}"
+        )
+    } else {
+        format!("the compare-and-swap statement failed: {message}")
     }
 }
 
@@ -318,10 +330,15 @@ impl OptionRepository for SqlOptionRepository {
         self.affected(query.build())
     }
 
-    /// The compare is `MD5(CONVERT(option_value USING <connection charset>)) = '<md5 of the expected bytes>'`:
-    /// `option_value`'s case- and accent-insensitive collation would let a plain `=` match different bytes, and the
-    /// builder cannot bind a parameter inside a raw fragment. MD5 compares the bytes themselves, as the client reads
-    /// them.
+    /// The compare is `CAST(CONVERT(option_value USING <connection charset>) AS BINARY) = X'<hex of the expected
+    /// bytes>'`: `option_value`'s case- and accent-insensitive collation would let a plain `=` match different bytes,
+    /// and the builder cannot bind a parameter inside a raw fragment. The binary cast compares the bytes themselves,
+    /// as the client reads them. It needs no hash function: MySQL 9 has no `MD5()`, and `SHA2()` is NULL on a server
+    /// built without SSL.
+    ///
+    /// The statement carries the expected value as hex (twice its size) and the new value, so it must fit the
+    /// server's `max_allowed_packet`. A statement the database refuses, that one included, is an error, never 0: a
+    /// lost race and a failed statement must not look alike. What `wpdb` refuses before sending stays its `false`, 0.
     fn update_if(
         &self,
         name: &OptionName,
@@ -341,10 +358,13 @@ impl OptionRepository for SqlOptionRepository {
         if !self.fields_pass(&table, &data)? || !self.fields_pass(&table, &condition)? {
             return Ok(0);
         }
-        let digest = md5::Md5::digest(expected.as_bytes());
-        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = expected
+            .as_bytes()
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
         // The expected bytes are what the client read, in the connection's charset; the column may hold another
-        // (a latin1 table), so the stored value is converted to the connection's charset before hashing.
+        // (a latin1 table), so the stored value is converted to the connection's charset before the compare.
         let charset = self.wpdb.charset();
         let stored = if !charset.is_empty()
             && charset
@@ -355,7 +375,8 @@ impl OptionRepository for SqlOptionRepository {
         } else {
             "option_value".to_string()
         };
-        let compare = Partial::expr(&format!("MD5({stored}) = '{hex}'"))
+        // Hex digits only: safe to inline.
+        let compare = Partial::expr(&format!("CAST({stored} AS BINARY) = X'{hex}'"))
             .map_err(|e| OptionsError::Db(e.to_string()))?;
         let mut query = Query::update(&table);
         query.set("option_value", value.map_or(DbValue::Null, self::value_of));
@@ -364,7 +385,15 @@ impl OptionRepository for SqlOptionRepository {
         }
         query.where_eq("option_name", name.as_str());
         query.and_where(compare);
-        self.affected(query.build())
+        let stmt = query.build().map_err(|e| OptionsError::Db(e.to_string()))?;
+        match self.wpdb.query_statement(stmt) {
+            Ok(QueryOutcome::Affected { rows, .. }) => Ok(rows),
+            Ok(_) => Ok(0),
+            Err(WpDbError::Hook(e)) => Err(OptionsError::Hook(e)),
+            Err(e @ WpDbError::Db(_)) => Err(OptionsError::Db(swap_failed(&e.last_error()))),
+            // What `wpdb` refuses before sending (text its charset cannot hold, `ready` false) is its `false`.
+            Err(_) => Ok(0),
+        }
     }
 
     /// A plain `INSERT`: a duplicate name is 0 rows (MySQL's `INSERT IGNORE`), never an update.

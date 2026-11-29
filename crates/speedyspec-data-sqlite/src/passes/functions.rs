@@ -9,7 +9,7 @@ use sqlparser::ast::{
     BinaryOperator, CastKind, DataType, DuplicateTreatment, Expr, Function, FunctionArg,
     FunctionArgExpr, FunctionArgumentClause, FunctionArguments, Ident, ObjectName, Query, Select,
     SelectItem, Statement as Ast, TableFactor, TransactionAccessMode, TransactionMode, Value,
-    VisitMut, VisitorMut,
+    ValueWithSpan, VisitMut, VisitorMut,
 };
 use sqlparser::dialect::SQLiteDialect;
 use sqlparser::parser::Parser;
@@ -59,6 +59,17 @@ fn blob_operand(expr: &mut Expr) {
     {
         *data_type = DataType::Blob(None);
     }
+}
+
+/// `X'..'`.
+fn is_hex_literal(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Value(ValueWithSpan {
+            value: Value::HexStringLiteral(_),
+            ..
+        })
+    )
 }
 
 fn info_schema_table(name: &ObjectName) -> Option<String> {
@@ -179,6 +190,22 @@ impl VisitorMut for Functions {
             | Expr::RLike { expr, pattern, .. } => {
                 blob_operand(expr);
                 blob_operand(pattern);
+            }
+            // `CAST(x AS BINARY) = X'..'`: a hex literal is a blob, which SQLite never finds equal to text, so the
+            // cast side becomes a blob too and the two compare byte for byte.
+            Expr::BinaryOp {
+                left,
+                op:
+                    BinaryOperator::Eq
+                    | BinaryOperator::NotEq
+                    | BinaryOperator::Lt
+                    | BinaryOperator::LtEq
+                    | BinaryOperator::Gt
+                    | BinaryOperator::GtEq,
+                right,
+            } if is_hex_literal(left) || is_hex_literal(right) => {
+                blob_operand(left);
+                blob_operand(right);
             }
             Expr::MatchAgainst { .. } => {
                 return ControlFlow::Break(unsupported("MATCH ... AGAINST"));

@@ -397,3 +397,17 @@ fn left_of_bytes_and_procedures() {
     );
     assert_eq!(refused("SHOW CREATE PROCEDURE p"), "SHOW CREATE PROCEDURE");
 }
+
+/// The options compare-and-swap: a binary cast compared with `X'..'` (a bit string to PostgreSQL) is bytea against
+/// bytea.
+#[test]
+fn binary_cast_against_hex_literal() {
+    assert_pg(
+        &wp_dialect(),
+        "UPDATE wp_options SET option_value = 'x' WHERE option_name = 'cron' AND CAST(CONVERT(option_value USING utf8mb4) AS BINARY) = X'436166C3A9'",
+        vec![],
+        &[
+            r#"UPDATE "wp_options" SET "option_value" = 'x' WHERE ("option_name" = 'cron' AND convert_to("option_value"::TEXT, 'UTF8') = decode('436166C3A9', 'hex')) AND "option_value" COLLATE "C" IS DISTINCT FROM 'x' COLLATE "C""#,
+        ],
+    );
+}

@@ -538,3 +538,14 @@ fn nul_literal_becomes_a_text_cast_blob() {
         r#"INSERT INTO "t" ("a", "b") VALUES (1, CAST(X'780079' AS TEXT))"#,
     );
 }
+
+/// The options compare-and-swap: a binary cast compared with `X'..'` (a blob) is a blob too, since SQLite never finds
+/// text equal to a blob.
+#[test]
+fn binary_cast_against_hex_literal() {
+    one(
+        "UPDATE wp_options SET option_value = 'x' WHERE option_name = 'cron' AND CAST(CONVERT(option_value USING utf8mb4) AS BINARY) = X'436166C3A9'",
+        vec![],
+        r#"UPDATE "wp_options" SET "option_value" = 'x' WHERE ("option_name" = 'cron' AND CAST("option_value" AS BLOB) = X'436166C3A9') AND ("option_value" IS NOT 'x' COLLATE BINARY)"#,
+    );
+}

@@ -15,7 +15,6 @@ role = "adapter"
 speedyspec-data.workspace = true
 speedyspec-data-query = { path = "../speedyspec-data-query" }
 speedyspec-wp-options = { path = "../speedyspec-wp-options" }
-md5 = { package = "md-5", version = "0.11.0" }
 speedyspec-wp-db-contracts.workspace = true
 
 [dev-dependencies]
