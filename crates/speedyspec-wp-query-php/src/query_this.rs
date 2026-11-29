@@ -16,6 +16,18 @@
 //! it): before each hook given `$this` the changed vars are assigned, and after it they are read back, so a callback
 //! that changes them through the property they alias (`get_posts()`'s `$query_vars = &$this->query_vars`) changes
 //! what the rest of the method reads, as WordPress's reference does.
+//!
+//! Three of WordPress's statements move references between arrays, which the state's values cannot say, so
+//! [`QuerySync`] runs them on the object, in `WP_Query`'s scope, and reads the object back:
+//! - `$this->query = $this->query_vars` (L833, [`QueryThis::copied`]): the copy shares the vars' references;
+//! - `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` (L830-L831) for an array or
+//!   object, and `$this->query_vars[ $query_var ] = $value` (`set()`) for an array value: the native's argument
+//!   reaches it
+//!   dereferenced, so the caller also passes an accessor of its own variable (`static function &() use ( &$query )
+//!   { return $query; }`), and the assignment copies from that ([`QueryThis::kept_argument`],
+//!   [`QueryThis::kept_value`]);
+//! - `$this->query_vars = $this->fill_query_vars( $this->query_vars )` (L836) where a subclass overrides
+//!   `fill_query_vars()` ([`QueryThis::refilled`]): PHP keeps the references the override's answer still holds.
 
 use std::cell::{Cell, RefCell};
 
@@ -43,6 +55,9 @@ pub(crate) struct QuerySync<'a> {
     by_reference: Cell<Option<bool>>,
     /// The properties the rules assigned whole since the state was last written ([`QueryThis::replaced`]).
     whole: RefCell<Vec<&'static str>>,
+    /// The accessor of the caller's by-value argument (`parse_query()`'s `$query`, `set()`'s `$value`): it returns
+    /// the caller's own variable, references inside it included.
+    argument: Option<Value>,
 }
 
 impl<'a> QuerySync<'a> {
@@ -60,7 +75,14 @@ impl<'a> QuerySync<'a> {
             sent: RefCell::new(given.cloned()),
             by_reference: Cell::new(None),
             whole: RefCell::new(Vec::new()),
+            argument: None,
         }
+    }
+
+    /// The same, with the accessor of the caller's by-value argument (see the module's docs).
+    pub(crate) fn with_argument(mut self, argument: Option<Value>) -> Self {
+        self.argument = argument;
+        self
     }
 
     /// Notes that the rules assigned `property` whole: it is written whole next time.
@@ -106,6 +128,13 @@ impl<'a> QuerySync<'a> {
     /// vars in place, so where the accessor returns the variable by reference the changes are written entry by
     /// entry ([`query_state::entry_changes`]), keeping the references inside it as WordPress's in-place writes do;
     /// otherwise, or where the order cannot be reached that way, the vars are assigned whole.
+    ///
+    /// The entry-wise changes are the ones from the vars as last assigned or read (`sent`) to `given`, not from the
+    /// variable as it is now: the variable is not read here. So where PHP code changed the variable since, and no
+    /// [`adopt`](Self::adopt) read it back, those changes are written over only in the entries the method changed,
+    /// and the rest of them stay (a whole assignment would replace them). Every PHP step that runs while the vars
+    /// are lent is followed by an `adopt` (the hooks given `$this`, and `parse_search()`'s `$this->` steps through
+    /// [`QueryThis::reclaim_vars`]), so the variable and `sent` agree whenever this runs.
     pub(crate) fn publish(&self, given: Option<&PhpValue>) -> Result<(), QueryError> {
         let (Some(setter), Some(given)) = (&self.setter, given) else {
             return Ok(());
@@ -175,22 +204,71 @@ impl<'a> QuerySync<'a> {
         method: &str,
         args: Vec<Value>,
     ) -> Result<PhpValue, QueryError> {
+        let args = vec![
+            self.object.clone(),
+            Value::Str(QUERY_CLASS.into()),
+            Value::Str(method.into()),
+            list(args),
+        ];
+        self.on_object(state, "call", &args)
+    }
+
+    /// Runs one of the helpers that work on the object, the state written first and read back after (also when it
+    /// throws: the object keeps what it changed).
+    fn on_object(
+        &self,
+        state: &mut QueryState,
+        name: &str,
+        args: &[Value],
+    ) -> Result<PhpValue, QueryError> {
         self.push(state)?;
-        let called = ran(|| {
-            helper(
-                "call",
-                &[
-                    self.object.clone(),
-                    Value::Str(QUERY_CLASS.into()),
-                    Value::Str(method.into()),
-                    list(args),
-                ],
-            )
-        });
+        let ran = ran(|| helper(name, args));
         let pulled = self.pull(state);
-        let answer = called?;
+        let answer = ran?;
         pulled?;
         Ok(answer)
+    }
+
+    /// `$this->$to = $this->$from` made on the object ([`QueryThis::copied`]): PHP's copy shares `$from`'s
+    /// references. The state read back holds the copy, so the mapper does not then assign `$to` whole.
+    fn copied(&self, state: &mut QueryState, to: &str, from: &str) -> Result<(), QueryError> {
+        let args = [
+            self.object.clone(),
+            Value::Str(to.into()),
+            Value::Str(from.into()),
+        ];
+        self.on_object(state, "query_copy_property", &args)
+            .map(|_| ())
+    }
+
+    /// `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` made on the object from the
+    /// caller's own array or object, when the native was given its accessor ([`QueryThis::kept_argument`]).
+    fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let Some(argument) = &self.argument else {
+            return Ok(false);
+        };
+        let args = [self.object.clone(), argument.clone()];
+        self.on_object(state, "query_keep_argument", &args)?;
+        Ok(true)
+    }
+
+    /// `$this->query_vars[ $query_var ] = $value` made on the object from the caller's own array, when the native
+    /// was given its accessor ([`QueryThis::kept_value`]).
+    fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
+        let Some(argument) = &self.argument else {
+            return Ok(false);
+        };
+        let args = [self.object.clone(), arg(query_var)?, argument.clone()];
+        self.on_object(state, "query_keep_value", &args)?;
+        Ok(true)
+    }
+
+    /// `$this->query_vars = $this->fill_query_vars( $this->query_vars )` made on the object, where its class
+    /// overrides `fill_query_vars()` ([`QueryThis::refilled`]).
+    fn refilled(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let args = [self.object.clone()];
+        let answer = self.on_object(state, "query_refill", &args)?;
+        Ok(matches!(answer, PhpValue::Bool(true)))
     }
 }
 
@@ -257,6 +335,23 @@ impl QueryThis for ExactQuery<'_> {
 
     fn replaced(&self, property: &'static str) {
         self.sync.mark(property);
+    }
+
+    fn copied(
+        &self,
+        state: &mut QueryState,
+        to: &'static str,
+        from: &'static str,
+    ) -> Result<(), QueryError> {
+        self.sync.copied(state, to, from)
+    }
+
+    fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.sync.kept_argument(state)
+    }
+
+    fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
+        self.sync.kept_value(state, query_var)
     }
 
     fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
@@ -364,6 +459,27 @@ impl QueryThis for PhpQueryThis<'_> {
 
     fn replaced(&self, property: &'static str) {
         self.sync.mark(property);
+    }
+
+    fn copied(
+        &self,
+        state: &mut QueryState,
+        to: &'static str,
+        from: &'static str,
+    ) -> Result<(), QueryError> {
+        self.sync.copied(state, to, from)
+    }
+
+    fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.sync.kept_argument(state)
+    }
+
+    fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
+        self.sync.kept_value(state, query_var)
+    }
+
+    fn refilled(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.sync.refilled(state)
     }
 
     /// The caller's variable gets the vars before an override runs, as WordPress's reference would hold them.

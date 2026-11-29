@@ -798,7 +798,9 @@ function compat_query_by_reference(): array
  *
  *  Under `SPEEDYSPEC_COMPAT_PORT` it calls the native `SpeedySpec\WpQuery\Native\query_<method>` with `$q` first;
  *  for a method that takes the query variables by reference it passes them, then their accessor (it assigns them
- *  when given a value and returns them by reference when given none). Otherwise it calls the stock method through a closure bound to WP_Query, passing a local
+ *  when given a value and returns them by reference when given none); `parse_query`, `set` and `fill_query_vars`
+ *  get the accessor of their argument, as WP_Query's own bodies will pass it. Otherwise it calls the stock method
+ *  through a closure bound to WP_Query, passing a local
  *  by reference. Either way a by-reference method answers `[ result, query_vars ]`, and any other its result.
  *
  *  A method a {@link Compat_Query_Override} overrides for the step is called on the object under the port too, as
@@ -826,6 +828,37 @@ function compat_query_call(WP_Query $q, string $method, array $args)
             };
             $result = $native($q, $query_vars, $set);
             return [$result, $query_vars];
+        }
+        // The bodies WP_Query's methods get once the class is native: an argument whose references WordPress keeps
+        // is passed with an accessor of the method's own variable.
+        if ('parse_query' === $method && $args)
+        {
+            $query = $args[0];
+            return $native($q, $query, static function &() use (&$query)
+            {
+                return $query;
+            });
+        }
+        if ('set' === $method && 2 === count($args))
+        {
+            [$query_var, $value] = $args;
+            return $native($q, $query_var, $value, static function &() use (&$value)
+            {
+                return $value;
+            });
+        }
+        if ('fill_query_vars' === $method && $args)
+        {
+            $query_vars = $args[0];
+            $native($q, $query_vars, static function &(...$value) use (&$query_vars)
+            {
+                if ($value)
+                {
+                    $query_vars = $value[0];
+                }
+                return $query_vars;
+            });
+            return $query_vars;
         }
         return $native($q, ...$args);
     }

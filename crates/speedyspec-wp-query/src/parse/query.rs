@@ -129,17 +129,28 @@ impl QueryParserApi {
         if !is_empty(query) {
             this.init(state)?;
             let parsed = self.ports.formatting.parse_args(query)?;
-            state.query = Some(parsed.clone());
-            state.query_vars = Some(parsed);
-            this.replaced("query");
-            this.replaced("query_vars");
+            // An array is handed on as it is, and an object as its properties, so the two properties hold the
+            // caller's own entries, references and all.
+            let as_it_is = match query {
+                PhpValue::Array(_) => parsed == *query,
+                PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. } => true,
+                _ => false,
+            };
+            if !(as_it_is && this.kept_argument(state)?) {
+                state.query = Some(parsed.clone());
+                state.query_vars = Some(parsed);
+                this.replaced("query");
+                this.replaced("query_vars");
+            }
         } else if !on_isset(&state.query) {
+            this.copied(state, "query", "query_vars")?;
             state.query = Some(state.query_vars.clone().unwrap_or(PhpValue::Null));
-            this.replaced("query");
         }
-        let given = state.query_vars.clone().unwrap_or(PhpValue::Null);
-        let filled = this.fill_query_vars(state, &given)?;
-        state.query_vars = Some(filled);
+        if !this.refilled(state)? {
+            let given = state.query_vars.clone().unwrap_or(PhpValue::Null);
+            let filled = this.fill_query_vars(state, &given)?;
+            state.query_vars = Some(filled);
+        }
         state.query_vars_changed = yes();
         Ok(())
     }

@@ -479,5 +479,188 @@ fn main() {
         "#,
     );
 
+    yes(
+        "query_copy_shares_references",
+        r#"
+        // parse_query() with no argument on a query whose $query is not set: `$this->query = $this->query_vars`
+        // (L833) shares the vars' references, both ways, and a write the method makes through one (`p`) shows in both
+        // properties. On the class itself and on a subclass's object.
+        class Speedyspec_Copy_Query extends WP_Query {}
+        $run = static function (string $class, bool $native) {
+            $y = 1;
+            $p = '12abc';
+            $q = new $class();
+            $q->query_vars = array('cat' => '5');
+            $q->query_vars['speedyspec_ref'] = &$y;
+            $q->query_vars['p'] = &$p;
+            $native ? N\query_parse_query($q) : $q->parse_query();
+            $after = array($p, $q->query['p'], $q->query_vars['p']);
+            $y = 2;
+            $followed = array($q->query['speedyspec_ref'], $q->query_vars['speedyspec_ref']);
+            $q->query['speedyspec_ref'] = 9;
+            return array($after, $followed, $y, $q->query_vars['speedyspec_ref'], $q->query, $q->query_vars);
+        };
+        $out = array();
+        foreach (array('WP_Query', 'Speedyspec_Copy_Query') as $class) {
+            $native = $run($class, true);
+            $stock = $run($class, false);
+            $out[$class] = $native === $stock && array(12, 12, 12) === $native[0] && array(2, 2) === $native[1]
+                && 9 === $native[2] && 9 === $native[3];
+        }
+        return array('WP_Query' => true, 'Speedyspec_Copy_Query' => true) === $out
+            ?: var_export(array($out, $run('WP_Query', true), $run('WP_Query', false)), true);
+        "#,
+    );
+
+    yes(
+        "parse_query_keeps_argument_references",
+        r#"
+        // Phase 4's parse_query() body: wp_parse_args() hands an array on as it is, so $this->query and
+        // $this->query_vars hold the caller's references (L830-L831), and a write the method makes through one (`p`)
+        // reaches the caller's variable. On the class itself and on a subclass's object.
+        class Speedyspec_Argument_Query extends WP_Query {}
+        function speedyspec_parse_query(WP_Query $q, $query = '') {
+            N\query_parse_query($q, $query, static function &() use (&$query) { return $query; });
+        }
+        $run = static function (string $class, bool $native) {
+            $y = 1;
+            $p = '12abc';
+            $old = 1;
+            $q = new $class();
+            $q->query_vars['speedyspec_old'] = &$old;
+            $query = array('cat' => '5', 'speedyspec_ref' => &$y, 'p' => &$p);
+            $native ? speedyspec_parse_query($q, $query) : $q->parse_query($query);
+            $after = array($p, $q->query['p'], $q->query_vars['p'], $query['p']);
+            $y = 2;
+            $followed = array($q->query['speedyspec_ref'], $q->query_vars['speedyspec_ref']);
+            $q->query_vars['speedyspec_ref'] = 9;
+            return array($after, $followed, $y, $old, $q->query, $q->query_vars);
+        };
+        $out = array();
+        foreach (array('WP_Query', 'Speedyspec_Argument_Query') as $class) {
+            $native = $run($class, true);
+            $stock = $run($class, false);
+            $out[$class] = $native === $stock && array(12, 12, 12, 12) === $native[0] && array(2, 2) === $native[1]
+                && 9 === $native[2] && 1 === $native[3];
+        }
+        // An object's properties are handed on the same way.
+        $object = static function (bool $native) {
+            $y = 1;
+            $o = new stdClass();
+            $o->cat = '5';
+            $o->speedyspec_ref = &$y;
+            $q = new WP_Query();
+            $native ? speedyspec_parse_query($q, $o) : $q->parse_query($o);
+            $y = 2;
+            return array($q->query['speedyspec_ref'], $q->query_vars['speedyspec_ref'], $q->query, $q->query_vars);
+        };
+        $native = $object(true);
+        $out['object'] = $native === $object(false) && 2 === $native[0] && 2 === $native[1];
+        // A string is parsed, not handed on: nothing changes there.
+        $t = new WP_Query();
+        speedyspec_parse_query($t, 'cat=5&p=12abc');
+        $u = new WP_Query();
+        $u->parse_query('cat=5&p=12abc');
+        $out['string'] = $t->query === $u->query && $t->query_vars === $u->query_vars;
+        return array_fill_keys(array('WP_Query', 'Speedyspec_Argument_Query', 'object', 'string'), true) === $out
+            ?: var_export(array($out, $run('WP_Query', true), $run('WP_Query', false)), true);
+        "#,
+    );
+
+    yes(
+        "set_keeps_value_references",
+        r#"
+        // Phase 4's set() body: `$this->query_vars[ $query_var ] = $value` copies the array, and PHP's copy shares
+        // the references inside it.
+        function speedyspec_set(WP_Query $q, $query_var, $value) {
+            N\query_set($q, $query_var, $value, static function &() use (&$value) { return $value; });
+        }
+        $run = static function (bool $native) {
+            $y = 1;
+            $q = new WP_Query();
+            $q->query_vars = array('cat' => '5');
+            $value = array('a' => &$y, 'deep' => array('b' => &$y), 'c' => 3);
+            $native ? speedyspec_set($q, 'speedyspec_list', $value) : $q->set('speedyspec_list', $value);
+            $native ? speedyspec_set($q, 'speedyspec_plain', 'x') : $q->set('speedyspec_plain', 'x');
+            $y = 2;
+            $followed = array($q->query_vars['speedyspec_list']['a'], $q->query_vars['speedyspec_list']['deep']['b']);
+            $q->query_vars['speedyspec_list']['a'] = 9;
+            return array($followed, $y, $q->query_vars);
+        };
+        $native = $run(true);
+        $stock = $run(false);
+        return ($native === $stock && array(2, 2) === $native[0] && 9 === $native[1])
+            ?: var_export(array($native, $stock), true);
+        "#,
+    );
+
+    yes(
+        "fill_override_answer_decides_references",
+        r#"
+        // `$this->query_vars = $this->fill_query_vars( $this->query_vars )` (L836) keeps the references the answer
+        // holds: an override that changes its argument keeps them, one that builds a new array drops them.
+        class Speedyspec_Kept_Fill extends WP_Query {
+            public function fill_query_vars($query_vars) {
+                $query_vars = parent::fill_query_vars($query_vars);
+                $query_vars['speedyspec_extra'] = 1;
+                return $query_vars;
+            }
+        }
+        class Speedyspec_Fresh_Fill extends WP_Query {
+            public function fill_query_vars($query_vars) {
+                $fresh = array();
+                foreach (parent::fill_query_vars($query_vars) as $key => $value) {
+                    $fresh[$key] = $value;
+                }
+                return $fresh;
+            }
+        }
+        $run = static function (string $class, bool $native) {
+            $y = 1;
+            $q = new $class();
+            $q->query_vars = array('cat' => '5');
+            $q->query_vars['speedyspec_ref'] = &$y;
+            $native ? N\query_parse_query($q) : $q->parse_query();
+            $y = 2;
+            return array($q->query_vars['speedyspec_ref'], $q->query['speedyspec_ref'], $q->query, $q->query_vars);
+        };
+        $kept = $run('Speedyspec_Kept_Fill', true);
+        $fresh = $run('Speedyspec_Fresh_Fill', true);
+        return ($kept === $run('Speedyspec_Kept_Fill', false) && $fresh === $run('Speedyspec_Fresh_Fill', false)
+            && 2 === $kept[0] && 1 === $fresh[0] && 2 === $fresh[1] && 1 === $kept[3]['speedyspec_extra'])
+            ?: var_export(array($kept, $fresh, $run('Speedyspec_Fresh_Fill', false)), true);
+        "#,
+    );
+
+    yes(
+        "fill_query_vars_fills_the_callers_variable",
+        r#"
+        // Phase 4's fill_query_vars() body: the missing vars are written into the method's own copy of its argument,
+        // so the references PHP's copy shares are in the answer, as they are in stock's.
+        function speedyspec_fill(WP_Query $q, $query_vars) {
+            N\query_fill_query_vars($q, $query_vars, static function &(...$v) use (&$query_vars) {
+                if ($v) { $query_vars = $v[0]; }
+                return $query_vars;
+            });
+            return $query_vars;
+        }
+        $run = static function (bool $native) {
+            $y = 1;
+            $q = new WP_Query();
+            $in = array('cat' => '5', 'm' => null);
+            $in['speedyspec_ref'] = &$y;
+            $out = $native ? speedyspec_fill($q, $in) : $q->fill_query_vars($in);
+            $y = 2;
+            return array($out['speedyspec_ref'], $out, $in);
+        };
+        $native = $run(true);
+        $stock = $run(false);
+        $plain = N\query_fill_query_vars(new WP_Query(), array('cat' => '5'));
+        return ($native === $stock && 2 === $native[0] && '' === $native[1]['m'] && null === $native[2]['m']
+            && $plain === (new WP_Query())->fill_query_vars(array('cat' => '5')))
+            ?: var_export(array($native, $stock), true);
+        "#,
+    );
+
     support::finish(failures);
 }

@@ -51,6 +51,48 @@ pub trait QueryThis {
         let _ = property;
     }
 
+    /// `$this->$to = $this->$from` (`parse_query()`'s `$this->query = $this->query_vars`, L833), called just before
+    /// the body makes that assignment in `state`: PHP's copy shares the references `$from` holds, both ways, which
+    /// the state cannot say. A `$this` whose state lives apart from a PHP object makes the copy on the object and
+    /// reads it back, so the entries a plugin referenced stay shared between the two properties. Nothing by default.
+    fn copied(
+        &self,
+        state: &mut QueryState,
+        to: &'static str,
+        from: &'static str,
+    ) -> Result<(), QueryError> {
+        let _ = (state, to, from);
+        Ok(())
+    }
+
+    /// `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` (L830-L831) where `$query` is an
+    /// array, which `wp_parse_args()` hands on as it is, or an object, whose properties it hands on: whether this
+    /// `$this` made the two assignments itself, from the caller's own value, so the references inside it are kept as
+    /// PHP's copies keep them. `state` then holds what they left. `false` by default: the body assigns the parsed
+    /// value.
+    fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Ok(false)
+    }
+
+    /// `$this->query_vars[ $query_var ] = $value` (`set()`, L1907) where `$value` is an array: whether this `$this`
+    /// made the assignment itself, from the caller's own array, so the references inside it are kept. `false` by
+    /// default: the body assigns the value it was given.
+    fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
+        let _ = (state, query_var);
+        Ok(false)
+    }
+
+    /// `$this->query_vars = $this->fill_query_vars( $this->query_vars )` (L836): whether this `$this` ran the whole
+    /// statement itself. One does where a subclass overrides `fill_query_vars()`: PHP then keeps exactly the
+    /// references the override's answer still holds (none, when it built a new array), which the answer's value
+    /// cannot say. `false` by default: the body calls [`fill_query_vars`](QueryThis::fill_query_vars) and changes the
+    /// vars in place.
+    fn refilled(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Ok(false)
+    }
+
     /// Before a `$this->` step the running method calls while it holds `given`, its by-reference query vars
     /// (`parse_search()`'s `$this->is_main_query()` and `$this->parse_search_terms()`): a `$this` whose steps run in
     /// PHP hands them to the caller's variable, which an override reaches when it is the property. Nothing by

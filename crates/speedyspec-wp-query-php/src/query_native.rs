@@ -17,6 +17,20 @@
 //! `N\query_parse_tax_query( $this, $query_vars, static function &( ...$v ) use ( &$query_vars ) { if ( $v ) {
 //! $query_vars = $v[0]; } return $query_vars; } );`.
 //!
+//! A by-value argument whose references WordPress keeps is an accessor too: a native's arguments reach it
+//! dereferenced (`speedyspec_hooks::Value` has no reference variant), so the caller passes, after the argument, a
+//! callable that returns its own variable, and the assignment WordPress makes from the argument is made in PHP from
+//! that ([`crate::query_this`]). In phase 4:
+//! - `parse_query( $query = '' )` is `N\query_parse_query( $this, $query, static function &() use ( &$query ) {
+//!   return $query; } );`;
+//! - `set( $query_var, $value )` is `N\query_set( $this, $query_var, $value, static function &() use ( &$value ) {
+//!   return $value; } );`;
+//! - `fill_query_vars( $query_vars )` is `N\query_fill_query_vars( $this, $query_vars, <the by-reference accessor
+//!   above> ); return $query_vars;`: the missing vars are written into the method's own copy, whose references PHP
+//!   kept.
+//!
+//! Without the accessor each works on the value alone, and the references inside the argument are not kept.
+//!
 //! `WP_Query` itself is not declared by the worker yet: these are called on objects of stock WordPress's class.
 
 use speedyspec_php::native::NativeError;
@@ -71,10 +85,12 @@ fn optional(x: &[Value], i: usize, default: PhpValue) -> Result<PhpValue, Native
 /// Runs `body` over the object's state with its `$this`, then writes back what changed, also when `body` failed.
 /// `vars` are a by-reference native's query vars, and `setter` the caller's accessor of them (see the module's docs);
 /// it is given them at return when the method changed them since the caller's variable was last assigned or read.
+/// `argument` is the accessor of a by-value argument whose references are kept.
 fn with_query<T>(
     object: &Value,
     vars: &mut PhpValue,
     setter: Option<Value>,
+    argument: Option<Value>,
     body: impl FnOnce(
         &QueryParserApi,
         &dyn QueryThis,
@@ -86,7 +102,7 @@ fn with_query<T>(
     let api = &*shared.query;
     let (class, initial) = query_state::read_classed(object).map_err(thrown)?;
     let given = setter.as_ref().map(|_| vars.clone());
-    let sync = QuerySync::new(object, &initial, setter, given.as_ref());
+    let sync = QuerySync::new(object, &initial, setter, given.as_ref()).with_argument(argument);
     let mut state = initial;
     let out = if class == QUERY_CLASS {
         let this = ExactQuery::new(api, &sync);
@@ -108,12 +124,25 @@ fn on_query<T>(
     object: &Value,
     body: impl FnOnce(&QueryParserApi, &dyn QueryThis, &mut QueryState) -> Result<T, QueryError>,
 ) -> Result<T, NativeError> {
-    with_query(object, &mut PhpValue::Null, None, |api, this, state, _| {
-        body(api, this, state)
-    })
+    with_argument(object, None, body)
 }
 
-/// The accessor a by-reference native is given: a callable, or none.
+/// As [`on_query`], with the accessor of a by-value argument whose references are kept.
+fn with_argument<T>(
+    object: &Value,
+    argument: Option<Value>,
+    body: impl FnOnce(&QueryParserApi, &dyn QueryThis, &mut QueryState) -> Result<T, QueryError>,
+) -> Result<T, NativeError> {
+    with_query(
+        object,
+        &mut PhpValue::Null,
+        None,
+        argument,
+        |api, this, state, _| body(api, this, state),
+    )
+}
+
+/// The accessor a native is given: a callable, or none.
 fn setter(x: &[Value], i: usize) -> Option<Value> {
     let value = a(x, i);
     let none = matches!(&*value.read(), Value::Null);
@@ -142,13 +171,22 @@ fn query_init_query_flags(x: &[Value]) -> R {
     Ok(Value::Null)
 }
 
+/// `fill_query_vars( $query_vars )` (L600): the filled vars; with an accessor, the caller's variable is filled in
+/// place too, so the references inside it stay.
 fn query_fill_query_vars(x: &[Value]) -> R {
     let object = object(x)?;
-    let query_vars = php_in(&a(x, 1))?;
-    let filled = on_query(&object, |api, this, _| {
-        api.fill_query_vars_with(this, &query_vars)
-    })?;
-    php_out(&filled)
+    let mut vars = php_in(&a(x, 1))?;
+    with_query(
+        &object,
+        &mut vars,
+        setter(x, 2),
+        None,
+        |api, this, _, vars| {
+            *vars = api.fill_query_vars_with(this, vars)?;
+            Ok(())
+        },
+    )?;
+    php_out(&vars)
 }
 
 /// `parse_query_vars()` (L587): `$this->parse_query()`, through `$this`, so a subclass's override runs once.
@@ -161,7 +199,7 @@ fn query_parse_query_vars(x: &[Value]) -> R {
 fn query_parse_query(x: &[Value]) -> R {
     let object = object(x)?;
     let query = optional(x, 1, PhpValue::Str(Vec::new()))?;
-    on_query(&object, |api, this, state| {
+    with_argument(&object, setter(x, 2), |api, this, state| {
         api.parse_query_with(this, state, &query)
     })?;
     Ok(Value::Null)
@@ -174,6 +212,7 @@ fn query_parse_tax_query(x: &[Value]) -> R {
         &object,
         &mut vars,
         setter(x, 2),
+        None,
         |api, this, state, vars| api.parse_tax_query_with(this, state, VarsRef::Given(vars)),
     )?;
     Ok(Value::Null)
@@ -186,6 +225,7 @@ fn query_parse_search(x: &[Value]) -> R {
         &object,
         &mut vars,
         setter(x, 2),
+        None,
         |api, this, state, vars| api.parse_search_with(this, state, vars),
     )?;
     Ok(bytes_out(&sql))
@@ -256,7 +296,7 @@ fn query_set(x: &[Value]) -> R {
     let object = object(x)?;
     let query_var = php_in(&a(x, 1))?;
     let value = php_in(&a(x, 2))?;
-    on_query(&object, |api, this, state| {
+    with_argument(&object, setter(x, 3), |api, this, state| {
         api.set_with(this, state, &query_var, value)
     })?;
     Ok(Value::Null)

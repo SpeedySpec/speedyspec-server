@@ -52,9 +52,12 @@
 //! native): the natives run on objects of stock WordPress's class. The object's properties are mapped to the
 //! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included; an array property is written back
 //! entry by entry so the references inside it stay, unless the rules replaced it whole, as PHP's assignment drops
-//! them (`query_state`). References inside a native's arguments cannot cross (`compat/query-parse/breaks.json`). An
-//! exact
-//! `WP_Query` runs every step in Rust and a subclass's object has each `$this->` step called on it (`query_this`).
+//! them (`query_state`). The statements that move references between arrays (`$this->query = $this->query_vars`,
+//! the assignments from `parse_query()`'s and `set()`'s array arguments, an overridden `fill_query_vars()`'s answer)
+//! are made on the object in PHP, the arguments through an accessor of the caller's variable (`query_this`,
+//! `query_native`). Only a reference inside a value a native returns cannot cross
+//! (`compat/query-parse/breaks.json`). An exact `WP_Query` runs every step in Rust and a subclass's object has each
+//! `$this->` step called on it (`query_this`).
 //! The parser's ports are PHP adapters bound in the container ([`PhpTaxQuery`], [`PhpTerms`], [`PhpUsers`],
 //! [`PhpPostObjects`], [`PhpRequest`], [`PhpFormatting`], [`PhpTranslator`], [`PhpObjectValues`]), each giving its
 //! contract's neutral answer where its PHP target is not declared; [`QueryArea::ports`] lets a PHP object bound at

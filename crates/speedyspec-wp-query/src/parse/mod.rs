@@ -285,14 +285,18 @@ impl QueryParserApi {
     }
 
     /// `set( $query_var, $value )` (L1907): `$this->query_vars[ $query_var ] = $value`, written as PHP writes an
-    /// offset of whatever the property holds.
+    /// offset of whatever the property holds. An array value is first offered to `this`
+    /// ([`QueryThis::kept_value`]), which keeps the references inside the caller's own array.
     pub fn set_with(
         &self,
-        _this: &dyn QueryThis,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         query_var: &PhpValue,
         value: PhpValue,
     ) -> Result<(), QueryError> {
+        if matches!(value, PhpValue::Array(_)) && this.kept_value(state, query_var)? {
+            return Ok(());
+        }
         vars::offset_set(
             &*self.ports.strings,
             &mut state.query_vars,
