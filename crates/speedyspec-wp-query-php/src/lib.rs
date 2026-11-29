@@ -1,0 +1,242 @@
+//! WordPress's `WP_Meta_Query` and `WP_Date_Query` in PHP, native over the Rust meta and date query rules
+//! (`speedyspec-wp-query`), with SQL byte for byte WordPress 7.2-RC2's.
+//!
+//! [`QueryArea`] declares both classes at the start of every request, from `query-classes.php`, with WordPress's
+//! properties, visibility, defaults and `#[AllowDynamicProperties]`. Each method is one line calling a native
+//! function under `SpeedySpec\WpQuery\Native\` with `$this` first. The native reads the object's properties (the
+//! protected ones too) into the Rust state, runs WordPress's method body, and writes back what changed
+//! (a Data Mapper), so a property a plugin assigns between construction and `get_sql()` is the one used,
+//! and a property a plugin adds stays.
+//!
+//! Four method bodies are not that one line:
+//!
+//! - `WP_Meta_Query::get_sql_for_clause( &$clause, … )` is three lines: a native function cannot take a reference,
+//!   so it hands the changed clause back with the key it was stored under, and the shim stores the clause by
+//!   reference (`$this->clauses[ $stored ] =& $clause`), as WordPress does: changing `$clause` after the call
+//!   changes `get_clauses()` too.
+//! - `WP_Meta_Query::get_sql_for_query( &$query, $depth )` is two lines, for the same reason: the native hands the
+//!   changed query back, and the shim assigns it to `$query`.
+//! - `WP_Meta_Query::get_clauses()` and `has_or_relation()` are WordPress's own one-line bodies,
+//!   `return $this->clauses;` and `return $this->has_or_relation;`: they only read a property, and a native would
+//!   copy `clauses` and lose the references `get_sql_for_clause()` keeps in it.
+//!
+//! (The constructors and `parse_query_vars()` call their native without `return`, as WordPress's return nothing.)
+//!
+//! **Overrides.** When the object is exactly `WP_Meta_Query` or `WP_Date_Query`, the whole method runs in Rust. For
+//! a subclass, every step WordPress takes as `$this->method()` (`get_sql_clauses`, `get_sql_for_query`,
+//! `get_sql_for_clause`, `find_compatible_table_alias`, `sanitize_query`, `sanitize_relation`,
+//! `is_first_order_clause`, `get_cast_for_type`, `__construct` for the meta query; for the date query
+//! `get_sql_clauses`, `get_sql_for_query`, `get_sql_for_clause`, `build_value`, `build_mysql_datetime`,
+//! `build_time_query`, `validate_column`, `validate_date_values`, `get_compare`, `sanitize_query`,
+//! `sanitize_relation` and `is_first_order_clause`) calls the object's method, with the state written to the object
+//! first and read back after, so the override runs where WordPress runs it. Each such step reads and writes the
+//! object's whole state through PHP, so a subclass's query costs more than the class's own; the exact class runs
+//! in Rust and touches the object only at the start, at the end, and around a filter that is given `$this`
+//! (`meta_query_find_compatible_table_alias`, `get_date_sql`), which sees the properties as WordPress has set them.
+//!
+//! Every property is carried as PHP holds it (a `PhpValue`), so what an override answers and a plugin assigns keeps
+//! its type. The differences Rust cannot avoid are documented breaks in `compat/meta-query/breaks.json` and
+//! `compat/date-query/breaks.json`.
+//!
+//! The area depends on contracts only: the Hook API, `wpdb` and the options API come in as `Rc<dyn …>`. The query
+//! rules' ports are PHP adapters bound in the container ([`PhpDateParser`], [`PhpNotices`], [`PhpEscaper`],
+//! [`PhpMetaTables`], [`PhpObjectStrings`]); [`QueryArea::new`] binds the rules themselves at
+//! [`speedyspec_wp_query_contracts::META_QUERIES`] and [`speedyspec_wp_query_contracts::DATE_QUERIES`] for Rust
+//! callers, guarded ([`GuardedMeta`], [`GuardedDate`]): a PHP exception one of their calls meets is its
+//! `QueryError::Thrown`, and nothing is left kept for what runs after. The PHP classes run on the
+//! area's own `MetaQueryApi` and `DateQueryApi`, whose steps are what a subclass overrides.
+//!
+//! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
+//! method bodies and their `$this->` steps), Data Mapper (the object's properties and the Rust state), Decorator
+//! ([`PhpValueHooks`], [`ParkingOptions`]).
+
+mod adapters;
+mod codec;
+mod guarded;
+mod hooks;
+mod native;
+mod release;
+mod state;
+mod this;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use speedyspec_container::Container;
+use speedyspec_container_php::ContainerArea;
+use speedyspec_php::NativeArea;
+use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
+use speedyspec_wp_db_contracts::Wpdb;
+use speedyspec_wp_hooks_contracts::HookApi;
+use speedyspec_wp_options_contracts::Options;
+use speedyspec_wp_query::{DateQueryApi, MetaQueryApi};
+use speedyspec_wp_query_contracts::{
+    DATE_QUERIES, DateParser, DateQueries, Escaper, META_QUERIES, MetaQueries, MetaTables, Notices,
+    ObjectStrings,
+};
+
+pub use adapters::{
+    DATE_PARSER, ESCAPER, META_TABLES, NOTICES, OBJECT_STRINGS, PhpDateParser, PhpEscaper,
+    PhpMetaTables, PhpNotices, PhpObjectStrings, Resolved,
+};
+pub use codec::{Thrown, from_php, to_php};
+pub use guarded::{GuardedDate, GuardedMeta};
+pub use hooks::{ParkingOptions, PhpValueHooks};
+pub use native::NATIVE;
+pub use release::{
+    DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
+};
+
+const CLASSES: &str = include_str!("query-classes.php");
+
+/// What the date query is built over; it is built per call, with the request's `is_multisite()`.
+#[derive(Clone)]
+struct DateParts {
+    hooks: Rc<dyn HookApi>,
+    wpdb: Rc<dyn Wpdb>,
+    options: Rc<dyn Options>,
+    dates: Rc<dyn DateParser>,
+    escaper: Rc<dyn Escaper>,
+    notices: Rc<dyn Notices>,
+    strings: Rc<dyn ObjectStrings>,
+}
+
+impl DateParts {
+    fn api(&self, multisite: bool) -> DateQueryApi {
+        DateQueryApi::new(
+            self.hooks.clone(),
+            self.wpdb.clone(),
+            self.options.clone(),
+            self.dates.clone(),
+            self.escaper.clone(),
+            self.notices.clone(),
+            multisite,
+        )
+        .with_strings(self.strings.clone())
+    }
+}
+
+/// What the native functions share for the life of the worker.
+pub(crate) struct Shared {
+    pub(crate) meta: Rc<MetaQueryApi>,
+    date: DateParts,
+    /// The request's `is_multisite()`, read once the first date query needs it.
+    multisite: Cell<Option<bool>>,
+}
+
+impl Shared {
+    /// The date query, as the request's `is_multisite()` makes it (`wp_blogs`' columns are valid on multisite).
+    pub(crate) fn date(&self) -> DateQueryApi {
+        let multisite = match self.multisite.get() {
+            Some(known) => known,
+            None => {
+                let known = adapters::is_multisite();
+                // An answer read while an exception is kept (no PHP runs then) is not the request's.
+                if !adapters::is_parked() {
+                    self.multisite.set(Some(known));
+                }
+                known
+            }
+        };
+        self.date.api(multisite)
+    }
+}
+
+thread_local! {
+    pub(crate) static SHARED: RefCell<Option<Rc<Shared>>> = const { RefCell::new(None) };
+}
+
+/// The native area of WordPress's meta and date query classes.
+pub struct QueryArea {
+    shared: Rc<Shared>,
+}
+
+impl QueryArea {
+    /// The meta and date query rules over `hooks`, `wpdb` and `options`, with the PHP adapters bound in `container`
+    /// as their ports' defaults, and the rules bound at `META_QUERIES` and `DATE_QUERIES`.
+    pub fn new(
+        container: Rc<Container>,
+        hooks: Rc<dyn HookApi>,
+        wpdb: Rc<dyn Wpdb>,
+        options: Rc<dyn Options>,
+    ) -> QueryArea {
+        let hooks: Rc<dyn HookApi> = Rc::new(PhpValueHooks::new(hooks));
+        let options: Rc<dyn Options> = Rc::new(ParkingOptions::new(options));
+        let tables: Rc<dyn MetaTables> = Rc::new(Resolved::<dyn MetaTables>::bind(
+            &container,
+            META_TABLES,
+            Rc::new(PhpMetaTables),
+        ));
+        let strings: Rc<dyn ObjectStrings> = Rc::new(Resolved::<dyn ObjectStrings>::bind(
+            &container,
+            OBJECT_STRINGS,
+            Rc::new(PhpObjectStrings),
+        ));
+        let date = DateParts {
+            strings: strings.clone(),
+            hooks: hooks.clone(),
+            wpdb: wpdb.clone(),
+            options,
+            dates: Rc::new(Resolved::<dyn DateParser>::bind(
+                &container,
+                DATE_PARSER,
+                Rc::new(PhpDateParser),
+            )),
+            escaper: Rc::new(Resolved::<dyn Escaper>::bind(
+                &container,
+                ESCAPER,
+                Rc::new(PhpEscaper),
+            )),
+            notices: Rc::new(Resolved::<dyn Notices>::bind(
+                &container,
+                NOTICES,
+                Rc::new(PhpNotices),
+            )),
+        };
+        let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables).with_strings(strings));
+        // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
+        let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
+        container.bind_port::<dyn MetaQueries>(META_QUERIES, move |_, _| Ok(bound.clone()));
+        let parts = date.clone();
+        container.bind_port::<dyn DateQueries>(DATE_QUERIES, move |_, _| {
+            Ok(Rc::new(GuardedDate(parts.api(adapters::is_multisite()))))
+        });
+        let shared = Rc::new(Shared {
+            meta,
+            date,
+            multisite: Cell::new(None),
+        });
+        SHARED.with(|s| *s.borrow_mut() = Some(shared.clone()));
+        QueryArea { shared }
+    }
+
+    /// `area` unchanged: the query ports have no PHP twins in phase 1 (each default already is PHP, which plugins
+    /// change through WordPress's own hooks), so nothing PHP binds needs adapting.
+    pub fn ports(area: ContainerArea) -> ContainerArea {
+        area
+    }
+}
+
+impl NativeArea for QueryArea {
+    fn functions(&self) -> Vec<FunctionBuilder<'static>> {
+        native::functions()
+    }
+
+    fn request_start(&self) {
+        // A request that ended without its end (a fatal error, an aborted worker) leaves nothing behind.
+        codec::clear_live();
+        codec::reset_depth();
+        self.shared.multisite.set(None);
+        let _ = adapters::take_parked();
+        if let Err(err) = speedyspec_php::eval("speedyspec://wp-query-classes", CLASSES) {
+            eprintln!("speedyspec_wordpress: installing the query classes failed: {err}");
+        }
+    }
+
+    fn request_end(&self) {
+        codec::clear_live();
+        codec::reset_depth();
+        self.shared.multisite.set(None);
+        let _ = adapters::take_parked();
+    }
+}

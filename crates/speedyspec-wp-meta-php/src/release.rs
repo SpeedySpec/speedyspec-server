@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 
 use speedyspec_compat::ReleaseMirror;
 
-/// The `meta.php` functions the native area declares: all of WordPress 7.2-RC2's but `get_meta_sql()`, which stays
-/// WordPress's own because it needs `WP_Meta_Query`.
+/// The `meta.php` functions the native area declares: all 24 of WordPress 7.2-RC2's, `get_meta_sql()` last.
 pub const PORTED_FUNCTIONS: &[&str] = &[
     "add_metadata",
     "update_metadata",
@@ -32,6 +31,7 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "get_registered_metadata",
     "_wp_register_meta_args_allowed_list",
     "get_object_subtype",
+    "get_meta_sql",
 ];
 
 /// The release file that declares `WP_Metadata_Lazyloader`, which the area declares instead.

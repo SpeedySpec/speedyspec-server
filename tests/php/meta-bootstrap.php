@@ -10,8 +10,8 @@ declare(strict_types=1);
  *  The factory stores the objects the tests make as rows (`SPEEDYSPEC_FACTORY_ROWS`, see includes/factory.php).
  *  `WP_TESTS_MULTISITE=1` makes the install a multisite one, as WordPress's own bootstrap does, through the setup's
  *  multisite branch (network 1, blogs 1 and 2, `wp_blogmeta`).
- *
- *  Left out of `wordpress/meta`: `query.php` (`WP_Meta_Query` is not ported).
+
+ *  `WP_Meta_Query`'s own tests are in `wordpress/query` (tests/php/query-bootstrap.php).
  */
 
 require __DIR__ . '/WP_UnitTestCase.php';

@@ -1,0 +1,1436 @@
+{
+  "wordpress": "7.2-RC2",
+  "results": {
+    "ms-meta-types": [
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "compare",
+                          "NOT EXISTS"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "OR"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "OR"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " LEFT JOIN wp_blogmeta ON ( wp_blogs.blog_id = wp_blogmeta.blog_id )  LEFT JOIN wp_blogmeta AS mt1 ON ( wp_blogs.blog_id = mt1.blog_id AND mt1.meta_key = 'b' )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_blogmeta.meta_key = 'a' AND wp_blogmeta.meta_value = '1' ) \n  OR \n  mt1.blog_id IS NULL\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_blogmeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_blogmeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "mt1",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "compare",
+                          "NOT EXISTS"
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "mt1"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              true
+            ],
+            [
+              "meta_table",
+              "wp_blogmeta"
+            ],
+            [
+              "meta_id_column",
+              "blog_id"
+            ],
+            [
+              "primary_table",
+              "wp_blogs"
+            ],
+            [
+              "primary_id_column",
+              "blog_id"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_blogmeta"
+                  ],
+                  [
+                    1,
+                    "mt1"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_blogmeta ON ( wp_blogs.blog_id = wp_blogmeta.blog_id )  INNER JOIN wp_blogmeta AS mt1 ON ( wp_blogs.blog_id = mt1.blog_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_blogmeta.meta_key = 'a' AND wp_blogmeta.meta_value = '1' ) \n  AND \n  ( mt1.meta_key = 'b' AND mt1.meta_value = '2' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_blogmeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_blogmeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "mt1",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "mt1"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              false
+            ],
+            [
+              "meta_table",
+              "wp_blogmeta"
+            ],
+            [
+              "meta_id_column",
+              "blog_id"
+            ],
+            [
+              "primary_table",
+              "wp_blogs"
+            ],
+            [
+              "primary_id_column",
+              "blog_id"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_blogmeta"
+                  ],
+                  [
+                    1,
+                    "mt1"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "k"
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "value",
+                          "v"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "OR"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_blogmeta ON ( wp_blogs.blog_id = wp_blogmeta.blog_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_blogmeta.meta_key = 'k' AND wp_blogmeta.meta_value != 'v' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_blogmeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "k"
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "value",
+                          "v"
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_blogmeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              false
+            ],
+            [
+              "meta_table",
+              "wp_blogmeta"
+            ],
+            [
+              "meta_id_column",
+              "blog_id"
+            ],
+            [
+              "primary_table",
+              "wp_blogs"
+            ],
+            [
+              "primary_id_column",
+              "blog_id"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_blogmeta"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "OR"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "OR"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_sitemeta ON ( wp_site.id = wp_sitemeta.site_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_sitemeta.meta_key = 'a' AND wp_sitemeta.meta_value = '1' ) \n  OR \n  ( wp_sitemeta.meta_key = 'b' AND wp_sitemeta.meta_value = '2' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_sitemeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_sitemeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "wp_sitemeta-1",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_sitemeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              true
+            ],
+            [
+              "meta_table",
+              "wp_sitemeta"
+            ],
+            [
+              "meta_id_column",
+              "site_id"
+            ],
+            [
+              "primary_table",
+              "wp_site"
+            ],
+            [
+              "primary_id_column",
+              "id"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_sitemeta"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_postmeta ON ( wp_posts.ID = wp_postmeta.post_id )  INNER JOIN wp_postmeta AS mt1 ON ( wp_posts.ID = mt1.post_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_postmeta.meta_key = 'a' AND wp_postmeta.meta_value = '1' ) \n  AND \n  ( mt1.meta_key = 'b' AND mt1.meta_value = '2' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_postmeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_postmeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "mt1",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "mt1"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              false
+            ],
+            [
+              "meta_table",
+              "wp_postmeta"
+            ],
+            [
+              "meta_id_column",
+              "post_id"
+            ],
+            [
+              "primary_table",
+              "wp_posts"
+            ],
+            [
+              "primary_id_column",
+              "ID"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_postmeta"
+                  ],
+                  [
+                    1,
+                    "mt1"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "x"
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "value",
+                          1
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_postmeta ON ( wp_posts.ID = wp_postmeta.post_id )  INNER JOIN wp_postmeta AS mt1 ON ( wp_posts.ID = mt1.post_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_postmeta.meta_key = 'a' AND wp_postmeta.meta_value = '1' ) \n  AND \n  ( mt1.meta_key = 'x' AND mt1.meta_value != '1' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_postmeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_postmeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "mt1",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "x"
+                        ],
+                        [
+                          "compare",
+                          "!="
+                        ],
+                        [
+                          "value",
+                          1
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "mt1"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              false
+            ],
+            [
+              "meta_table",
+              "wp_postmeta"
+            ],
+            [
+              "meta_id_column",
+              "post_id"
+            ],
+            [
+              "primary_table",
+              "wp_posts"
+            ],
+            [
+              "primary_id_column",
+              "ID"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_postmeta"
+                  ],
+                  [
+                    1,
+                    "mt1"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_thingmeta ON ( wp_things.id = wp_thingmeta.thing_id )  INNER JOIN wp_thingmeta AS mt1 ON ( wp_things.id = mt1.thing_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_thingmeta.meta_key = 'a' AND wp_thingmeta.meta_value = '1' ) \n  AND \n  ( mt1.meta_key = 'b' AND mt1.meta_value = '2' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "clauses",
+              {
+                "array": [
+                  [
+                    "wp_thingmeta",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "wp_thingmeta"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "mt1",
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ],
+                        [
+                          "compare",
+                          "="
+                        ],
+                        [
+                          "compare_key",
+                          "="
+                        ],
+                        [
+                          "alias",
+                          "mt1"
+                        ],
+                        [
+                          "cast",
+                          "CHAR"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "has_or_relation",
+              false
+            ],
+            [
+              "meta_table",
+              "wp_thingmeta"
+            ],
+            [
+              "meta_id_column",
+              "thing_id"
+            ],
+            [
+              "primary_table",
+              "wp_things"
+            ],
+            [
+              "primary_id_column",
+              "id"
+            ],
+            [
+              "table_aliases",
+              {
+                "array": [
+                  [
+                    0,
+                    "wp_thingmeta"
+                  ],
+                  [
+                    1,
+                    "mt1"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "queries",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "a"
+                        ],
+                        [
+                          "value",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "key",
+                          "b"
+                        ],
+                        [
+                          "value",
+                          "2"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "relation",
+                    "AND"
+                  ]
+                ]
+              }
+            ],
+            [
+              "relation",
+              "AND"
+            ],
+            [
+              "sql",
+              false
+            ],
+            [
+              "clauses",
+              {
+                "array": []
+              }
+            ],
+            [
+              "has_or_relation",
+              false
+            ],
+            [
+              "meta_table",
+              null
+            ],
+            [
+              "meta_id_column",
+              null
+            ],
+            [
+              "primary_table",
+              null
+            ],
+            [
+              "primary_id_column",
+              null
+            ],
+            [
+              "table_aliases",
+              {
+                "array": []
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "sql",
+              {
+                "array": [
+                  [
+                    "join",
+                    " INNER JOIN wp_blogmeta ON ( wp_blogs.blog_id = wp_blogmeta.blog_id )"
+                  ],
+                  [
+                    "where",
+                    " AND ( \n  ( wp_blogmeta.meta_key = 'a' AND wp_blogmeta.meta_value = '1' )\n)"
+                  ]
+                ]
+              }
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "DECIMAL(10,2)",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ]
+  }
+}

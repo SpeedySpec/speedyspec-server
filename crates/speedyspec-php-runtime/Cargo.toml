@@ -52,6 +52,7 @@ speedyspec-data-query = { path = "../speedyspec-data-query" }
 speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
 speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
+speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
 speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }

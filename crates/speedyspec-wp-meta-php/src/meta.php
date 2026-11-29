@@ -4,7 +4,7 @@ namespace
 {
     use SpeedySpec\WpMeta\Native as N;
 
-    // meta.php (WordPress 7.2-RC2), native but get_meta_sql(), which stays WordPress's own: it needs WP_Meta_Query.
+    // meta.php (WordPress 7.2-RC2), native. get_meta_sql() is WordPress's own one statement: WP_Meta_Query is native.
     function add_metadata($meta_type, $object_id, $meta_key, $meta_value, $unique = false)
     {
         return N\add_metadata(...func_get_args());
@@ -129,6 +129,11 @@ namespace
     function get_object_subtype($object_type, $object_id)
     {
         return N\get_object_subtype(...func_get_args());
+    }
+
+    function get_meta_sql($meta_query, $type, $primary_table, $primary_id_column, $context = null)
+    {
+        return ( new WP_Meta_Query( $meta_query ) )->get_sql( $type, $primary_table, $primary_id_column, $context );
     }
 }
 

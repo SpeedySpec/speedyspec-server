@@ -22,6 +22,8 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
+use speedyspec_wp_options_php::OptionsArea;
+use speedyspec_wp_query_php::QueryArea;
 
 pub struct Booted {
     pub php: Php,
@@ -75,6 +77,16 @@ pub fn boot(url: &str) -> Booted {
 /// As [`boot`], with the Hook API's testing class (`SpeedySpec\WpHooks\Testing`, the snapshots WordPress's test case
 /// stand-in takes) when `testing` is set.
 pub fn boot_with(url: &str, testing: bool) -> Booted {
+    boot_areas(url, testing, false)
+}
+
+/// As [`boot`], with the options and query areas beside the meta area, for the code that calls `get_meta_sql()`,
+/// which builds the native `WP_Meta_Query`.
+pub fn boot_with_query(url: &str) -> Booted {
+    boot_areas(url, false, true)
+}
+
+fn boot_areas(url: &str, testing: bool, query: bool) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let hooks = if testing { hooks.with_testing() } else { hooks };
@@ -103,17 +115,35 @@ pub fn boot_with(url: &str, testing: bool) -> Booted {
     let wpdb = WpDbArea::new(container.clone(), hooks.api(), registry, config);
     let cache = ObjectCacheArea::new(container.clone(), None);
     let meta = MetaArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
-    let areas: Vec<Rc<dyn NativeArea>> = vec![
+    let mut areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
-        Rc::new(MetaArea::ports(ContainerArea::new(
-            "tests",
-            container.clone(),
-        ))),
-        Rc::new(hooks),
-        Rc::new(wpdb),
-        Rc::new(cache),
-        Rc::new(meta),
     ];
+    // One container area registers every port, so the query area's joins the meta area's.
+    let ports = MetaArea::ports(ContainerArea::new("tests", container.clone()));
+    areas.push(Rc::new(if query {
+        QueryArea::ports(ports)
+    } else {
+        ports
+    }));
+    if query {
+        let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
+        let query = QueryArea::new(container.clone(), hooks.api(), wpdb.api(), options.api());
+        areas.extend([
+            Rc::new(hooks) as Rc<dyn NativeArea>,
+            Rc::new(wpdb),
+            Rc::new(cache),
+            Rc::new(meta),
+            Rc::new(options),
+            Rc::new(query),
+        ]);
+    } else {
+        areas.extend([
+            Rc::new(hooks) as Rc<dyn NativeArea>,
+            Rc::new(wpdb),
+            Rc::new(cache),
+            Rc::new(meta),
+        ]);
+    }
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],

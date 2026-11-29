@@ -399,6 +399,16 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-wp-query": {
+      "component": "speedyspec-wp-query",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-query-php": {
+      "component": "speedyspec-wp-query-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-abilities": {
       "component": "speedyspec-abilities",
       "skip-github-release": true,

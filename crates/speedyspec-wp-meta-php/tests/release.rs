@@ -1,5 +1,5 @@
-//! The release copy the native functions run beside: `meta.php` keeps `get_meta_sql()` and loses the 23 ported
-//! functions, and `class-wp-metadata-lazyloader.php` declares nothing.
+//! The release copy the native functions run beside: `meta.php` loses the 24 ported
+//! functions, `get_meta_sql()` included, and `class-wp-metadata-lazyloader.php` declares nothing.
 
 use speedyspec_wp_meta_php::{
     LAZYLOADER_FILE, LAZYLOADER_STUB, PORTED_FUNCTIONS, prepare_release, strip_ported,
@@ -15,17 +15,13 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/meta.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 23);
+    assert_eq!(PORTED_FUNCTIONS.len(), 24);
     for name in PORTED_FUNCTIONS {
         assert!(
             !stripped.contains(&format!("\nfunction {name}(")),
             "{name} is still declared"
         );
     }
-    assert!(
-        stripped.contains("\nfunction get_meta_sql("),
-        "get_meta_sql was removed"
-    );
     assert!(
         stripped.contains("class-wp-metadata-lazyloader.php"),
         "the require was removed"
@@ -35,8 +31,8 @@ fn strips_exactly_the_ported_functions() {
         declared(&source) - declared(&stripped),
         PORTED_FUNCTIONS.len()
     );
-    // get_meta_sql() is the only function left.
-    assert_eq!(declared(&stripped), 1);
+    // No function is left.
+    assert_eq!(declared(&stripped), 0);
 
     let out = tempfile::tempdir().unwrap();
     let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();

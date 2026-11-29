@@ -1,0 +1,56 @@
+//! WordPress's query classes in Rust, over the query contracts ([`speedyspec_wp_query_contracts`]).
+//!
+//! [`MetaQueryApi`] is `WP_Meta_Query` (class-wp-meta-query.php, WordPress 7.2-RC2) as the
+//! [`MetaQueries`](speedyspec_wp_query_contracts::MetaQueries) operations over a plain
+//! [`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState); [`WpdbMetaTables`] is `_get_meta_table()`
+//! (meta.php) over wpdb, the Rust default of the [`MetaTables`](speedyspec_wp_query_contracts::MetaTables) port.
+//! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
+//! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
+//! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
+//! functions.php's, over the options contract.
+//!
+//! The SQL is WordPress's, byte for byte: the same joins, aliases, indentation and `wpdb::prepare()`
+//! calls, replayed against the recordings in `compat/meta-query` and `compat/date-query`. It is bytes throughout, as
+//! PHP's strings are, so a value that is not UTF-8 (a latin1 site's `é`) reaches the SQL unchanged. Each property,
+//! step answer and value is converted to a string where WordPress converts it, not before: a `Stringable` object is
+//! its `__toString()` there (through the [`ObjectStrings`](speedyspec_wp_query_contracts::ObjectStrings) port), and
+//! any other object the error PHP raises at that call site.
+//!
+//! The meta query follows WordPress 7.2-RC2 (7.1.5's `sanitize_relation()`): a relation is `OR` only for a string
+//! that upper-cases to `OR`, at every level, in a first-order clause and in the walk.
+//!
+//! One difference Rust cannot avoid: WordPress keeps a reference to each compiled clause in `$this->clauses`
+//! (`=& $clause`), so a caller who changes a clause after calling `get_sql_for_clause()` directly changes
+//! `get_clauses()` too. Here `state.clauses` holds a copy; the PHP binding keeps WordPress's reference semantics.
+//!
+//! ## Patterns
+//!
+//! - **Query Object**: a meta query is data ([`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState))
+//!   that [`MetaQueryApi`] turns into SQL fragments, and a date query
+//!   ([`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState)) one that [`DateQueryApi`] turns into a
+//!   `WHERE` fragment; nothing here runs a query.
+//! - **Composite**: the clause tree is the sanitized `queries` array itself (a `PhpValue`), first-order clauses as
+//!   leaves and nested queries with their `relation` as branches, walked recursively by `get_sql()`. (The date
+//!   query is a plain recursive walk over its sanitized array.)
+//! - **Interpreter**: each first-order clause is compiled by its compare family, one function per family for the
+//!   `meta_key` condition (`compare_key`) and one for the `meta_value` condition (`compare`).
+//! - **Template Method**: each `*_with` method is a WordPress method's body, and calls every method WordPress calls
+//!   as `$this->method()` through a [`MetaQueryThis`] or [`DateQueryThis`]. [`NativeMeta`] and [`NativeDate`]
+//!   answer each with the body itself, so a query runs whole in Rust; the PHP binding answers each with the PHP
+//!   object's method, so a subclass's override runs where WordPress runs it.
+//!
+//! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
+//! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
+//! the query contracts it implements and whose `MetaTables`, `DateParser`, `Escaper` and `Notices` ports it calls
+//! out through (Ports and Adapters: the clock and PHP's date parser stay behind `DateParser`, `esc_html()` behind
+//! `Escaper`).
+
+mod date;
+mod hooks;
+mod meta;
+mod php;
+mod walk;
+
+pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
+pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
+pub use walk::NoObjectStrings;

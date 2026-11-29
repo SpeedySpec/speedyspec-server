@@ -3,4 +3,4 @@ wordpress-develop has no 7.2-RC2 git tag; this is the commit whose src/wp-includ
 
 tests/phpunit/tests/meta/{isProtectedMeta,deleteMetadata,updateMetadata,slashes,wpMetadataLazyloader}.php unchanged;
 meta/registerMeta.php as Tests_Meta_Register_Meta.php (PHPUnit 11 finds a test class by its file name);
-and tests/phpunit/tests/meta.php (Tests_Meta) as meta.php. meta/query.php (WP_Meta_Query, not ported) is left out.
+and tests/phpunit/tests/meta.php (Tests_Meta) as meta.php.

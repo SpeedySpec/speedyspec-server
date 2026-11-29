@@ -1,9 +1,14 @@
 //! WordPress's `meta.php` in PHP, native over the Rust metadata API (Facade, Adapter).
 //!
-//! [`MetaArea`] declares, at the start of every request, the 23 functions of `meta.php` this port covers (all but
-//! `get_meta_sql()`) with WordPress's signatures, from `meta.php`, and `WP_Metadata_Lazyloader`, from
-//! `lazyloader.php`. Each function is one line calling a native function under `SpeedySpec\WpMeta\Native\`, which
-//! dispatches through the use case's handler bound in the container (Command/CQRS), so PHP may override one.
+//! [`MetaArea`] declares, at the start of every request, the 24 functions of `meta.php` with WordPress's signatures, from `meta.php`, and
+//! `WP_Metadata_Lazyloader`, from `lazyloader.php`. Each function but one is a line calling a native function under
+//! `SpeedySpec\WpMeta\Native\`, which dispatches through the use case's handler bound in the container
+//! (Command/CQRS), so PHP may override one.
+//!
+//! The exception is `get_meta_sql()`: its shim body is WordPress's own single statement, which builds the native
+//! `WP_Meta_Query` (declared by `speedyspec-wp-query-php`'s area, which must be booted beside this one) and calls
+//! its `get_sql()`, rather than calling a native function. The class's filters (`get_meta_sql`,
+//! `meta_query_find_compatible_table_alias`) need that object, so no native function stands between them.
 //!
 //! The area depends on contracts only: the Hook API, the object cache and `wpdb` come in as `Rc<dyn …>` from the
 //! runtime. The meta repositories are a port resolved from the container on every call ([`ResolvedRepositories`]):
