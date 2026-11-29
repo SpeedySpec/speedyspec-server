@@ -1,0 +1,2451 @@
+{
+  "area": "taxonomy-registry",
+  "scenarios": [
+    {
+      "name": "names",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "0",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "ééééééééééé",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "éééééééééé",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            {
+              "bytes": "Y2Fm6Q=="
+            },
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            123,
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            123
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "123"
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "Book Type!",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "Book Type!"
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "book type!"
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "0123",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "-5",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            true,
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            1.5,
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            null,
+            "post",
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "name-array-is-a-type-error",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            [
+              "genre"
+            ],
+            "post",
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reregistration-keeps-position",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "alpha",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "beta",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "gamma",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "beta",
+            "page",
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": []
+        }
+      ]
+    },
+    {
+      "name": "set-props-shapes",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            "public=0&hierarchical=1",
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            "query_var=topic",
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "public": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "public": false,
+              "publicly_queryable": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "publicly_queryable": false
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": "My Var"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": ""
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "query_var": "x",
+              "publicly_queryable": false
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": {
+                "slug": "kinds"
+              }
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": {
+                "with_front": false,
+                "hierarchical": true
+              }
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "rewrite": {
+                "slug": ""
+              }
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true,
+              "rewrite": {
+                "hierarchical": true
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": "yes"
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_ui": false,
+              "show_in_menu": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_ui": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "show_in_menu": false
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_ui": true,
+              "show_in_menu": "edit.php"
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_in_nav_menus": false
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_tagcloud": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_in_quick_edit": false
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "show_in_rest": true
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_in_rest": true,
+              "rest_namespace": "my/v1"
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_in_rest": false,
+              "rest_namespace": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "show_in_rest": true,
+              "rest_base": "kinds",
+              "rest_controller_class": "WP_REST_Terms_Controller"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "capabilities": {
+                "manage_terms": "manage_genres"
+              }
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "capabilities": {
+                "assign_terms": "edit_books",
+                "made_up": "x"
+              }
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "meta_box_cb": false
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "meta_box_cb": "my_box"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "meta_box_cb": "post_categories_meta_box"
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "meta_box_cb": "post_tags_meta_box"
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "meta_box_sanitize_cb": "my_sanitize"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "update_count_callback": "_update_generic_term_count"
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "description": "Kinds of books",
+              "label": "Genres"
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "sort": true,
+              "args": {
+                "orderby": "term_order"
+              }
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "_builtin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "unknown_one": 1,
+              "unknown_two": [
+                1,
+                2
+              ]
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "labels": {
+                "name": "Genres"
+              }
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "labels": {
+                "singular_name": "Genre"
+              }
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "label": "Genres"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "helps": "Separate with commas"
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "no_tagcloud": "No genres"
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "helps": "x",
+              "labels": {
+                "separate_items_with_commas": "kept"
+              }
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "labels": {
+                "menu_name": "Menu"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "labels": {
+                "template_name": "Tpl"
+              }
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "book",
+            {
+              "labels": {
+                "name": "",
+                "singular_name": "Genre"
+              },
+              "label": "From label"
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true,
+              "labels": {
+                "parent_item": null
+              }
+            },
+            {
+              "admin": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "set-props-shapes-in-context",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": "x",
+              "publicly_queryable": false
+            },
+            {
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": {
+                "slug": "k"
+              },
+              "hierarchical": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true,
+              "rewrite": {
+                "hierarchical": true
+              }
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": false,
+              "rewrite": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "Book Type!",
+            "post",
+            {
+              "rewrite": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": true
+            },
+            {
+              "admin": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "object-types-in-args",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            [
+              "post",
+              "page",
+              "post"
+            ],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "page",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            [],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            null,
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            [
+              "post",
+              "",
+              "0"
+            ],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            5,
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "args-as-object",
+      "steps": [
+        {
+          "call": "compat_tax_register_object",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true,
+              "made_up": "x"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "labels",
+      "steps": [
+        {
+          "call": "compat_tax_default_labels",
+          "args": []
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": false,
+              "labels": {}
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": true,
+              "labels": {
+                "name": "Genres"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": false,
+              "label": "L",
+              "labels": []
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": false,
+              "helps": "H",
+              "no_tagcloud": "N",
+              "labels": {}
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": true,
+              "labels": {
+                "popular_items": null
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": false,
+              "labels": {
+                "singular_name": "S",
+                "template_name": "T"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_labels",
+          "args": [
+            {
+              "name": "genre",
+              "hierarchical": false,
+              "labels": {
+                "name": "N",
+                "singular_name": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "labels-filtered-partial",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "taxonomy_labels_genre",
+            "speedyspec_compat_tax_labels_partial",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "remove_filter",
+          "args": [
+            "taxonomy_labels_genre",
+            "speedyspec_compat_tax_labels_partial",
+            10
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "labels-filtered-object",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "taxonomy_labels_genre",
+            "speedyspec_compat_tax_labels_object",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "remove_filter",
+          "args": [
+            "taxonomy_labels_genre",
+            "speedyspec_compat_tax_labels_object",
+            10
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "labels-filtered-scalar",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "taxonomy_labels_genre",
+            "speedyspec_compat_tax_labels_scalar",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "remove_filter",
+          "args": [
+            "taxonomy_labels_genre",
+            "speedyspec_compat_tax_labels_scalar",
+            10
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "args-filtered",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "register_taxonomy_args",
+            "speedyspec_compat_tax_args_hierarchical",
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            [
+              "post",
+              "page"
+            ],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "topic",
+            "page",
+            {}
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "register_genre_taxonomy_args",
+            "speedyspec_compat_tax_args_private",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": "g"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "args-filter-throws",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "register_taxonomy_args",
+            "speedyspec_compat_tax_throw",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "genre"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "registered-action-throws",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "registered_taxonomy",
+            "speedyspec_compat_tax_throw",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "genre"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "default-term",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "default_term": "Fiction"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "default_term": "Fiction"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "topic",
+            "post",
+            {
+              "default_term": {
+                "name": "General",
+                "slug": "Gen Eral",
+                "description": "D"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "empty-default",
+            "post",
+            {
+              "default_term": ""
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "array-default",
+            "post",
+            {
+              "default_term": {
+                "slug": "only-slug"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unregister",
+      "steps": [
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "nope"
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "query_var": "g"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "rewrite": true
+            },
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "genre",
+            {
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "core",
+            "post",
+            {
+              "_builtin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "core"
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "hidden",
+            "post",
+            {
+              "public": false
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "hidden"
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            123
+          ]
+        }
+      ]
+    },
+    {
+      "name": "for-object-type",
+      "steps": [
+        {
+          "call": "compat_tax_book",
+          "args": []
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "add",
+            "genre",
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "add",
+            "genre",
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "add",
+            "genre",
+            "book"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "add",
+            "genre",
+            "no-such-type"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "add",
+            "nope",
+            "post"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "remove",
+            "genre",
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "remove",
+            "genre",
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "remove",
+            "genre",
+            "no-such-type"
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "remove",
+            "nope",
+            "post"
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "falsy",
+            [
+              "post",
+              "0",
+              ""
+            ],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_for_object_type",
+          "args": [
+            "add",
+            "falsy",
+            "page"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "object-taxonomies",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            [
+              "post",
+              "book"
+            ],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "topic",
+            "page",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "kind",
+            [
+              "post",
+              "page"
+            ],
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "media_tag",
+            "attachment",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "mime_tag",
+            "attachment:image",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            123,
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            "post"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            "page",
+            "objects"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            [
+              "post",
+              "page"
+            ]
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            "nothing"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            {
+              "post": "post"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            {
+              "post": "page"
+            },
+            "objects"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            {
+              "attachment": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            {
+              "attachment": "image/jpeg"
+            },
+            "objects"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            "attachment"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lists",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "topic",
+            "post",
+            {
+              "public": false
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "kind",
+            "page",
+            {
+              "show_ui": false,
+              "publicly_queryable": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            123,
+            "post",
+            {
+              "description": "n"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": []
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            [],
+            "objects"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            [],
+            "names",
+            "or"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": 1
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": "1"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": "yes"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": false
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": 0
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": true,
+              "hierarchical": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": true,
+              "hierarchical": true
+            },
+            "names",
+            "or"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": true
+            },
+            "names",
+            "not"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": true
+            },
+            "names",
+            "NOT"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "public": true
+            },
+            "names",
+            "xor"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "meta_box_cb": null
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "rest_base": false
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "object_type": [
+                "post"
+              ]
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "no_such": 1
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "publicly_queryable": true
+            },
+            "objects"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "name": "genre"
+            },
+            "objects",
+            "and"
+          ]
+        },
+        {
+          "call": "compat_tax_get",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_get",
+          "args": [
+            "nope"
+          ]
+        },
+        {
+          "call": "compat_tax_get",
+          "args": [
+            123
+          ]
+        },
+        {
+          "call": "compat_tax_get",
+          "args": [
+            "123"
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            "Genre"
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            null
+          ]
+        },
+        {
+          "call": "compat_tax_exists",
+          "args": [
+            [
+              "genre"
+            ]
+          ]
+        },
+        {
+          "call": "compat_tax_hierarchical",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_hierarchical",
+          "args": [
+            "topic"
+          ]
+        },
+        {
+          "call": "compat_tax_hierarchical",
+          "args": [
+            "nope"
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            "topic"
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            "kind"
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            "nope"
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            {
+              "object": "genre"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            {
+              "object": "topic"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mutations-seen",
+      "steps": [
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "genre",
+            "post",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_register",
+          "args": [
+            "topic",
+            "page",
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_relabel",
+          "args": [
+            "genre",
+            "Kinds"
+          ]
+        },
+        {
+          "call": "compat_tax_get",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_append_type",
+          "args": [
+            "genre",
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_object",
+          "args": [
+            "page"
+          ]
+        },
+        {
+          "call": "compat_tax_mutate",
+          "args": [
+            "topic",
+            "publicly_queryable",
+            false
+          ]
+        },
+        {
+          "call": "compat_tax_viewable",
+          "args": [
+            "topic"
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "publicly_queryable": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_mutate",
+          "args": [
+            "genre",
+            "hierarchical",
+            "yes"
+          ]
+        },
+        {
+          "call": "compat_tax_hierarchical",
+          "args": [
+            "genre"
+          ]
+        },
+        {
+          "call": "compat_tax_mutate",
+          "args": [
+            "genre",
+            "made_up",
+            7
+          ]
+        },
+        {
+          "call": "compat_tax_list",
+          "args": [
+            {
+              "made_up": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "initial",
+      "steps": [
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "permalinks": "index"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "category_base": "topics"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "tag_base": "labels",
+              "permalinks": "index"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "category_base": "topics",
+              "tag_base": "labels",
+              "permalinks": "/%postname%/"
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "post_formats": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true,
+              "post_formats": true,
+              "admin": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "admin": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "initial-format-base",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "post_format_rewrite_base",
+            "speedyspec_compat_tax_format_base",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true
+            }
+          ]
+        },
+        {
+          "call": "remove_filter",
+          "args": [
+            "post_format_rewrite_base",
+            "speedyspec_compat_tax_format_base",
+            10
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "post_format_rewrite_base",
+            "speedyspec_compat_tax_no_format_base",
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {
+              "did_init": true
+            }
+          ]
+        },
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "initial-then-unregister-builtin",
+      "steps": [
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "category"
+          ]
+        },
+        {
+          "call": "compat_tax_unregister",
+          "args": [
+            "post_format"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "change-locale-rebuilds",
+      "steps": [
+        {
+          "call": "compat_tax_initial",
+          "args": [
+            {}
+          ]
+        },
+        {
+          "call": "compat_tax_relabel",
+          "args": [
+            "category",
+            "Topics"
+          ]
+        },
+        {
+          "call": "compat_tax_mutate",
+          "args": [
+            "post_tag",
+            "made_up",
+            1
+          ]
+        },
+        {
+          "call": "compat_tax_change_locale",
+          "args": [
+            "de_DE"
+          ]
+        }
+      ]
+    }
+  ]
+}
