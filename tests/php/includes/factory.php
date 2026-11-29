@@ -39,6 +39,12 @@ final class WP_UnitTest_Factory
     /** @var WP_UnitTest_Factory_For_Term */
     public $term;
 
+    /** @var WP_UnitTest_Factory_For_Term */
+    public $category;
+
+    /** @var WP_UnitTest_Factory_For_Term */
+    public $tag;
+
     /** @var WP_UnitTest_Factory_For_Blog */
     public $blog;
 
@@ -51,6 +57,8 @@ final class WP_UnitTest_Factory
         $this->attachment = new WP_UnitTest_Factory_For_Attachment();
         $this->comment = new WP_UnitTest_Factory_For_Comment();
         $this->term = new WP_UnitTest_Factory_For_Term();
+        $this->category = new WP_UnitTest_Factory_For_Term('category');
+        $this->tag = new WP_UnitTest_Factory_For_Term('post_tag');
         $this->blog = new WP_UnitTest_Factory_For_Blog();
     }
 
@@ -545,27 +553,73 @@ final class WP_UnitTest_Factory_For_Term
 {
     private static int $next = 1;
 
+    /** @var string The taxonomy a term is made in when `$args` names none. */
+    private string $taxonomy;
+
+    public function __construct(string $taxonomy = 'post_tag')
+    {
+        $this->taxonomy = $taxonomy;
+    }
+
+    /**
+     * Whether terms are made with WordPress's own wp_insert_term() (`SPEEDYSPEC_FACTORY_TERMS`), as WordPress's
+     *  factory makes them, instead of as bare rows.
+     */
+    private static function inserts_terms(): bool
+    {
+        return defined('SPEEDYSPEC_FACTORY_TERMS') && SPEEDYSPEC_FACTORY_TERMS && function_exists('wp_insert_term');
+    }
+
     /**
      * Creates a term and returns its id.
      *
      * @param array $args
      *   `taxonomy` and `name`, as WordPress's factory takes them.
      *
-     * @return int
-     *   The new term's id.
+     * @return int|WP_Error
+     *   The new term's id (with `SPEEDYSPEC_FACTORY_TERMS`, wp_insert_term()'s error).
      */
     public function create($args = array())
     {
+        if (self::inserts_terms())
+        {
+            return $this->create_object($args);
+        }
         global $wpdb;
         $n = self::$next++;
         $name = $args['name'] ?? "Term $n";
         $id = WP_UnitTest_Factory::insert($wpdb->terms, array('name' => $name, 'slug' => sanitize_title($name)));
         WP_UnitTest_Factory::insert($wpdb->term_taxonomy, array(
             'term_id' => $id,
-            'taxonomy' => $args['taxonomy'] ?? 'post_tag',
+            'taxonomy' => $args['taxonomy'] ?? $this->taxonomy,
             'description' => '',
         ));
         return $id;
+    }
+
+    /**
+     * WordPress's factory's create_object(): wp_insert_term() with the generated name and description.
+     *
+     * @return int|WP_Error
+     */
+    public function create_object($args)
+    {
+        $n = self::$next++;
+        $args = array_merge(
+            array('taxonomy' => $this->taxonomy, 'name' => "Term $n", 'description' => "Term description $n"),
+            $args
+        );
+        $pair = wp_insert_term($args['name'], $args['taxonomy'], $args);
+        return is_wp_error($pair) ? $pair : $pair['term_id'];
+    }
+
+    /**
+     * Creates a term and returns it, as get_term() gives it.
+     */
+    public function create_and_get($args = array())
+    {
+        $id = $this->create($args);
+        return is_wp_error($id) ? $id : get_term($id, $args['taxonomy'] ?? $this->taxonomy);
     }
 
     /**

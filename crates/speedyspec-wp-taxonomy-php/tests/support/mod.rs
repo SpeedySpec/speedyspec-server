@@ -128,6 +128,89 @@ pub fn boot(url: &str) -> Booted {
     Booted { php, container }
 }
 
+/// The release WordPress's own suites run over: the meta, options, posts and taxonomy areas' preparations in one
+/// copy, as a worker runs them.
+pub fn prepared_wordpress() -> PathBuf {
+    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress(
+        "taxonomy-registry",
+    ))
+    .expect("the pinned release");
+    let out = release.with_file_name("wordpress-taxonomy-tests-port");
+    speedyspec_wp_meta_php::prepare_release(&release, &out).expect("meta.php prepares");
+    speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
+    speedyspec_wp_posts_php::prepare_release(&release, &out).expect("post.php prepares");
+    speedyspec_wp_taxonomy_php::prepare_release(&release, &out)
+        .expect("the taxonomy registry prepares")
+}
+
+/// Boots PHP as a worker has it for WordPress's own suites: the Hook API with its testing class, `wpdb`, the object
+/// cache, the meta, options, posts and taxonomy areas.
+pub fn boot_wordpress(url: &str) -> Php {
+    let container = Rc::new(Container::new());
+    let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new())).with_testing();
+    let registry = Rc::new(EngineRegistry::new());
+    registry.register_factory(Rc::new(MySqlEngineFactory));
+    registry
+        .configure(EngineConfig {
+            name: "default".into(),
+            url: url.to_owned(),
+            options: BTreeMap::new(),
+        })
+        .unwrap();
+    let rest = url.trim_start_matches("mysql://");
+    let (auth, host_db) = rest.split_once('@').expect("user@host");
+    let (user, password) = auth.split_once(':').unwrap_or((auth, ""));
+    let (host, name) = host_db.split_once('/').expect("host/database");
+    let config = WpDbConfig {
+        user: user.into(),
+        password: password.into(),
+        name: name.into(),
+        host: host.into(),
+        charset: Some("utf8mb4".into()),
+        collate: Some(String::new()),
+        table_prefix: "wp_".into(),
+    };
+    let wpdb = WpDbArea::new(container.clone(), hooks.api(), registry, config);
+    let cache = ObjectCacheArea::new(container.clone(), None);
+    let meta = speedyspec_wp_meta_php::MetaArea::new(
+        container.clone(),
+        hooks.api(),
+        cache.api(),
+        wpdb.api(),
+    );
+    let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
+    let posts = speedyspec_wp_posts_php::PostsArea::new(
+        container.clone(),
+        hooks.api(),
+        cache.api(),
+        wpdb.api(),
+        meta.api(),
+        options.api(),
+        Rc::new(speedyspec_wp_posts_php::PhpScheduling),
+    );
+    let taxonomy = TaxonomyArea::new(container.clone(), hooks.api(), options.api());
+    let ports = TaxonomyArea::ports(speedyspec_wp_posts_php::PostsArea::ports(
+        speedyspec_wp_meta_php::MetaArea::ports(ContainerArea::new("tests", container.clone())),
+    ));
+    let areas: Vec<Rc<dyn NativeArea>> = vec![
+        twins_area(),
+        Rc::new(ports),
+        Rc::new(hooks),
+        Rc::new(wpdb),
+        Rc::new(cache),
+        Rc::new(meta),
+        Rc::new(posts),
+        Rc::new(options),
+        Rc::new(taxonomy),
+    ];
+    Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    })
+    .expect("PHP boots")
+}
+
 pub fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
