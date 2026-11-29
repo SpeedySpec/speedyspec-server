@@ -801,12 +801,16 @@ function compat_query_by_reference(): array
  *  the changed variables. Otherwise it calls the stock method through a closure bound to WP_Query, passing a local
  *  by reference. Either way a by-reference method answers `[ result, query_vars ]`, and any other its result.
  *
+ *  A method a {@link Compat_Query_Override} overrides for the step is called on the object under the port too, as
+ *  PHP dispatches `$q->method()`: the override runs, and its `parent::` call reaches WordPress's own body.
+ *
  * @return mixed
  */
 function compat_query_call(WP_Query $q, string $method, array $args)
 {
     $by_reference = in_array($method, compat_query_by_reference(), true);
-    if (SPEEDYSPEC_COMPAT_PORT)
+    $overridden = $q instanceof Compat_Query_Override && array_key_exists($method, $q->compat_overrides);
+    if (SPEEDYSPEC_COMPAT_PORT && !$overridden)
     {
         $native = 'SpeedySpec\\WpQuery\\Native\\query_' . $method;
         if ($by_reference)

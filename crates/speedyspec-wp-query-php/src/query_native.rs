@@ -1,0 +1,283 @@
+//! The native functions of `WP_Query`'s parse side, under [`NATIVE`](crate::NATIVE) with the `query_` prefix, each
+//! given the `WP_Query` object first.
+//!
+//! Each reads the object's properties into the [`QueryState`] in `WP_Query`'s scope ([`crate::query_state`]), runs
+//! WordPress's method body ([`QueryParserApi`]'s `*_with`), and writes back what changed, also when the body failed
+//! (WordPress leaves the object as the throw found it). An object whose class is exactly `WP_Query` runs every step in
+//! Rust ([`ExactQuery`]); a subclass's object has each `$this->method()` step called on it ([`PhpQueryThis`]).
+//!
+//! WordPress's by-reference `&$query_vars` (`parse_tax_query()`, `parse_search()`) is a setter: the native takes the
+//! vars and a callable, and calls `$set( $vars )` before each hook given `$this` (when the vars changed) and at
+//! return, so the caller's variable holds what WordPress's reference would. `WP_Query::parse_tax_query()` in phase 4
+//! is the one statement `N\query_parse_tax_query( $this, $query_vars, static function ( $v ) use ( &$query_vars )
+//! { $query_vars = $v; } );`.
+//!
+//! `WP_Query` itself is not declared by the worker yet: these are called on objects of stock WordPress's class.
+
+use speedyspec_php::native::NativeError;
+use speedyspec_php_ext::Value;
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_query::{QueryParserApi, QueryThis, VarsRef};
+use speedyspec_wp_query_contracts::{QueryError, QueryState};
+
+use crate::codec::{from_php, string, to_php};
+use crate::native::{Native, R, a, fail, object, shared, thrown};
+use crate::query_state::{self, QUERY_CLASS};
+use crate::query_this::{ExactQuery, PhpQueryThis, QuerySync};
+
+/// The parse-side natives, by name under the namespace.
+pub(crate) const NATIVES: [(&str, Native); 18] = [
+    ("query_init", query_init),
+    ("query_init_query_flags", query_init_query_flags),
+    ("query_fill_query_vars", query_fill_query_vars),
+    ("query_parse_query_vars", query_parse_query_vars),
+    ("query_parse_query", query_parse_query),
+    ("query_parse_tax_query", query_parse_tax_query),
+    ("query_parse_search", query_parse_search),
+    ("query_parse_search_terms", query_parse_search_terms),
+    ("query_get_search_stopwords", query_get_search_stopwords),
+    ("query_parse_search_order", query_parse_search_order),
+    ("query_parse_orderby", query_parse_orderby),
+    ("query_parse_order", query_parse_order),
+    ("query_set_404", query_set_404),
+    ("query_get", query_get),
+    ("query_set", query_set),
+    ("query_get_queried_object", query_get_queried_object),
+    ("query_get_queried_object_id", query_get_queried_object_id),
+    ("query_is_main_query", query_is_main_query),
+];
+
+fn php_in(value: &Value) -> Result<PhpValue, NativeError> {
+    from_php(value).map_err(thrown)
+}
+
+fn php_out(value: &PhpValue) -> R {
+    to_php(value).map_err(thrown)
+}
+
+/// Argument `i`, or `default` where the caller left it out (a PHP parameter's default value).
+fn optional(x: &[Value], i: usize, default: PhpValue) -> Result<PhpValue, NativeError> {
+    match x.get(i) {
+        Some(value) => php_in(value),
+        None => Ok(default),
+    }
+}
+
+/// Runs `body` over the object's state with its `$this`, then writes back what changed, also when `body` failed.
+/// `vars` are a by-reference native's query vars, and `setter` the callable that hands them back to the caller; it is
+/// given them at return when they changed.
+fn with_query<T>(
+    object: &Value,
+    vars: &mut PhpValue,
+    setter: Option<Value>,
+    body: impl FnOnce(
+        &QueryParserApi,
+        &dyn QueryThis,
+        &mut QueryState,
+        &mut PhpValue,
+    ) -> Result<T, QueryError>,
+) -> Result<T, NativeError> {
+    let shared = shared()?;
+    let api = &*shared.query;
+    let (class, initial) = query_state::read_classed(object).map_err(thrown)?;
+    let given = setter.as_ref().map(|_| vars.clone());
+    let sync = QuerySync::new(object, &initial, setter, given.as_ref());
+    let mut state = initial;
+    let out = if class == QUERY_CLASS {
+        let this = ExactQuery::new(api, &sync);
+        body(api, &this, &mut state, vars)
+    } else {
+        let this = PhpQueryThis::new(&sync);
+        body(api, &this, &mut state, vars)
+    };
+    let written = query_state::write(object, &sync.last(), &state);
+    let published = sync.publish(given.as_ref().map(|_| &*vars));
+    let out = out.map_err(fail)?;
+    written.map_err(thrown)?;
+    published.map_err(fail)?;
+    Ok(out)
+}
+
+/// As [`with_query`], for a native that takes nothing by reference.
+fn on_query<T>(
+    object: &Value,
+    body: impl FnOnce(&QueryParserApi, &dyn QueryThis, &mut QueryState) -> Result<T, QueryError>,
+) -> Result<T, NativeError> {
+    with_query(object, &mut PhpValue::Null, None, |api, this, state, _| {
+        body(api, this, state)
+    })
+}
+
+/// The setter a by-reference native is given: a callable, or none.
+fn setter(x: &[Value], i: usize) -> Option<Value> {
+    let value = a(x, i);
+    let none = matches!(&*value.read(), Value::Null);
+    (!none).then_some(value)
+}
+
+fn bytes_out(sql: &[u8]) -> Value {
+    string(sql)
+}
+
+fn query_init(x: &[Value]) -> R {
+    let object = object(x)?;
+    on_query(&object, |api, this, state| {
+        api.init_with(this, state);
+        Ok(())
+    })?;
+    Ok(Value::Null)
+}
+
+fn query_init_query_flags(x: &[Value]) -> R {
+    let object = object(x)?;
+    on_query(&object, |api, this, state| {
+        api.init_query_flags_with(this, state);
+        Ok(())
+    })?;
+    Ok(Value::Null)
+}
+
+fn query_fill_query_vars(x: &[Value]) -> R {
+    let object = object(x)?;
+    let query_vars = php_in(&a(x, 1))?;
+    let filled = on_query(&object, |api, this, _| {
+        api.fill_query_vars_with(this, &query_vars)
+    })?;
+    php_out(&filled)
+}
+
+/// `parse_query_vars()` (L587): `$this->parse_query()`, through `$this`, so a subclass's override runs once.
+fn query_parse_query_vars(x: &[Value]) -> R {
+    let object = object(x)?;
+    on_query(&object, |_, this, state| {
+        this.parse_query(state, &PhpValue::Str(Vec::new()))
+    })?;
+    Ok(Value::Null)
+}
+
+fn query_parse_query(x: &[Value]) -> R {
+    let object = object(x)?;
+    let query = optional(x, 1, PhpValue::Str(Vec::new()))?;
+    on_query(&object, |api, this, state| {
+        api.parse_query_with(this, state, &query)
+    })?;
+    Ok(Value::Null)
+}
+
+fn query_parse_tax_query(x: &[Value]) -> R {
+    let object = object(x)?;
+    let mut vars = php_in(&a(x, 1))?;
+    with_query(
+        &object,
+        &mut vars,
+        setter(x, 2),
+        |api, this, state, vars| api.parse_tax_query_with(this, state, VarsRef::Given(vars)),
+    )?;
+    Ok(Value::Null)
+}
+
+fn query_parse_search(x: &[Value]) -> R {
+    let object = object(x)?;
+    let mut vars = php_in(&a(x, 1))?;
+    let sql = with_query(
+        &object,
+        &mut vars,
+        setter(x, 2),
+        |api, this, state, vars| api.parse_search_with(this, state, vars),
+    )?;
+    Ok(bytes_out(&sql))
+}
+
+fn query_parse_search_terms(x: &[Value]) -> R {
+    let object = object(x)?;
+    let terms = php_in(&a(x, 1))?;
+    let kept = on_query(&object, |api, this, state| {
+        api.parse_search_terms_with(this, state, &terms)
+    })?;
+    php_out(&kept)
+}
+
+fn query_get_search_stopwords(x: &[Value]) -> R {
+    let object = object(x)?;
+    let stopwords = on_query(&object, |api, this, state| {
+        api.get_search_stopwords_with(this, state)
+    })?;
+    php_out(&stopwords)
+}
+
+/// `parse_search_order( &$query_vars )`: it changes nothing, so a setter, when given, is never called.
+fn query_parse_search_order(x: &[Value]) -> R {
+    let object = object(x)?;
+    let vars = php_in(&a(x, 1))?;
+    let sql = on_query(&object, |api, this, state| {
+        api.parse_search_order_with(this, state, &vars)
+    })?;
+    Ok(bytes_out(&sql))
+}
+
+fn query_parse_orderby(x: &[Value]) -> R {
+    let object = object(x)?;
+    let orderby = php_in(&a(x, 1))?;
+    let sql = on_query(&object, |api, this, state| {
+        api.parse_orderby_with(this, state, &orderby)
+    })?;
+    Ok(sql.map_or(Value::Bool(false), |sql| bytes_out(&sql)))
+}
+
+fn query_parse_order(x: &[Value]) -> R {
+    let object = object(x)?;
+    let order = php_in(&a(x, 1))?;
+    let order = on_query(&object, |api, this, _| {
+        Ok(api.parse_order_with(this, &order))
+    })?;
+    Ok(Value::Str(order.into()))
+}
+
+fn query_set_404(x: &[Value]) -> R {
+    let object = object(x)?;
+    on_query(&object, |api, this, state| api.set_404_with(this, state))?;
+    Ok(Value::Null)
+}
+
+fn query_get(x: &[Value]) -> R {
+    let object = object(x)?;
+    let query_var = php_in(&a(x, 1))?;
+    let default_value = optional(x, 2, PhpValue::Str(Vec::new()))?;
+    let value = on_query(&object, |api, this, state| {
+        api.get_with(this, state, &query_var, &default_value)
+    })?;
+    php_out(&value)
+}
+
+fn query_set(x: &[Value]) -> R {
+    let object = object(x)?;
+    let query_var = php_in(&a(x, 1))?;
+    let value = php_in(&a(x, 2))?;
+    on_query(&object, |api, this, state| {
+        api.set_with(this, state, &query_var, value)
+    })?;
+    Ok(Value::Null)
+}
+
+fn query_get_queried_object(x: &[Value]) -> R {
+    let object = object(x)?;
+    let queried = on_query(&object, |api, this, state| {
+        api.get_queried_object_with(this, state)
+    })?;
+    php_out(&queried)
+}
+
+fn query_get_queried_object_id(x: &[Value]) -> R {
+    let object = object(x)?;
+    let id = on_query(&object, |api, this, state| {
+        api.get_queried_object_id_with(this, state)
+    })?;
+    php_out(&id)
+}
+
+/// `is_main_query()` (L4877): `$GLOBALS['wp_the_query'] === $this`; it reads no property.
+fn query_is_main_query(x: &[Value]) -> R {
+    let object = object(x)?;
+    let api = &shared()?.query;
+    Ok(Value::Bool(api.ports().request.is_main_query(&object)))
+}

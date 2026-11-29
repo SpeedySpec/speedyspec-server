@@ -183,6 +183,101 @@ pub fn runner(
     })
 }
 
+/// `json` with every `php_errors` entry taken out, at any depth (a step's state carries its own).
+fn without_php_errors(json: &mut serde_json::Value) {
+    match json {
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::Array(entries)) = map.get_mut("array") {
+                entries.retain(|entry| {
+                    entry.get(0).and_then(serde_json::Value::as_str) != Some("php_errors")
+                });
+            }
+            map.values_mut().for_each(without_php_errors);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(without_php_errors),
+        _ => {}
+    }
+}
+
+/// Replays `compat/<area>` (single site) through the native query area, over MySQL database `<database>_<suffix>`:
+/// every recorded step must be equal in every field but `php_errors` (the engine's own warnings). Exits non-zero
+/// when any step differs; reports a skip without MySQL.
+pub fn replay(area: &'static str, suffix: &str) {
+    let Some(url) = mysql(suffix) else {
+        return;
+    };
+    let booted = boot(&url);
+    let root = prepared();
+    let mut runner = runner(
+        booted.php,
+        root,
+        Rc::new(Cell::new(area)),
+        Rc::new(Cell::new(false)),
+    );
+    let only = std::env::var("SPEEDYSPEC_COMPAT_ONLY").ok();
+    let (catalogue, fixture, _breaks) =
+        speedyspec_compat::load_for(area, false).expect("the compat files load");
+    let json = |step: &speedyspec_compat::StepResult| {
+        let mut json = serde_json::to_value(step).unwrap_or_default();
+        without_php_errors(&mut json);
+        json
+    };
+    let (mut steps, mut equal, mut failed) = (0, 0, 0);
+    for scenario in catalogue
+        .scenarios
+        .iter()
+        .filter(|s| only.as_ref().is_none_or(|o| *o == s.name))
+    {
+        let expected = fixture
+            .results
+            .get(&scenario.name)
+            .unwrap_or_else(|| panic!("{area}: no recording of {}", scenario.name));
+        let actual = match speedyspec_compat::ScenarioRunner::run(&mut runner, scenario) {
+            Ok(actual) => actual,
+            Err(why) => {
+                eprintln!(
+                    "MISMATCH {area} {}: the runner failed: {why}",
+                    scenario.name
+                );
+                steps += expected.len();
+                failed += 1;
+                continue;
+            }
+        };
+        for (i, want) in expected.iter().enumerate() {
+            steps += 1;
+            let want = json(want);
+            let got = actual.get(i).map(json);
+            if got.as_ref() == Some(&want) {
+                equal += 1;
+                continue;
+            }
+            failed += 1;
+            eprintln!("MISMATCH {area} {} step {i}", scenario.name);
+            eprintln!("  expected: {want}");
+            eprintln!(
+                "  actual:   {}",
+                got.map(|g| g.to_string())
+                    .unwrap_or_else(|| "nothing".into())
+            );
+        }
+        if actual.len() > expected.len() {
+            eprintln!(
+                "MISMATCH {area} {}: the port ran {} steps WordPress did not",
+                scenario.name,
+                actual.len() - expected.len()
+            );
+            failed += 1;
+        }
+    }
+    println!("{area}: {equal}/{steps} steps equal");
+    if failed > 0 {
+        eprintln!("FAIL: {area}_replay_matches: {failed} steps differ");
+        std::process::exit(1);
+    }
+    println!("ok: {area}_replay_matches");
+}
+
 /// Reports one check; the test fails at the end when any did.
 pub fn check(failures: &mut usize, name: &str, ok: bool, detail: impl std::fmt::Debug) {
     if ok {

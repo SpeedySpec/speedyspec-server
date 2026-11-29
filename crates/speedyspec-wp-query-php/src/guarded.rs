@@ -11,8 +11,10 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::DateQueryApi;
 use speedyspec_wp_query::MetaQueryApi;
+use speedyspec_wp_query::QueryParserApi;
 use speedyspec_wp_query_contracts::{
-    ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, QueryError,
+    ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, QueryError, QueryParser,
+    QueryState,
 };
 
 use crate::adapters::{describe, take_parked};
@@ -170,5 +172,118 @@ impl DateQueries for GuardedDate {
 
     fn sanitize_relation(&self, relation: &PhpValue) -> Result<String, QueryError> {
         guarded(|| self.0.sanitize_relation(relation))
+    }
+}
+
+/// [`QueryParserApi`] for Rust callers.
+pub struct GuardedParser(pub(crate) Rc<QueryParserApi>);
+
+impl QueryParser for GuardedParser {
+    fn init(&self, state: &mut QueryState) {
+        self.0.init(state)
+    }
+
+    fn init_query_flags(&self, state: &mut QueryState) {
+        self.0.init_query_flags(state)
+    }
+
+    fn fill_query_vars(&self, query_vars: &PhpValue) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.fill_query_vars(query_vars))
+    }
+
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query: &PhpValue,
+    ) -> Result<(), QueryError> {
+        guarded(|| self.0.parse_query(state, owner, query))
+    }
+
+    fn parse_tax_query(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query_vars: &mut PhpValue,
+    ) -> Result<(), QueryError> {
+        guarded(|| self.0.parse_tax_query(state, owner, query_vars))
+    }
+
+    fn parse_search(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query_vars: &mut PhpValue,
+    ) -> Result<Vec<u8>, QueryError> {
+        guarded(|| self.0.parse_search(state, owner, query_vars))
+    }
+
+    fn parse_search_terms(
+        &self,
+        state: &mut QueryState,
+        terms: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.parse_search_terms(state, terms))
+    }
+
+    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.get_search_stopwords(state))
+    }
+
+    fn parse_search_order(
+        &self,
+        state: &QueryState,
+        query_vars: &PhpValue,
+    ) -> Result<Vec<u8>, QueryError> {
+        guarded(|| self.0.parse_search_order(state, query_vars))
+    }
+
+    fn parse_orderby(
+        &self,
+        state: &mut QueryState,
+        orderby: &PhpValue,
+    ) -> Result<Option<Vec<u8>>, QueryError> {
+        guarded(|| self.0.parse_orderby(state, orderby))
+    }
+
+    fn parse_order(&self, order: &PhpValue) -> &'static str {
+        self.0.parse_order(order)
+    }
+
+    fn set_404(&self, state: &mut QueryState, owner: &HookValue) -> Result<(), QueryError> {
+        guarded(|| self.0.set_404(state, owner))
+    }
+
+    fn get(
+        &self,
+        state: &QueryState,
+        query_var: &PhpValue,
+        default_value: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.get(state, query_var, default_value))
+    }
+
+    fn set(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        guarded(|| self.0.set(state, query_var, value))
+    }
+
+    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.get_queried_object(state))
+    }
+
+    fn get_queried_object_id(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.get_queried_object_id(state))
+    }
+
+    fn is_main_query(&self, owner: &HookValue) -> bool {
+        // It runs PHP (`$GLOBALS['wp_the_query']`) but cannot fail; a kept exception is not its answer.
+        let main = kept(|| self.0.is_main_query(owner));
+        let _ = take_parked();
+        main
     }
 }

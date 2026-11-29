@@ -629,5 +629,21 @@ fn main() {
         "#,
     );
 
+    yes(
+        "parse_query_vars_reparses",
+        r#"
+        // WP_Query itself is not native yet: stock WordPress's class, which the date-query setup does not load.
+        require_once ABSPATH . WPINC . '/class-wp-query.php';
+        class Speedyspec_Reparsed_Query extends WP_Query {
+            public $parsed = array();
+            public function parse_query($query = '') { $this->parsed[] = $query; }
+        }
+        $q = new Speedyspec_Reparsed_Query();
+        $q->query_vars = array('p' => '1');
+        SpeedySpec\WpQuery\Native\query_parse_query_vars($q);
+        return (array('') === $q->parsed && array('p' => '1') === $q->query_vars) ?: var_export($q->parsed, true);
+        "#,
+    );
+
     support::finish(failures);
 }

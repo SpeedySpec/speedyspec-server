@@ -46,15 +46,34 @@
 //! `QueryError::Thrown`, and nothing is left kept for what runs after. The PHP classes run on the
 //! area's own `MetaQueryApi` and `DateQueryApi`, whose steps are what a subclass overrides.
 //!
+//! **`WP_Query`'s parse side** (`parse_query()` and everything it calls, `get()`, `set()`, `get_queried_object()`)
+//! is exposed as natives under the same namespace with the `query_` prefix (`query_native`), each given a `WP_Query`
+//! object first. The worker does not declare `WP_Query` yet (a class is declared only once the whole of it is
+//! native): the natives run on objects of stock WordPress's class. The object's properties are mapped to the
+//! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included (`query_state`); an exact
+//! `WP_Query` runs every step in Rust and a subclass's object has each `$this->` step called on it (`query_this`).
+//! The parser's ports are PHP adapters bound in the container ([`PhpTaxQuery`], [`PhpTerms`], [`PhpUsers`],
+//! [`PhpPostObjects`], [`PhpRequest`], [`PhpFormatting`], [`PhpTranslator`], [`PhpObjectValues`]), each giving its
+//! contract's neutral answer where its PHP target is not declared; [`QueryArea::ports`] lets a PHP object bound at
+//! [`TAX_QUERY`], [`TERMS`] or [`USERS`] replace the first three ([`TaxQueryTwin`], [`TermsTwin`], [`UsersTwin`]).
+//! The parser itself is bound at [`speedyspec_wp_query_contracts::QUERY_PARSER`] for Rust callers, guarded
+//! ([`GuardedParser`]).
+//!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
 //! method bodies and their `$this->` steps), Data Mapper (the object's properties and the Rust state), Decorator
-//! ([`PhpValueHooks`], [`ParkingOptions`]).
+//! ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the exact `WP_Query`'s `$this` over `NativeQuery`),
+//! Bridge (one PHP-bound adapter, one twin per port).
 
 mod adapters;
 mod codec;
 mod guarded;
 mod hooks;
 mod native;
+mod query_adapters;
+mod query_native;
+mod query_state;
+mod query_this;
+mod query_twins;
 mod release;
 mod state;
 mod this;
@@ -69,10 +88,11 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::HookApi;
 use speedyspec_wp_options_contracts::Options;
-use speedyspec_wp_query::{DateQueryApi, MetaQueryApi};
+use speedyspec_wp_query::{DateQueryApi, MetaQueryApi, ParserPorts, QueryParserApi};
 use speedyspec_wp_query_contracts::{
-    DATE_QUERIES, DateParser, DateQueries, Escaper, META_QUERIES, MetaQueries, MetaTables, Notices,
-    ObjectStrings,
+    DATE_QUERIES, DateParser, DateQueries, Escaper, Formatting, META_QUERIES, MetaQueries,
+    MetaTables, Notices, ObjectStrings, ObjectValues, PostObjects, QUERY_PARSER, QueryParser,
+    Request, TaxQuery, Terms, Translator, Users,
 };
 
 pub use adapters::{
@@ -80,9 +100,15 @@ pub use adapters::{
     PhpMetaTables, PhpNotices, PhpObjectStrings, Resolved,
 };
 pub use codec::{Thrown, from_php, to_php};
-pub use guarded::{GuardedDate, GuardedMeta};
+pub use guarded::{GuardedDate, GuardedMeta, GuardedParser};
 pub use hooks::{ParkingOptions, PhpValueHooks};
 pub use native::NATIVE;
+pub use query_adapters::{
+    FORMATTING, OBJECT_VALUES, POST_OBJECTS, PhpFormatting, PhpObjectValues, PhpPostObjects,
+    PhpRequest, PhpTaxQuery, PhpTerms, PhpTranslator, PhpUsers, REQUEST, TAX_QUERY, TERMS,
+    TRANSLATOR, USERS,
+};
+pub use query_twins::{PhpBoundQuery, TaxQueryTwin, TermsTwin, UsersTwin};
 pub use release::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
 };
@@ -119,6 +145,8 @@ impl DateParts {
 /// What the native functions share for the life of the worker.
 pub(crate) struct Shared {
     pub(crate) meta: Rc<MetaQueryApi>,
+    /// `WP_Query`'s parse side, over the PHP adapters of its ports.
+    pub(crate) query: Rc<QueryParserApi>,
     date: DateParts,
     /// The request's `is_multisite()`, read once the first date query needs it.
     multisite: Cell<Option<bool>>,
@@ -146,7 +174,63 @@ thread_local! {
     pub(crate) static SHARED: RefCell<Option<Rc<Shared>>> = const { RefCell::new(None) };
 }
 
-/// The native area of WordPress's meta and date query classes.
+/// The parser's ports: the PHP adapters, each bound in `container` as its port's default.
+fn parser_ports(
+    container: &Rc<Container>,
+    hooks: Rc<dyn HookApi>,
+    wpdb: Rc<dyn Wpdb>,
+    options: Rc<dyn Options>,
+    strings: Rc<dyn ObjectStrings>,
+) -> ParserPorts {
+    ParserPorts {
+        hooks,
+        wpdb,
+        options,
+        tax_query: Rc::new(Resolved::<dyn TaxQuery>::bind(
+            container,
+            TAX_QUERY,
+            Rc::new(PhpTaxQuery),
+        )),
+        terms: Rc::new(Resolved::<dyn Terms>::bind(
+            container,
+            TERMS,
+            Rc::new(PhpTerms),
+        )),
+        users: Rc::new(Resolved::<dyn Users>::bind(
+            container,
+            USERS,
+            Rc::new(PhpUsers),
+        )),
+        posts: Rc::new(Resolved::<dyn PostObjects>::bind(
+            container,
+            POST_OBJECTS,
+            Rc::new(PhpPostObjects),
+        )),
+        request: Rc::new(Resolved::<dyn Request>::bind(
+            container,
+            REQUEST,
+            Rc::new(PhpRequest),
+        )),
+        formatting: Rc::new(Resolved::<dyn Formatting>::bind(
+            container,
+            FORMATTING,
+            Rc::new(PhpFormatting),
+        )),
+        translator: Rc::new(Resolved::<dyn Translator>::bind(
+            container,
+            TRANSLATOR,
+            Rc::new(PhpTranslator),
+        )),
+        objects: Rc::new(Resolved::<dyn ObjectValues>::bind(
+            container,
+            OBJECT_VALUES,
+            Rc::new(PhpObjectValues),
+        )),
+        strings,
+    }
+}
+
+/// The native area of WordPress's meta and date query classes, and of `WP_Query`'s parse side.
 pub struct QueryArea {
     shared: Rc<Shared>,
 }
@@ -193,6 +277,15 @@ impl QueryArea {
                 Rc::new(PhpNotices),
             )),
         };
+        let query = Rc::new(QueryParserApi::new(parser_ports(
+            &container,
+            hooks.clone(),
+            wpdb.clone(),
+            date.options.clone(),
+            strings.clone(),
+        )));
+        let parser: Rc<dyn QueryParser> = Rc::new(GuardedParser(query.clone()));
+        container.bind_port::<dyn QueryParser>(QUERY_PARSER, move |_, _| Ok(parser.clone()));
         let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables).with_strings(strings));
         // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
         let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
@@ -203,6 +296,7 @@ impl QueryArea {
         });
         let shared = Rc::new(Shared {
             meta,
+            query,
             date,
             multisite: Cell::new(None),
         });
@@ -210,10 +304,14 @@ impl QueryArea {
         QueryArea { shared }
     }
 
-    /// `area` unchanged: the query ports have no PHP twins in phase 1 (each default already is PHP, which plugins
-    /// change through WordPress's own hooks), so nothing PHP binds needs adapting.
+    /// `area` with the ports to unported code registered, so a PHP object implementing the `TaxQueryTwin`,
+    /// `TermsTwin` or `UsersTwin` interface and bound at [`TAX_QUERY`], [`TERMS`] or [`USERS`] reaches the parser.
+    /// The other query ports have no PHP twins: each default already is PHP, which plugins change through
+    /// WordPress's own hooks.
     pub fn ports(area: ContainerArea) -> ContainerArea {
-        area
+        area.port::<dyn TaxQuery>(TAX_QUERY, query_twins::tax_query)
+            .port::<dyn Terms>(TERMS, query_twins::terms)
+            .port::<dyn Users>(USERS, query_twins::users)
     }
 }
 

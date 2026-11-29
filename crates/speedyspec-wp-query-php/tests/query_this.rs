@@ -1,0 +1,272 @@
+//! `WP_Query`'s parse natives and `$this`, both ways: a subclass's override runs where WordPress calls `$this->…`,
+//! a hook given `$this` sees the state as WordPress has set it and its changes reach the rest of the body, and the
+//! properties `init()` unset, the private ones and a plugin's own survive the round trip through the Rust state.
+//!
+//! The natives are called on objects of stock WordPress's own `WP_Query` (and subclasses of it), which the prepared
+//! release still declares. Each case runs in a fresh request over compat/query-parse/setup.php (WordPress's
+//! functions, the seed, the taxonomies and post types) with the area booted. Needs MySQL
+//! (`SPEEDYSPEC_TEST_MYSQL_URL`, database `<database>_query_this`).
+
+mod support;
+
+/// The natives' namespace, imported in each case.
+const USE: &str = "use SpeedySpec\\WpQuery\\Native as N;";
+
+/// The search vars every search case starts from.
+const SEARCH_VARS: &str =
+    "['s' => 'the foo bar', 'sentence' => '', 'exact' => '', 'search_columns' => []]";
+
+fn main() {
+    let Some(url) = support::mysql("query_this") else {
+        return;
+    };
+    let booted = support::boot(&url);
+    let root = support::prepared();
+    let setup = support::setup_code("query-parse", &root, false);
+    let php = &booted.php;
+    let mut failures = 0;
+    let mut yes = |name: &str, code: &str| {
+        let code = format!("{USE}\n{}", code.replace("SEARCH_VARS", SEARCH_VARS));
+        support::yes(php, &setup, &mut failures, name, &code)
+    };
+
+    yes(
+        "subclass_override_runs",
+        r#"
+        class Speedyspec_Marked_Query extends WP_Query {
+            public $marks = array();
+            public function init() { $this->marks[] = 'init'; parent::init(); }
+            public function fill_query_vars($query_vars) {
+                $this->marks[] = 'fill_query_vars';
+                return parent::fill_query_vars($query_vars);
+            }
+            public function parse_tax_query(&$query_vars) {
+                $this->marks[] = 'parse_tax_query';
+                parent::parse_tax_query($query_vars);
+            }
+            public function set_404() { $this->marks[] = 'set_404'; parent::set_404(); }
+            public function is_main_query() { $this->marks[] = 'is_main_query'; return false; }
+            public function get($query_var, $default_value = '') {
+                $this->marks[] = 'get';
+                return parent::get($query_var, $default_value);
+            }
+            protected function get_search_stopwords() { $this->marks[] = 'get_search_stopwords'; return array('foo'); }
+            public function get_queried_object() {
+                $this->marks[] = 'get_queried_object';
+                return get_post(1);
+            }
+            protected function parse_search_terms($terms) {
+                $this->marks[] = 'parse_search_terms';
+                return N\query_parse_search_terms($this, $terms);
+            }
+            public function parse_query($query = '') { $this->marks[] = 'parse_query'; }
+        }
+        $out = array();
+        // parse_query(): init(), fill_query_vars(), parse_tax_query() and set_404(); is_main_query() is asked only
+        // while serving a REST request.
+        $q = new Speedyspec_Marked_Query();
+        N\query_parse_query($q, array('year' => '2026', 'error' => '404'));
+        $out['parse_query'] = $q->marks;
+        // get_queried_object() asks $this->get().
+        $q = new Speedyspec_Marked_Query();
+        $q->query_vars = array('cat' => '5');
+        $q->is_category = true;
+        N\query_get_queried_object($q);
+        $out['get'] = array_values(array_unique($q->marks));
+        // get_queried_object_id() asks $this->get_queried_object(), which answers post 1 without an ID.
+        $q = new Speedyspec_Marked_Query();
+        $id = N\query_get_queried_object_id($q);
+        $out['get_queried_object'] = array($q->marks, $id);
+        // parse_search(): is_main_query() where $_GET['s'] is empty, then parse_search_terms(), whose native asks
+        // get_search_stopwords().
+        $q = new Speedyspec_Marked_Query();
+        $sql = N\query_parse_search($q, SEARCH_VARS, null);
+        $out['parse_search'] = array($q->marks, substr_count($sql, 'LIKE'));
+        // parse_query_vars() asks $this->parse_query(), once.
+        $q = new Speedyspec_Marked_Query();
+        N\query_parse_query_vars($q);
+        $out['parse_query_vars'] = $q->marks;
+        $expected = array(
+            'parse_query' => array('init', 'fill_query_vars', 'parse_tax_query', 'set_404'),
+            'get' => array('get'),
+            'get_queried_object' => array(array('get_queried_object'), 0),
+            'parse_search' => array(array('is_main_query', 'parse_search_terms', 'get_search_stopwords'), 6),
+            'parse_query_vars' => array('parse_query'),
+        );
+        return $expected === $out ?: var_export($out, true);
+        "#,
+    );
+
+    yes(
+        "hooks_see_and_change_live_state",
+        r#"
+        $GLOBALS['seen'] = array();
+        function speedyspec_tax_hook($q) {
+            $GLOBALS['seen']['tax'] = array($q->is_date, $q->query_vars['year'], $q->query_vars['p'], $q->query_vars['cat']);
+            $q->tax_query->queries[0]['operator'] = 'NOT IN';
+            $q->query_vars['paged'] = 3;
+        }
+        function speedyspec_columns_hook($columns, $search, $q) {
+            $GLOBALS['seen']['columns'] = array($q->query_vars['search_terms'], $search);
+            return $columns;
+        }
+        add_action('parse_tax_query', 'speedyspec_tax_hook');
+        add_filter('post_search_columns', 'speedyspec_columns_hook', 10, 3);
+        $q = new WP_Query();
+        N\query_parse_query($q, array('cat' => '5', 'year' => '2026'));
+        $flags = array($q->is_category, $q->is_paged, $q->is_archive, $q->is_date);
+        $s = new WP_Query();
+        $s->query_vars = SEARCH_VARS;
+        // The setter is the property, as get_posts()'s `$q = &$this->query_vars` makes it.
+        N\query_parse_search($s, $s->query_vars, static function ($v) use ($s) { $s->query_vars = $v; });
+        $expected = array(
+            'tax' => array(true, 2026, 0, '5'),
+            'columns' => array(array('foo', 'bar'), 'the foo bar'),
+        );
+        return ($expected === $GLOBALS['seen'] && array(false, true, true, true) === $flags)
+            ?: var_export(array($GLOBALS['seen'], $flags), true);
+        "#,
+    );
+
+    yes(
+        "unset_survives_round_trip",
+        r#"
+        $q = new WP_Query();
+        N\query_init($q);
+        $vars = (fn () => get_object_vars($this))->call($q);
+        $gone = array_values(array_diff(
+            array('posts', 'query', 'queried_object', 'queried_object_id', 'request', 'post', 'comments', 'comment'),
+            array_keys($vars)
+        ));
+        // A read of an unset property reaches stock __get(), which answers null for anything but its compat fields.
+        return (8 === count($gone) && !isset($q->posts) && null === $q->query && array() === $q->query_vars)
+            ?: var_export(array($gone, $vars), true);
+        "#,
+    );
+
+    yes(
+        "private_properties_from_subclass",
+        r#"
+        class Speedyspec_Plain_Query extends WP_Query {}
+        $sub = new Speedyspec_Plain_Query();
+        $exact = new WP_Query();
+        N\query_parse_query($sub, array('p' => '1'));
+        N\query_parse_query($exact, array('p' => '1'));
+        $private = fn () => array($this->query_vars_hash, $this->query_vars_changed);
+        $slots = $private->call($sub);
+        // Written in WP_Query's scope: no public property of the same name appeared on the subclass's object.
+        $public = array_key_exists('query_vars_hash', get_object_vars($sub));
+        return (32 === strlen($slots[0]) && false === $slots[1] && $slots === $private->call($exact)
+            && $slots[0] === $sub->__get('query_vars_hash') && !$public)
+            ?: var_export(array($slots, $public), true);
+        "#,
+    );
+
+    yes(
+        "dynamic_properties_survive",
+        r#"
+        $q = new WP_Query();
+        $q->speedyspec_extra = array('a' => 1);
+        N\query_init($q);
+        N\query_parse_query($q, array('cat' => '5'));
+        $sub = new class extends WP_Query { public $declared = 'kept'; };
+        $sub->speedyspec_extra = 7;
+        N\query_parse_query($sub, array('p' => '1'));
+        return (array('a' => 1) === $q->speedyspec_extra && property_exists($q, 'speedyspec_extra')
+            && 7 === $sub->speedyspec_extra && 'kept' === $sub->declared)
+            ?: var_export(get_object_vars($q), true);
+        "#,
+    );
+
+    yes(
+        "by_reference_setter",
+        r#"
+        // Phase 4's WP_Query::parse_tax_query() body, the vars by reference.
+        function speedyspec_parse_tax_query(WP_Query $q, &$query_vars) {
+            N\query_parse_tax_query($q, $query_vars, static function ($v) use (&$query_vars) { $query_vars = $v; });
+        }
+        function speedyspec_seen_vars($q) {
+            $GLOBALS['seen'][] = $q->query_vars['category__in'] ?? 'missing';
+        }
+        add_action('parse_tax_query', 'speedyspec_seen_vars');
+        $GLOBALS['seen'] = array();
+        $q = new WP_Query();
+        $q->query_vars = array('category__in' => array('3', '1', '3'));
+        speedyspec_parse_tax_query($q, $q->query_vars);
+        // A local variable is changed too, and the property is not: the action sees the property as it was.
+        $r = new WP_Query();
+        $local = array('category__in' => array('9'));
+        speedyspec_parse_tax_query($r, $local);
+        return (array(array(1, 3), 'missing') === $GLOBALS['seen'] && array(1, 3) === $q->query_vars['category__in']
+            && array(9) === $local['category__in'] && array() === $r->query_vars)
+            ?: var_export(array($GLOBALS['seen'], $q->query_vars, $local, $r->query_vars), true);
+        "#,
+    );
+
+    yes(
+        "exact_path_never_dispatches",
+        r#"
+        // A trap on the hooks the parse steps reach: none of them may run below a WP_Query method frame (a `$this->`
+        // step called on the object) or below the subclass path's call helpers.
+        $GLOBALS['trapped'] = array();
+        $GLOBALS['fired'] = 0;
+        function speedyspec_trap($value = null) {
+            $GLOBALS['fired']++;
+            foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+                $function = $frame['function'] ?? '';
+                if ((($frame['class'] ?? '') === 'WP_Query' && '__get' !== $function)
+                    || str_starts_with($function, 'SpeedySpec\\WpQuery\\Php\\call')) {
+                    $GLOBALS['trapped'][] = current_filter() . ' in ' . ($frame['class'] ?? '') . '::' . $function;
+                }
+            }
+            return $value;
+        }
+        foreach (array('parse_query', 'parse_tax_query', 'set_404', 'wp_search_stopwords', 'gettext_with_context',
+            'get_term', 'get_category', 'sanitize_title', 'post_search_columns') as $hook) {
+            add_filter($hook, 'speedyspec_trap', 10, 1);
+        }
+        $q = new WP_Query();
+        N\query_parse_query($q, array('cat' => '5', 'error' => '404'));
+        N\query_get_queried_object_id($q);
+        N\query_parse_query_vars($q);
+        $s = new WP_Query();
+        N\query_parse_search($s, SEARCH_VARS, null);
+        N\query_parse_search_terms($s, array('the', 'foo'));
+        return (array() === $GLOBALS['trapped'] && $GLOBALS['fired'] >= 8)
+            ?: var_export(array($GLOBALS['trapped'], $GLOBALS['fired']), true);
+        "#,
+    );
+
+    yes(
+        "bound_twins_answer",
+        r#"
+        // PHP implementations of the ports to unported code, bound in the container, answer in place of WordPress's
+        // functions: a user logged in drops the post_password clause, and a tax query port that builds nothing
+        // leaves $q->tax_query null.
+        class Speedyspec_Logged_In implements SpeedySpec\WpQuery\Users {
+            public function is_user_logged_in(): mixed { return true; }
+            public function get_current_user_id(): mixed { return 1; }
+            public function current_user_can($capability, $args): mixed { return false; }
+            public function get_user_by($field, $value): mixed { return false; }
+            public function get_userdata($user_id): mixed { return false; }
+        }
+        class Speedyspec_No_Tax_Query implements SpeedySpec\WpQuery\TaxQuery {
+            public function query_var_taxonomies(): mixed { return array(); }
+            public function build($tax_query): mixed { return null; }
+            public function get_sql($tax_query, $primary_table, $primary_id_column): mixed { return array(); }
+        }
+        $anonymous = N\query_parse_search(new WP_Query(), SEARCH_VARS, null);
+        $container = SpeedySpec\Container\Container::getInstance();
+        $container->bind('SpeedySpec\WpQuery\Users', fn () => new Speedyspec_Logged_In(), true);
+        $container->bind('SpeedySpec\WpQuery\TaxQuery', fn () => new Speedyspec_No_Tax_Query(), true);
+        $logged_in = N\query_parse_search(new WP_Query(), SEARCH_VARS, null);
+        $q = new WP_Query();
+        N\query_parse_query($q, array('cat' => '5'));
+        return (str_contains($anonymous, 'post_password') && !str_contains($logged_in, 'post_password')
+            && null === $q->tax_query && !$q->is_category)
+            ?: var_export(array($anonymous, $logged_in, $q->tax_query), true);
+        "#,
+    );
+
+    support::finish(failures);
+}
