@@ -13,9 +13,10 @@ use speedyspec_php_serialize::semantics::{is_empty, to_php_int};
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{HookError, HookName, HookValue};
+use speedyspec_wp_query::PlainObjects;
 use speedyspec_wp_query_contracts::{
-    Formatting, ObjectStrings, ParsedTaxQuery, PostObjects, QueryError, QueryVarTaxonomy, Request,
-    TaxQuery, Terms, Translator, Users,
+    Formatting, ObjectStrings, ObjectValues, ParsedTaxQuery, PostObjects, QueryError,
+    QueryVarTaxonomy, Request, TaxQuery, Terms, Translator, Users,
 };
 
 use super::parse::{entries, field};
@@ -954,6 +955,83 @@ impl TaxQuery for SiteTaxQuery {
         _primary_id_column: &[u8],
     ) -> Result<PhpValue, QueryError> {
         Ok(assoc(vec![("join", s("")), ("where", s(""))]))
+    }
+}
+
+/// The objects port: plain values as [`PlainObjects`] reads them, and live objects (the PHP binding's markers) as
+/// PHP walks them. [`SiteObjects::live`] holds an object as PHP would and hands out its marker, a
+/// [`PhpValue::Custom`] whose data starts with a NUL byte; its properties are named as `serialize()` names them
+/// (`"\0A\0p"` private, `"\0*\0q"` protected).
+#[derive(Default)]
+pub struct SiteObjects {
+    live: RefCell<Vec<PhpValue>>,
+}
+
+impl SiteObjects {
+    /// Holds `object` (a [`PhpValue::Object`]) as a live object, and answers its marker.
+    pub fn live(&self, object: PhpValue) -> PhpValue {
+        let PhpValue::Object { class, .. } = &object else {
+            panic!("a live object is an object: {object:?}");
+        };
+        let class = class.clone();
+        let mut live = self.live.borrow_mut();
+        live.push(object);
+        PhpValue::Custom {
+            class,
+            data: format!("\0live:{}", live.len() - 1).into_bytes(),
+        }
+    }
+
+    /// The properties of the live object behind `marker`, `None` for any other value.
+    fn held(&self, marker: &PhpValue) -> Option<Vec<(PhpKey, PhpValue)>> {
+        let PhpValue::Custom { data, .. } = marker else {
+            return None;
+        };
+        let index: usize = std::str::from_utf8(data.strip_prefix(b"\0live:")?)
+            .ok()?
+            .parse()
+            .ok()?;
+        match self.live.borrow().get(index)? {
+            PhpValue::Object { properties, .. } => Some(properties.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl ObjectValues for SiteObjects {
+    fn property(&self, object: &PhpValue, name: &[u8]) -> Result<Option<PhpValue>, QueryError> {
+        PlainObjects.property(object, name)
+    }
+
+    fn instance_of(&self, value: &PhpValue, class: &str) -> bool {
+        PlainObjects.instance_of(value, class)
+    }
+
+    fn serialize(&self, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        PlainObjects.serialize(value)
+    }
+
+    /// `foreach` from outside the class: the public properties (no NUL byte in the name), keyed by name, a
+    /// numeric name an int.
+    fn public_properties(&self, value: &PhpValue) -> Result<Vec<(PhpValue, PhpValue)>, QueryError> {
+        Ok(self
+            .held(value)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(k, v)| match k {
+                PhpKey::Str(name) if name.first() == Some(&0) => None,
+                PhpKey::Str(name) => Some((PhpValue::Str(name), v)),
+                PhpKey::Int(i) => Some((PhpValue::Int(i), v)),
+            })
+            .collect())
+    }
+
+    /// `reset()`: the first property whatever its visibility, `false` for none.
+    fn first_property(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
+        Ok(self
+            .held(value)
+            .and_then(|props| props.into_iter().next())
+            .map_or(PhpValue::Bool(false), |(_, v)| v))
     }
 }
 

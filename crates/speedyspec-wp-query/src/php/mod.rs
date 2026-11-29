@@ -13,7 +13,7 @@ pub(crate) mod strings;
 
 use speedyspec_php_serialize::semantics::{is_empty, loose_eq, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
+use speedyspec_wp_query_contracts::{ObjectStrings, ObjectValues, QueryError};
 
 /// `zend_zval_value_name()`: how a `TypeError` names the value it was given.
 pub(crate) fn value_name(value: &PhpValue) -> String {
@@ -204,10 +204,13 @@ fn is_public(name: &PhpKey) -> bool {
 /// object's public properties (a plain object's, and an enum case's `name`, the one property its value holds); and
 /// nothing for anything else (PHP only warns).
 ///
-/// A live object (the PHP binding's marker) visits nothing here: only PHP can walk it (an `Iterator` or its
-/// properties), and the parser's ports do not offer that walk.
-pub(crate) fn foreach_values(value: &PhpValue) -> Vec<PhpValue> {
-    match value {
+/// A live object (the PHP binding's marker, [`PhpValue::Custom`]) is walked by PHP, through
+/// [`ObjectValues::public_properties`]: its public properties, or what its iterator yields for a `Traversable`.
+pub(crate) fn foreach_values(
+    objects: &dyn ObjectValues,
+    value: &PhpValue,
+) -> Result<Vec<PhpValue>, QueryError> {
+    Ok(match value {
         PhpValue::Array(items) => items.iter().map(|(_, v)| v.clone()).collect(),
         PhpValue::Object { properties, .. } => properties
             .iter()
@@ -215,17 +218,22 @@ pub(crate) fn foreach_values(value: &PhpValue) -> Vec<PhpValue> {
             .map(|(_, v)| v.clone())
             .collect(),
         PhpValue::Enum { case, .. } => vec![string(case)],
+        PhpValue::Custom { .. } => objects
+            .public_properties(value)?
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect(),
         _ => Vec::new(),
-    }
+    })
 }
 
 /// `reset( $array )`: an array's first entry, `false` for an empty one. PHP 8.5 still takes an object (with a
 /// deprecation PHP only reports): its first property whatever its visibility, `false` for none, and an enum case
 /// its `name`. Anything else is PHP's `TypeError`.
 ///
-/// A live object (the PHP binding's marker) answers `false` here, as one without properties does: only PHP can read
-/// its property table, and the parser's ports do not offer it.
-pub(crate) fn reset(value: &PhpValue) -> Result<PhpValue, QueryError> {
+/// A live object (the PHP binding's marker, [`PhpValue::Custom`]) is read by PHP, through
+/// [`ObjectValues::first_property`].
+pub(crate) fn reset(objects: &dyn ObjectValues, value: &PhpValue) -> Result<PhpValue, QueryError> {
     let first = |items: &[(PhpKey, PhpValue)]| {
         items
             .first()
@@ -237,7 +245,7 @@ pub(crate) fn reset(value: &PhpValue) -> Result<PhpValue, QueryError> {
             properties: items, ..
         } => Ok(first(items)),
         PhpValue::Enum { case, .. } => Ok(string(case)),
-        PhpValue::Custom { .. } => Ok(PhpValue::Bool(false)),
+        PhpValue::Custom { .. } => objects.first_property(value),
         other => Err(type_error("reset", 1, "array", "array", other)),
     }
 }
@@ -480,6 +488,7 @@ pub(crate) fn two_digits(value: &PhpValue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parse::neutral::PlainObjects;
 
     #[test]
     fn numeric_strings_read_as_php_8_reads_them() {
@@ -566,35 +575,41 @@ mod tests {
     /// a string, null or int is the `TypeError`. `array_key_first()` of a string is its `TypeError` too.
     #[test]
     fn reset_takes_an_object_as_php_8_5_does() {
-        assert_eq!(reset(&mixed_visibility()).unwrap(), string("priv"));
         assert_eq!(
-            reset(&object(
-                "B",
-                vec![(b"x", string("one")), (b"y", string("two"))]
-            ))
+            reset(&PlainObjects, &mixed_visibility()).unwrap(),
+            string("priv")
+        );
+        assert_eq!(
+            reset(
+                &PlainObjects,
+                &object("B", vec![(b"x", string("one")), (b"y", string("two"))])
+            )
             .unwrap(),
             string("one")
         );
         assert_eq!(
-            reset(&object("stdClass", vec![])).unwrap(),
+            reset(&PlainObjects, &object("stdClass", vec![])).unwrap(),
             PhpValue::Bool(false)
         );
         let case = PhpValue::Enum {
             class: "E".into(),
             case: "A".into(),
         };
-        assert_eq!(reset(&case).unwrap(), string("A"));
+        assert_eq!(reset(&PlainObjects, &case).unwrap(), string("A"));
         assert_eq!(
-            reset(&list(vec![string("x"), string("y")])).unwrap(),
+            reset(&PlainObjects, &list(vec![string("x"), string("y")])).unwrap(),
             string("x")
         );
-        assert_eq!(reset(&list(vec![])).unwrap(), PhpValue::Bool(false));
+        assert_eq!(
+            reset(&PlainObjects, &list(vec![])).unwrap(),
+            PhpValue::Bool(false)
+        );
         for (value, given) in [
             (string("str"), "string"),
             (PhpValue::Null, "null"),
             (PhpValue::Int(5), "int"),
         ] {
-            match reset(&value) {
+            match reset(&PlainObjects, &value) {
                 Err(QueryError::Type(m)) => assert_eq!(
                     m,
                     format!("reset(): Argument #1 ($array) must be of type array, {given} given")
@@ -622,9 +637,10 @@ mod tests {
     /// warns).
     #[test]
     fn foreach_visits_public_properties_as_php_does() {
-        assert_eq!(foreach_values(&mixed_visibility()), vec![string("pub")]);
+        let walk = |value: &PhpValue| foreach_values(&PlainObjects, value).unwrap();
+        assert_eq!(walk(&mixed_visibility()), vec![string("pub")]);
         assert_eq!(
-            foreach_values(&object(
+            walk(&object(
                 "stdClass",
                 vec![(b"a", PhpValue::Int(1)), (b"b", PhpValue::Int(2))]
             )),
@@ -634,8 +650,61 @@ mod tests {
             class: "U".into(),
             case: "X".into(),
         };
-        assert_eq!(foreach_values(&case), vec![string("X")]);
-        assert_eq!(foreach_values(&string("abc")), Vec::<PhpValue>::new());
-        assert_eq!(foreach_values(&PhpValue::Null), Vec::<PhpValue>::new());
+        assert_eq!(walk(&case), vec![string("X")]);
+        assert_eq!(walk(&string("abc")), Vec::<PhpValue>::new());
+        assert_eq!(walk(&PhpValue::Null), Vec::<PhpValue>::new());
+    }
+
+    /// A live object's table, as the PHP adapter answers it: [`mixed_visibility`] behind a marker.
+    struct LiveObjects;
+
+    impl LiveObjects {
+        fn marker() -> PhpValue {
+            PhpValue::Custom {
+                class: "A".into(),
+                data: b"\0live:1".to_vec(),
+            }
+        }
+    }
+
+    impl ObjectValues for LiveObjects {
+        fn property(&self, _: &PhpValue, _: &[u8]) -> Result<Option<PhpValue>, QueryError> {
+            Ok(None)
+        }
+        fn instance_of(&self, _: &PhpValue, _: &str) -> bool {
+            false
+        }
+        fn serialize(&self, _: &PhpValue) -> Result<Vec<u8>, QueryError> {
+            Ok(Vec::new())
+        }
+        fn public_properties(
+            &self,
+            value: &PhpValue,
+        ) -> Result<Vec<(PhpValue, PhpValue)>, QueryError> {
+            assert_eq!(*value, Self::marker());
+            Ok(vec![(string("r"), string("pub"))])
+        }
+        fn first_property(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
+            assert_eq!(*value, Self::marker());
+            Ok(string("priv"))
+        }
+    }
+
+    /// A live object is walked and reset by the port, as PHP walks it: `foreach` visits its public properties and
+    /// `reset()` answers its first property whatever its visibility. Ports written before the two methods answer
+    /// their neutral `foreach` of nothing and `reset()` of `false`.
+    #[test]
+    fn live_objects_are_walked_by_the_port() {
+        let live = LiveObjects::marker();
+        assert_eq!(
+            foreach_values(&LiveObjects, &live).unwrap(),
+            vec![string("pub")]
+        );
+        assert_eq!(reset(&LiveObjects, &live).unwrap(), string("priv"));
+        assert_eq!(
+            foreach_values(&PlainObjects, &live).unwrap(),
+            Vec::<PhpValue>::new()
+        );
+        assert_eq!(reset(&PlainObjects, &live).unwrap(), PhpValue::Bool(false));
     }
 }

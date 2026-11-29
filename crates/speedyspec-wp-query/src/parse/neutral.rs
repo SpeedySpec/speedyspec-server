@@ -170,7 +170,8 @@ impl Translator for NoTranslations {
 
 /// Objects as plain values: a [`PhpValue::Object`]'s properties are read as they are (no `__get()` or
 /// `__isset()` to run), its class is matched by name alone (no parent class or interface is known), and values are
-/// serialized with speedyspec-php-serialize.
+/// serialized with speedyspec-php-serialize. A live object (the PHP binding's marker) is walked by nothing: the
+/// contract's provided `public_properties()` and `first_property()` answer no pairs and `false`.
 pub struct PlainObjects;
 
 impl ObjectValues for PlainObjects {

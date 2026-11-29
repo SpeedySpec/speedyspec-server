@@ -530,3 +530,73 @@ fn objects_reset_and_foreach_as_php_8_5_does() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn live_objects_are_walked_by_the_objects_port() {
+    // A live object (the PHP binding's marker) is walked by the objects port, as PHP walks the object itself:
+    // `reset()` answers its first property whatever its visibility, and `foreach` visits its public ones.
+    let world = World::new();
+    let live = |properties: Vec<(&[u8], PhpValue)>| {
+        world.objects.live(PhpValue::Object {
+            class: "A".into(),
+            properties: properties
+                .into_iter()
+                .map(|(k, v)| (PhpKey::Str(k.to_vec()), v))
+                .collect(),
+        })
+    };
+
+    // parse_search_order()'s single-term arm: `reset()` takes the private first property.
+    let titles = live(vec![(b"\0A\0p", s("(t LIKE 'x')")), (b"b", s("y"))]);
+    let vars = assoc(vec![
+        ("search_terms_count", PhpValue::Int(1)),
+        ("search_orderby_title", titles),
+    ]);
+    assert_eq!(
+        world
+            .api
+            .parse_search_order_with(&world.this(), &QueryState::default(), &vars)
+            .unwrap(),
+        b"(t LIKE 'x') DESC".to_vec()
+    );
+
+    // parse_search_terms(): `foreach` sees the public `foo`, `"bar baz"` (its quotes trimmed), `about` (a stopword)
+    // and `a` (one letter), not the private or protected ones.
+    let terms = live(vec![
+        (b"\0A\0p", s("secret")),
+        (b"\0*\0q", s("kept")),
+        (b"r", s("foo")),
+        (b"s", s("\"bar baz\"")),
+        (b"t", s("about")),
+        (b"u", s("a")),
+    ]);
+    let mut state = QueryState::default();
+    assert_eq!(
+        world
+            .api
+            .parse_search_terms_with(&world.this(), &mut state, &terms)
+            .unwrap(),
+        list(vec![s("foo"), s("bar baz")])
+    );
+
+    // An empty live object: `reset()` is `false`, which interpolates as `''`; `foreach` visits nothing.
+    let empty = live(vec![]);
+    let vars = assoc(vec![
+        ("search_terms_count", PhpValue::Int(1)),
+        ("search_orderby_title", empty.clone()),
+    ]);
+    assert_eq!(
+        world
+            .api
+            .parse_search_order_with(&world.this(), &QueryState::default(), &vars)
+            .unwrap(),
+        b" DESC".to_vec()
+    );
+    assert_eq!(
+        world
+            .api
+            .parse_search_terms_with(&world.this(), &mut QueryState::default(), &empty)
+            .unwrap(),
+        list(vec![])
+    );
+}

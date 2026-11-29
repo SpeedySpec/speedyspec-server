@@ -84,7 +84,7 @@ impl QueryParserApi {
         let mut primary_meta_query = PhpValue::Bool(false);
         let meta_clauses = this.meta_clauses(state)?;
         if !is_empty(&meta_clauses) {
-            primary_meta_query = reset(&meta_clauses)?;
+            primary_meta_query = reset(&*self.ports.objects, &meta_clauses)?;
             if !empty_offset(&primary_meta_query, "key")? {
                 primary_meta_key = offset(&primary_meta_query, &PhpKey::Str(b"key".to_vec()))?;
                 allowed_keys.push(primary_meta_key.clone());

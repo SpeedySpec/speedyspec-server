@@ -125,7 +125,7 @@ impl QueryParserApi {
 
                 if !empty(&query, &string("terms"))? {
                     let field = read(&query, &string("field"))?;
-                    let first = reset(&read(&query, &string("terms"))?)?;
+                    let first = reset(&*self.ports.objects, &read(&query, &string("terms"))?)?;
                     if identical(&string("term_id"), &field) {
                         return Ok(Some(terms.get_term(&first, &taxonomy)?));
                     }
@@ -173,7 +173,7 @@ impl QueryParserApi {
         } else if on(&state.flags.is_post_type_archive) {
             let mut post_type = this.get(state, &string("post_type"), &string(""))?;
             if matches!(post_type, PhpValue::Array(_)) {
-                post_type = reset(&post_type)?;
+                post_type = reset(&*self.ports.objects, &post_type)?;
             }
 
             state.queried_object = Some(self.ports.posts.post_type_object(&post_type)?);

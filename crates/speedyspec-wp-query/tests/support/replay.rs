@@ -11,7 +11,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_query::{
-    NativeQuery, ParserPorts, PlainObjects, QueryExposure, QueryParserApi, QueryThis, VarsRef,
+    NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef,
 };
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
@@ -21,8 +21,8 @@ use super::parse::{
     recorded_hooks, remove_helper, reported, set_prop,
 };
 use super::site::{
-    Lookups, SiteFormatting, SitePosts, SiteRequest, SiteStrings, SiteTaxQuery, SiteTerms,
-    SiteTranslator, SiteUsers, sanitize_title_with_dashes,
+    Lookups, SiteFormatting, SiteObjects, SitePosts, SiteRequest, SiteStrings, SiteTaxQuery,
+    SiteTerms, SiteTranslator, SiteUsers, sanitize_title_with_dashes,
 };
 use super::{Scenario, TestWpdb, assoc, hooks, list, php_key, s};
 
@@ -38,6 +38,8 @@ pub struct World {
     pub lookups: Rc<Lookups>,
     pub request: Rc<SiteRequest>,
     pub tax: Rc<SiteTaxQuery>,
+    /// The objects port, which holds the live objects a test hands the parser.
+    pub objects: Rc<SiteObjects>,
     pub object: Rc<TestObject>,
     pub api: QueryParserApi,
     /// Whether `compat_filter_gettext_stopwords` is on `gettext_with_context` (setup.php adds it once).
@@ -62,6 +64,7 @@ impl World {
         });
         let request = Rc::new(SiteRequest::default());
         let tax = Rc::new(SiteTaxQuery::default());
+        let objects = Rc::new(SiteObjects::default());
         // default-filters.php's one filter sanitize_title_for_query() depends on, as setup.php hooks it.
         hooks
             .add_filter(
@@ -86,7 +89,7 @@ impl World {
             translator: Rc::new(SiteTranslator {
                 hooks: hooks.clone(),
             }),
-            objects: Rc::new(PlainObjects),
+            objects: objects.clone(),
             strings: Rc::new(SiteStrings),
         });
         World {
@@ -99,6 +102,7 @@ impl World {
             lookups,
             request,
             tax,
+            objects,
             object: Rc::new(TestObject::default()),
             api,
             gettext_hooked: std::cell::Cell::new(false),

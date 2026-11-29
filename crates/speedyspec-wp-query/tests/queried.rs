@@ -718,3 +718,44 @@ fn this_answers_get_and_queried_terms() {
         )]
     );
 }
+
+/// A taxonomy query whose first clause is `clause` on `wptests_tax`, with `queried_object` unset by `init()`.
+fn tax_query_state(world: &World, clause: PhpValue) -> QueryState {
+    let mut state = QueryState::default();
+    world.api.init_with(&world.this(), &mut state);
+    state.flags.is_tax = Some(PhpValue::Bool(true));
+    state.tax_query = Some(PhpValue::Object {
+        class: "WP_Tax_Query".into(),
+        properties: vec![(
+            php_key("queried_terms"),
+            assoc(vec![("wptests_tax", clause)]),
+        )],
+    });
+    state
+}
+
+/// `reset( $query['terms'] )` of a live object (the PHP binding's marker) asks the objects port, which answers the
+/// first property whatever its visibility, as PHP's `reset()` does.
+#[test]
+fn live_terms_reset_through_the_objects_port() {
+    let world = World::new();
+    let terms = world.objects.live(PhpValue::Object {
+        class: "A".into(),
+        properties: vec![
+            (PhpKey::Str(b"\0A\0p".to_vec()), s("child")),
+            (PhpKey::Str(b"r".to_vec()), s("other")),
+        ],
+    });
+    let clause = assoc(vec![("terms", terms), ("field", s("slug"))]);
+    let mut state = tax_query_state(&world, clause);
+    let this = world.this();
+    let child = wp_term(TERMS.iter().find(|t| t.id == 9).unwrap());
+    assert_eq!(this.get_queried_object(&mut state).unwrap(), child);
+    assert_eq!(
+        taken(&world),
+        vec![lookup(
+            "get_term_by",
+            vec![s("slug"), s("child"), s("wptests_tax")]
+        )]
+    );
+}

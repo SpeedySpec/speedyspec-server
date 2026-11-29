@@ -28,6 +28,12 @@
 //! (`=& $clause`), so a caller who changes a clause after calling `get_sql_for_clause()` directly changes
 //! `get_clauses()` too. Here `state.clauses` holds a copy; the PHP binding keeps WordPress's reference semantics.
 //!
+//! A live PHP object (the PHP binding's marker) is walked by PHP alone: `foreach` over one and `reset()` of one ask
+//! the [`ObjectValues`](speedyspec_wp_query_contracts::ObjectValues) port (`public_properties()` and
+//! `first_property()`). [`PlainObjects`] answers their neutral `foreach` of nothing and `reset()` of `false`; the
+//! PHP adapter that answers them from the object itself arrives with the PHP binding's parse natives (phase 2's
+//! Task 7).
+//!
 //! ## Patterns
 //!
 //! - **Query Object**: a meta query is data ([`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState))

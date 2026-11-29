@@ -192,7 +192,7 @@ impl QueryParserApi {
             }
         }
         let columns: Vec<PhpValue> = if columns.is_empty() {
-            foreach_values(&defaults)
+            foreach_values(&*self.ports.objects, &defaults)?
         } else {
             columns.into_iter().map(|(_, c)| c).collect()
         };
@@ -212,7 +212,10 @@ impl QueryParserApi {
             .allow_query_attachment_by_filename
             .as_ref()
             .is_some_and(truthy);
-        for term in foreach_values(&read(query_vars, &string("search_terms"))?) {
+        for term in foreach_values(
+            &*self.ports.objects,
+            &read(query_vars, &string("search_terms"))?,
+        )? {
             // If there is an $exclusion_prefix, terms prefixed with it should be excluded.
             let exclude = truthy(&exclusion_prefix) && {
                 let haystack = string_arg(strings, "str_starts_with", 1, "haystack", &term)?;
@@ -298,7 +301,7 @@ impl QueryParserApi {
         let strings = &*self.ports.strings;
         let stopwords = this.get_search_stopwords(state)?;
         let mut checked = Vec::new();
-        for term in foreach_values(terms) {
+        for term in foreach_values(&*self.ports.objects, terms)? {
             // Keep before/after spaces when term is for exact match.
             let subject = string_arg(strings, "preg_match", 2, "subject", &term)?;
             let characters: &[u8] = if QUOTED_TERM.is_match(&subject)? {
@@ -387,7 +390,7 @@ impl QueryParserApi {
         // `$query_vars['search_terms_count'] > 1`, which PHP evaluates as `1 < $count`.
         if spaceship(strings, &PhpValue::Int(1), &terms)? != Ordering::Less {
             // Single word or sentence search.
-            let first = reset(&titles()?)?;
+            let first = reset(&*self.ports.objects, &titles()?)?;
             return Ok(concat(&[&interpolate(strings, &first)?, b" DESC"]));
         }
 
