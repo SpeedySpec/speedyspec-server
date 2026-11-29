@@ -4,28 +4,38 @@
 //! field but PHP's engine warnings and deprecations (`php_errors`).
 //!
 //! The steps here are the PHP semantics (`compat_php`), `fill_query_vars()`, `init()`, `get()`, `set()`,
-//! `set_404()` and `query_vars_hash`; the `parse_query()` steps are replayed where `parse_query()` is ported.
+//! `set_404()`, `query_vars_hash`, and every `parse_query()` and `parse_tax_query()` step: plain, hooked (setup.php's
+//! helpers as Rust twins), overridden (a `$this` that answers as `Compat_Query_Override` does and records each
+//! overridden call) and with odd values; and compat/query-parse-rest's, during a REST request.
 
 mod support;
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use speedyspec_php_serialize::semantics::{is_empty, to_array};
 use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
 use speedyspec_wp_hooks::WpHookApi;
-use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_query::{
     NativeQuery, NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
-    ParserPorts, PlainFormatting, PlainObjects, QueryParserApi, php_builtins, query_vars_hash,
+    ParserPorts, PlainFormatting, PlainObjects, QueryExposure, QueryParserApi, QueryThis, VarsRef,
+    php_builtins, query_vars_hash,
 };
 use speedyspec_wp_query_contracts::conformance::query_parser_suite;
 use speedyspec_wp_query_contracts::{QueryError, QueryFlags, QueryParser, QueryState};
 use support::date::TestOptions;
 use support::parse::{
-    Baselines, SeenHook, TestObject, add_recorder, arg, entries, field, flags, owner,
-    parse_scenarios, plain, record, recorded_hooks, reported, set_prop,
+    Baselines, SeenHook, TestObject, add_helper, arg, entries, field, flags, owner,
+    parse_scenarios, plain, record, recorded_hooks, remove_helper, reported, rest_scenarios,
+    set_prop,
 };
-use support::site::{SitePosts, SiteRequest, SiteStrings, SiteTaxQuery, SiteTerms, SiteUsers};
+use support::site::{
+    SiteFormatting, SitePosts, SiteRequest, SiteStrings, SiteTaxQuery, SiteTerms, SiteUsers,
+    sanitize_title_with_dashes,
+};
 use support::{Scenario, TestWpdb, assoc, hooks, list, php_key, s};
 
 /// One scenario's world: the hooks, wpdb, options and site doubles, and the parser over them.
@@ -48,6 +58,15 @@ impl World {
         let users = Rc::new(SiteUsers::default());
         let request = Rc::new(SiteRequest::default());
         let tax = Rc::new(SiteTaxQuery::default());
+        // default-filters.php's one filter sanitize_title_for_query() depends on, as setup.php hooks it.
+        hooks
+            .add_filter(
+                &HookName::from("sanitize_title"),
+                Callback::rust("sanitize_title_with_dashes", sanitize_title_with_dashes),
+                &HookValue::Int(10),
+                3,
+            )
+            .unwrap();
         let api = QueryParserApi::new(ParserPorts {
             hooks: hooks.clone(),
             wpdb: wpdb.clone(),
@@ -57,7 +76,9 @@ impl World {
             users: users.clone(),
             posts: Rc::new(SitePosts),
             request: request.clone(),
-            formatting: Rc::new(PlainFormatting),
+            formatting: Rc::new(SiteFormatting {
+                hooks: hooks.clone(),
+            }),
             translator: Rc::new(NoTranslations),
             objects: Rc::new(PlainObjects),
             strings: Rc::new(SiteStrings),
@@ -125,21 +146,43 @@ impl World {
         self.wpdb.take_notices();
     }
 
-    /// A step that only sets the scenario up: `add_action()` of setup.php's recorder.
+    /// A step that only sets the scenario up: `add_action()`, `add_filter()`, `remove_action()` or
+    /// `remove_filter()` of one of setup.php's helpers (through its Rust twin). Answers false for any other step, and
+    /// for a helper without a twin (the search helpers, which later work replays).
     fn setup_step(&self, step: &serde_json::Value) -> bool {
         let args = step["args"].as_array().unwrap();
+        let text = |i: usize| args[i].as_str().unwrap();
         match step["call"].as_str().unwrap() {
-            "add_action" | "add_filter" if args[1] == "compat_action_record" => {
-                add_recorder(
-                    &self.hooks,
-                    &self.object,
-                    args[0].as_str().unwrap(),
-                    args[2].as_i64().unwrap(),
-                );
+            "add_action" | "add_filter" => add_helper(
+                &self.hooks,
+                &self.object,
+                text(0),
+                text(1),
+                args[2].as_i64().unwrap(),
+                args.get(3).and_then(serde_json::Value::as_i64).unwrap_or(1),
+            ),
+            "remove_action" | "remove_filter" => {
+                remove_helper(&self.hooks, text(0), text(1), args[2].as_i64().unwrap());
                 true
             }
             _ => false,
         }
+    }
+
+    /// setup.php's `compat_query_environment()` from a `compat_parse_query` step's arguments after the query:
+    /// options, main query, `$_GET`, admin screen and user (each its default when not given).
+    fn step_environment(&self, given: &[PhpValue]) {
+        let empty = PhpValue::Array(Vec::new());
+        let truth = |i: usize| given.get(i).is_some_and(|v| !is_empty(v));
+        self.environment(
+            given.get(1).unwrap_or(&empty),
+            truth(2),
+            given.get(3).unwrap_or(&empty),
+            truth(4),
+            given
+                .get(5)
+                .map_or(0, speedyspec_php_serialize::semantics::to_php_int),
+        );
     }
 
     /// The notices since the last step, as setup.php's `compat_diagnostics()` lists them.
@@ -169,6 +212,10 @@ fn attempt(outcome: Result<PhpValue, QueryError>) -> Vec<(&'static str, PhpValue
         Err(QueryError::Thrown { class, message }) => {
             vec![("threw", s(&class)), ("message", s(&message))]
         }
+        // setup.php's compat_throw(), through its twin.
+        Err(QueryError::Hook(message)) if message.starts_with("compat_throw on ") => {
+            vec![("threw", s("RuntimeException")), ("message", s(&message))]
+        }
         Err(other) => panic!("an error PHP does not raise here: {other}"),
     }
 }
@@ -179,6 +226,8 @@ struct RecordedState {
     props: Vec<(String, PhpValue)>,
     hooks: Vec<SeenHook>,
     notices: PhpValue,
+    /// A `Compat_Query_Override`'s overridden calls.
+    calls: Option<PhpValue>,
 }
 
 fn recorded_state(baselines: &Baselines, state: &PhpValue) -> RecordedState {
@@ -187,13 +236,62 @@ fn recorded_state(baselines: &Baselines, state: &PhpValue) -> RecordedState {
         props: baselines.state(state),
         hooks: recorded_hooks(baselines, field(state, "hooks").unwrap()),
         notices: field(state, "notices").cloned().unwrap(),
+        calls: field(state, "calls").cloned(),
     }
+}
+
+impl RecordedState {
+    /// A recorded property's value, when the query holds it.
+    fn prop(&self, name: &str) -> Option<&PhpValue> {
+        self.props.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    }
+
+    /// The `tax_query` that `new WP_Tax_Query()` built: as the `parse_tax_query` recorder saw it, before a helper
+    /// after it changed it, else as the query holds it at the end.
+    fn built_tax_query(&self) -> Option<PhpValue> {
+        self.hooks
+            .iter()
+            .filter(|h| h.hook == "parse_tax_query")
+            .find_map(|h| {
+                h.state
+                    .as_ref()
+                    .and_then(|s| s.iter().find(|(n, _)| n == "tax_query"))
+                    .map(|(_, v)| v.clone())
+            })
+            .or_else(|| self.prop("tax_query").cloned())
+    }
+}
+
+/// What `compat_attempt()` recorded: `returned`, or `threw` and `message`.
+fn answer(recorded: &PhpValue) -> PhpValue {
+    PhpValue::Array(
+        entries(recorded)
+            .iter()
+            .filter(|(k, _)| {
+                ["returned", "threw", "message"]
+                    .iter()
+                    .any(|n| *k == php_key(n))
+            })
+            .cloned()
+            .collect(),
+    )
 }
 
 /// Asserts a replayed query's state equals the recorded one, property by property in order, then the hooks the
 /// recorders saw and the notices.
 fn assert_state(context: &str, world: &World, state: &QueryState, recorded: &RecordedState) {
-    assert_eq!(recorded.class, s("WP_Query"), "{context}: class");
+    assert_state_of(context, world, "WP_Query", state, recorded);
+}
+
+/// [`assert_state`] for a query of `class`.
+fn assert_state_of(
+    context: &str,
+    world: &World,
+    class: &str,
+    state: &QueryState,
+    recorded: &RecordedState,
+) {
+    assert_eq!(recorded.class, s(class), "{context}: class");
     let actual = reported(state);
     for (i, (expected, got)) in recorded.props.iter().zip(actual.iter()).enumerate() {
         assert_eq!(expected, got, "{context}: property {i}");
@@ -370,7 +468,6 @@ fn fill_and_init_match_recording() {
 }
 
 #[test]
-#[ignore = "parse_query() is not ported yet"]
 fn init_unsets_and_reparse() {
     let scenarios = parse_scenarios();
     let baselines = Baselines::recorded(&scenarios);
@@ -767,4 +864,636 @@ fn parser_cases(p: &dyn QueryParser) {
     );
 
     assert!(!p.is_main_query(&HookValue::Null), "not_the_main_query");
+
+    parse_cases(p);
+}
+
+/// The `parse_query()` and `parse_tax_query()` cases of `query_parser_suite`, WordPress 7.2-RC2's answers (the
+/// `dates`, `m-values`, `feeds-and-the-rest`, `author-values`, `p-values`, `robots-favicon-sitemap` and
+/// `tax-vars-category-and-tag` scenarios) over the neutral ports: no taxonomy API, so `tax_query` stays null and
+/// no term flag is set.
+fn parse_cases(p: &dyn QueryParser) {
+    let parse = |query: Vec<(&str, PhpValue)>| {
+        let mut state = QueryState::default();
+        p.parse_query(&mut state, &HookValue::Null, &assoc(query))
+            .unwrap();
+        state
+    };
+    let on = || Some(PhpValue::Bool(true));
+    let var =
+        |state: &QueryState, name: &str| field(state.query_vars.as_ref().unwrap(), name).cloned();
+    let only = |flags: QueryFlags| QueryFlags {
+        is_random: Some(false),
+        ..flags
+    };
+
+    let state = parse(vec![]);
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_home: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_empty_is_home"
+    );
+    assert_eq!(state.query, Some(list(vec![])), "parse_empty_is_home");
+    assert_eq!(
+        var(&state, "p"),
+        Some(PhpValue::Int(0)),
+        "parse_empty_is_home"
+    );
+    assert_eq!(state.tax_query, Some(PhpValue::Null), "parse_empty_is_home");
+    assert!(
+        matches!(&state.query_vars_hash, Some(PhpValue::Str(h)) if h.len() == 32),
+        "parse_empty_is_home"
+    );
+    assert_eq!(
+        state.query_vars_changed,
+        Some(PhpValue::Bool(false)),
+        "parse_empty_is_home"
+    );
+
+    let state = parse(vec![("year", s("2026"))]);
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_archive: on(),
+            is_date: on(),
+            is_year: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_year_archive"
+    );
+    assert_eq!(
+        var(&state, "year"),
+        Some(PhpValue::Int(2026)),
+        "parse_year_archive"
+    );
+
+    let state = parse(vec![
+        ("year", s("2026")),
+        ("monthnum", s("02")),
+        ("day", s("30")),
+    ]);
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_404: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_invalid_day_is_404"
+    );
+    assert_eq!(
+        var(&state, "error"),
+        Some(s("404")),
+        "parse_invalid_day_is_404"
+    );
+
+    let state = parse(vec![("m", s("2026-01"))]);
+    assert_eq!(var(&state, "m"), Some(s("202601")), "parse_m_month");
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_archive: on(),
+            is_date: on(),
+            is_month: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_m_month"
+    );
+    let state = parse(vec![("m", s("2026010112"))]);
+    assert_eq!(state.flags.is_time, on(), "parse_m_time");
+
+    let state = parse(vec![("feed", s("comments-rss2"))]);
+    assert_eq!(var(&state, "feed"), Some(s("rss2")), "parse_comments_feed");
+    assert_eq!(
+        var(&state, "withcomments"),
+        Some(PhpValue::Int(1)),
+        "parse_comments_feed"
+    );
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_feed: on(),
+            is_comment_feed: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_comments_feed"
+    );
+
+    let state = parse(vec![("paged", s("3"))]);
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_home: on(),
+            is_paged: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_paged_home"
+    );
+
+    let state = parse(vec![("author", s("2"))]);
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_archive: on(),
+            is_author: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_author_archive"
+    );
+
+    let state = parse(vec![("p", s("-1"))]);
+    assert_eq!(
+        var(&state, "p"),
+        Some(PhpValue::Int(0)),
+        "parse_negative_p_is_404"
+    );
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_404: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_negative_p_is_404"
+    );
+
+    let state = parse(vec![("robots", s("1"))]);
+    assert_eq!(
+        state.flags,
+        only(QueryFlags {
+            is_robots: on(),
+            ..QueryFlags::default()
+        }),
+        "parse_robots_is_not_home"
+    );
+
+    let state = parse(vec![("cat", s("5"))]);
+    assert_eq!(
+        state.flags.is_category,
+        Some(PhpValue::Bool(false)),
+        "parse_cat_without_taxonomies"
+    );
+    assert_eq!(state.flags.is_home, on(), "parse_cat_without_taxonomies");
+
+    // parse_tax_query() on vars given by reference.
+    let tax = |vars: Vec<(&str, PhpValue)>| {
+        let mut state = QueryState::default();
+        let mut vars = p.fill_query_vars(&assoc(vars)).unwrap();
+        p.parse_tax_query(&mut state, &HookValue::Null, &mut vars)
+            .unwrap();
+        (state, vars)
+    };
+    let (state, vars) = tax(vec![("cat", s("5,-1"))]);
+    assert_eq!(field(&vars, "cat"), Some(&s("-1,5")), "tax_cat_sorted");
+    assert_eq!(state.tax_query, Some(PhpValue::Null), "tax_cat_sorted");
+    let (_, vars) = tax(vec![("category__and", list(vec![s("7")]))]);
+    assert_eq!(
+        field(&vars, "category__in"),
+        Some(&list(vec![PhpValue::Int(7)])),
+        "tax_category_and_moved"
+    );
+    assert_eq!(
+        field(&vars, "category__and"),
+        None,
+        "tax_category_and_moved"
+    );
+    let (_, vars) = tax(vec![("tag_slug__in", list(vec![s("b"), s("a"), s("b")]))]);
+    assert_eq!(
+        field(&vars, "tag_slug__in"),
+        Some(&list(vec![s("a"), s("b")])),
+        "tax_tag_slugs_sorted"
+    );
+}
+
+// ---- parse_query() and parse_tax_query() ----
+
+/// The prefix a step's scenario is counted under: its name up to the first `-` (`front`, `conditionals`, `hooks`…).
+fn prefix(scenario: &Scenario) -> String {
+    scenario
+        .name
+        .split('-')
+        .next()
+        .unwrap_or(&scenario.name)
+        .to_owned()
+}
+
+/// Replays `compat_parse_query` step `i` of `scenario` on `world` (a REST request when `rest`): the environment,
+/// `new WP_Tax_Query()` answering the recorded tax query, then `parse_query()` on a new query, its answer and the
+/// state compared with the recording. Answers the state and the recorded state.
+fn replay_parse_query(
+    world: &World,
+    baselines: &Baselines,
+    scenario: &Scenario,
+    i: usize,
+    rest: bool,
+) -> (QueryState, RecordedState) {
+    let context = format!("{} step {i}", scenario.name);
+    let given = args(&scenario.steps[i]);
+    world.step_environment(&given);
+    world.request.rest.set(rest);
+    let recorded = returned(scenario, i);
+    let expected = recorded_state(baselines, field(&recorded, "state").unwrap());
+    world.tax.expect(expected.built_tax_query());
+    let mut state = QueryState::default();
+    let outcome = world
+        .api
+        .parse_query_with(&world.this(), &mut state, &given[0]);
+    assert_eq!(
+        assoc(attempt(outcome.map(|()| PhpValue::Null))),
+        answer(&recorded),
+        "{context}: {:?}",
+        given[0]
+    );
+    assert_state(
+        &format!("{context}: {:?}", given[0]),
+        world,
+        &state,
+        &expected,
+    );
+    (state, expected)
+}
+
+/// `$this` as `Compat_Query_Override` (compat/query-parse/setup.php) is: each method its `$compat_overrides` names
+/// is recorded (method, arguments and the flags at the call) and answers as the entry says; the rest are
+/// WordPress's own bodies, in Rust.
+struct OverrideQuery<'a> {
+    api: &'a QueryParserApi,
+    object: &'a TestObject,
+    overrides: Vec<(PhpKey, PhpValue)>,
+    calls: RefCell<Vec<PhpValue>>,
+}
+
+impl OverrideQuery<'_> {
+    /// The entry for `method`, when it is overridden.
+    fn entry(&self, method: &str) -> Option<PhpValue> {
+        self.overrides
+            .iter()
+            .find(|(k, _)| *k == php_key(method))
+            .map(|(_, v)| v.clone())
+    }
+
+    /// `compat_on( $method, $args )`: records the call when `method` is overridden, and answers its entry.
+    fn on(&self, state: &QueryState, method: &str, args: Vec<PhpValue>) -> Option<PhpValue> {
+        let entry = self.entry(method)?;
+        self.calls.borrow_mut().push(assoc(vec![
+            ("method", s(method)),
+            ("args", plain(&list(args))),
+            ("flags", flags(state)),
+        ]));
+        Some(entry)
+    }
+
+    /// The `$this` that reads the query's objects.
+    fn native(&self) -> NativeQuery<'_> {
+        self.api.native(owner())
+    }
+}
+
+impl QueryThis for OverrideQuery<'_> {
+    fn owner(&self) -> HookValue {
+        owner()
+    }
+
+    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
+        self.object.write(state, given)
+    }
+
+    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.object.read(state)
+    }
+
+    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.api.init_with(self, state);
+        if let Some(entry) = self.on(state, "init", vec![]) {
+            for (name, value) in to_array(entry) {
+                let PhpKey::Str(name) = name else {
+                    panic!("a property name")
+                };
+                set_prop(state, std::str::from_utf8(&name).unwrap(), value);
+            }
+        }
+        Ok(())
+    }
+
+    fn fill_query_vars(
+        &self,
+        state: &mut QueryState,
+        query_vars: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        let filled = self.api.fill_query_vars_with(self, query_vars)?;
+        let Some(entry) = self.on(state, "fill_query_vars", vec![query_vars.clone()]) else {
+            return Ok(filled);
+        };
+        let mut filled = Some(filled);
+        let mut scratch = QueryState {
+            query_vars: filled.take(),
+            ..QueryState::default()
+        };
+        for (name, value) in to_array(entry) {
+            let name = match name {
+                PhpKey::Int(i) => PhpValue::Int(i),
+                PhpKey::Str(t) => PhpValue::Str(t),
+            };
+            self.api.set_with(self, &mut scratch, &name, value)?;
+        }
+        Ok(scratch.query_vars.unwrap())
+    }
+
+    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
+        let current = match &vars {
+            VarsRef::Property => state.query_vars.clone().unwrap_or(PhpValue::Null),
+            VarsRef::Given(v) => (**v).clone(),
+        };
+        if let Some(entry) = self.on(state, "parse_tax_query", vec![current]) {
+            for (name, value) in to_array(entry) {
+                let PhpKey::Str(name) = name else {
+                    panic!("a var name")
+                };
+                // `$query_vars[ $name ] = $value`, on the property itself here.
+                assert!(
+                    matches!(vars, VarsRef::Property),
+                    "parse_query() passes the property"
+                );
+                self.api
+                    .set_with(self, state, &PhpValue::Str(name), value)?;
+            }
+        }
+        self.api.parse_tax_query_with(self, state, vars)
+    }
+
+    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        match self.on(state, "is_main_query", vec![]) {
+            Some(entry) => Ok(!is_empty(&entry)),
+            None => Ok(self.api.is_main_query_with(self, state)),
+        }
+    }
+
+    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        if self
+            .on(state, "set_404", vec![])
+            .is_some_and(|entry| entry == s("skip"))
+        {
+            return Ok(());
+        }
+        self.api.set_404_with(self, state)
+    }
+
+    fn get(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        default_value: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        if let Some(PhpValue::Array(entry)) =
+            self.on(state, "get", vec![query_var.clone(), default_value.clone()])
+            && let Some((_, value)) = entry.iter().find(|(k, _)| {
+                speedyspec_php_serialize::semantics::to_array_key(query_var).as_ref() == Some(k)
+            })
+        {
+            return Ok(value.clone());
+        }
+        self.api.get_with(self, state, query_var, default_value)
+    }
+
+    fn parse_search_terms(
+        &self,
+        state: &mut QueryState,
+        terms: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.api.parse_search_terms_with(self, state, terms)
+    }
+
+    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.get_search_stopwords_with(self, state)
+    }
+
+    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
+        let query = match self.on(state, "parse_query", vec![query.clone()]) {
+            Some(entry) if entry != PhpValue::Null => entry,
+            _ => query.clone(),
+        };
+        self.api.parse_query_with(self, state, &query)
+    }
+
+    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.get_queried_object_with(self, state)
+    }
+
+    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.native().meta_clauses(state)
+    }
+
+    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.native().tax_queries(state)
+    }
+
+    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.native().tax_queried_terms(state)
+    }
+}
+
+/// Replays a `compat_query_subclass` step whose method is `parse_query` (`compat_query_subclass()`): the request
+/// keys of the overrides as the environment, then `$q->parse_query( $args[0] )` through [`OverrideQuery`], its
+/// answer, the state and the overridden calls compared with the recording. Answers false for another method.
+fn replay_override(
+    world: &World,
+    baselines: &Baselines,
+    scenario: &Scenario,
+    i: usize,
+    rest: bool,
+) -> bool {
+    let given = args(&scenario.steps[i]);
+    if given[1] != s("parse_query") {
+        return false;
+    }
+    let context = format!("{} step {i}", scenario.name);
+    let mut overrides = entries(&given[0]).to_vec();
+    let request = |name: &str| field(&given[0], name).cloned();
+    let empty = PhpValue::Array(Vec::new());
+    world.environment(
+        &request("__options").unwrap_or(empty.clone()),
+        request("__main").is_some_and(|v| !is_empty(&v)),
+        &request("__get").unwrap_or(empty),
+        false,
+        0,
+    );
+    world.request.rest.set(rest);
+    overrides.retain(|(k, _)| !matches!(k, PhpKey::Str(n) if n.starts_with(b"__")));
+    let recorded = returned(scenario, i);
+    let expected = recorded_state(baselines, field(&recorded, "state").unwrap());
+    world.tax.expect(expected.built_tax_query());
+    let this = OverrideQuery {
+        api: &world.api,
+        object: &world.object,
+        overrides,
+        calls: RefCell::new(Vec::new()),
+    };
+    let query = entries(&given[2]).first().map_or(s(""), |(_, v)| v.clone());
+    let mut state = QueryState::default();
+    let outcome = this.parse_query(&mut state, &query);
+    assert_eq!(
+        assoc(attempt(outcome.map(|()| PhpValue::Null))),
+        answer(&recorded),
+        "{context}"
+    );
+    assert_state_of(&context, world, "Compat_Query_Override", &state, &expected);
+    assert_eq!(
+        Some(list(this.calls.take())),
+        expected.calls,
+        "{context}: the overridden calls"
+    );
+    true
+}
+
+/// Replays every `parse_query()` step of `scenarios` (a REST request when `rest`), one world per scenario with its
+/// setup steps run in order; answers the steps replayed, by scenario prefix.
+fn replay_parse_steps(
+    scenarios: &[Scenario],
+    rest: bool,
+    only: impl Fn(&Scenario) -> bool,
+) -> BTreeMap<String, usize> {
+    let baselines = Baselines::recorded(scenarios);
+    let mut counts = BTreeMap::new();
+    for scenario in scenarios.iter().filter(|sc| only(sc)) {
+        let world = World::new();
+        for (i, step) in scenario.steps.iter().enumerate() {
+            if world.setup_step(step) {
+                continue;
+            }
+            let replayed = match step["call"].as_str().unwrap() {
+                "compat_parse_query" => {
+                    replay_parse_query(&world, &baselines, scenario, i, rest);
+                    true
+                }
+                "compat_query_subclass" => replay_override(&world, &baselines, scenario, i, rest),
+                _ => false,
+            };
+            if replayed {
+                *counts.entry(prefix(scenario)).or_insert(0) += 1;
+            }
+        }
+    }
+    counts
+}
+
+#[test]
+fn parse_query_matches_recording() {
+    let counts = replay_parse_steps(&parse_scenarios(), false, |_| true);
+    eprintln!("parse_query steps replayed, by prefix: {counts:?}");
+    let total: usize = counts.values().sum();
+    // 911 compat_parse_query steps, and the 9 compat_query_subclass steps whose method is parse_query.
+    assert_eq!(total, 911 + 9, "every parse_query() step: {counts:?}");
+    assert_eq!(
+        counts.get("override"),
+        Some(&9),
+        "the overridden parse_query() steps"
+    );
+    assert_eq!(counts.get("odd"), Some(&32), "the odd values");
+}
+
+#[test]
+fn front_page_matrix() {
+    let scenarios = parse_scenarios();
+    let baselines = Baselines::recorded(&scenarios);
+    let mut replayed = 0;
+    for scenario in scenarios.iter().filter(|sc| sc.name.starts_with("front-")) {
+        let world = World::new();
+        for i in 0..scenario.steps.len() {
+            let context = format!("{} step {i}", scenario.name);
+            let (state, expected) = replay_parse_query(&world, &baselines, scenario, i, false);
+            let fresh = QueryState::default();
+            for (name, value) in reported(&state) {
+                if name.starts_with("is_") || name == "query_vars" || name == "queried_object_id" {
+                    let recorded = expected.prop(&name).cloned().unwrap_or_else(|| {
+                        reported(&fresh)
+                            .into_iter()
+                            .find(|(n, _)| *n == name)
+                            .map(|(_, v)| v)
+                            .unwrap()
+                    });
+                    assert_eq!(value, recorded, "{context}: {name}");
+                }
+            }
+            assert_eq!(
+                state.queried_object_id.is_some(),
+                expected.prop("queried_object_id").is_some(),
+                "{context}: queried_object_id is set"
+            );
+            replayed += 1;
+        }
+    }
+    // show_on_front unset, posts or page × page_on_front × page_for_posts × the privacy page, 14 requests each.
+    assert_eq!(replayed, 24 * 14, "the front-page matrix");
+}
+
+#[test]
+fn tax_query_matches_recording() {
+    let scenarios = parse_scenarios();
+    let baselines = Baselines::recorded(&scenarios);
+    let mut replayed = 0;
+    for scenario in &scenarios {
+        let world = World::new();
+        for (i, step) in scenario.steps.iter().enumerate() {
+            if step["call"] != "compat_parse_tax_query" {
+                continue;
+            }
+            let context = format!("{} step {i}", scenario.name);
+            world.environment(&PhpValue::Null, false, &PhpValue::Null, false, 0);
+            let recorded = returned(scenario, i);
+            let expected = recorded_state(&baselines, field(&recorded, "state").unwrap());
+            world.tax.expect(expected.built_tax_query());
+            let mut query_vars = args(step)[0].clone();
+            let mut state = QueryState::default();
+            let outcome = world.api.parse_tax_query_with(
+                &world.this(),
+                &mut state,
+                VarsRef::Given(&mut query_vars),
+            );
+            // compat_query_call() answers `[ result, query_vars ]` for a by-reference method.
+            let outcome = outcome.map(|()| list(vec![PhpValue::Null, query_vars.clone()]));
+            assert_eq!(assoc(attempt(outcome)), answer(&recorded), "{context}");
+            assert_state(&context, &world, &state, &expected);
+            replayed += 1;
+        }
+    }
+    assert_eq!(replayed, 3, "every parse_tax_query step");
+}
+
+#[test]
+fn hooks_fire_in_order() {
+    let scenarios = parse_scenarios();
+    let baselines = Baselines::recorded(&scenarios);
+    let mut seen = 0;
+    let mut stateful = 0;
+    for scenario in scenarios.iter().filter(|sc| sc.name.starts_with("hooks-")) {
+        let world = World::new();
+        for (i, step) in scenario.steps.iter().enumerate() {
+            if world.setup_step(step) || step["call"] != "compat_parse_query" {
+                continue;
+            }
+            // replay_parse_query() compares the hooks (names, order, the state each saw, what each helper was
+            // given) with the rest of the state.
+            let (_, expected) = replay_parse_query(&world, &baselines, scenario, i, false);
+            seen += expected.hooks.len();
+            stateful += expected.hooks.iter().filter(|h| h.state.is_some()).count();
+        }
+    }
+    assert!(seen >= 20, "the hooks scenarios record their hooks: {seen}");
+    assert!(
+        stateful >= 8,
+        "the recorders saw the query's state: {stateful}"
+    );
+}
+
+#[test]
+fn rest_main_query_not_home() {
+    let counts = replay_parse_steps(&rest_scenarios(), true, |_| true);
+    let total: usize = counts.values().sum();
+    // 2 + 2 + 7 + 2 compat_parse_query steps and the 4 rest-overrides steps.
+    assert_eq!(
+        total,
+        13 + 4,
+        "every compat/query-parse-rest step: {counts:?}"
+    );
 }

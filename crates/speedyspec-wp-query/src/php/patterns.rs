@@ -61,10 +61,59 @@ impl Pattern {
         out.extend_from_slice(&subject[last..]);
         Ok(out)
     }
+
+    /// `preg_match( $pattern, $subject )` of bytes: whether it matches.
+    pub(crate) fn is_match(&self, subject: &[u8]) -> Result<bool, QueryError> {
+        self.regex()
+            .is_match(subject)
+            .map_err(|e| QueryError::Thrown {
+                class: "Error".into(),
+                message: format!("preg_match() of {} failed: {e}", self.source),
+            })
+    }
+
+    /// `preg_split( $pattern, $subject )` of bytes (no limit, no flags): the pieces between the matches, the empty
+    /// ones included, as a list.
+    pub(crate) fn split(&self, subject: &[u8]) -> Result<PhpValue, QueryError> {
+        let mut pieces = Vec::new();
+        let mut last = 0;
+        for found in self.regex().find_iter(subject) {
+            let found = found.map_err(|e| QueryError::Thrown {
+                class: "Error".into(),
+                message: format!("preg_split() of {} failed: {e}", self.source),
+            })?;
+            pieces.push(PhpValue::Str(subject[last..found.start()].to_vec()));
+            last = found.end();
+        }
+        pieces.push(PhpValue::Str(subject[last..].to_vec()));
+        Ok(super::list(pieces))
+    }
 }
 
 /// `'|[^0-9,-]|'`: what `parse_query()` strips from `cat` (class-wp-query.php L897).
 pub(crate) static CAT: Pattern = Pattern::new("|[^0-9,-]|", "[^0-9,-]");
+
+/// `'|[^0-9]|'`: what `parse_query()` strips from `m` (L895).
+pub(crate) static DIGITS: Pattern = Pattern::new("|[^0-9]|", "[^0-9]");
+
+/// `'|[^a-z0-9_,-]|'`: what `parse_query()` strips from a string `post_status` (L1158).
+pub(crate) static POST_STATUS: Pattern = Pattern::new("|[^a-z0-9_,-]|", "[^a-z0-9_,-]");
+
+/// `'/^[^%]*%(?:postname)%/'`: a permalink structure whose first tag is `%postname%` (L1099).
+pub(crate) static POSTNAME_FIRST: Pattern =
+    Pattern::new("/^[^%]*%(?:postname)%/", "^[^%]*%(?:postname)%");
+
+/// `'/[+]+/'`: a taxonomy query var's `+` separator (L1242).
+pub(crate) static TERMS_AND: Pattern = Pattern::new("/[+]+/", "[+]+");
+
+/// `'/[,]+/'`: a taxonomy query var's `,` separator (L1256).
+pub(crate) static TERMS_IN: Pattern = Pattern::new("/[,]+/", "[,]+");
+
+/// `'/[,\r\n\t ]+/'`: the `tag` list separator (L1358).
+pub(crate) static TAGS_IN: Pattern = Pattern::new("/[,\\r\\n\\t ]+/", "[,\\r\\n\\t ]+");
+
+/// `'/[+\r\n\t ]+/'`: the `tag` all-of separator (L1363).
+pub(crate) static TAGS_AND: Pattern = Pattern::new("/[+\\r\\n\\t ]+/", "[+\\r\\n\\t ]+");
 
 /// `preg_replace( $pattern, $replacement, $subject )` with `subject` as PHP takes an `array|string` parameter: an
 /// array replaced entry by entry (keys kept, each entry converted as interpolation converts it: an array is

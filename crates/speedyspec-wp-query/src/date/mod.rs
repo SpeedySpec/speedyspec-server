@@ -537,7 +537,7 @@ pub fn wp_timezone_string(options: &dyn Options) -> Result<PhpValue, QueryError>
 }
 
 /// `get_option( $name )` as a PHP value; a hook failure stays a hook failure.
-fn get_option(options: &dyn Options, name: &str) -> Result<PhpValue, QueryError> {
+pub(crate) fn get_option(options: &dyn Options, name: &str) -> Result<PhpValue, QueryError> {
     let value = options.get_option(name, None).map_err(|e| match e {
         OptionsError::Hook(e) => hook_error(e),
         other => QueryError::Options(other.to_string()),

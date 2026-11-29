@@ -6,13 +6,21 @@
 //! as `$this->method()` through a [`QueryThis`] (Template Method), as phase 1's meta and date queries do. The
 //! state holds what the object holds: `None` for a property `init()` unset, and every value as PHP holds it.
 //!
+//! `parse_query()` is a Composed Method over `query` (the arguments, the casts, the request flags, the home page),
+//! `flags` (the singular or archive flags), `tax` (`parse_tax_query()`) and `front` (the front, posts and privacy
+//! pages); `vars` reads and writes the query vars as PHP reads and writes an offset.
+//!
 //! The parser reaches everything outside it through [`ParserPorts`] (Ports and Adapters): the hooks, wpdb and
 //! options contracts, the query contracts' `TaxQuery`, `Terms` and `Users` (code not ported yet), and its
 //! `PostObjects`, `Request`, `Formatting`, `Translator`, `ObjectValues` and `ObjectStrings`. [`neutral`] holds the
 //! Rust Null Objects for each.
 
+mod flags;
+mod front;
 mod hash;
 pub(crate) mod neutral;
+mod query;
+mod tax;
 mod this;
 mod vars;
 
@@ -164,24 +172,29 @@ impl QueryParserApi {
         vars::fill_query_vars(query_vars)
     }
 
-    /// `parse_query( $query )` (L827).
+    /// `parse_query( $query )` (L827): `query` parsed (or, when it is empty and `state.query` is not set, the vars
+    /// re-parsed) into `query_vars` and the flags, then the `parse_query` action with `$this`. Every
+    /// `$this->method()` WordPress calls goes through `this`: `init()`, `fill_query_vars()`, `parse_tax_query()`,
+    /// `is_main_query()` (only while serving a REST request) and `set_404()`.
     pub fn parse_query_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _query: &PhpValue,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query: &PhpValue,
     ) -> Result<(), QueryError> {
-        not_yet!("parse_query()")
+        self.parse_query_body(this, state, query)
     }
 
-    /// `parse_tax_query( &$query_vars )` (L1201).
+    /// `parse_tax_query( &$query_vars )` (L1201): the tax query's clauses from the taxonomy vars (changed by
+    /// reference), `state.tax_query` from the [`TaxQuery`] port (null where it builds none), then the
+    /// `parse_tax_query` action with `$this`.
     pub fn parse_tax_query_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _vars: VarsRef<'_>,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
     ) -> Result<(), QueryError> {
-        not_yet!("parse_tax_query()")
+        self.parse_tax_query_body(this, state, vars)
     }
 
     /// `parse_search( &$query_vars )` (L1456).

@@ -1,7 +1,7 @@
 //! The query vars as `WP_Query` reads and writes them: `fill_query_vars()` (L600), and the offset read of `get()`
 //! (L1895) and write of `set()` (L1907), over whatever value `$this->query_vars` holds.
 
-use speedyspec_php_serialize::semantics::{get, set, to_array_key};
+use speedyspec_php_serialize::semantics::{get, is_empty, set, to_array_key};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{ObjectStrings, QueryError, Slot};
 
@@ -127,7 +127,9 @@ pub(crate) fn fill_query_vars(query_vars: &PhpValue) -> Result<PhpValue, QueryEr
 
 /// The int a string offset is: a string is one when it starts (after white space) with an integer that no fraction
 /// or exponent follows (`" 1"`, `"+1"`, `"01"`, and `"1x"`, which PHP only warns of); null is 0, a bool 0 or 1, a
-/// float truncated. `None` for any other string (`"1.0"`, `"x"`), which is not an offset a string has.
+/// float truncated. `None` for any other string (`"1.0"`, `"1."`, `"1e2"`, `"x"`), which is not an offset a string
+/// has. An `e` is an exponent only with a digit after it (and an optional sign): `"1e"`, `"1E"`, `"1ex"` and `"1e+"`
+/// are offset 1, as PHP 8.5 reads them (with only a warning).
 fn string_offset(offset: &PhpValue) -> Option<i64> {
     match offset {
         PhpValue::Null => Some(0),
@@ -145,7 +147,19 @@ fn string_offset(offset: &PhpValue) -> Option<i64> {
                 .iter()
                 .take_while(|b| b.is_ascii_digit())
                 .count();
-            if digits == 0 || matches!(body.get(sign + digits), Some(b'.' | b'e' | b'E')) {
+            let rest = &body[sign + digits..];
+            let exponent = || {
+                let after = rest.get(1..).unwrap_or_default();
+                let after = after
+                    .strip_prefix(b"+")
+                    .or(after.strip_prefix(b"-"))
+                    .unwrap_or(after);
+                after.first().is_some_and(u8::is_ascii_digit)
+            };
+            if digits == 0
+                || matches!(rest.first(), Some(b'.'))
+                || (matches!(rest.first(), Some(b'e' | b'E')) && exponent())
+            {
                 return None;
             }
             std::str::from_utf8(&body[..sign + digits])
@@ -225,7 +239,21 @@ pub(crate) fn offset_set(
     query_var: &PhpValue,
     value: PhpValue,
 ) -> Result<(), QueryError> {
-    let vars = query_vars.get_or_insert(PhpValue::Null);
+    write(
+        strings,
+        query_vars.get_or_insert(PhpValue::Null),
+        query_var,
+        value,
+    )
+}
+
+/// `$vars[ $name ] = $value` on whatever `vars` holds, as [`offset_set`] writes it.
+pub(crate) fn write(
+    strings: &dyn ObjectStrings,
+    vars: &mut PhpValue,
+    query_var: &PhpValue,
+    value: PhpValue,
+) -> Result<(), QueryError> {
     if matches!(vars, PhpValue::Null | PhpValue::Bool(false)) {
         *vars = PhpValue::Array(Vec::new());
     }
@@ -265,6 +293,138 @@ pub(crate) fn offset_set(
             }
             Ok(())
         }
+        other => Err(not_an_array(other)),
+    }
+}
+
+/// Whether `vars` is an object, which no offset of reaches (`Cannot use object of type Foo as array`).
+fn object_container(vars: &PhpValue) -> Option<QueryError> {
+    match vars {
+        PhpValue::Object { class, .. }
+        | PhpValue::Custom { class, .. }
+        | PhpValue::Enum { class, .. } => {
+            Some(error(format!("Cannot use object of type {class} as array")))
+        }
+        _ => None,
+    }
+}
+
+/// The byte of `bytes` a string offset `name` reads, `None` where it reads none (out of range, or not an offset).
+fn string_byte(bytes: &[u8], name: &PhpValue) -> Option<u8> {
+    string_offset(name)
+        .and_then(|offset| byte_index(bytes.len(), offset))
+        .and_then(|i| bytes.get(i).copied())
+}
+
+/// `$vars[ $name ]` read as PHP reads it: an array's entry (null when missing, which PHP only warns of; an array or
+/// object key PHP's `TypeError`), a string's byte at an int offset (`""` past its end; any other offset PHP's
+/// `TypeError`), PHP's `Error` for an object, and null for null and the other scalars (PHP only warns).
+pub(crate) fn read(vars: &PhpValue, name: &PhpValue) -> Result<PhpValue, QueryError> {
+    if let Some(e) = object_container(vars) {
+        return Err(e);
+    }
+    match vars {
+        PhpValue::Array(items) => {
+            let key = to_array_key(name).ok_or_else(|| bad_offset(name, "array"))?;
+            Ok(items
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map_or(PhpValue::Null, |(_, v)| v.clone()))
+        }
+        PhpValue::Str(bytes) => {
+            if string_offset(name).is_none() || matches!(name, PhpValue::Array(_)) {
+                return Err(bad_offset(name, "string"));
+            }
+            Ok(PhpValue::Str(
+                string_byte(bytes, name).into_iter().collect(),
+            ))
+        }
+        _ => Ok(PhpValue::Null),
+    }
+}
+
+/// `isset( $vars[ $name ] )`: an array's entry that is not null, a string's byte at an int offset; PHP's `Error`
+/// for an object; false for anything else.
+pub(crate) fn isset(vars: &PhpValue, name: &PhpValue) -> Result<bool, QueryError> {
+    if let Some(e) = object_container(vars) {
+        return Err(e);
+    }
+    Ok(match vars {
+        PhpValue::Array(items) => to_array_key(name).is_some_and(|key| {
+            items
+                .iter()
+                .any(|(k, v)| *k == key && !matches!(v, PhpValue::Null))
+        }),
+        PhpValue::Str(bytes) => {
+            !matches!(name, PhpValue::Array(_)) && string_byte(bytes, name).is_some()
+        }
+        _ => false,
+    })
+}
+
+/// `empty( $vars[ $name ] )`: no error for a missing offset or a scalar, PHP's `Error` for an object.
+pub(crate) fn empty(vars: &PhpValue, name: &PhpValue) -> Result<bool, QueryError> {
+    if let Some(e) = object_container(vars) {
+        return Err(e);
+    }
+    Ok(match vars {
+        PhpValue::Array(items) => to_array_key(name).is_none_or(|key| {
+            items
+                .iter()
+                .find(|(k, _)| *k == key)
+                .is_none_or(|(_, v)| is_empty(v))
+        }),
+        PhpValue::Str(bytes) => match matches!(name, PhpValue::Array(_)) {
+            true => true,
+            false => string_byte(bytes, name).is_none_or(|b| b == b'0'),
+        },
+        _ => true,
+    })
+}
+
+/// `unset( $vars[ $name ] )`: an array's entry removed; PHP's `Error` for a string (`Cannot unset string offsets`)
+/// and an object; nothing for null and the other scalars.
+pub(crate) fn unset(vars: &mut PhpValue, name: &PhpValue) -> Result<(), QueryError> {
+    if let Some(e) = object_container(vars) {
+        return Err(e);
+    }
+    match vars {
+        PhpValue::Array(items) => {
+            let key = to_array_key(name).ok_or_else(|| bad_offset(name, "array"))?;
+            items.retain(|(k, _)| *k != key);
+            Ok(())
+        }
+        PhpValue::Str(_) => Err(error("Cannot unset string offsets".into())),
+        _ => Ok(()),
+    }
+}
+
+/// `$vars[ $name ]` as the target of a nested write (`$vars[ $name ][] = $value`): null and `false` become an
+/// array, a missing entry is added as null; on a string PHP's `TypeError` for an offset that is not an int one, else
+/// its `Error`, as for any other scalar or an object.
+pub(crate) fn entry_mut<'a>(
+    vars: &'a mut PhpValue,
+    name: &PhpValue,
+) -> Result<&'a mut PhpValue, QueryError> {
+    if matches!(vars, PhpValue::Null | PhpValue::Bool(false)) {
+        *vars = PhpValue::Array(Vec::new());
+    }
+    match vars {
+        PhpValue::Array(items) => {
+            let key = to_array_key(name).ok_or_else(|| bad_offset(name, "array"))?;
+            let at = match items.iter().position(|(k, _)| *k == key) {
+                Some(at) => at,
+                None => {
+                    items.push((key, PhpValue::Null));
+                    items.len() - 1
+                }
+            };
+            Ok(&mut items[at].1)
+        }
+        PhpValue::Str(_) if string_offset(name).is_none() || matches!(name, PhpValue::Array(_)) => {
+            Err(bad_offset(name, "string"))
+        }
+        PhpValue::Str(_) => Err(error("Cannot use string offset as an array".into())),
         other => Err(not_an_array(other)),
     }
 }
@@ -338,5 +498,59 @@ mod tests {
             vars,
             Some(PhpValue::Array(vec![(PhpKey::Int(7), string("v"))]))
         );
+    }
+
+    #[test]
+    fn exponent_offsets_read_and_write_as_php_does() {
+        // PHP 8.5.12: `$s = "abc"; var_dump( $s[ $offset ] ); $s[ $offset ] = "Z";`. An `e` with no digit after it
+        // (and an optional sign) is no exponent, so the leading integer is the offset (PHP only warns); a fraction or
+        // a real exponent makes the offset a float string, PHP's `TypeError`.
+        for (offset, read, written) in [
+            ("1e", Some("b"), Some("aZc")),
+            ("1E", Some("b"), Some("aZc")),
+            ("1ex", Some("b"), Some("aZc")),
+            ("1ee", Some("b"), Some("aZc")),
+            ("1e+", Some("b"), Some("aZc")),
+            ("1e-", Some("b"), Some("aZc")),
+            ("1e ", Some("b"), Some("aZc")),
+            (" 1e", Some("b"), Some("aZc")),
+            ("-1e", Some("c"), Some("abZ")),
+            ("0x", Some("a"), Some("Zbc")),
+            ("1 ", Some("b"), Some("aZc")),
+            ("1e2", None, None),
+            ("1e+1", None, None),
+            ("1E5x", None, None),
+            ("1e2x", None, None),
+            ("1.", None, None),
+            ("1.x", None, None),
+            ("1.5", None, None),
+        ] {
+            let vars = string("abc");
+            match read {
+                Some(byte) => assert_eq!(
+                    super::read(&vars, &string(offset)).unwrap(),
+                    string(byte),
+                    "read {offset:?}"
+                ),
+                None => assert!(
+                    matches!(super::read(&vars, &string(offset)), Err(QueryError::Type(m)) if m == "Cannot access offset of type string on string"),
+                    "read {offset:?}"
+                ),
+            }
+            let fallback = offset_get(&Some(string("abc")), &string(offset), &string("d")).unwrap();
+            assert_eq!(fallback, string(read.unwrap_or("d")), "?? {offset:?}");
+            let mut vars = Some(string("abc"));
+            let outcome = offset_set(&NoObjectStrings, &mut vars, &string(offset), string("Z"));
+            match written {
+                Some(text) => {
+                    assert!(outcome.is_ok(), "write {offset:?}");
+                    assert_eq!(vars, Some(string(text)), "write {offset:?}");
+                }
+                None => assert!(
+                    matches!(&outcome, Err(QueryError::Type(m)) if m == "Cannot access offset of type string on string"),
+                    "write {offset:?}: {outcome:?}"
+                ),
+            }
+        }
     }
 }

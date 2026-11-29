@@ -5,11 +5,14 @@
 use std::cell::{Cell, RefCell};
 
 use speedyspec_php_serialize::semantics::to_php_int;
-use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_hooks_contracts::HookValue;
+use std::rc::Rc;
+
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
+use speedyspec_wp_hooks::WpHookApi;
+use speedyspec_wp_hooks_contracts::{HookError, HookName, HookValue};
 use speedyspec_wp_query_contracts::{
-    ObjectStrings, ParsedTaxQuery, PostObjects, QueryError, QueryVarTaxonomy, Request, TaxQuery,
-    Terms, Users,
+    Formatting, ObjectStrings, ParsedTaxQuery, PostObjects, QueryError, QueryVarTaxonomy, Request,
+    TaxQuery, Terms, Users,
 };
 
 use super::parse::{entries, field};
@@ -363,8 +366,9 @@ fn text(value: &PhpValue) -> Vec<u8> {
 pub struct SitePosts;
 
 impl PostObjects for SitePosts {
-    /// `get_page_by_path( $path, OBJECT, $post_type )`: the last path segment's slug of that type, whose parents
-    /// match the path's earlier segments.
+    /// `get_page_by_path( $path, OBJECT, $post_type )` (post.php L6050): the posts of that type or attachments
+    /// whose slug is the path's last segment and whose parents are its earlier segments up to a top-level post;
+    /// among them the first of `post_type`, else the last.
     fn page_by_path(&self, path: &PhpValue, post_type: &[u8]) -> Result<PhpValue, QueryError> {
         let path = text(path);
         let segments: Vec<&[u8]> = path
@@ -374,16 +378,33 @@ impl PostObjects for SitePosts {
         let Some((last, parents)) = segments.split_last() else {
             return Ok(PhpValue::Null);
         };
-        let found = POSTS.iter().find(|p| {
-            p.name.as_bytes() == *last
-                && p.post_type.as_bytes() == post_type
-                && parents.last().is_none_or(|parent| {
-                    POSTS
-                        .iter()
-                        .any(|q| q.id == p.parent && q.name.as_bytes() == *parent)
-                })
-        });
-        Ok(found.map_or(PhpValue::Null, wp_post))
+        let types = [post_type, b"attachment".as_slice()];
+        let chain_matches = |post: &SeedPost| {
+            let mut parent = post.parent;
+            for segment in parents.iter().rev() {
+                let Some(p) = POSTS.iter().find(|q| q.id == parent) else {
+                    return false;
+                };
+                if p.name.as_bytes() != *segment || !types.contains(&p.post_type.as_bytes()) {
+                    return false;
+                }
+                parent = p.parent;
+            }
+            parent == 0
+        };
+        let candidates: Vec<&SeedPost> = POSTS
+            .iter()
+            .filter(|p| {
+                p.name.as_bytes() == *last
+                    && types.contains(&p.post_type.as_bytes())
+                    && chain_matches(p)
+            })
+            .collect();
+        let found = candidates
+            .iter()
+            .find(|p| p.post_type.as_bytes() == post_type)
+            .or(candidates.last());
+        Ok(found.map_or(PhpValue::Null, |p| wp_post(p)))
     }
 
     fn get_post(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
@@ -664,4 +685,203 @@ impl ObjectStrings for SiteStrings {
             _ => None,
         })
     }
+}
+
+/// The formatting functions over the hooks: `wp_parse_args()` (with `parse_str()` and the `wp_parse_str` filter),
+/// `sanitize_title_for_query()` (the `sanitize_title` filter, which [`sanitize_title_with_dashes`] answers at
+/// priority 10 as setup.php hooks it), `wp_basename()` and an ASCII lowercase.
+pub struct SiteFormatting {
+    pub hooks: Rc<WpHookApi>,
+}
+
+impl SiteFormatting {
+    fn filter(
+        &self,
+        hook: &str,
+        value: PhpValue,
+        args: Vec<PhpValue>,
+    ) -> Result<PhpValue, QueryError> {
+        let hook = HookName::from(hook);
+        let filtered = self
+            .hooks
+            .apply_filters(
+                &hook,
+                to_hook_value(&value),
+                args.iter().map(to_hook_value).collect(),
+            )
+            .map_err(|e| QueryError::Hook(e.message))?;
+        Ok(from_hook_value(&filtered).unwrap_or(PhpValue::Null))
+    }
+}
+
+impl Formatting for SiteFormatting {
+    fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
+        Ok(match args {
+            PhpValue::Array(_) => args.clone(),
+            PhpValue::Object { properties, .. } => PhpValue::Array(properties.clone()),
+            other => {
+                let parsed = parse_str(&text(other));
+                self.filter("wp_parse_str", parsed, Vec::new())?
+            }
+        })
+    }
+
+    fn sanitize_title_for_query(&self, title: &PhpValue) -> Result<PhpValue, QueryError> {
+        let filtered = self.filter(
+            "sanitize_title",
+            title.clone(),
+            vec![title.clone(), s("query")],
+        )?;
+        Ok(match filtered {
+            PhpValue::Str(t) if t.is_empty() => s(""),
+            PhpValue::Bool(false) => s(""),
+            other => other,
+        })
+    }
+
+    fn basename(&self, path: &PhpValue) -> Result<PhpValue, QueryError> {
+        let path = text(path);
+        let trimmed: &[u8] = {
+            let end = path
+                .iter()
+                .rposition(|b| *b != b'/' && *b != b'\\')
+                .map_or(0, |e| e + 1);
+            &path[..end]
+        };
+        let start = trimmed
+            .iter()
+            .rposition(|b| *b == b'/' || *b == b'\\')
+            .map_or(0, |i| i + 1);
+        Ok(PhpValue::Str(trimmed[start..].to_vec()))
+    }
+
+    fn search_lowercase(&self, term: &[u8]) -> Result<Vec<u8>, QueryError> {
+        Ok(term.to_ascii_lowercase())
+    }
+}
+
+/// `urldecode()`.
+fn urldecode(bytes: &[u8]) -> Vec<u8> {
+    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                (Some(h), Some(l)) => {
+                    out.push(h << 4 | l);
+                    i += 3;
+                    continue;
+                }
+                _ => out.push(b'%'),
+            },
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    out
+}
+
+/// PHP's `parse_str()` for the query strings the scenarios pass: `&`-separated pairs, each side url-decoded, a
+/// key's `.` and space made `_`, and `name[]` appending to a list (`name[key]` setting an entry).
+pub fn parse_str(query: &[u8]) -> PhpValue {
+    let mut out: Vec<(PhpKey, PhpValue)> = Vec::new();
+    for pair in query.split(|b| *b == b'&').filter(|p| !p.is_empty()) {
+        let (raw_key, raw_value) = match pair.iter().position(|b| *b == b'=') {
+            Some(at) => (&pair[..at], &pair[at + 1..]),
+            None => (pair, &b""[..]),
+        };
+        let key = urldecode(raw_key);
+        let value = PhpValue::Str(urldecode(raw_value));
+        let (base, sub) = match key.iter().position(|b| *b == b'[') {
+            Some(at) if key.ends_with(b"]") => (&key[..at], Some(&key[at + 1..key.len() - 1])),
+            _ => (&key[..], None),
+        };
+        let base: Vec<u8> = base
+            .iter()
+            .map(|b| if matches!(b, b'.' | b' ') { b'_' } else { *b })
+            .collect();
+        let base = php_key(std::str::from_utf8(&base).unwrap());
+        match sub {
+            None => match out.iter_mut().find(|(k, _)| *k == base) {
+                Some(slot) => slot.1 = value,
+                None => out.push((base, value)),
+            },
+            Some(sub) => {
+                let at = match out.iter().position(|(k, _)| *k == base) {
+                    Some(at) => at,
+                    None => {
+                        out.push((base, PhpValue::Array(Vec::new())));
+                        out.len() - 1
+                    }
+                };
+                if !matches!(out[at].1, PhpValue::Array(_)) {
+                    out[at].1 = PhpValue::Array(Vec::new());
+                }
+                let PhpValue::Array(items) = &mut out[at].1 else {
+                    unreachable!()
+                };
+                let key = if sub.is_empty() {
+                    let next = items
+                        .iter()
+                        .filter_map(|(k, _)| match k {
+                            PhpKey::Int(i) => Some(i + 1),
+                            PhpKey::Str(_) => None,
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    PhpKey::Int(next)
+                } else {
+                    php_key(std::str::from_utf8(sub).unwrap())
+                };
+                items.push((key, value));
+            }
+        }
+    }
+    PhpValue::Array(out)
+}
+
+/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the ASCII titles the
+/// scenarios pass, hooked on `sanitize_title` at 10 as setup.php hooks it: lowercased, entities and every byte
+/// but `[%a-z0-9 _-]` removed, `.` and white space made `-`, runs of `-` made one, and `-` trimmed.
+pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookError> {
+    let title = text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null)).to_ascii_lowercase();
+    let mut no_entities = Vec::new();
+    let mut i = 0;
+    while i < title.len() {
+        if title[i] == b'&'
+            && let Some(end) = title[i + 1..].iter().position(|b| *b == b';')
+            && end > 0
+        {
+            i += end + 2;
+            continue;
+        }
+        no_entities.push(title[i]);
+        i += 1;
+    }
+    let kept: Vec<u8> = no_entities
+        .into_iter()
+        .map(|b| if b == b'.' { b'-' } else { b })
+        .filter(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'%' | b' ' | b'_' | b'-')
+        })
+        .map(|b| if b == b' ' { b'-' } else { b })
+        .collect();
+    let mut collapsed: Vec<u8> = Vec::new();
+    for b in kept {
+        if b == b'-' && collapsed.last() == Some(&b'-') {
+            continue;
+        }
+        collapsed.push(b);
+    }
+    let start = collapsed
+        .iter()
+        .position(|b| *b != b'-')
+        .unwrap_or(collapsed.len());
+    let end = collapsed
+        .iter()
+        .rposition(|b| *b != b'-')
+        .map_or(start, |e| e + 1);
+    Ok(HookValue::Bytes(collapsed[start..end].to_vec()))
 }

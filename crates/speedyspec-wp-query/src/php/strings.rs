@@ -30,16 +30,29 @@ pub(crate) fn esc_like(
 /// where WordPress stores it and converts it where WordPress converts it. A local copy until a formatting port
 /// exists; it moves there then.
 pub(crate) fn sanitize_key(hooks: &dyn HookApi, raw: &[u8]) -> Result<PhpValue, QueryError> {
-    let sanitized: Vec<u8> = raw
-        .to_ascii_lowercase()
-        .into_iter()
-        .filter(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
-        .collect();
+    sanitize_key_value(hooks, &PhpValue::Str(raw.to_vec()))
+}
+
+/// `sanitize_key( $key )` of any value (formatting.php L2194): a scalar's string sanitized as [`sanitize_key`] does
+/// it, anything else `''`; the `sanitize_key` filter is given the value as it was.
+pub(crate) fn sanitize_key_value(
+    hooks: &dyn HookApi,
+    key: &PhpValue,
+) -> Result<PhpValue, QueryError> {
+    let sanitized: Vec<u8> = if super::cast::is_scalar(key) {
+        speedyspec_php_serialize::semantics::to_php_string(key)
+            .to_ascii_lowercase()
+            .into_iter()
+            .filter(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let filtered = apply_filters(
         hooks,
         "sanitize_key",
         to_hook_value(&PhpValue::Str(sanitized)),
-        vec![to_hook_value(&PhpValue::Str(raw.to_vec()))],
+        vec![to_hook_value(key)],
     )?;
     from_hook_value(&filtered).map_err(|_| {
         QueryError::Hook("the sanitize_key filter answered a value that is not PHP's".into())
@@ -47,8 +60,6 @@ pub(crate) fn sanitize_key(hooks: &dyn HookApi, raw: &[u8]) -> Result<PhpValue, 
 }
 
 /// `trim( $string, $characters )` of bytes, for a character list WordPress writes out in full (no `..` range).
-// Called once `parse_query()` and `parse_search()` are in Rust; the tests reach it now.
-#[allow(dead_code)]
 pub(crate) fn trim_chars(bytes: &[u8], characters: &[u8]) -> Vec<u8> {
     let strip = |b: &u8| characters.contains(b);
     let start = bytes.iter().position(|b| !strip(b)).unwrap_or(bytes.len());
@@ -61,8 +72,6 @@ pub(crate) fn trim_chars(bytes: &[u8], characters: &[u8]) -> Vec<u8> {
 
 /// `urldecode( $string )`: `+` is a space and `%XX` (either case) the byte it names; a `%` not followed by two
 /// hexadecimal digits stays as it is.
-// Called once `parse_query()` and `parse_search()` are in Rust; the tests reach it now.
-#[allow(dead_code)]
 pub(crate) fn urldecode(bytes: &[u8]) -> Vec<u8> {
     let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     let mut out = Vec::with_capacity(bytes.len());
@@ -81,6 +90,22 @@ pub(crate) fn urldecode(bytes: &[u8]) -> Vec<u8> {
             b => out.push(b),
         }
         i += 1;
+    }
+    out
+}
+
+/// `str_replace( $search, $replace, $subject )` of bytes, for a search that is not empty.
+pub(crate) fn str_replace(search: &[u8], replacement: &[u8], subject: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(subject.len());
+    let mut i = 0;
+    while i < subject.len() {
+        if subject[i..].starts_with(search) {
+            out.extend_from_slice(replacement);
+            i += search.len();
+        } else {
+            out.push(subject[i]);
+            i += 1;
+        }
     }
     out
 }
@@ -111,8 +136,6 @@ pub(crate) fn stripslashes(bytes: &[u8]) -> Vec<u8> {
 /// `str_contains( $haystack, $needle )` with the haystack as PHP reads a `string` parameter: a scalar converted, a
 /// `Stringable` object's `__toString()`, and an array or other object the `TypeError`
 /// (`str_contains(): Argument #1 ($haystack) must be of type string, array given`).
-// Called once `parse_query()` and `parse_search()` are in Rust; the tests reach it now.
-#[allow(dead_code)]
 pub(crate) fn str_contains_checked(
     strings: &dyn ObjectStrings,
     haystack: &PhpValue,

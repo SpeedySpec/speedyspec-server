@@ -42,6 +42,10 @@
 //!   as `$this->method()` through a [`MetaQueryThis`], [`DateQueryThis`] or [`QueryThis`]. [`NativeMeta`],
 //!   [`NativeDate`] and [`NativeQuery`] answer each with the body itself, so a query runs whole in Rust; the PHP
 //!   binding answers each with the PHP object's method, so a subclass's override runs where WordPress runs it.
+//! - **Composed Method**: [`QueryParserApi::parse_query_with`] is `parse_query()` as a sequence of named steps in
+//!   WordPress's order (the arguments, the casts, the singular or archive flags with `parse_tax_query()` in the
+//!   middle, the request flags, the home and front page, `post_type` and `post_status`, the 404, the hash and the
+//!   action), each a function over `$this` and the state.
 //! - **Null Object**: [`NoTaxonomies`], [`NoTerms`], [`NobodyLoggedIn`], [`NoPostObjects`], [`NoRequest`],
 //!   [`PlainFormatting`], [`NoTranslations`] and [`PlainObjects`] answer each parser port as its contract documents
 //!   for code that is not there.

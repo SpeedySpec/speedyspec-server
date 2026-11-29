@@ -111,6 +111,27 @@ pub fn call_builtin(function: &str, args: &[PhpValue]) -> Result<PhpValue, Query
     })
 }
 
+/// `$a == $b` with a `Stringable` object against a string compared as its `__toString()`, as PHP 8 compares one;
+/// an object without `__toString()` equals no string.
+pub(crate) fn loosely_equal(
+    strings: &dyn ObjectStrings,
+    a: &PhpValue,
+    b: &PhpValue,
+) -> Result<bool, QueryError> {
+    let object = |v: &PhpValue| matches!(v, PhpValue::Object { .. } | PhpValue::Custom { .. });
+    match (a, b) {
+        (o, s @ PhpValue::Str(_)) | (s @ PhpValue::Str(_), o) if object(o) => {
+            Ok(match strings.to_string(o)? {
+                Some(text) => {
+                    speedyspec_php_serialize::semantics::loose_eq(&PhpValue::Str(text), s)
+                }
+                None => false,
+            })
+        }
+        _ => Ok(speedyspec_php_serialize::semantics::loose_eq(a, b)),
+    }
+}
+
 /// `count( $value )`: an array's length; anything else is a `TypeError` in PHP 8.
 pub(crate) fn count(value: &PhpValue) -> Result<usize, QueryError> {
     match value {

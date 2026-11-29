@@ -313,11 +313,15 @@ fn zend_sort<T>(mut v: &mut [T], gt: Greater<'_, T>) {
 
 /// `array_unique( $array )` (`SORT_STRING`): the first entry of each string form, with its key, in order. A
 /// `Stringable` object is its `__toString()` (through `strings`) and any other object PHP's `Error`; an array is
-/// `Array`, as PHP converts it (with only a warning).
+/// `Array`, as PHP converts it (with only a warning). An array of one entry or none is answered as it is, without
+/// converting anything, as PHP does.
 pub(crate) fn array_unique(
     strings: &dyn ObjectStrings,
     items: &[(PhpKey, PhpValue)],
 ) -> Result<Vec<(PhpKey, PhpValue)>, QueryError> {
+    if items.len() <= 1 {
+        return Ok(items.to_vec());
+    }
     let mut seen: Vec<Vec<u8>> = Vec::new();
     let mut out = Vec::new();
     for (key, value) in items {
@@ -334,6 +338,7 @@ pub(crate) fn array_unique(
 mod tests {
     use super::*;
     use crate::php::{list, string};
+    use crate::walk::NoObjectStrings;
 
     /// `sort()`'s answers from the static PHP 8.5.12 CLI (`php -r 'sort($a); var_export($a);'`): a cycle
     /// (`"9" < "1e1" < "1f" < "9"`), n of 1, 2, 6, 7, 16, 17 and 40 (the networks, the insertion sort and the
@@ -621,5 +626,21 @@ mod tests {
             sorted(vec![string(""), string("0"), string("a"), PhpValue::Int(0)]),
             list(vec![string(""), string("0"), PhpValue::Int(0), string("a")])
         );
+    }
+
+    #[test]
+    fn array_unique_of_one_converts_nothing() {
+        // PHP 8.5.12: `array_unique( [ new stdClass ] )` answers the array; with two entries it converts each.
+        let object = PhpValue::Object {
+            class: "stdClass".into(),
+            properties: Vec::new(),
+        };
+        let one = vec![(PhpKey::Int(0), object.clone())];
+        assert_eq!(array_unique(&NoObjectStrings, &one).unwrap(), one);
+        let two = vec![(PhpKey::Int(0), object), (PhpKey::Int(1), PhpValue::Int(1))];
+        assert!(matches!(
+            array_unique(&NoObjectStrings, &two),
+            Err(QueryError::Thrown { message, .. }) if message == "Object of class stdClass could not be converted to string"
+        ));
     }
 }

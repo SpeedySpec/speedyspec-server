@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
 use speedyspec_wp_query::QueryExposure;
@@ -482,12 +482,26 @@ pub fn flags(state: &QueryState) -> PhpValue {
     )
 }
 
-/// One hook a recorder saw: its name, and the query it was given as its properties at that moment.
+/// One hook a recorder saw: its name, the query it was given as its properties at that moment, and the other fields
+/// a helper records (`wp_parse_str`'s `array`, `sanitize_key`'s `sanitized` and `key`…), in order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SeenHook {
     pub hook: String,
     pub class: Option<String>,
     pub state: Option<Vec<(String, PhpValue)>>,
+    pub fields: Vec<(PhpKey, PhpValue)>,
+}
+
+impl SeenHook {
+    /// A hook seen with nothing but its name.
+    fn named(hook: &str) -> SeenHook {
+        SeenHook {
+            hook: hook.to_owned(),
+            class: None,
+            state: None,
+            fields: Vec::new(),
+        }
+    }
 }
 
 /// The recorded `hooks` list as [`SeenHook`]s, each state rebuilt from its diff.
@@ -505,13 +519,23 @@ pub fn recorded_hooks(baselines: &Baselines, hooks: &PhpValue) -> Vec<SeenHook> 
                 hook: text("hook").or_else(|| text("all")).expect("a hook name"),
                 class: text("class"),
                 state: field(entry, "state").map(|d| baselines.state(d)),
+                fields: entries(entry)
+                    .iter()
+                    .filter(|(k, _)| {
+                        !["hook", "all", "class", "state"]
+                            .iter()
+                            .any(|n| *k == php_key(n))
+                    })
+                    .cloned()
+                    .collect(),
             }
         })
         .collect()
 }
 
 /// The PHP object a replay's query stands for: [`QueryExposure`] writes the state to it before a hook given
-/// `$this` and reads it back after, as the PHP binding does, so the hook recorders see the state at that moment.
+/// `$this` and reads it back after, as the PHP binding does, so the hook recorders see the state at that moment and
+/// a helper's change to it reaches the rest of the method.
 #[derive(Default)]
 pub struct TestObject {
     pub state: RefCell<Option<QueryState>>,
@@ -532,31 +556,191 @@ impl QueryExposure for TestObject {
     }
 }
 
+impl TestObject {
+    /// `compat_action_record( $q )`: the hook, and the query's class and state as the object holds them now.
+    fn record(&self, hook: &str) {
+        let state = self.state.borrow().as_ref().map(reported);
+        self.seen.borrow_mut().push(SeenHook {
+            hook: hook.to_owned(),
+            class: state.as_ref().map(|_| "WP_Query".to_owned()),
+            state,
+            fields: Vec::new(),
+        });
+    }
+
+    /// A helper's own record of a hook and what it was given.
+    fn note(&self, hook: &str, fields: Vec<(&str, PhpValue)>) {
+        self.seen.borrow_mut().push(SeenHook {
+            fields: fields.into_iter().map(|(k, v)| (php_key(k), v)).collect(),
+            ..SeenHook::named(hook)
+        });
+    }
+
+    /// `$q->tax_query->queries[0][ $name ] = $value` when the first clause is an array (`compat_action_tax_*`).
+    fn change_first_clause(&self, name: &str, value: PhpValue) {
+        let mut object = self.state.borrow_mut();
+        let Some(PhpValue::Object { properties, .. }) =
+            object.as_mut().and_then(|s| s.tax_query.as_mut())
+        else {
+            return;
+        };
+        let Some((_, PhpValue::Array(queries))) = properties
+            .iter_mut()
+            .find(|(k, _)| *k == PhpKey::Str(b"queries".to_vec()))
+        else {
+            return;
+        };
+        if let Some((_, PhpValue::Array(first))) =
+            queries.iter_mut().find(|(k, _)| *k == PhpKey::Int(0))
+        {
+            match first.iter_mut().find(|(k, _)| *k == php_key(name)) {
+                Some(slot) => slot.1 = value,
+                None => first.push((php_key(name), value)),
+            }
+        }
+    }
+}
+
 /// The owner a replay's hooks receive for its `WP_Query`.
 pub fn owner() -> HookValue {
     HookValue::Str("WP_Query".into())
 }
 
-/// `add_action( $hook, 'compat_action_record', … )`: the Rust twin of setup.php's recorder, which reports the
-/// hook and the query's state as [`TestObject`] holds it then.
-pub fn add_recorder(hooks: &WpHookApi, object: &Rc<TestObject>, hook: &str, priority: i64) -> bool {
+/// The hooks the options API fires, which `compat_action_record()` leaves out on `all`.
+fn options_hook(hook: &str) -> bool {
+    hook.starts_with("pre_option")
+        || hook.starts_with("default_option_")
+        || hook.starts_with("option_")
+        || matches!(
+            hook,
+            "pre_wp_load_alloptions"
+                | "wp_autoload_values_to_autoload"
+                | "pre_cache_alloptions"
+                | "alloptions"
+                | "query"
+        )
+}
+
+/// The text of a hook argument.
+fn text(value: &HookValue) -> Vec<u8> {
+    speedyspec_php_serialize::semantics::to_php_string(&php(value))
+}
+
+/// A helper's Rust twin: the hook arguments in, the filtered value (or the failure) out.
+type Twin = dyn Fn(&[HookValue]) -> Result<HookValue, HookError>;
+
+/// `add_action()` / `add_filter()` of one of setup.php's helpers, as its Rust twin: `compat_action_record` (on `all`,
+/// each hook's name), the `compat_action_tax_*` and `compat_action_set_paged` changes to the query, the
+/// `compat_filter_*` filters, and `compat_throw` (a `RuntimeException`, as the hook failure
+/// `compat_throw on <hook>`). Answers false for a helper it has no twin of.
+pub fn add_helper(
+    hooks: &WpHookApi,
+    object: &Rc<TestObject>,
+    hook: &str,
+    helper: &str,
+    priority: i64,
+    accepted_args: i64,
+) -> bool {
     let object = object.clone();
     let name = hook.to_owned();
-    let callback = Callback::rust("compat_action_record", move |args: &[HookValue]| {
-        let state = object.state.borrow().as_ref().map(reported);
-        object.seen.borrow_mut().push(SeenHook {
-            hook: name.clone(),
-            class: state.as_ref().map(|_| "WP_Query".to_owned()),
-            state,
-        });
-        Ok::<HookValue, HookError>(args.first().cloned().unwrap_or(HookValue::Null))
-    });
+    let run: Box<Twin> = match helper {
+        "compat_action_record" if hook == "all" => Box::new(move |args| {
+            let fired = String::from_utf8(text(&args[0])).unwrap();
+            if !options_hook(&fired) {
+                object.seen.borrow_mut().push(SeenHook::named(&fired));
+            }
+            Ok(args[0].clone())
+        }),
+        "compat_action_record" => Box::new(move |args| {
+            object.record(&name);
+            Ok(args.first().cloned().unwrap_or(HookValue::Null))
+        }),
+        "compat_action_tax_include_children" | "compat_action_tax_not_in" => {
+            let (key, value) = if helper == "compat_action_tax_not_in" {
+                ("operator", PhpValue::Str(b"NOT IN".to_vec()))
+            } else {
+                ("include_children", PhpValue::Bool(false))
+            };
+            Box::new(move |_| {
+                object.record(&name);
+                object.change_first_clause(key, value.clone());
+                Ok(HookValue::Null)
+            })
+        }
+        "compat_action_set_paged" => Box::new(move |_| {
+            object.record(&name);
+            if let Some(state) = object.state.borrow_mut().as_mut()
+                && let Some(PhpValue::Array(vars)) = state.query_vars.as_mut()
+            {
+                speedyspec_php_serialize::semantics::set(vars, "paged", PhpValue::Int(3));
+            }
+            Ok(HookValue::Null)
+        }),
+        "compat_filter_parse_str" => Box::new(move |args| {
+            let mut array = php(&args[0]);
+            object.note("wp_parse_str", vec![("array", array.clone())]);
+            if let PhpValue::Array(items) = &mut array {
+                speedyspec_php_serialize::semantics::set(items, "compat_parsed", s("1"));
+            }
+            Ok(to_hook_value(&array))
+        }),
+        "compat_filter_sanitize_key" => Box::new(move |args| {
+            let sanitized = php(&args[0]);
+            object.note(
+                "sanitize_key",
+                vec![
+                    ("sanitized", sanitized.clone()),
+                    ("key", plain(&php(&args[1]))),
+                ],
+            );
+            let mut prefixed = b"x_".to_vec();
+            prefixed.extend(text(&args[0]));
+            Ok(to_hook_value(&PhpValue::Str(prefixed)))
+        }),
+        "compat_filter_checkdate" => Box::new(move |args| {
+            object.note(
+                "wp_checkdate",
+                vec![("checkdate", php(&args[0])), ("date", php(&args[1]))],
+            );
+            Ok(HookValue::Bool(true))
+        }),
+        "compat_filter_sanitize_title" => Box::new(move |args| {
+            object.note(
+                "sanitize_title",
+                vec![("title", php(&args[0])), ("context", php(&args[2]))],
+            );
+            let mut prefixed = b"t-".to_vec();
+            prefixed.extend(text(&args[0]));
+            Ok(to_hook_value(&PhpValue::Str(prefixed)))
+        }),
+        "compat_throw" => {
+            Box::new(move |_| Err(HookError::message(format!("compat_throw on {name}"))))
+        }
+        _ => return false,
+    };
+    let callback = Callback::rust(helper, move |args: &[HookValue]| run(args));
     hooks
         .add_filter(
             &HookName::from(hook),
             callback,
             &HookValue::Int(priority),
-            1,
+            accepted_args,
+        )
+        .unwrap()
+}
+
+/// `add_action( $hook, 'compat_action_record', … )`.
+pub fn add_recorder(hooks: &WpHookApi, object: &Rc<TestObject>, hook: &str, priority: i64) -> bool {
+    add_helper(hooks, object, hook, "compat_action_record", priority, 1)
+}
+
+/// `remove_action()` / `remove_filter()` of a helper.
+pub fn remove_helper(hooks: &WpHookApi, hook: &str, helper: &str, priority: i64) -> bool {
+    hooks
+        .remove_filter(
+            &HookName::from(hook),
+            speedyspec_wp_hooks_contracts::CallbackId(Some(helper.to_owned())),
+            &HookValue::Int(priority),
         )
         .unwrap()
 }
