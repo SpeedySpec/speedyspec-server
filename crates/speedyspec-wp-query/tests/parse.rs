@@ -500,8 +500,9 @@ fn get_set_404_match_recording() {
                     replayed += 1;
                 }
                 "compat_set_404" => {
-                    // The query set_404() is given: as parse_query() left it (the step records the state after,
-                    // which set_404() changes only in its flags, and the flags before).
+                    // The query set_404() is given: as parse_query() left it. The step records the state after and
+                    // the flags before; set_404() changes nothing but the flags (and runs its hook), so the state
+                    // after with the flags before is the state it was given.
                     world.environment(&PhpValue::Null, false, &PhpValue::Null, false, 0);
                     let recorded = returned(scenario, i);
                     let expected = recorded_state(&baselines, field(&recorded, "state").unwrap());
@@ -515,9 +516,21 @@ fn get_set_404_match_recording() {
                     }
                     assert_eq!(flags(&state), before, "{context}: the flags before");
                     let outcome = world.api.set_404_with(&world.this(), &mut state);
+                    // What compat_attempt() recorded: `returned`, or `threw` and `message`.
+                    let answer = PhpValue::Array(
+                        entries(&recorded)
+                            .iter()
+                            .filter(|(k, _)| {
+                                ["returned", "threw", "message"]
+                                    .iter()
+                                    .any(|n| *k == php_key(n))
+                            })
+                            .cloned()
+                            .collect(),
+                    );
                     assert_eq!(
-                        attempt(outcome.map(|()| PhpValue::Null)),
-                        vec![("returned", PhpValue::Null)],
+                        assoc(attempt(outcome.map(|()| PhpValue::Null))),
+                        answer,
                         "{context}"
                     );
                     assert_state(&context, &world, &state, &expected);

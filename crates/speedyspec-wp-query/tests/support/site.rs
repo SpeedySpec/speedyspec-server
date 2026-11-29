@@ -568,7 +568,8 @@ impl Request for SiteRequest {
 }
 
 /// The taxonomy API: the seed's taxonomies, and `new WP_Tax_Query()` answering the step's recorded `tax_query`
-/// (its class, `queries`, `relation` and `queried_terms`) after checking it is given as many clauses.
+/// (its class, `queries`, `relation` and `queried_terms`) after checking it is given as many clauses, each with the
+/// recorded terms in the recorded order.
 #[derive(Default)]
 pub struct SiteTaxQuery {
     pub recorded: RefCell<Option<PhpValue>>,
@@ -605,6 +606,22 @@ impl TaxQuery for SiteTaxQuery {
             clauses(&queries),
             "new WP_Tax_Query() is given the recorded query's clauses: {tax_query:?}"
         );
+        // sanitize_query() keeps each clause's terms as `(array) $terms` (class-wp-tax-query.php L155), so the terms
+        // the parser gives are the recorded ones, in their order (parse_tax_query()'s `sort( $term )` included).
+        for (key, clause) in entries(tax_query) {
+            let Some((_, kept)) = entries(&queries).iter().find(|(k, _)| k == key) else {
+                continue;
+            };
+            if let (Some(given), Some(recorded)) = (field(clause, "terms"), field(kept, "terms")) {
+                let as_array =
+                    PhpValue::Array(speedyspec_php_serialize::semantics::to_array(given.clone()));
+                assert_eq!(
+                    super::parse::plain(&as_array),
+                    *recorded,
+                    "new WP_Tax_Query() is given clause {key:?}'s recorded terms, in order"
+                );
+            }
+        }
         let object = PhpValue::Object {
             class: "WP_Tax_Query".into(),
             properties: vec![

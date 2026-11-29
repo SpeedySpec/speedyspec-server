@@ -218,7 +218,7 @@ pub(crate) fn offset_get(
 /// unset property, null or `false` becomes an array (PHP only deprecates `false`); an array's entry replaced in
 /// place or appended (the key converted as PHP converts one, an array or object key PHP's `TypeError`); a string's
 /// byte at an int offset (padded with spaces past its end, the value's first byte, an empty value PHP's `Error`, a
-/// non-integer string offset its `TypeError`); PHP's `Error` for any other scalar or an object.
+/// string offset without a leading integer its `TypeError`, as for a read); PHP's `Error` for any other scalar or an object.
 pub(crate) fn offset_set(
     strings: &dyn ObjectStrings,
     query_vars: &mut Slot,
@@ -239,12 +239,8 @@ pub(crate) fn offset_set(
             Ok(())
         }
         PhpValue::Str(bytes) => {
-            // A write takes only a whole integer string (white space around it allowed) as an offset.
+            // A write takes the offsets a read takes: a leading integer (`"1x"` with only a warning), not `"1.5"`.
             let offset = match query_var {
-                PhpValue::Str(s) => match crate::php::numeric_string(s) {
-                    Some(crate::php::Number::Int(i)) => Some(i),
-                    _ => None,
-                },
                 PhpValue::Array(_)
                 | PhpValue::Object { .. }
                 | PhpValue::Custom { .. }
@@ -302,6 +298,35 @@ mod tests {
             offset_set(&NoObjectStrings, &mut vars, &string("k"), string("v")),
             Err(QueryError::Type(m)) if m == "Cannot access offset of type string on string"
         ));
+        // PHP 8.5.12: `$s = "abc"; $s[ $offset ] = "Z";`.
+        for (offset, written) in [
+            ("1x", Some("aZc")),
+            ("0x1", Some("Zbc")),
+            (" 1", Some("aZc")),
+            ("-1", Some("abZ")),
+            ("-1x", Some("abZ")),
+            ("-5", Some("abc")),
+            ("5", Some("abc  Z")),
+            ("5x", Some("abc  Z")),
+            ("1.5", None),
+            ("x1", None),
+            ("1e2", None),
+            ("99999999999999999999", None),
+            ("", None),
+        ] {
+            let mut vars = Some(string("abc"));
+            let outcome = offset_set(&NoObjectStrings, &mut vars, &string(offset), string("Z"));
+            match written {
+                Some(text) => {
+                    assert!(outcome.is_ok(), "{offset:?}");
+                    assert_eq!(vars, Some(string(text)), "{offset:?}");
+                }
+                None => assert!(
+                    matches!(&outcome, Err(QueryError::Type(m)) if m == "Cannot access offset of type string on string"),
+                    "{offset:?}: {outcome:?}"
+                ),
+            }
+        }
         let mut vars = Some(PhpValue::Int(5));
         assert!(matches!(
             offset_set(&NoObjectStrings, &mut vars, &string("k"), string("v")),
