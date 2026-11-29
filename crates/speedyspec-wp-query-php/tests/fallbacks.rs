@@ -17,13 +17,16 @@ use std::rc::Rc;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::{
-    NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
-    PlainFormatting,
+    NoObjectStrings, NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations,
+    NobodyLoggedIn, PlainFormatting, PlainObjects,
 };
 use speedyspec_wp_query_contracts::{
-    Formatting, PostObjects, Request, TAX_QUERY, TERMS, TaxQuery, Terms, Translator, USERS, Users,
+    Formatting, ObjectStrings, ObjectValues, PostObjects, Request, TAX_QUERY, TERMS, TaxQuery,
+    Terms, Translator, USERS, Users,
 };
-use speedyspec_wp_query_php::{FORMATTING, POST_OBJECTS, REQUEST, TRANSLATOR};
+use speedyspec_wp_query_php::{
+    FORMATTING, OBJECT_STRINGS, OBJECT_VALUES, POST_OBJECTS, REQUEST, TRANSLATOR, from_php,
+};
 
 /// The natives' namespace, imported in each case.
 const USE: &str = "use SpeedySpec\\WpQuery\\Native as N;";
@@ -347,4 +350,83 @@ fn ports_answer_neutrally(booted: &support::Booted, setup: &str, failures: &mut 
         ),
         format!("{ours:?}"),
     );
+
+    objects_answer_neutrally(booted, &values, failures);
+}
+
+/// The objects and object strings ports: their PHP targets are the language itself, so each answers the neutral
+/// adapter's answer for every argument that is not an object, and for a live object where the contract documents
+/// one (an object without properties, without `__toString()`, of another class).
+fn objects_answer_neutrally(booted: &support::Booted, values: &[PhpValue], failures: &mut usize) {
+    let php = &booted.php;
+    let empty = php
+        .eval("speedyspec://query/case", "return new stdClass();")
+        .unwrap();
+    let empty = from_php(&empty).unwrap();
+    let container = &booted.container;
+    let objects: Rc<dyn ObjectValues> = container.make_port(OBJECT_VALUES).unwrap();
+    let strings: Rc<dyn ObjectStrings> = container.make_port(OBJECT_STRINGS).unwrap();
+    let mut same = |name: &str, ok: bool, detail: String| {
+        support::check(failures, &format!("neutral: {name}"), ok, detail);
+    };
+    for value in values.iter().chain([&empty]) {
+        let live = std::ptr::eq(value, &empty);
+        let kind = if live {
+            "a live stdClass"
+        } else {
+            "a plain value"
+        };
+        let ours = objects.property(value, b"term_id");
+        let neutral = PlainObjects.property(value, b"term_id");
+        same(
+            &format!("property of {kind}"),
+            eq(&ours, &neutral),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = objects.instance_of(value, "WP_Error");
+        same(
+            &format!("instance_of of {kind}"),
+            ours == PlainObjects.instance_of(value, "WP_Error"),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = objects.public_properties(value);
+        let neutral = PlainObjects.public_properties(value);
+        same(
+            &format!("public_properties of {kind}"),
+            eq(&ours, &neutral),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = objects.first_property(value);
+        let neutral = PlainObjects.first_property(value);
+        same(
+            &format!("first_property of {kind}"),
+            eq(&ours, &neutral),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = objects.array_cast(value);
+        let neutral = PlainObjects.array_cast(value);
+        same(
+            &format!("array_cast of {kind}"),
+            eq(&ours, &neutral),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = strings.to_string(value);
+        let neutral = NoObjectStrings.to_string(value);
+        same(
+            &format!("to_string of {kind}"),
+            eq(&ours, &neutral),
+            format!("{value:?}: {ours:?}"),
+        );
+        // serialize()'s neutral answer is speedyspec-php-serialize's bytes, which a live object's marker does not
+        // have: only plain values are compared.
+        if !live {
+            let ours = objects.serialize(value);
+            let neutral = PlainObjects.serialize(value);
+            same(
+                "serialize",
+                eq(&ours, &neutral),
+                format!("{value:?}: {ours:?}"),
+            );
+        }
+    }
 }
