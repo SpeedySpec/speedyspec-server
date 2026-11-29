@@ -1,11 +1,14 @@
 //! Shared by the tests: the hook API over the memory store, the `Wpdb` test double whose `prepare()` is
-//! WordPress's own (speedyspec-wp-db's port), the recorded compat/meta-query and compat/date-query scenarios, the
-//! recorder's value encoding, and the Rust twins of the setup.php filter callbacks. The date query's own doubles
-//! (options, notices, the date parser) are in [`date`].
+//! WordPress's own (speedyspec-wp-db's port), the recorded compat/meta-query, compat/date-query and
+//! compat/query-parse scenarios, the recorder's value encoding, and the Rust twins of the setup.php filter
+//! callbacks. The date query's own doubles (options, notices, the date parser) are in [`date`]; the query-parse
+//! recording's rebuild of each step's state is in [`parse`], and its site's port doubles in [`site`].
 
 #![allow(dead_code)]
 
 pub mod date;
+pub mod parse;
+pub mod site;
 
 use std::cell::RefCell;
 use std::path::PathBuf;

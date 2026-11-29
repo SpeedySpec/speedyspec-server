@@ -11,7 +11,8 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
 use speedyspec_wp_db_contracts::{WpValue, Wpdb};
 use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
 
-use crate::php::{count, esc_like, identical, string, strtoupper, trim};
+use crate::php::strings::esc_like;
+use crate::php::{count, identical, string, strtoupper, trim};
 use crate::walk::{concat, interpolate};
 
 /// The operators `compare` and `compare_key` accept that need no number (L579).

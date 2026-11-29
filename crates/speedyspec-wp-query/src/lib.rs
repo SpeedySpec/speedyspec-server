@@ -4,6 +4,10 @@
 //! [`MetaQueries`](speedyspec_wp_query_contracts::MetaQueries) operations over a plain
 //! [`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState); [`WpdbMetaTables`] is `_get_meta_table()`
 //! (meta.php) over wpdb, the Rust default of the [`MetaTables`](speedyspec_wp_query_contracts::MetaTables) port.
+//! [`QueryParserApi`] is `WP_Query`'s parse side (class-wp-query.php) as the
+//! [`QueryParser`](speedyspec_wp_query_contracts::QueryParser) operations over a plain
+//! [`QueryState`](speedyspec_wp_query_contracts::QueryState), reaching everything around it through [`ParserPorts`];
+//! the `No*` and `Plain*` adapters are those ports' neutral answers (Null Object).
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -35,9 +39,12 @@
 //! - **Interpreter**: each first-order clause is compiled by its compare family, one function per family for the
 //!   `meta_key` condition (`compare_key`) and one for the `meta_value` condition (`compare`).
 //! - **Template Method**: each `*_with` method is a WordPress method's body, and calls every method WordPress calls
-//!   as `$this->method()` through a [`MetaQueryThis`] or [`DateQueryThis`]. [`NativeMeta`] and [`NativeDate`]
-//!   answer each with the body itself, so a query runs whole in Rust; the PHP binding answers each with the PHP
-//!   object's method, so a subclass's override runs where WordPress runs it.
+//!   as `$this->method()` through a [`MetaQueryThis`], [`DateQueryThis`] or [`QueryThis`]. [`NativeMeta`],
+//!   [`NativeDate`] and [`NativeQuery`] answer each with the body itself, so a query runs whole in Rust; the PHP
+//!   binding answers each with the PHP object's method, so a subclass's override runs where WordPress runs it.
+//! - **Null Object**: [`NoTaxonomies`], [`NoTerms`], [`NobodyLoggedIn`], [`NoPostObjects`], [`NoRequest`],
+//!   [`PlainFormatting`], [`NoTranslations`] and [`PlainObjects`] answer each parser port as its contract documents
+//!   for code that is not there.
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
 //! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
@@ -48,9 +55,23 @@
 mod date;
 mod hooks;
 mod meta;
+mod parse;
 mod php;
 mod walk;
 
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
+pub use parse::neutral::{
+    NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
+    PlainFormatting, PlainObjects,
+};
+pub use parse::{
+    NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
+};
 pub use walk::NoObjectStrings;
+
+/// The crate's ports of PHP's built-ins, for its tests against PHP's recorded answers. Not an API.
+#[doc(hidden)]
+pub mod php_builtins {
+    pub use crate::php::call_builtin as call;
+}

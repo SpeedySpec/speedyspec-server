@@ -1,0 +1,213 @@
+//! `$this` as `WP_Query`'s parse methods call it ([`QueryThis`]), and [`NativeQuery`], the `$this` that runs every
+//! method in Rust.
+
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_query_contracts::{QueryError, QueryState};
+
+use super::QueryParserApi;
+
+/// WordPress's `&$query_vars` (`parse_tax_query()`, L1201): the vars it is given by reference, or, where WordPress
+/// passes the property itself (`parse_query()`'s `$this->parse_tax_query( $query_vars )` at L987, on
+/// `$query_vars = &$this->query_vars`), the state's own `query_vars`.
+pub enum VarsRef<'a> {
+    /// `$this->query_vars`, the state's own.
+    Property,
+    /// A value of the caller's, changed in place.
+    Given(&'a mut PhpValue),
+}
+
+/// `$this` as `WP_Query`'s methods see it (Template Method): every method WordPress calls as `$this->method()`, so a
+/// subclass's override runs where WordPress runs it, and not where PHP's short-circuit skips it.
+///
+/// [`QueryParserApi`]'s `*_with` methods are WordPress's method bodies; each calls the overridable steps through
+/// `this`. [`NativeQuery`] answers each step with the body itself, so a query runs whole in Rust; the PHP binding
+/// answers each by calling the method on the PHP object, which is the subclass's override when there is one.
+///
+/// Each step gets the state. A `$this` whose state lives apart from the object writes the state to the object before
+/// handing it to PHP code ([`before_hook`](QueryThis::before_hook)) and reads it back after
+/// ([`after_hook`](QueryThis::after_hook)), so a hook or override sees the properties as WordPress has set them by
+/// then, and its changes reach the rest of the body.
+pub trait QueryThis {
+    /// `$this`, as the hooks WordPress fires with it receive it and as `is_main_query()` compares it.
+    fn owner(&self) -> HookValue;
+
+    /// Before a hook given `$this` runs: writes `state` to the object and publishes `given`, the by-reference
+    /// query vars the running method holds (`None` where it holds none apart from the property).
+    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError>;
+
+    /// After that hook: reads the object back into `state`.
+    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError>;
+
+    /// `$this->init()` (L559), as `parse_query()` calls it (L829).
+    fn init(&self, state: &mut QueryState) -> Result<(), QueryError>;
+
+    /// `$this->fill_query_vars( $query_vars )` (L600), its answer as given.
+    fn fill_query_vars(
+        &self,
+        state: &mut QueryState,
+        query_vars: &PhpValue,
+    ) -> Result<PhpValue, QueryError>;
+
+    /// `$this->parse_tax_query( $query_vars )` (L1201), which changes `vars` by reference.
+    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError>;
+
+    /// `$this->is_main_query()` (L4877), its answer read as a bool.
+    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError>;
+
+    /// `$this->set_404()` (L1866).
+    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError>;
+
+    /// `$this->get( $query_var, $default_value )` (L1895), its answer as given.
+    fn get(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        default_value: &PhpValue,
+    ) -> Result<PhpValue, QueryError>;
+
+    /// `$this->parse_search_terms( $terms )` (L1579), its answer as given.
+    fn parse_search_terms(
+        &self,
+        state: &mut QueryState,
+        terms: &PhpValue,
+    ) -> Result<PhpValue, QueryError>;
+
+    /// `$this->get_search_stopwords()` (L1615), its answer as given.
+    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
+
+    /// `$this->parse_query()`, as `parse_query_vars()` calls it (L588).
+    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError>;
+
+    /// `$this->get_queried_object()`, as `get_queried_object_id()` calls it (L4120), its answer as given.
+    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
+
+    /// `$this->meta_query->get_clauses()` (`parse_orderby()`, L1751): the meta query's compiled clauses.
+    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
+
+    /// `$this->tax_query->queries` (`parse_query()`, L989): the tax query's sanitized queries.
+    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
+
+    /// `$this->tax_query->queried_terms` (`get_queried_object()`, L4050).
+    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
+}
+
+/// What hands a query's state to its PHP object around a hook given `$this` ([`NativeQuery::exposed`]).
+pub trait QueryExposure {
+    /// Writes `state` to the object, and publishes `given`, the by-reference query vars the running method holds.
+    fn write(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError>;
+
+    /// Reads the object back into `state`.
+    fn read(&self, state: &mut QueryState) -> Result<(), QueryError>;
+}
+
+/// The `$this` of a `WP_Query` no subclass changes: each step is WordPress's own body, in Rust, and a hook given
+/// `$this` reads nothing back (unless [`exposed`](NativeQuery::exposed)).
+pub struct NativeQuery<'a> {
+    api: &'a QueryParserApi,
+    owner: HookValue,
+    exposure: Option<&'a dyn QueryExposure>,
+}
+
+impl<'a> NativeQuery<'a> {
+    /// `api`'s steps, with `owner` as `$this` for the hooks and `is_main_query()`.
+    pub fn new(api: &'a QueryParserApi, owner: HookValue) -> Self {
+        NativeQuery {
+            api,
+            owner,
+            exposure: None,
+        }
+    }
+
+    /// The same, with `exposure` handing the state to the object around each hook given `$this`.
+    pub fn exposed(mut self, exposure: &'a dyn QueryExposure) -> Self {
+        self.exposure = Some(exposure);
+        self
+    }
+}
+
+impl QueryThis for NativeQuery<'_> {
+    fn owner(&self) -> HookValue {
+        self.owner.clone()
+    }
+
+    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
+        match self.exposure {
+            Some(exposure) => exposure.write(state, given),
+            None => Ok(()),
+        }
+    }
+
+    fn after_hook(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        match self.exposure {
+            Some(exposure) => exposure.read(state),
+            None => Ok(()),
+        }
+    }
+
+    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.api.init_with(self, state);
+        Ok(())
+    }
+
+    fn fill_query_vars(
+        &self,
+        _state: &mut QueryState,
+        query_vars: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.api.fill_query_vars_with(self, query_vars)
+    }
+
+    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
+        self.api.parse_tax_query_with(self, state, vars)
+    }
+
+    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        Ok(self.api.is_main_query_with(self, state))
+    }
+
+    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.api.set_404_with(self, state)
+    }
+
+    fn get(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        default_value: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.api.get_with(self, state, query_var, default_value)
+    }
+
+    fn parse_search_terms(
+        &self,
+        state: &mut QueryState,
+        terms: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.api.parse_search_terms_with(self, state, terms)
+    }
+
+    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.get_search_stopwords_with(self, state)
+    }
+
+    fn parse_query(&self, state: &mut QueryState, query: &PhpValue) -> Result<(), QueryError> {
+        self.api.parse_query_with(self, state, query)
+    }
+
+    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.get_queried_object_with(self, state)
+    }
+
+    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.meta_clauses_of(state)
+    }
+
+    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.tax_queries_of(state)
+    }
+
+    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.tax_queried_terms_of(state)
+    }
+}

@@ -2,13 +2,12 @@
 //! `mktime()`, `gmdate( 'z' | 'W' | 't' )` and `checkdate()` they rely on.
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{get, to_array, to_php_int, to_php_string};
+use speedyspec_php_serialize::semantics::{get, to_array, to_php_string};
 use speedyspec_wp_query_contracts::{DateQueryState, QueryError};
 
 use super::{CLASS, DateQueryApi, DateQueryThis};
-use crate::php::{
-    identical, is_numeric, list, nullable_int_arg, number, string, truthy, type_error,
-};
+use crate::php::cast::{days_in_month, is_leap, wp_checkdate};
+use crate::php::{identical, is_numeric, list, nullable_int_arg, number, string, type_error};
 use crate::walk::concat;
 
 /// The columns WordPress knows (L482-L490), by table, in its order.
@@ -151,7 +150,7 @@ impl DateQueryApi {
                     b"-",
                     &to_php_string(day),
                 ]);
-                if !self.wp_checkdate(month, day, year, &source)? {
+                if !wp_checkdate(&*self.hooks, month, day, year, &source)? {
                     message = concat(&[
                         b"The following values do not describe a valid date: year ",
                         &code(&self.escaper.esc_html(year)?),
@@ -167,7 +166,7 @@ impl DateQueryApi {
             (Some(day), Some(month), None) => {
                 // Without a year, a leap year (2012) allows 29 February (L440-L455).
                 let source = concat(&[b"2012-", &to_php_string(month), b"-", &to_php_string(day)]);
-                if !self.wp_checkdate(month, day, &PhpValue::Int(2012), &source)? {
+                if !wp_checkdate(&*self.hooks, month, day, &PhpValue::Int(2012), &source)? {
                     message = concat(&[
                         b"The following values do not describe a valid date: month ",
                         &code(&self.escaper.esc_html(month)?),
@@ -218,20 +217,6 @@ impl DateQueryApi {
             class: "Exception".into(),
             message: format!("the date parser's answer for now is not Y-m-d H:i:s: {now}"),
         })
-    }
-
-    /// `wp_checkdate( $month, $day, $year, $source_date )` (functions.php L7678): `checkdate()` of the three as
-    /// ints, then the `wp_checkdate` filter.
-    fn wp_checkdate(
-        &self,
-        month: &PhpValue,
-        day: &PhpValue,
-        year: &PhpValue,
-        source: &[u8],
-    ) -> Result<bool, QueryError> {
-        let valid = checkdate(to_php_int(month), to_php_int(day), to_php_int(year));
-        let filtered = self.filter("wp_checkdate", &PhpValue::Bool(valid), &[string(source)])?;
-        Ok(truthy(&filtered))
     }
 
     /// `validate_column( $column )` (L479) for a value as PHP holds it: `str_contains()` reads it as a string (a
@@ -333,21 +318,6 @@ pub(super) fn mktime_century(year: i64) -> i64 {
     }
 }
 
-/// A leap year of the proleptic Gregorian calendar (astronomical numbering, so year 0 is one).
-pub(super) fn is_leap(year: i64) -> bool {
-    year.rem_euclid(4) == 0 && (year.rem_euclid(100) != 0 || year.rem_euclid(400) == 0)
-}
-
-/// The days of `month` (1-12) in `year`.
-pub(super) fn days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        2 if is_leap(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
 /// `gmdate( 't', mktime( 0, 0, 0, $month, 1, $year ) )` (L954): the days of the month `mktime()` lands in, its
 /// month overflowing into the years around it (month 13 is January of the next year, 0 December of the last).
 pub(super) fn days_of_mktime_month(year: i64, month: i64) -> i64 {
@@ -372,17 +342,10 @@ fn iso_weeks(year: i64) -> i64 {
     }
 }
 
-/// PHP's `checkdate( $month, $day, $year )`: month 1-12, a day of that month, year 1-32767.
-fn checkdate(month: i64, day: i64, year: i64) -> bool {
-    (1..=12).contains(&month)
-        && (1..=32767).contains(&year)
-        && day >= 1
-        && day <= days_in_month(year, month)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::php::cast::checkdate;
 
     #[test]
     fn calendar_arithmetic_matches_php() {

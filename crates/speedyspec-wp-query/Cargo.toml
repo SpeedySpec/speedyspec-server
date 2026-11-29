@@ -2,7 +2,7 @@
 name = "speedyspec-wp-query"
 version = "0.3.0"
 publish = false
-description = "WordPress's query classes in Rust: WP_Meta_Query's and WP_Date_Query's rules over the query contracts."
+description = "WordPress's query classes in Rust: WP_Meta_Query's, WP_Date_Query's and WP_Query's parse rules over the query contracts."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,6 +12,9 @@ seam = "query"
 role = "implementation"
 
 [dependencies]
+# Pure utilities, not seam members: `md5()` for `query_vars_hash`, and PHP's own PCRE2 for WordPress's patterns.
+md5 = { package = "md-5", version = "0.11.0" }
+pcre2 = "0.2"
 speedyspec-php-serialize.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true

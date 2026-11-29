@@ -76,36 +76,6 @@ impl MetaQueryApi {
         crate::walk::interpolate(&*self.strings, value)
     }
 
-    /// `apply_filters( $hook, $value, ...$args )`, skipped when nothing is hooked.
-    fn filter(
-        &self,
-        hook: &str,
-        value: HookValue,
-        args: Vec<HookValue>,
-    ) -> Result<HookValue, QueryError> {
-        crate::hooks::apply_filters(&*self.hooks, hook, value, args)
-    }
-
-    /// `sanitize_key( $key )` (formatting.php L2194): lower-cased, all but `[a-z0-9_\-]` removed, then the
-    /// `sanitize_key` filter, whose answer is kept as it is: WordPress stores it in `$this->meta_id_column` and
-    /// interpolates it only where the SQL names the column. A local copy until a formatting port exists; it moves
-    /// there then.
-    fn sanitize_key(&self, raw: &[u8]) -> Result<PhpValue, QueryError> {
-        let sanitized: Vec<u8> = raw
-            .to_ascii_lowercase()
-            .into_iter()
-            .filter(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
-            .collect();
-        let filtered = self.filter(
-            "sanitize_key",
-            to_hook_value(&PhpValue::Str(sanitized)),
-            vec![to_hook_value(&PhpValue::Str(raw.to_vec()))],
-        )?;
-        from_hook_value(&filtered).map_err(|_| {
-            QueryError::Hook("the sanitize_key filter answered a value that is not PHP's".into())
-        })
-    }
-
     /// The `$this` that runs every step here, in Rust, with `owner` as `$this` for the filters.
     pub fn native(&self, owner: HookValue) -> NativeMeta<'_> {
         NativeMeta::new(self, owner)
@@ -239,7 +209,7 @@ impl MetaQueryApi {
         state.table_aliases = PhpValue::Array(Vec::new());
         state.meta_table = table;
         let id = crate::walk::concat(&[&self.text(ty)?, b"_id"]);
-        state.meta_id_column = self.sanitize_key(&id)?;
+        state.meta_id_column = crate::php::strings::sanitize_key(&*self.hooks, &id)?;
         state.primary_table = primary_table.clone();
         state.primary_id_column = primary_id_column.clone();
 

@@ -1,7 +1,17 @@
-//! The PHP built-ins `WP_Meta_Query` and `WP_Date_Query` call, over [`PhpValue`], with PHP 8's coercions for a
-//! non-strict file (neither class declares `strict_types`) and the `TypeError`s PHP raises where it cannot coerce.
+//! The PHP built-ins the query classes call, over [`PhpValue`], with PHP 8's coercions for a non-strict file (no
+//! query class declares `strict_types`) and the `TypeError`s PHP raises where it cannot coerce.
+//!
+//! Each helper is named for the PHP built-in (or WordPress helper) it ports: [`cast`] for the scalar casts and
+//! `absint()`, [`sort`] for `sort()` and `array_unique()`, [`strings`] for the string functions (`addcslashes()`
+//! as `esc_like()`, `sanitize_key()`, `urldecode()`, `stripslashes()`…) and [`patterns`] for `preg_*` over PCRE2
+//! with WordPress's own patterns. The meta, date and `WP_Query` ports share this one copy of each.
 
-use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
+pub(crate) mod cast;
+pub(crate) mod patterns;
+pub(crate) mod sort;
+pub(crate) mod strings;
+
+use speedyspec_php_serialize::semantics::{is_empty, loose_eq, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{ObjectStrings, QueryError};
 
@@ -76,20 +86,29 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
     Ok(bytes[start..end].to_vec())
 }
 
-/// `wpdb::esc_like( $text )`: `addcslashes( $text, '_%\\' )`.
-pub(crate) fn esc_like(
-    strings: &dyn ObjectStrings,
-    value: &PhpValue,
-) -> Result<Vec<u8>, QueryError> {
-    let bytes = string_arg(strings, "addcslashes", 1, "string", value)?;
-    let mut out = Vec::with_capacity(bytes.len() + 4);
-    for b in bytes {
-        if matches!(b, b'_' | b'%' | b'\\') {
-            out.push(b'\\');
-        }
-        out.push(b);
-    }
-    Ok(out)
+/// The PHP built-in `function` of `args` through this crate's port of it, for checking the ports against PHP's own
+/// answers (the compat recording's `compat_php` steps): `sort` (the sorted array), `array_unique`, `absint`,
+/// `intval`, `int_cast` (`(int)`), `is_scalar`, `empty`, `loose_equal` (`==`), `loose_not_equal` (`!=`) and
+/// `preg_replace_cat` (`parse_query()`'s `cat` pattern). Objects convert as [`NoObjectStrings`](crate::NoObjectStrings)
+/// converts them. Not an API: the crate's tests call it.
+pub fn call_builtin(function: &str, args: &[PhpValue]) -> Result<PhpValue, QueryError> {
+    let strings = crate::walk::NoObjectStrings;
+    let arg = |i: usize| args.get(i).cloned().unwrap_or(PhpValue::Null);
+    Ok(match function {
+        "sort" => sort::php_sort(&arg(0)),
+        "array_unique" => match arg(0) {
+            PhpValue::Array(items) => PhpValue::Array(sort::array_unique(&strings, &items)?),
+            other => return Err(type_error("array_unique", 1, "array", "array", &other)),
+        },
+        "absint" => PhpValue::Int(cast::absint(&arg(0))),
+        "intval" | "int_cast" => PhpValue::Int(cast::int_cast(&arg(0))),
+        "is_scalar" => PhpValue::Bool(cast::is_scalar(&arg(0))),
+        "empty" => PhpValue::Bool(is_empty(&arg(0))),
+        "loose_equal" => PhpValue::Bool(loose_eq(&arg(0), &arg(1))),
+        "loose_not_equal" => PhpValue::Bool(!loose_eq(&arg(0), &arg(1))),
+        "preg_replace_cat" => patterns::preg_replace(&strings, &patterns::CAT, b"", &arg(0))?,
+        other => panic!("no port of the PHP built-in {other}"),
+    })
 }
 
 /// `count( $value )`: an array's length; anything else is a `TypeError` in PHP 8.
