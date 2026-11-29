@@ -24,6 +24,7 @@ use speedyspec_wp_db::WpDbConfig;
 use speedyspec_wp_db_php::WpDbArea;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
 use speedyspec_wp_query_php::QueryArea;
@@ -79,8 +80,19 @@ pub struct Booted {
 /// Boots PHP with the twins, the container, the Hook API, `wpdb`, the object cache, the options API and the query
 /// area, over `url`.
 pub fn boot(url: &str) -> Booted {
+    boot_areas(url, false, false)
+}
+
+/// As [`boot`], with the meta area beside the query area (its `get_meta_sql()` builds the native `WP_Meta_Query`)
+/// and the Hook API's testing class (the snapshots WordPress's test case stand-in takes).
+pub fn boot_with_meta(url: &str) -> Booted {
+    boot_areas(url, true, true)
+}
+
+fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    let hooks = if testing { hooks.with_testing() } else { hooks };
     let registry = Rc::new(EngineRegistry::new());
     registry.register_factory(Rc::new(MySqlEngineFactory));
     registry
@@ -107,16 +119,24 @@ pub fn boot(url: &str) -> Booted {
     let cache = ObjectCacheArea::new(container.clone(), None);
     let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
     let query = QueryArea::new(container.clone(), hooks.api(), wpdb.api(), options.api());
-    let ports = QueryArea::ports(ContainerArea::new("tests", container.clone()));
-    let areas: Vec<Rc<dyn NativeArea>> = vec![
-        twins_area(),
-        Rc::new(ports),
-        Rc::new(hooks),
+    let base = ContainerArea::new("tests", container.clone());
+    let mut areas: Vec<Rc<dyn NativeArea>> = vec![twins_area()];
+    if meta {
+        areas.push(Rc::new(QueryArea::ports(MetaArea::ports(base))));
+    } else {
+        areas.push(Rc::new(QueryArea::ports(base)));
+    }
+    let meta_area =
+        meta.then(|| MetaArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api()));
+    areas.extend([
+        Rc::new(hooks) as Rc<dyn NativeArea>,
         Rc::new(wpdb),
         Rc::new(cache),
-        Rc::new(options),
-        Rc::new(query),
-    ];
+    ]);
+    if let Some(meta_area) = meta_area {
+        areas.push(Rc::new(meta_area));
+    }
+    areas.extend([Rc::new(options) as Rc<dyn NativeArea>, Rc::new(query)]);
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],

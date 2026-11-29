@@ -518,6 +518,29 @@ abstract class WP_UnitTestCase extends TestCase
     }
 
     /**
+     * Updates a post's modified dates directly, as WordPress's test case does, so the tests can set them past what
+     *  `wp_update_post()` would allow.
+     *
+     * @param int $post_id
+     *   The post.
+     * @param string $date
+     *   The date, as `Y-m-d H:i:s`.
+     * @return int|false
+     *   The rows changed, or false.
+     */
+    protected function update_post_modified($post_id, $date)
+    {
+        global $wpdb;
+        return $wpdb->update(
+            $wpdb->posts,
+            array('post_modified' => $date, 'post_modified_gmt' => $date),
+            array('ID' => $post_id),
+            array('%s', '%s'),
+            array('%d')
+        );
+    }
+
+    /**
      * Removes the uploads a test added; the suites run here add none, so there is nothing to remove.
      */
     public function remove_added_uploads()

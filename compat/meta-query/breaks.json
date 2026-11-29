@@ -24,5 +24,6 @@
       "port": "The parent query reaches the native as a copy whose own slot holds the clause as it was before normalization. Clauses without a preset alias (every query WordPress builds) are not affected: find_compatible_table_alias() skips a sibling without an alias.",
       "why": "The by-reference parent cannot cross into a native function."
     }
-  ]
+  ],
+  "wordpress_tests": []
 }
