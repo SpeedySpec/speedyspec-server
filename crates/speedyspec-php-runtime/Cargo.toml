@@ -102,6 +102,7 @@ speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
+speedyspec-rest = { path = "../speedyspec-rest" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
 # The admin's session tokens (src/ports.rs), bound only when the users contracts' Authentication is.

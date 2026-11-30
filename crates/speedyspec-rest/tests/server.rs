@@ -613,3 +613,46 @@ fn a_neutral_handler_can_answer_with_a_full_response() {
     assert_eq!(r.headers().get("X-A").as_deref(), Some("1"));
     assert!(speedyspec_rest::current_request().is_none());
 }
+
+/// Answers through the [`DispatchingRequests`] port the server implements, not its free functions.
+struct AnsweringThroughThePort;
+
+impl OperationHandler for AnsweringThroughThePort {
+    fn handle(
+        &self,
+        _: Box<dyn std::any::Any>,
+        _: &Caller,
+    ) -> Result<Box<dyn std::any::Any>, OperationError> {
+        unreachable!()
+    }
+    fn neutral(&self) -> bool {
+        true
+    }
+    fn handle_neutral(&self, _: &Value, _: &Caller) -> Result<Value, OperationError> {
+        let port: &dyn speedyspec_rest_contracts::DispatchingRequests =
+            &speedyspec_rest::DispatchStack;
+        let path = port
+            .current()
+            .expect("inside a dispatch")
+            .borrow()
+            .path
+            .clone();
+        let mut response = RestResponse::ok(Value::from(path.clone()));
+        response.status = 202;
+        port.answer(response);
+        Ok(Value::from(path))
+    }
+}
+
+#[test]
+fn the_dispatch_stack_is_the_dispatching_requests_port() {
+    let w = world(None);
+    let h: Rc<dyn OperationHandler> = Rc::new(AnsweringThroughThePort);
+    bind_handler(w.server.container(), "acme/closed", move |_, _| {
+        Ok(h.clone())
+    });
+    let r = get(&w, Method::Get, "/wp-json/acme/v1/closed");
+    assert_eq!(status(&r), 202);
+    let port: &dyn speedyspec_rest_contracts::DispatchingRequests = &speedyspec_rest::DispatchStack;
+    assert!(port.current().is_none());
+}

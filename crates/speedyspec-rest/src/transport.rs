@@ -5,13 +5,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use speedyspec_operation_contracts::{OperationSpec, SchemaKind, TypeCatalog, Value};
-use speedyspec_rest_contracts::RestBinding;
+use speedyspec_rest_contracts::{REST, RestBinding};
 use speedyspec_transport_contracts::{Transport, TransportName};
 
 use crate::mapping::{DefaultRestMapping, RestMapping};
-
-/// The transport's name.
-pub const REST: &str = "rest";
 
 static NAMED_GROUP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(\?P?<([A-Za-z_][A-Za-z0-9_]*)>").expect("a valid pattern"));

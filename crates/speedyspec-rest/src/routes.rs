@@ -6,7 +6,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::{RestBinding, RestHooks, RestMethod};
 use speedyspec_transport_contracts::{BindingSource, ExposureLookup};
 
-use crate::transport::REST;
+use speedyspec_rest_contracts::REST;
 
 /// One route of the table.
 #[derive(Clone, Debug, PartialEq, Eq)]
