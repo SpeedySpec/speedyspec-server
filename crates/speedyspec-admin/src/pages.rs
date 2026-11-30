@@ -11,6 +11,7 @@ use speedyspec_admin_contracts::{
 #[derive(Default)]
 struct State {
     pages: Vec<AdminPage>,
+    unregistered: std::collections::HashSet<AdminPath>,
     help: HashMap<AdminPath, Vec<HelpTab>>,
     sidebars: HashMap<(AdminPath, HelpContext), String>,
     replacements: Vec<ComponentReplacement>,
@@ -32,6 +33,7 @@ impl MemoryPageRegistry {
 impl PageRegistry for MemoryPageRegistry {
     fn register(&self, page: AdminPage) -> Result<(), AdminError> {
         let mut state = self.state.borrow_mut();
+        state.unregistered.remove(&page.path);
         match state.pages.iter_mut().find(|p| p.path == page.path) {
             Some(existing) => *existing = page,
             None => state.pages.push(page),
@@ -41,9 +43,14 @@ impl PageRegistry for MemoryPageRegistry {
 
     fn unregister(&self, path: &AdminPath) -> bool {
         let mut state = self.state.borrow_mut();
+        state.unregistered.insert(path.clone());
         let before = state.pages.len();
         state.pages.retain(|p| &p.path != path);
         state.pages.len() != before
+    }
+
+    fn was_unregistered(&self, path: &AdminPath) -> bool {
+        self.state.borrow().unregistered.contains(path)
     }
 
     fn get(&self, path: &AdminPath) -> Option<AdminPage> {
@@ -59,16 +66,17 @@ impl PageRegistry for MemoryPageRegistry {
         self.state.borrow().pages.clone()
     }
 
-    fn add_help_tab(&self, path: &AdminPath, tab: HelpTab) {
+    fn add_help_tab(&self, path: &AdminPath, tab: HelpTab) -> bool {
         let mut state = self.state.borrow_mut();
         let tabs = state.help.entry(path.clone()).or_default();
-        match tabs
-            .iter_mut()
-            .find(|t| t.id == tab.id && t.context == tab.context)
+        if tabs
+            .iter()
+            .any(|t| t.id == tab.id && t.context == tab.context)
         {
-            Some(existing) => *existing = tab,
-            None => tabs.push(tab),
+            return false;
         }
+        tabs.push(tab);
+        true
     }
 
     fn remove_help_tab(&self, path: &AdminPath, id: &str, context: HelpContext) -> bool {

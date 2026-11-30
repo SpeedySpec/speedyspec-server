@@ -27,7 +27,7 @@ fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> Admi
         path: path(p),
         title: p.into(),
         capability: cap.into(),
-        capability_check: None,
+        capability_filter: None,
         component: ContractId::new("core/x").unwrap(),
         module: None,
         menu: Some(MenuPlacement {

@@ -1,4 +1,5 @@
-//! The page registry: registering replaces by path, help tabs sort by priority and replace by id.
+//! The page registry, as WordPress's detached admin registry behaves: registering replaces by path, unregistering is
+//! remembered, a duplicate help tab is refused, help tabs sort by priority then registration order.
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin_contracts::{
@@ -14,7 +15,7 @@ fn page(p: &str, title: &str) -> AdminPage {
         path: path(p),
         title: title.into(),
         capability: "read".into(),
-        capability_check: None,
+        capability_filter: None,
         component: ContractId::new("core/upload").unwrap(),
         module: None,
         menu: None,
@@ -65,18 +66,28 @@ fn unregister_returns_presence() {
 }
 
 #[test]
-fn help_tabs_sorted_and_replaced() {
+fn unregister_is_remembered_until_registered_again() {
+    let r = MemoryPageRegistry::new();
+    assert!(!r.unregister(&path("edit.php")));
+    assert!(r.was_unregistered(&path("edit.php")));
+    r.register(page("edit.php", "Posts")).unwrap();
+    assert!(!r.was_unregistered(&path("edit.php")));
+}
+
+#[test]
+fn help_tabs_sorted_and_duplicates_refused() {
     let r = MemoryPageRegistry::new();
     let p = path("upload.php");
-    r.add_help_tab(&p, tab("late", 20));
-    r.add_help_tab(&p, tab("early", 10));
-    r.add_help_tab(&p, tab("late", 5));
+    assert!(r.add_help_tab(&p, tab("late", 20)));
+    assert!(r.add_help_tab(&p, tab("early", 10)));
+    assert!(r.add_help_tab(&p, tab("same", 10)));
+    assert!(!r.add_help_tab(&p, tab("late", 5)));
     let ids: Vec<String> = r
         .help_tabs(&p, HelpContext::Site)
         .into_iter()
         .map(|t| t.id)
         .collect();
-    assert_eq!(ids, ["late", "early"]);
+    assert_eq!(ids, ["early", "same", "late"]);
     assert!(r.help_tabs(&p, HelpContext::Network).is_empty());
     assert!(r.remove_help_tab(&p, "late", HelpContext::Site));
     assert!(!r.remove_help_tab(&p, "late", HelpContext::Site));
