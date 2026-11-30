@@ -64,13 +64,16 @@ pub struct MenuBuilder {
     identity: Rc<dyn Identity>,
 }
 
-/// `incoming` merged into `level`: the same path replaces the fields that are set, children merge recursively.
+/// `incoming` merged into `level`: the same path replaces the fields that are set (the capability only with a label),
+/// children merge recursively.
 fn merge(level: &mut Vec<MenuEntry>, incoming: Vec<MenuEntry>) {
     for entry in incoming {
         match level.iter_mut().find(|e| e.path == entry.path) {
             Some(existing) => {
+                // An unlabeled entry is a parent stub: it carries children, and owns no other field.
                 if !entry.label.is_empty() {
                     existing.label = entry.label;
+                    existing.capability = entry.capability;
                 }
                 if entry.icon.is_some() {
                     existing.icon = entry.icon;
@@ -81,7 +84,6 @@ fn merge(level: &mut Vec<MenuEntry>, incoming: Vec<MenuEntry>) {
                 if entry.position.is_some() {
                     existing.position = entry.position;
                 }
-                existing.capability = entry.capability;
                 merge(&mut existing.children, entry.children);
             }
             None => level.push(entry),
@@ -110,6 +112,9 @@ impl MenuBuilder {
         for source in &self.sources {
             merge(&mut top, source.entries(user)?);
         }
+        // A parent stub no source labeled has no menu item: WordPress never shows a submenu whose parent is not in
+        // the menu.
+        top.retain(|entry| !entry.label.is_empty());
         Ok(MenuTree(self.prune(top, user)))
     }
 

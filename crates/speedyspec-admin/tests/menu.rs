@@ -224,3 +224,88 @@ fn signed_out_sees_nothing() {
         .unwrap();
     assert!(menu.0.is_empty());
 }
+
+#[test]
+fn page_parent_stub_keeps_classic_capability() {
+    // add_menu_page('Acme', 'Acme', 'manage_options', 'acme', cb), then a registered child a subscriber may open.
+    let classic = Fixed(vec![entry(
+        "admin.php?page=acme",
+        "Acme",
+        "manage_options",
+        Some(80.0),
+        vec![],
+    )]);
+    let pages = Rc::new(MemoryPageRegistry::new());
+    pages
+        .register(page(
+            "acme-reports",
+            "read",
+            Some("admin.php?page=acme"),
+            None,
+        ))
+        .unwrap();
+    let subscriber = Rc::new(MemoryIdentity::new().grant(2, "read"));
+    let builder = MenuBuilder::new(
+        vec![Rc::new(classic), Rc::new(PagesMenuSource::new(pages))],
+        subscriber,
+    );
+    let menu = builder.build(Some(2)).unwrap();
+    // The parent keeps manage_options, so the subscriber's link is the first child they may open.
+    assert_eq!(paths(&menu.0), vec!["acme-reports"]);
+    assert_eq!(menu.0[0].capability, "read");
+    assert_eq!(menu.0[0].position, Some(80.0));
+}
+
+#[test]
+fn unlabeled_parent_stub_is_not_shown() {
+    // WordPress never shows a submenu whose parent is not in the menu.
+    let pages = Rc::new(MemoryPageRegistry::new());
+    pages
+        .register(page(
+            "acme-settings",
+            "read",
+            Some("options-general.php"),
+            None,
+        ))
+        .unwrap();
+    let builder = MenuBuilder::new(vec![Rc::new(PagesMenuSource::new(pages))], identity());
+    assert!(builder.build(Some(1)).unwrap().0.is_empty());
+}
+
+#[test]
+fn unlabeled_stub_merges_under_labeled_parent() {
+    // A classic orphan submenu (stub) merges under the registered page that later fills the parent.
+    let classic = Fixed(vec![entry(
+        "options-general.php",
+        "",
+        "manage_options",
+        None,
+        vec![entry(
+            "options-general.php?page=acme",
+            "Acme",
+            "manage_options",
+            None,
+            vec![],
+        )],
+    )]);
+    let pages = Rc::new(MemoryPageRegistry::new());
+    pages
+        .register(page(
+            "options-general.php",
+            "manage_options",
+            None,
+            Some(80.0),
+        ))
+        .unwrap();
+    let builder = MenuBuilder::new(
+        vec![Rc::new(classic), Rc::new(PagesMenuSource::new(pages))],
+        identity(),
+    );
+    let menu = builder.build(Some(1)).unwrap();
+    assert_eq!(paths(&menu.0), vec!["options-general.php"]);
+    assert_eq!(menu.0[0].label, "options-general.php");
+    assert_eq!(
+        paths(&menu.0[0].children),
+        vec!["options-general.php?page=acme"]
+    );
+}
