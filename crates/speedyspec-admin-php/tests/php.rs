@@ -1,0 +1,768 @@
+//! The admin route API's PHP functions, native over the Rust registries, and WordPress's admin menu functions
+//! keeping WordPress's globals, hook names and return values.
+//!
+//! PHP boots once per process, so this file has its own `main()` (`harness = false`).
+
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use speedyspec_admin_contracts::{AdminPath, MenuSource, PageData};
+use speedyspec_admin_php::AdminArea;
+use speedyspec_container::Container;
+use speedyspec_hooks::Value;
+use speedyspec_hooks_memory::MemoryHooks;
+use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_wp_hooks_php::WpHooksArea;
+
+/// The WordPress functions the admin functions call, as small stand-ins (the runtime has WordPress's own).
+const WORDPRESS: &str = r#"
+$GLOBALS['caps'] = ['read' => true, 'manage_options' => true, 'upload_files' => true];
+function __($text, $domain = 'default') { return $text; }
+function esc_html($text) { return htmlspecialchars($text, ENT_QUOTES); }
+function esc_url($url) { return $url; }
+function _doing_it_wrong($function_name, $message, $version) { $GLOBALS['wrong'][] = "$function_name|$message|$version"; }
+function current_user_can($capability) { return !empty($GLOBALS['caps'][$capability]); }
+function plugin_basename($file) { return trim($file, '/'); }
+function sanitize_title($title) { return strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', strip_tags($title))); }
+function sanitize_html_class($class) { return preg_replace('/[^A-Za-z0-9_-]/', '', $class); }
+function set_url_scheme($url) { return $url; }
+function admin_url($path = '') { return 'http://x.test/wp-admin/' . $path; }
+function add_query_arg($key, $value, $url) { return $url . (str_contains($url, '?') ? '&' : '?') . $key . '=' . $value; }
+function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
+"#;
+
+type Case = fn(&Php, &AdminArea) -> Result<(), String>;
+
+const CASES: &[(&str, Case)] = &[
+    ("functions_declared", case_functions_declared),
+    ("register_admin_page_round_trip", case_register_round_trip),
+    ("register_admin_page_invalid", case_register_invalid),
+    (
+        "register_admin_page_needs_module_outside_core",
+        case_register_needs_module,
+    ),
+    ("plugin_page_data_callback", case_data_callback),
+    ("capability_callback_filters", case_capability_callback),
+    ("unregister_admin_page", case_unregister),
+    ("help_tabs", case_help_tabs),
+    ("help_tab_path_names_another_area", case_help_tab_other_area),
+    ("replacements_and_slots", case_replacements_and_slots),
+    ("add_menu_page_hookname", case_add_menu_page),
+    (
+        "add_menu_page_position_collision",
+        case_menu_position_collision,
+    ),
+    (
+        "add_menu_page_non_numeric_position",
+        case_menu_position_non_numeric,
+    ),
+    ("add_submenu_before_parent", case_submenu_before_parent),
+    (
+        "add_submenu_without_capability",
+        case_submenu_without_capability,
+    ),
+    ("add_submenu_position", case_submenu_position),
+    ("wrappers_use_their_parent", case_wrappers),
+    ("remove_menu_page", case_remove_menu_page),
+    ("remove_submenu_page", case_remove_submenu_page),
+    ("menu_page_url", case_menu_page_url),
+    ("get_plugin_page_hook", case_get_plugin_page_hook),
+    ("admin_menu_fires_once", case_admin_menu_once),
+    ("classic_and_pages_merge", case_classic_and_pages_merge),
+    ("count_bubble", case_count_bubble),
+    ("separators_skipped", case_separators_skipped),
+];
+
+fn run(php: &Php, code: &str) -> Result<Value, String> {
+    php.eval("case", code).map_err(|e| e.to_string())
+}
+
+fn expect_php(php: &Php, code: &str, want: Value) -> Result<(), String> {
+    let got = run(php, code)?;
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{code}\n  got  {got:?}\n  want {want:?}"))
+    }
+}
+
+fn s(v: &str) -> Value {
+    Value::Str(v.into())
+}
+
+fn check(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(why()) }
+}
+
+/// A fresh request: menu globals, registries and the test's own globals cleared.
+fn reset(php: &Php) -> Result<(), String> {
+    php.restart_request().map_err(|e| e.to_string())?;
+    run(php, WORDPRESS)?;
+    Ok(())
+}
+
+fn case_functions_declared(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let declared: Vec<String> = AdminArea::stubs().into_iter().map(|f| f.name).collect();
+    for name in &declared {
+        expect_php(
+            php,
+            &format!("return function_exists('{name}');"),
+            Value::Bool(true),
+        )?;
+    }
+    let internal = run(
+        php,
+        "return implode(',', get_defined_functions()['internal']);",
+    )?;
+    let Value::Str(internal) = internal else {
+        return Err("no function list".into());
+    };
+    let ours: Vec<String> = internal
+        .split(',')
+        .filter(|n| AdminArea::FUNCTION_NAMES.contains(n))
+        .map(str::to_owned)
+        .collect();
+    let missing = speedyspec_php_stubs::missing(&ours, &AdminArea::stubs());
+    check(missing.is_empty(), || {
+        format!("functions without stubs: {missing:?}")
+    })?;
+    check(ours.len() == AdminArea::FUNCTION_NAMES.len(), || {
+        format!(
+            "declared {} of {}",
+            ours.len(),
+            AdminArea::FUNCTION_NAMES.len()
+        )
+    })
+}
+
+fn case_register_round_trip(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('upload.php', ['title' => 'Media Library', 'capability' => 'upload_files', 'component' => 'core/upload', 'menu' => ['parent' => null, 'label' => 'Media', 'icon' => 'dashicons-admin-media', 'position' => 10], 'legacy_queries' => ['mode' => 'grid', 'item' => null]]);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("upload.php").unwrap())
+        .ok_or("not registered")?;
+    check(
+        page.title == "Media Library" && page.capability == "upload_files",
+        || format!("{page:?}"),
+    )?;
+    check(page.text_domains == ["default"], || {
+        format!("text domains {:?}", page.text_domains)
+    })?;
+    let menu = page.menu.ok_or("no menu")?;
+    check(
+        menu.label == "Media"
+            && menu.position == Some(10.0)
+            && menu.icon.as_deref() == Some("dashicons-admin-media"),
+        || format!("{menu:?}"),
+    )?;
+    check(
+        page.legacy_queries
+            == vec![
+                ("mode".to_string(), Some("grid".to_string())),
+                ("item".to_string(), None),
+            ],
+        || format!("{:?}", page.legacy_queries),
+    )
+}
+
+fn case_register_invalid(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('upload.php', ['title' => 'Media', 'capability' => 'upload_files']);",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return $GLOBALS['wrong'];",
+        Value::Array(vec![(
+            speedyspec_hooks::Key::Int(0),
+            s(
+                "register_admin_page|Admin page argument <code>component</code> is required and must be a string.|7.3.0",
+            ),
+        )]),
+    )?;
+    check(
+        area.pages()
+            .get(&AdminPath::new("upload.php").unwrap())
+            .is_none(),
+        || "registered anyway".into(),
+    )
+}
+
+fn case_register_needs_module(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main']);",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return $GLOBALS['wrong'][0];",
+        s(
+            "register_admin_page|Admin page argument <code>module</code> is required unless the component starts with <code>core/</code>.|7.3.0",
+        ),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'acme/main.js']);",
+        Value::Bool(true),
+    )
+}
+
+fn case_data_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'data_callback' => function ($request) { return ['x' => 1]; }]);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("admin.php?page=acme").unwrap())
+        .ok_or("not registered")?;
+    let PageData::Source(source) = page.data else {
+        return Err("no data source".into());
+    };
+    let call = speedyspec_admin_contracts::AdminCall {
+        route: speedyspec_admin_contracts::RouteName::new("ss-admin-api/router").unwrap(),
+        method: speedyspec_rest_contracts::RestMethod::Get,
+        path_params: Default::default(),
+        query: Default::default(),
+        body: speedyspec_operation_contracts::Value::Null,
+        user: Some(1),
+    };
+    let reply = source.data(&call).map_err(|e| e.to_string())?;
+    check(
+        reply.body
+            == speedyspec_operation_contracts::Value::map([(
+                "x",
+                speedyspec_operation_contracts::Value::Int(1),
+            )]),
+        || format!("{:?}", reply.body),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x', 'data_callback' => 'no_such_function']);",
+        Value::Bool(false),
+    )
+}
+
+fn case_capability_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x', 'capability_callback' => function ($cap) { return $cap . '_more'; }]);",
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("x.php").unwrap())
+        .ok_or("not registered")?;
+    let filter = page.capability_filter.ok_or("no filter")?;
+    check(filter.capability("read") == "read_more", || {
+        "filter not applied".into()
+    })
+}
+
+fn case_unregister(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x']);",
+    )?;
+    expect_php(
+        php,
+        "return unregister_admin_page('x.php');",
+        Value::Bool(true),
+    )?;
+    expect_php(
+        php,
+        "return unregister_admin_page('x.php');",
+        Value::Bool(false),
+    )?;
+    check(
+        area.pages()
+            .was_unregistered(&AdminPath::new("x.php").unwrap()),
+        || "not remembered".into(),
+    )
+}
+
+fn case_help_tabs(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_help_tab('upload.php', ['id' => 'overview', 'title' => 'Overview', 'content' => '<p>Hi</p>', 'priority' => 5]);",
+        Value::Bool(true),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_help_tab('upload.php', ['id' => 'overview', 'title' => 'Again']);",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return end($GLOBALS['wrong']);",
+        s(
+            "register_admin_help_tab|A help tab with the id <code>overview</code> is already registered for <code>upload.php</code>.|7.3.0",
+        ),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_help_tab('upload.php', ['id' => 'x', 'title' => 'X', 'context' => 'nowhere']);",
+        Value::Bool(false),
+    )?;
+    run(
+        php,
+        "register_admin_help_sidebar('upload.php', '<p>More</p>');",
+    )?;
+    let path = AdminPath::new("upload.php").unwrap();
+    let tabs = area
+        .pages()
+        .help_tabs(&path, speedyspec_admin_contracts::HelpContext::Site);
+    check(
+        tabs.len() == 1 && tabs[0].priority == 5 && tabs[0].content == "<p>Hi</p>",
+        || format!("{tabs:?}"),
+    )?;
+    check(
+        area.pages()
+            .help_sidebar(&path, speedyspec_admin_contracts::HelpContext::Site)
+            .as_deref()
+            == Some("<p>More</p>"),
+        || "no sidebar".into(),
+    )?;
+    expect_php(
+        php,
+        "return unregister_admin_help_tab('upload.php', 'overview');",
+        Value::Bool(true),
+    )?;
+    expect_php(
+        php,
+        "return unregister_admin_help_tab('upload.php', 'overview');",
+        Value::Bool(false),
+    )
+}
+
+fn case_help_tab_other_area(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_help_tab('network/sites.php', ['id' => 'a', 'title' => 'A']);",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return end($GLOBALS['wrong']);",
+        s(
+            "register_admin_help_tab|The path <code>network/sites.php</code> names another admin area than the context <code>site</code>.|7.3.0",
+        ),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_help_tab('network/sites.php', ['id' => 'a', 'title' => 'A', 'context' => 'network']);",
+        Value::Bool(true),
+    )?;
+    let tabs = area.pages().help_tabs(
+        &AdminPath::new("sites.php").unwrap(),
+        speedyspec_admin_contracts::HelpContext::Network,
+    );
+    check(tabs.len() == 1, || format!("{tabs:?}"))
+}
+
+fn case_replacements_and_slots(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_component_replacement('core/upload', 'acme/upload.js', ['implements' => '1.0.0', 'priority' => 20]);",
+        Value::Bool(true),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_component_replacement('core/upload', 'acme/upload.js');",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_slot_module('core/upload', 'toolbar', 'acme/toolbar.js');",
+        Value::Bool(true),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_slot_module('', 'toolbar', 'acme/toolbar.js');",
+        Value::Bool(false),
+    )?;
+    let r = area.pages().replacements();
+    check(
+        r.len() == 1 && r[0].priority == 20 && r[0].implements == "1.0.0",
+        || format!("{r:?}"),
+    )?;
+    let slots = area.pages().slot_modules();
+    check(
+        slots.len() == 1 && slots[0].priority == 10 && slots[0].slot == "toolbar",
+        || format!("{slots:?}"),
+    )
+}
+
+fn case_add_menu_page(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return add_menu_page('Acme', 'Acme', 'manage_options', 'acme');",
+        s("toplevel_page_acme"),
+    )?;
+    expect_php(
+        php,
+        "return $GLOBALS['menu'][0];",
+        php_list(&[
+            "Acme",
+            "manage_options",
+            "acme",
+            "Acme",
+            "menu-top menu-icon-generic toplevel_page_acme",
+            "toplevel_page_acme",
+            "dashicons-admin-generic",
+        ]),
+    )?;
+    expect_php(
+        php,
+        "return [$GLOBALS['admin_page_hooks']['acme'], $GLOBALS['_registered_pages']['toplevel_page_acme'], $GLOBALS['_parent_pages']['acme']];",
+        php_values(vec![s("acme"), Value::Bool(true), Value::Bool(false)]),
+    )?;
+    expect_php(
+        php,
+        "add_menu_page('Two', 'Two', 'read', 'two', 'phpinfo', 'dashicons-x', 30); return [array_key_exists(30, $GLOBALS['menu']), $GLOBALS['menu'][30][6], has_action('toplevel_page_two')];",
+        php_values(vec![Value::Bool(true), s("dashicons-x"), Value::Bool(true)]),
+    )
+}
+
+fn case_menu_position_collision(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, "add_menu_page('A', 'A', 'read', 'a', '', '', 30);")?;
+    let avoider = run(
+        php,
+        "return (string) (30 + (int) base_convert(substr(md5('b' . 'B'), -4), 16, 10) * 0.00001);",
+    )?;
+    expect_php(
+        php,
+        "add_menu_page('B', 'B', 'read', 'b', '', '', 30); $keys = array_keys($GLOBALS['menu']); return (string) $keys[1];",
+        avoider,
+    )
+}
+
+fn case_menu_position_non_numeric(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "add_menu_page('A', 'A', 'read', 'a', '', '', 'top'); return array_keys($GLOBALS['menu']);",
+        php_values(vec![Value::Int(0)]),
+    )?;
+    expect_php(
+        php,
+        "return $GLOBALS['wrong'][0];",
+        s(
+            "add_menu_page|The seventh parameter passed to <code>add_menu_page()</code> should be numeric representing menu position.|6.0.0",
+        ),
+    )
+}
+
+fn case_submenu_before_parent(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return add_submenu_page('acme', 'Sub', 'Sub', 'read', 'acme-sub');",
+        s("admin_page_acme-sub"),
+    )?;
+    expect_php(
+        php,
+        "return $GLOBALS['submenu']['acme'][0];",
+        php_list(&["Sub", "read", "acme-sub", "Sub"]),
+    )?;
+    run(php, "add_menu_page('Acme', 'Acme', 'read', 'acme');")?;
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    let acme = menu
+        .0
+        .iter()
+        .find(|e| e.label == "Acme")
+        .ok_or_else(|| format!("{menu:?}"))?;
+    check(
+        acme.children.len() == 1 && acme.children[0].label == "Sub",
+        || format!("{acme:?}"),
+    )
+}
+
+fn case_submenu_without_capability(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return add_submenu_page('tools.php', 'X', 'X', 'edit_users', 'x');",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return [$GLOBALS['_wp_submenu_nopriv']['tools.php']['x'], $GLOBALS['_wp_nopriv_pages']['x'], isset($GLOBALS['submenu']['tools.php'])];",
+        php_values(vec![
+            Value::Bool(true),
+            Value::Bool(true),
+            Value::Bool(false),
+        ]),
+    )
+}
+
+fn case_submenu_position(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "add_submenu_page('tools.php', 'A', 'A', 'read', 'a'); add_submenu_page('tools.php', 'B', 'B', 'read', 'b'); add_submenu_page('tools.php', 'C', 'C', 'read', 'c', '', 1); add_submenu_page('tools.php', 'D', 'D', 'read', 'd', '', -3);",
+    )?;
+    expect_php(
+        php,
+        "return implode(',', array_map(fn ($i) => $i[2], $GLOBALS['submenu']['tools.php'])) . '|' . implode(',', array_keys($GLOBALS['submenu']['tools.php']));",
+        s("d,a,c,b|0,1,2,3"),
+    )?;
+    expect_php(
+        php,
+        "return isset($GLOBALS['_registered_pages']['admin_page_a']) && isset($GLOBALS['_registered_pages']['posts_page_a']) === false;",
+        Value::Bool(true),
+    )
+}
+
+fn case_wrappers(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    let wrappers = [
+        ("add_management_page", "tools.php"),
+        ("add_options_page", "options-general.php"),
+        ("add_theme_page", "themes.php"),
+        ("add_plugins_page", "plugins.php"),
+        ("add_users_page", "profile.php"),
+        ("add_dashboard_page", "index.php"),
+        ("add_posts_page", "edit.php"),
+        ("add_media_page", "upload.php"),
+        ("add_links_page", "link-manager.php"),
+        ("add_pages_page", "edit.php?post_type=page"),
+        ("add_comments_page", "edit-comments.php"),
+    ];
+    for (function, parent) in wrappers {
+        let slug = format!("w-{function}");
+        run(php, &format!("{function}('W', 'W', 'read', '{slug}');"))?;
+        expect_php(
+            php,
+            &format!("return $GLOBALS['_parent_pages']['{slug}'];"),
+            s(parent),
+        )?;
+    }
+    Ok(())
+}
+
+fn case_remove_menu_page(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, "add_menu_page('Acme', 'Acme', 'read', 'acme');")?;
+    expect_php(php, "return remove_menu_page('nope');", Value::Bool(false))?;
+    expect_php(php, "return remove_menu_page('acme')[2];", s("acme"))?;
+    expect_php(php, "return count($GLOBALS['menu']);", Value::Int(0))
+}
+
+fn case_remove_submenu_page(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, "add_submenu_page('tools.php', 'A', 'A', 'read', 'a');")?;
+    expect_php(
+        php,
+        "return remove_submenu_page('nope.php', 'a');",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return remove_submenu_page('tools.php', 'b');",
+        Value::Bool(false),
+    )?;
+    expect_php(
+        php,
+        "return remove_submenu_page('tools.php', 'a')[0];",
+        s("A"),
+    )?;
+    expect_php(
+        php,
+        "return count($GLOBALS['submenu']['tools.php']);",
+        Value::Int(0),
+    )
+}
+
+fn case_menu_page_url(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "add_menu_page('Acme', 'Acme', 'read', 'acme'); add_submenu_page('tools.php', 'T', 'T', 'read', 'tool');",
+    )?;
+    expect_php(
+        php,
+        "return menu_page_url('acme', false);",
+        s("http://x.test/wp-admin/admin.php?page=acme"),
+    )?;
+    expect_php(
+        php,
+        "return menu_page_url('tool', false);",
+        s("http://x.test/wp-admin/tools.php?page=tool"),
+    )?;
+    expect_php(php, "return menu_page_url('nope', false);", s(""))?;
+    expect_php(
+        php,
+        "ob_start(); menu_page_url('acme'); return ob_get_clean();",
+        s("http://x.test/wp-admin/admin.php?page=acme"),
+    )
+}
+
+fn case_get_plugin_page_hook(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo');",
+    )?;
+    expect_php(
+        php,
+        "return get_plugin_page_hook('acme', '');",
+        s("toplevel_page_acme"),
+    )?;
+    expect_php(
+        php,
+        "return get_plugin_page_hook('other', '');",
+        Value::Null,
+    )?;
+    expect_php(
+        php,
+        "return get_plugin_page_hookname('acme-x.php', 'acme');",
+        s("acme_page_acme-x"),
+    )
+}
+
+fn case_admin_menu_once(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['fired'] = 0; add_action('admin_menu', function () { $GLOBALS['fired']++; add_menu_page('Late', 'Late', 'read', 'late', 'phpinfo'); });",
+    )?;
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['fired'];", Value::Int(1))?;
+    check(
+        menu.0
+            .iter()
+            .any(|e| e.path.as_str() == "admin.php?page=late"),
+        || format!("{menu:?}"),
+    )?;
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['fired'] = 0; add_action('admin_menu', function () { $GLOBALS['fired']++; });",
+    )?;
+    area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['fired'];", Value::Int(1))
+}
+
+fn case_classic_and_pages_merge(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo'); register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'menu' => ['label' => 'Acme Native']]);",
+    )?;
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    let acme: Vec<_> = menu
+        .0
+        .iter()
+        .filter(|e| e.path.as_str() == "admin.php?page=acme")
+        .collect();
+    check(acme.len() == 1 && acme[0].label == "Acme Native", || {
+        format!("{menu:?}")
+    })
+}
+
+fn case_count_bubble(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "add_menu_page('Updates', 'Updates <span class=\"update-plugins count-3\"><span class=\"plugin-count\">3</span></span>', 'read', 'updates-x', 'phpinfo');",
+    )?;
+    let entries = area
+        .classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    let e = entries
+        .iter()
+        .find(|e| e.path.as_str() == "admin.php?page=updates-x")
+        .ok_or_else(|| format!("{entries:?}"))?;
+    check(e.count == Some(3) && e.label == "Updates", || {
+        format!("{e:?}")
+    })
+}
+
+fn case_separators_skipped(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['menu'][4] = ['', 'read', 'separator1', '', 'wp-menu-separator']; add_menu_page('Acme', 'Acme', 'read', 'acme');",
+    )?;
+    let entries = area
+        .classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    check(
+        entries.len() == 1 && entries[0].path.as_str() == "acme",
+        || format!("{entries:?}"),
+    )
+}
+
+fn php_values(values: Vec<Value>) -> Value {
+    Value::Array(
+        values
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (speedyspec_hooks::Key::Int(i as i64), v))
+            .collect(),
+    )
+}
+
+fn php_list(values: &[&str]) -> Value {
+    php_values(values.iter().map(|v| s(v)).collect())
+}
+
+fn main() -> ExitCode {
+    let container = Rc::new(Container::new());
+    let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    let admin = AdminArea::new(container.clone());
+    let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin.clone())];
+    let php = match Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    }) {
+        Ok(php) => php,
+        Err(err) => {
+            println!("FAILED: boot: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(err) = php.eval("wordpress", WORDPRESS) {
+        println!("FAILED: WordPress stand-ins: {err}");
+        return ExitCode::FAILURE;
+    }
+    let mut failed = 0;
+    for (name, case) in CASES {
+        match case(&php, &admin) {
+            Ok(()) => println!("ok: {name}"),
+            Err(why) => {
+                failed += 1;
+                println!("FAILED: {name}: {why}");
+            }
+        }
+    }
+    drop(php);
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

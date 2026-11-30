@@ -22,6 +22,12 @@ impl MemoryRouteRegistry {
         MemoryRouteRegistry::default()
     }
 
+    /// Forgets every route: PHP registrations belong to one request.
+    pub fn clear(&self) {
+        self.routes.borrow_mut().clear();
+        self.bump();
+    }
+
     fn bump(&self) {
         self.generation.set(self.generation.get() + 1);
     }

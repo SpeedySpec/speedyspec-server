@@ -1,0 +1,170 @@
+//! The area's PHP surface, for PHPStorm stubs.
+
+use speedyspec_php_stubs::{StubFunction, StubParam};
+
+fn p(name: &str, ty: &str, default: Option<&str>) -> StubParam {
+    StubParam {
+        name: name.into(),
+        ty: (!ty.is_empty()).then(|| ty.into()),
+        default: default.map(Into::into),
+        by_ref: false,
+    }
+}
+
+fn f(name: &str, params: Vec<StubParam>, returns: &str, doc: &str) -> StubFunction {
+    StubFunction {
+        name: name.into(),
+        params,
+        returns: (!returns.is_empty()).then(|| returns.into()),
+        doc: doc.into(),
+    }
+}
+
+/// The parameters of `add_{x}_page()`.
+fn page_params() -> Vec<StubParam> {
+    vec![
+        p("page_title", "string", None),
+        p("menu_title", "string", None),
+        p("capability", "string", None),
+        p("menu_slug", "string", None),
+        p("callback", "callable|string", Some("''")),
+        p("position", "int|float|null", Some("null")),
+    ]
+}
+
+pub(crate) fn stubs() -> Vec<StubFunction> {
+    let mut out = vec![
+        f(
+            "register_admin_page",
+            vec![p("path", "", None), p("args", "", None)],
+            "bool",
+            "Registers a native admin page.",
+        ),
+        f(
+            "unregister_admin_page",
+            vec![p("path", "", None)],
+            "bool",
+            "Unregisters a native admin page.",
+        ),
+        f(
+            "register_admin_component_replacement",
+            vec![
+                p("contract_id", "", None),
+                p("module", "", None),
+                p("args", "", Some("array()")),
+            ],
+            "bool",
+            "Replaces a component contract with a plugin's module.",
+        ),
+        f(
+            "register_admin_slot_module",
+            vec![
+                p("contract_id", "", None),
+                p("slot", "", None),
+                p("module", "", None),
+                p("priority", "", Some("10")),
+            ],
+            "bool",
+            "Renders a plugin's module in a component's slot.",
+        ),
+        f(
+            "register_admin_help_tab",
+            vec![p("path", "string", None), p("args", "array", None)],
+            "bool",
+            "Registers a help tab for an admin page.",
+        ),
+        f(
+            "unregister_admin_help_tab",
+            vec![
+                p("path", "string", None),
+                p("id", "string", None),
+                p("context", "string", Some("'site'")),
+            ],
+            "bool",
+            "Unregisters a help tab.",
+        ),
+        f(
+            "register_admin_help_sidebar",
+            vec![
+                p("path", "string", None),
+                p("content", "string", None),
+                p("context", "string", Some("'site'")),
+            ],
+            "void",
+            "Sets an admin page's help sidebar.",
+        ),
+        f(
+            "add_menu_page",
+            vec![
+                p("page_title", "string", None),
+                p("menu_title", "string", None),
+                p("capability", "string", None),
+                p("menu_slug", "string", None),
+                p("callback", "callable|string", Some("''")),
+                p("icon_url", "string", Some("''")),
+                p("position", "int|float|null", Some("null")),
+            ],
+            "string",
+            "Adds a top-level menu page.",
+        ),
+        f(
+            "add_submenu_page",
+            {
+                let mut params = vec![p("parent_slug", "string", None)];
+                params.extend(page_params());
+                params
+            },
+            "string|false",
+            "Adds a submenu page.",
+        ),
+    ];
+    for (name, parent) in [
+        ("add_management_page", "Tools"),
+        ("add_options_page", "Settings"),
+        ("add_theme_page", "Appearance"),
+        ("add_plugins_page", "Plugins"),
+        ("add_users_page", "Users (or Profile)"),
+        ("add_dashboard_page", "Dashboard"),
+        ("add_posts_page", "Posts"),
+        ("add_media_page", "Media"),
+        ("add_links_page", "Links"),
+        ("add_pages_page", "Pages"),
+        ("add_comments_page", "Comments"),
+    ] {
+        out.push(f(
+            name,
+            page_params(),
+            "string|false",
+            &format!("Adds a submenu page to the {parent} menu."),
+        ));
+    }
+    out.extend([
+        f("remove_menu_page", vec![p("menu_slug", "string", None)], "array|false", "Removes a top-level admin menu."),
+        f(
+            "remove_submenu_page",
+            vec![p("menu_slug", "string", None), p("submenu_slug", "string", None)],
+            "array|false",
+            "Removes an admin submenu.",
+        ),
+        f(
+            "menu_page_url",
+            vec![p("menu_slug", "string", None), p("display", "bool", Some("true"))],
+            "string",
+            "Gets the URL to access a particular menu page based on the slug it was registered with.",
+        ),
+        f("get_admin_page_parent", vec![p("parent_page", "string", Some("''"))], "string", "Gets the parent file of the current admin page."),
+        f(
+            "get_plugin_page_hook",
+            vec![p("plugin_page", "string", None), p("parent_page", "string", None)],
+            "string|null",
+            "Gets the hook attached to the administrative page of a plugin.",
+        ),
+        f(
+            "get_plugin_page_hookname",
+            vec![p("plugin_page", "string", None), p("parent_page", "string", None)],
+            "string",
+            "Gets the hook name for the administrative page of a plugin.",
+        ),
+    ]);
+    out
+}

@@ -28,6 +28,11 @@ impl MemoryPageRegistry {
     pub fn new() -> Self {
         MemoryPageRegistry::default()
     }
+
+    /// Forgets everything: PHP registrations belong to one request.
+    pub fn clear(&self) {
+        *self.state.borrow_mut() = State::default();
+    }
 }
 
 impl PageRegistry for MemoryPageRegistry {

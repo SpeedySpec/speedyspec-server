@@ -1,0 +1,136 @@
+<?php
+/**
+ * SpeedySpec admin API
+ *
+ * PHPStorm stubs: declarations only, implemented natively by SpeedySpec. Never loaded.
+ */
+
+/**
+ * Registers a native admin page.
+ */
+function register_admin_page($path, $args): bool {}
+
+/**
+ * Unregisters a native admin page.
+ */
+function unregister_admin_page($path): bool {}
+
+/**
+ * Replaces a component contract with a plugin's module.
+ */
+function register_admin_component_replacement($contract_id, $module, $args = array()): bool {}
+
+/**
+ * Renders a plugin's module in a component's slot.
+ */
+function register_admin_slot_module($contract_id, $slot, $module, $priority = 10): bool {}
+
+/**
+ * Registers a help tab for an admin page.
+ */
+function register_admin_help_tab(string $path, array $args): bool {}
+
+/**
+ * Unregisters a help tab.
+ */
+function unregister_admin_help_tab(string $path, string $id, string $context = 'site'): bool {}
+
+/**
+ * Sets an admin page's help sidebar.
+ */
+function register_admin_help_sidebar(string $path, string $content, string $context = 'site'): void {}
+
+/**
+ * Adds a top-level menu page.
+ */
+function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}
+
+/**
+ * Adds a submenu page.
+ */
+function add_submenu_page(string $parent_slug, string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Tools menu.
+ */
+function add_management_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Settings menu.
+ */
+function add_options_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Appearance menu.
+ */
+function add_theme_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Plugins menu.
+ */
+function add_plugins_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Users (or Profile) menu.
+ */
+function add_users_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Dashboard menu.
+ */
+function add_dashboard_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Posts menu.
+ */
+function add_posts_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Media menu.
+ */
+function add_media_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Links menu.
+ */
+function add_links_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Pages menu.
+ */
+function add_pages_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Adds a submenu page to the Comments menu.
+ */
+function add_comments_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', int|float|null $position = null): string|false {}
+
+/**
+ * Removes a top-level admin menu.
+ */
+function remove_menu_page(string $menu_slug): array|false {}
+
+/**
+ * Removes an admin submenu.
+ */
+function remove_submenu_page(string $menu_slug, string $submenu_slug): array|false {}
+
+/**
+ * Gets the URL to access a particular menu page based on the slug it was registered with.
+ */
+function menu_page_url(string $menu_slug, bool $display = true): string {}
+
+/**
+ * Gets the parent file of the current admin page.
+ */
+function get_admin_page_parent(string $parent_page = ''): string {}
+
+/**
+ * Gets the hook attached to the administrative page of a plugin.
+ */
+function get_plugin_page_hook(string $plugin_page, string $parent_page): string|null {}
+
+/**
+ * Gets the hook name for the administrative page of a plugin.
+ */
+function get_plugin_page_hookname(string $plugin_page, string $parent_page): string {}

@@ -1,0 +1,517 @@
+//! `register_admin_page()` and its companions, as the detached admin's `wp-includes/admin/pages.php` defines them:
+//! the same arguments, checks, `_doing_it_wrong()` messages and return values, over the Rust page registry.
+
+use std::rc::Rc;
+
+use speedyspec_admin::MemoryPageRegistry;
+use speedyspec_admin_contracts::{
+    AdminPage, AdminPath, ComponentReplacement, ContractId, HelpContext, HelpTab, MenuPlacement,
+    PageData, PageRegistry, SlotModule,
+};
+use speedyspec_hooks::{Key, Value};
+use speedyspec_php::Callable;
+use speedyspec_php::native::NativeError;
+
+use crate::callables::{PhpCapabilityFilter, PhpPageData};
+use crate::php_array::{get, key_text};
+use crate::wp::{doing_it_wrong, empty, esc_html, is_callable, numeric, text_of, translate};
+
+const VERSION: &str = "7.3.0";
+
+fn arg(args: &[Value], i: usize) -> Value {
+    args.get(i).cloned().unwrap_or(Value::Null)
+}
+
+/// `$args[$key]` when `$args` is an array and the key is set (not `null`), as `isset()` reads it.
+fn field<'a>(args: &'a [(Key, Value)], key: &str) -> Option<&'a Value> {
+    get(args, &Key::Str(key.to_owned())).filter(|v| !matches!(v, Value::Null))
+}
+
+fn is_string(value: &Value) -> bool {
+    matches!(value, Value::Str(_) | Value::Bytes(_))
+}
+
+/// A non-empty string, as `! empty( $v ) && is_string( $v )` checks it.
+fn nonempty_string(value: Option<&Value>) -> Option<String> {
+    value.filter(|v| is_string(v) && !empty(v)).map(text_of)
+}
+
+fn wrong(function: &str, message: &str) -> Result<Value, NativeError> {
+    doing_it_wrong(function, &translate(message)?, VERSION)?;
+    Ok(Value::Bool(false))
+}
+
+/// A message with `%s` (or `%1$s`, `%2$s`) replaced, as `sprintf()` does for these strings.
+fn sprintf(format: &str, values: &[&str]) -> String {
+    let mut out = format.to_owned();
+    for (i, value) in values.iter().enumerate() {
+        out = out.replace(&format!("%{}$s", i + 1), value);
+    }
+    if let Some(first) = values.first() {
+        out = out.replacen("%s", first, 1);
+    }
+    out
+}
+
+fn wrong_with(function: &str, message: &str, values: &[&str]) -> Result<Value, NativeError> {
+    doing_it_wrong(function, &sprintf(&translate(message)?, values), VERSION)?;
+    Ok(Value::Bool(false))
+}
+
+fn strings(value: &Value) -> Option<Vec<String>> {
+    let Value::Array(items) = value else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|(_, v)| (is_string(v) && !text_of(v).is_empty()).then(|| text_of(v)))
+        .collect()
+}
+
+/// `register_admin_page( $path, $args )`.
+pub(crate) fn register_admin_page(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    const F: &str = "register_admin_page";
+    let path = arg(a, 0);
+    if !is_string(&path) || text_of(&path).is_empty() {
+        return wrong(F, "Admin page path must be a non-empty string.");
+    }
+    let path_text = text_of(&path);
+    let Value::Array(args) = arg(a, 1) else {
+        return wrong(F, "Admin page arguments must be an array.");
+    };
+    for required in ["title", "capability", "component"] {
+        if nonempty_string(get(&args, &Key::Str(required.into()))).is_none() {
+            return wrong_with(
+                F,
+                "Admin page argument %s is required and must be a string.",
+                &[&format!("<code>{required}</code>")],
+            );
+        }
+    }
+    let field_text = |k: &str| nonempty_string(get(&args, &Key::Str(k.into()))).unwrap_or_default();
+    let (title, capability, component) = (
+        field_text("title"),
+        field_text("capability"),
+        field_text("component"),
+    );
+    let module = nonempty_string(get(&args, &Key::Str("module".into())));
+    if !component.starts_with("core/") && module.is_none() {
+        return wrong_with(
+            F,
+            "Admin page argument %1$s is required unless the component starts with %2$s.",
+            &["<code>module</code>", "<code>core/</code>"],
+        );
+    }
+    let menu = field(&args, "menu");
+    if menu.is_some_and(|m| !matches!(m, Value::Array(_))) {
+        return wrong(F, "Admin page argument <code>menu</code> must be an array.");
+    }
+    let text_domains = match field(&args, "text_domains") {
+        None => vec!["default".to_owned()],
+        Some(v) => match strings(v).filter(|d| !d.is_empty()) {
+            Some(domains) => domains,
+            None => {
+                return wrong(
+                    F,
+                    "Admin page argument <code>text_domains</code> must be an array of strings.",
+                );
+            }
+        },
+    };
+    let script_translations = match field(&args, "script_translations") {
+        None => Vec::new(),
+        Some(v) => match strings(v) {
+            Some(handles) => handles,
+            None => {
+                return wrong(
+                    F,
+                    "Admin page argument <code>script_translations</code> must be an array of script handles.",
+                );
+            }
+        },
+    };
+    let parts = match field(&args, "parts") {
+        None => Vec::new(),
+        Some(v) => match strings(v).and_then(|p| {
+            p.iter()
+                .map(|id| ContractId::new(id).ok())
+                .collect::<Option<Vec<_>>>()
+        }) {
+            Some(parts) => parts,
+            None => {
+                return wrong(
+                    F,
+                    "Admin page argument <code>parts</code> must be an array of contract ids of the form <code>namespace/name</code>.",
+                );
+            }
+        },
+    };
+    let Ok(component_id) = ContractId::new(&component) else {
+        // The reference stores any string; a component that is no contract id can never be served.
+        return wrong_with(
+            F,
+            "Admin page argument %s is required and must be a string.",
+            &["<code>component</code>"],
+        );
+    };
+    let Ok(admin_path) = AdminPath::new(&path_text) else {
+        return wrong(F, "Admin page path must be a non-empty string.");
+    };
+    for other in pages.pages() {
+        if other.path != admin_path && parts.contains(&other.component) {
+            return wrong_with(
+                F,
+                "Admin page argument <code>parts</code> lists %s, the component of another admin page.",
+                &[&format!(
+                    "<code>{}</code>",
+                    esc_html(other.component.as_str())?
+                )],
+            );
+        }
+    }
+    for other in pages.pages() {
+        if other.path != admin_path && other.parts.contains(&component_id) {
+            return wrong_with(
+                F,
+                "Admin page component %1$s is a part of the admin page %2$s.",
+                &[
+                    &format!("<code>{}</code>", esc_html(&component)?),
+                    &format!("<code>{}</code>", esc_html(other.path.as_str())?),
+                ],
+            );
+        }
+    }
+    let data = match field(&args, "data_callback") {
+        None => PageData::None,
+        Some(callback) if is_callable(callback)? => {
+            PageData::Source(Rc::new(PhpPageData(Callable::new(callback.clone()))))
+        }
+        Some(_) => {
+            return wrong(
+                F,
+                "Admin page argument <code>data_callback</code> must be callable.",
+            );
+        }
+    };
+    for hook in [
+        "capability_callback",
+        "screen_setup",
+        "screen_scripts",
+        "screen_render",
+    ] {
+        if let Some(callback) = field(&args, hook)
+            && !is_callable(callback)?
+        {
+            return wrong_with(
+                F,
+                "Admin page argument %s must be callable.",
+                &[&format!("<code>{hook}</code>")],
+            );
+        }
+    }
+    let capability_filter = field(&args, "capability_callback").map(|c| {
+        Rc::new(PhpCapabilityFilter(Callable::new(c.clone())))
+            as Rc<dyn speedyspec_admin_contracts::PageCapabilityFilter>
+    });
+    let menu_current = match field(&args, "menu_current") {
+        None => None,
+        Some(v) if is_string(v) && !text_of(v).is_empty() => AdminPath::new(&text_of(v)).ok(),
+        Some(_) => {
+            return wrong(
+                F,
+                "Admin page argument <code>menu_current</code> must be a non-empty string.",
+            );
+        }
+    };
+    let legacy_queries = match field(&args, "legacy_queries") {
+        None => Vec::new(),
+        Some(Value::Array(queries)) => {
+            let mut out = Vec::new();
+            for (key, value) in queries {
+                let valid_key = matches!(key, Key::Str(k) if !k.is_empty() && !k.chars().any(|c| c == '.' || c.is_whitespace()));
+                let valid_value = matches!(value, Value::Null) || is_string(value);
+                if !valid_key || !valid_value {
+                    return wrong(
+                        F,
+                        "Admin page argument <code>legacy_queries</code> must map query keys, without dots or whitespace, to a string or null.",
+                    );
+                }
+                out.push((
+                    key_text(key),
+                    (!matches!(value, Value::Null)).then(|| text_of(value)),
+                ));
+            }
+            out
+        }
+        Some(_) => {
+            return wrong(
+                F,
+                "Admin page argument <code>legacy_queries</code> must map query keys, without dots or whitespace, to a string or null.",
+            );
+        }
+    };
+    let menu = match menu {
+        Some(Value::Array(m)) if !m.is_empty() => Some(MenuPlacement {
+            parent: field(m, "parent").and_then(|p| AdminPath::new(&text_of(p)).ok()),
+            label: field(m, "label")
+                .map(text_of)
+                .unwrap_or_else(|| title.clone()),
+            icon: field(m, "icon").map(text_of).filter(|i| !i.is_empty()),
+            position: field(m, "position").and_then(numeric),
+            current: menu_current,
+        }),
+        _ => None,
+    };
+    let page = AdminPage {
+        path: admin_path,
+        title,
+        capability,
+        capability_filter,
+        component: component_id,
+        module,
+        menu,
+        text_domains,
+        script_translations,
+        parts,
+        data,
+        writes: Vec::new(),
+        legacy_queries,
+    };
+    Ok(Value::Bool(pages.register(page).is_ok()))
+}
+
+/// `unregister_admin_page( $path )`.
+pub(crate) fn unregister_admin_page(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    Ok(Value::Bool(
+        AdminPath::new(&text_of(&arg(a, 0))).is_ok_and(|p| pages.unregister(&p)),
+    ))
+}
+
+/// `register_admin_component_replacement( $contract_id, $module, $args = array() )`.
+pub(crate) fn register_replacement(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    const F: &str = "register_admin_component_replacement";
+    let (contract, module) = (arg(a, 0), arg(a, 1));
+    if !is_string(&contract)
+        || text_of(&contract).is_empty()
+        || !is_string(&module)
+        || text_of(&module).is_empty()
+    {
+        return wrong(F, "Contract id and module must be non-empty strings.");
+    }
+    let args = match arg(a, 2) {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    };
+    let Some(implements) = nonempty_string(get(&args, &Key::Str("implements".into()))) else {
+        return wrong_with(
+            F,
+            "Argument %s is required and must be a string.",
+            &["<code>implements</code>"],
+        );
+    };
+    let Ok(contract) = ContractId::new(&text_of(&contract)) else {
+        return wrong(F, "Contract id and module must be non-empty strings.");
+    };
+    let priority = field(&args, "priority")
+        .and_then(numeric)
+        .map_or(10, |p| p as i64);
+    pages.add_replacement(ComponentReplacement {
+        contract,
+        module: text_of(&module),
+        implements,
+        priority,
+    });
+    Ok(Value::Bool(true))
+}
+
+/// `register_admin_slot_module( $contract_id, $slot, $module, $priority = 10 )`.
+pub(crate) fn register_slot_module(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    const F: &str = "register_admin_slot_module";
+    let (contract, slot, module) = (arg(a, 0), arg(a, 1), arg(a, 2));
+    let ok = |v: &Value| is_string(v) && !text_of(v).is_empty();
+    if !ok(&contract) || !ok(&slot) || !ok(&module) {
+        return wrong(F, "Contract id, slot and module must be non-empty strings.");
+    }
+    let Ok(contract) = ContractId::new(&text_of(&contract)) else {
+        return wrong(F, "Contract id, slot and module must be non-empty strings.");
+    };
+    let priority = a.get(3).and_then(numeric).map_or(10, |p| p as i64);
+    pages.add_slot_module(SlotModule {
+        contract,
+        slot: text_of(&slot),
+        module: text_of(&module),
+        priority,
+    });
+    Ok(Value::Bool(true))
+}
+
+fn help_context(value: &Value) -> Option<HelpContext> {
+    match text_of(value).as_str() {
+        "site" if is_string(value) => Some(HelpContext::Site),
+        "network" if is_string(value) => Some(HelpContext::Network),
+        "user" if is_string(value) => Some(HelpContext::User),
+        _ => None,
+    }
+}
+
+fn context_name(context: HelpContext) -> &'static str {
+    match context {
+        HelpContext::Site => "site",
+        HelpContext::Network => "network",
+        HelpContext::User => "user",
+    }
+}
+
+/// `_wp_admin_help_path()`: a `network/` or `user/` path without its area, when the context matches it.
+fn help_path(
+    path: &str,
+    context: HelpContext,
+    function: &str,
+) -> Result<Option<AdminPath>, NativeError> {
+    for area in ["network", "user"] {
+        let Some(rest) = path.strip_prefix(&format!("{area}/")) else {
+            continue;
+        };
+        if area != context_name(context) {
+            wrong_with(
+                function,
+                "The path %1$s names another admin area than the context %2$s.",
+                &[
+                    &format!("<code>{}</code>", esc_html(path)?),
+                    &format!("<code>{}</code>", esc_html(context_name(context))?),
+                ],
+            )?;
+            return Ok(None);
+        }
+        if rest.is_empty() {
+            wrong(function, "Admin page path must be a non-empty string.")?;
+            return Ok(None);
+        }
+        return Ok(AdminPath::new(rest).ok());
+    }
+    Ok(AdminPath::new(path).ok())
+}
+
+fn sanitize_html_class(id: &str) -> Result<String, NativeError> {
+    Ok(text_of(&crate::wp::call(
+        "sanitize_html_class",
+        &[Value::Str(id.to_owned())],
+    )?))
+}
+
+/// `register_admin_help_tab( string $path, array $args ): bool`.
+pub(crate) fn register_help_tab(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    const F: &str = "register_admin_help_tab";
+    let path = text_of(&arg(a, 0));
+    if path.is_empty() {
+        return wrong(F, "Admin page path must be a non-empty string.");
+    }
+    let args = match arg(a, 1) {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    };
+    for required in ["id", "title"] {
+        if nonempty_string(get(&args, &Key::Str(required.into()))).is_none() {
+            return wrong_with(
+                F,
+                "Help tab argument %s is required and must be a string.",
+                &[&format!("<code>{required}</code>")],
+            );
+        }
+    }
+    let id = sanitize_html_class(&text_of(field(&args, "id").unwrap_or(&Value::Null)))?;
+    if id.is_empty() {
+        return wrong(
+            F,
+            "Help tab argument <code>id</code> must have a character allowed in an HTML class.",
+        );
+    }
+    let Some(context) = help_context(field(&args, "context").unwrap_or(&Value::Str("site".into())))
+    else {
+        return wrong(
+            F,
+            "Help tab argument <code>context</code> must be site, network or user.",
+        );
+    };
+    let Some(path) = help_path(&path, context, F)? else {
+        return Ok(Value::Bool(false));
+    };
+    let content = field(&args, "content")
+        .filter(|c| is_string(c))
+        .map(text_of)
+        .unwrap_or_default();
+    let priority = field(&args, "priority")
+        .and_then(numeric)
+        .map_or(10, |p| p as i64);
+    let title = text_of(field(&args, "title").unwrap_or(&Value::Null));
+    let tab = HelpTab {
+        id: id.clone(),
+        title,
+        content,
+        priority,
+        context,
+    };
+    if pages.add_help_tab(&path, tab) {
+        return Ok(Value::Bool(true));
+    }
+    wrong_with(
+        F,
+        "A help tab with the id %1$s is already registered for %2$s.",
+        &[
+            &format!("<code>{}</code>", esc_html(&id)?),
+            &format!("<code>{}</code>", esc_html(path.as_str())?),
+        ],
+    )
+}
+
+/// `unregister_admin_help_tab( string $path, string $id, string $context = 'site' ): bool`.
+pub(crate) fn unregister_help_tab(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    let context = a.get(2).cloned().unwrap_or(Value::Str("site".into()));
+    let Some(context) = help_context(&context) else {
+        return Ok(Value::Bool(false));
+    };
+    let Some(path) = help_path(&text_of(&arg(a, 0)), context, "unregister_admin_help_tab")? else {
+        return Ok(Value::Bool(false));
+    };
+    let id = sanitize_html_class(&text_of(&arg(a, 1)))?;
+    Ok(Value::Bool(pages.remove_help_tab(&path, &id, context)))
+}
+
+/// `register_admin_help_sidebar( string $path, string $content, string $context = 'site' ): void`.
+pub(crate) fn register_help_sidebar(
+    pages: &Rc<MemoryPageRegistry>,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    const F: &str = "register_admin_help_sidebar";
+    let path = text_of(&arg(a, 0));
+    let context = help_context(&a.get(2).cloned().unwrap_or(Value::Str("site".into())));
+    let Some(context) = context.filter(|_| !path.is_empty()) else {
+        wrong(
+            F,
+            "Admin page path must be a non-empty string, and the context site, network or user.",
+        )?;
+        return Ok(Value::Null);
+    };
+    if let Some(path) = help_path(&path, context, F)? {
+        pages.set_help_sidebar(&path, text_of(&arg(a, 1)), context);
+    }
+    Ok(Value::Null)
+}
