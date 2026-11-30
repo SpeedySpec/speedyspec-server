@@ -4,6 +4,7 @@ speedyspec-abilities-php -> speedyspec-operation
 speedyspec-abilities-php -> speedyspec-operation-dispatch
 speedyspec-abilities-php -> speedyspec-operation-php
 speedyspec-abilities-php -> speedyspec-transport
+speedyspec-admin-rest -> speedyspec-rest
 speedyspec-cache-file -> speedyspec-data-file
 speedyspec-cache-kv -> speedyspec-data-counter
 speedyspec-cache-routing -> speedyspec-data-query

@@ -70,8 +70,6 @@ impl RestService {
         self
     }
 
-    /// This service, running `prepare` on its bindings before each request's server is chosen (the admin API's
-    /// operation routes bind themselves this way).
     /// This service, serving no operation bound under `namespace`, whether by its default binding or an explicit one,
     /// so the namespace is in neither the routes nor the index (a worker that is not the admin API hides
     /// `ss-admin-api/v1`).
@@ -80,6 +78,8 @@ impl RestService {
         self
     }
 
+    /// This service, running `prepare` on its bindings before each request's server is chosen (the admin API's
+    /// operation routes bind themselves this way).
     pub fn with_preparer(mut self, prepare: BindingPreparer) -> RestService {
         self.preparers.push(prepare);
         self
