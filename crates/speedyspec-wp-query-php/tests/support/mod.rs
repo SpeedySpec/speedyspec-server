@@ -75,21 +75,29 @@ pub fn prepared() -> PathBuf {
 pub struct Booted {
     pub php: Php,
     pub container: Rc<Container>,
+    /// The object cache area's own (Rust) cache.
+    pub cache: Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache>,
 }
 
 /// Boots PHP with the twins, the container, the Hook API, `wpdb`, the object cache, the options API and the query
 /// area, over `url`.
 pub fn boot(url: &str) -> Booted {
-    boot_areas(url, false, false)
+    boot_areas(url, false, false, true)
+}
+
+/// As [`boot`], the object cache area's Rust cache bound but its PHP left out, so no `wp_cache_*()` function is
+/// declared, as in a worker whose object cache was never loaded.
+pub fn boot_without_cache_functions(url: &str) -> Booted {
+    boot_areas(url, false, false, false)
 }
 
 /// As [`boot`], with the meta area beside the query area (its `get_meta_sql()` builds the native `WP_Meta_Query`)
 /// and the Hook API's testing class (the snapshots WordPress's test case stand-in takes).
 pub fn boot_with_meta(url: &str) -> Booted {
-    boot_areas(url, true, true)
+    boot_areas(url, true, true, true)
 }
 
-fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
+fn boot_areas(url: &str, testing: bool, meta: bool, cache_functions: bool) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let hooks = if testing { hooks.with_testing() } else { hooks };
@@ -117,6 +125,7 @@ fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
     };
     let wpdb = WpDbArea::new(container.clone(), hooks.api(), registry, config);
     let cache = ObjectCacheArea::new(container.clone(), None);
+    let object_cache: Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache> = cache.api();
     let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
     let query = QueryArea::new(container.clone(), hooks.api(), wpdb.api(), options.api());
     let base = ContainerArea::new("tests", container.clone());
@@ -128,11 +137,10 @@ fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
     }
     let meta_area =
         meta.then(|| MetaArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api()));
-    areas.extend([
-        Rc::new(hooks) as Rc<dyn NativeArea>,
-        Rc::new(wpdb),
-        Rc::new(cache),
-    ]);
+    areas.extend([Rc::new(hooks) as Rc<dyn NativeArea>, Rc::new(wpdb)]);
+    if cache_functions {
+        areas.push(Rc::new(cache));
+    }
     if let Some(meta_area) = meta_area {
         areas.push(Rc::new(meta_area));
     }
@@ -143,7 +151,11 @@ fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
         areas,
     })
     .expect("PHP boots");
-    Booted { php, container }
+    Booted {
+        php,
+        container,
+        cache: object_cache,
+    }
 }
 
 /// `text` as a PHP string literal.
@@ -195,26 +207,178 @@ pub fn runner(
     })
 }
 
-/// `json` with every `php_errors` entry taken out, at any depth (a step's state carries its own).
-fn without_php_errors(json: &mut serde_json::Value) {
+/// A step's `php_errors` lists, each under the path of the object that held it.
+pub type PhpErrors = Vec<(String, Vec<serde_json::Value>)>;
+
+/// `json` with every `php_errors` entry taken out, at any depth (a step's state carries its own): each list
+/// taken, its entries in order, kept under the path of the object that held it.
+fn take_php_errors(json: &mut serde_json::Value, path: &str, taken: &mut PhpErrors) {
+    use serde_json::Value as J;
     match json {
-        serde_json::Value::Object(map) => {
-            if let Some(serde_json::Value::Array(entries)) = map.get_mut("array") {
+        J::Object(map) => {
+            if let Some(J::Array(entries)) = map.get_mut("array") {
                 entries.retain(|entry| {
-                    entry.get(0).and_then(serde_json::Value::as_str) != Some("php_errors")
+                    if entry.get(0).and_then(J::as_str) != Some("php_errors") {
+                        return true;
+                    }
+                    let listed = entry
+                        .get(1)
+                        .and_then(|v| v.get("array"))
+                        .and_then(J::as_array)
+                        .map(|items| items.iter().filter_map(|i| i.get(1).cloned()).collect())
+                        .unwrap_or_default();
+                    taken.push((path.to_owned(), listed));
+                    false
                 });
             }
-            map.values_mut().for_each(without_php_errors);
+            for (key, value) in map.iter_mut() {
+                take_php_errors(value, &format!("{path}/{key}"), taken);
+            }
         }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(without_php_errors),
+        J::Array(items) => {
+            for (i, item) in items.iter_mut().enumerate() {
+                take_php_errors(item, &format!("{path}/{i}"), taken);
+            }
+        }
         _ => {}
     }
 }
 
+/// Whether the native step's engine diagnostics are the recording's, some left out (`compat/query-run/breaks.json`,
+/// `query-run:engine-warnings-and-deprecations`): each list the native step holds is at a place the recording
+/// holds one, and its entries are entries of that list, level and message, in the same order. A native may omit
+/// PHP's engine diagnostics; it may not add or change any.
+pub fn php_errors_within(native: &PhpErrors, recorded: &PhpErrors) -> bool {
+    native.iter().all(|(path, entries)| {
+        let Some((_, listed)) = recorded.iter().find(|(p, _)| p == path) else {
+            return entries.is_empty();
+        };
+        let mut rest = listed.iter();
+        entries.iter().all(|entry| rest.any(|l| l == entry))
+    })
+}
+
+/// A recorded option name or value as option.php and the options area quote it: the SQL string literal at the start
+/// of `text` (`'…'`, a backslash escaping the next byte, `''` a quote), as written, and the text after it.
+fn sql_literal(text: &str) -> Option<(&str, &str)> {
+    let body = text.strip_prefix('\'')?;
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'\'' if bytes.get(i + 1) == Some(&b'\'') => i += 2,
+            b'\'' => return Some((&body[..i], &body[i + 1..])),
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// What the options API itself runs on `wp_options`, told by its shape: option.php's statements (identifier quotes
+/// and all) and the native options area's (`compat/query-run/breaks.json`, `query-run:options-statement-text`), as
+/// `get_option()`, `wp_load_alloptions()`, `add_option()`, `update_option()` and `delete_option()` issue them.
+/// Identifier quotes are dropped; the marker keeps what the statement is, the option it names and, for a write, the
+/// value and autoload it writes, each literal as written. `None` for any other statement, a `WP_Query` request
+/// joining `wp_options` included.
+pub fn options_statement(sql: &str) -> Option<String> {
+    let plain = sql.replace('`', "");
+    if let Some(rest) =
+        plain.strip_prefix("SELECT option_value FROM wp_options WHERE option_name = ")
+    {
+        let (name, rest) = sql_literal(rest)?;
+        return (rest == " LIMIT 1").then(|| format!("{{options read {name}}}"));
+    }
+    if let Some(rest) = plain.strip_prefix("SELECT autoload FROM wp_options WHERE option_name = ") {
+        let (name, rest) = sql_literal(rest)?;
+        return ["", " LIMIT 1"]
+            .contains(&rest)
+            .then(|| format!("{{options autoload {name}}}"));
+    }
+    if plain.starts_with("SELECT option_name, option_value FROM wp_options WHERE autoload IN (")
+        && plain.ends_with(')')
+        && !plain.contains(" JOIN ")
+    {
+        return Some("{options alloptions}".into());
+    }
+    if let Some(rest) =
+        plain.strip_prefix("INSERT INTO wp_options (option_name, option_value, autoload) VALUES (")
+    {
+        let (name, rest) = sql_literal(rest)?;
+        let (value, rest) = sql_literal(rest.strip_prefix(", ")?)?;
+        let (autoload, rest) = sql_literal(rest.strip_prefix(", ")?)?;
+        return (rest
+            == ") ON DUPLICATE KEY UPDATE option_name = VALUES(option_name), option_value = \
+                VALUES(option_value), autoload = VALUES(autoload)")
+            .then(|| format!("{{options add {name} '{value}' '{autoload}'}}"));
+    }
+    if let Some(rest) = plain.strip_prefix("UPDATE wp_options SET option_value = ") {
+        let (value, mut rest) = sql_literal(rest)?;
+        let mut autoload = String::new();
+        if let Some(after) = rest.strip_prefix(", autoload = ") {
+            let (given, after) = sql_literal(after)?;
+            autoload = format!(" '{given}'");
+            rest = after;
+        }
+        let (name, rest) = sql_literal(rest.strip_prefix(" WHERE option_name = ")?)?;
+        return rest
+            .is_empty()
+            .then(|| format!("{{options update {name} '{value}'{autoload}}}"));
+    }
+    if let Some(rest) = plain.strip_prefix("DELETE FROM wp_options WHERE option_name = ") {
+        let (name, rest) = sql_literal(rest)?;
+        return rest
+            .is_empty()
+            .then(|| format!("{{options delete {name}}}"));
+    }
+    None
+}
+
+/// The step's own statement log (the top-level `statements` entry of what the step returned) with each statement
+/// the options API ran replaced by its marker ([`options_statement`]). Nothing else is touched: the hook records'
+/// copies, the requests and every other statement stay as they are, compared byte for byte.
+fn without_options_text(json: &mut serde_json::Value) {
+    use serde_json::Value as J;
+    let Some(J::Array(entries)) = json.get_mut("returned").and_then(|r| r.get_mut("array")) else {
+        return;
+    };
+    for entry in entries.iter_mut() {
+        let J::Array(pair) = entry else { continue };
+        if pair.first().and_then(J::as_str) != Some("statements") {
+            continue;
+        }
+        let Some(J::Array(statements)) = pair.get_mut(1).and_then(|v| v.get_mut("array")) else {
+            continue;
+        };
+        for statement in statements.iter_mut() {
+            let Some(J::Array(fields)) = statement.get_mut(1).and_then(|s| s.get_mut("array"))
+            else {
+                continue;
+            };
+            for field in fields.iter_mut() {
+                let J::Array(kv) = field else { continue };
+                if kv.first().and_then(J::as_str) != Some("sql") {
+                    continue;
+                }
+                if let Some(marker) = kv.get(1).and_then(J::as_str).and_then(options_statement) {
+                    kv[1] = J::String(marker);
+                }
+            }
+        }
+    }
+}
+
 /// Replays `compat/<area>` (single site) through the native query area, over MySQL database `<database>_<suffix>`:
-/// every recorded step must be equal in every field but `php_errors` (the engine's own warnings). Exits non-zero
-/// when any step differs; reports a skip without MySQL.
+/// every recorded step must be equal in every field, its `php_errors` (the engine's own warnings) aside, and those
+/// the native step holds must be within the recording's ([`php_errors_within`]). Exits non-zero when any step
+/// differs; reports a skip without MySQL.
 pub fn replay(area: &'static str, suffix: &str) {
+    replay_with(area, suffix, false)
+}
+
+/// As [`replay`], the options area's statement text left out where `options_text` holds (see
+/// [`without_options_text`]).
+pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
     let Some(url) = mysql(suffix) else {
         return;
     };
@@ -231,8 +395,12 @@ pub fn replay(area: &'static str, suffix: &str) {
         speedyspec_compat::load_for(area, false).expect("the compat files load");
     let json = |step: &speedyspec_compat::StepResult| {
         let mut json = serde_json::to_value(step).unwrap_or_default();
-        without_php_errors(&mut json);
-        json
+        let mut errors = Vec::new();
+        take_php_errors(&mut json, "", &mut errors);
+        if options_text {
+            without_options_text(&mut json);
+        }
+        (json, errors)
     };
     let (mut steps, mut equal, mut failed) = (0, 0, 0);
     for scenario in catalogue
@@ -258,12 +426,22 @@ pub fn replay(area: &'static str, suffix: &str) {
         };
         for (i, want) in expected.iter().enumerate() {
             steps += 1;
-            let want = json(want);
+            let (want, recorded_errors) = json(want);
             let got = actual.get(i).map(json);
-            if got.as_ref() == Some(&want) {
-                equal += 1;
+            if let Some((got, errors)) = &got
+                && *got == want
+            {
+                if php_errors_within(errors, &recorded_errors) {
+                    equal += 1;
+                } else {
+                    failed += 1;
+                    eprintln!("MISMATCH {area} {} step {i}: php_errors", scenario.name);
+                    eprintln!("  recorded: {recorded_errors:?}");
+                    eprintln!("  native:   {errors:?}");
+                }
                 continue;
             }
+            let got = got.map(|(got, _)| got);
             failed += 1;
             eprintln!("MISMATCH {area} {} step {i}", scenario.name);
             eprintln!("  expected: {want}");

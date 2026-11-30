@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_query::VarsRef;
 use speedyspec_wp_query_contracts::QueryState;
 use support::parse::{Baselines, entries, field, parse_scenarios, plain, set_prop};
 use support::replay::{
@@ -83,9 +84,10 @@ fn replay_parse_search(
         set_prop(&mut state, std::str::from_utf8(&name).unwrap(), value);
     }
     let mut query_vars = given[0].clone();
-    let outcome = world
-        .api
-        .parse_search_with(&world.this(), &mut state, &mut query_vars);
+    let outcome =
+        world
+            .api
+            .parse_search_with(&world.this(), &mut state, VarsRef::Given(&mut query_vars));
     let outcome = outcome.map(|sql| by_reference(PhpValue::Str(sql), query_vars.clone()));
     let recorded = returned(scenario, i);
     assert_eq!(
@@ -150,7 +152,7 @@ fn replay_override_search(
     let mut state = QueryState::default();
     let outcome = world
         .api
-        .parse_search_with(&this, &mut state, &mut query_vars)
+        .parse_search_with(&this, &mut state, VarsRef::Given(&mut query_vars))
         .map(|sql| by_reference(PhpValue::Str(sql), query_vars.clone()));
     let recorded = returned(scenario, i);
     assert_eq!(assoc(attempt(outcome)), answer(&recorded), "{context}");
@@ -279,7 +281,11 @@ fn search_order_matches_recording() {
         let state = QueryState::default();
         let outcome = world
             .api
-            .parse_search_order_with(&world.this(), &state, &query_vars)
+            .parse_search_order_with(
+                &world.this(),
+                &state,
+                VarsRef::Given(&mut query_vars.clone()),
+            )
             .map(|sql| by_reference(PhpValue::Str(sql), query_vars.clone()));
         let mut report = attempt(outcome);
         report.push(("notices", world.notices()));
@@ -444,7 +450,7 @@ fn unhooked_search_columns_skip_the_object() {
             .parse_search_with(
                 &world.api.native(support::parse::owner()).exposed(&object),
                 &mut state,
-                &mut query_vars,
+                VarsRef::Given(&mut query_vars),
             )
             .unwrap();
         (object.writes.get(), object.reads.get())
@@ -454,15 +460,20 @@ fn unhooked_search_columns_skip_the_object() {
     world.setup_step(&serde_json::json!({
         "call": "add_filter", "args": ["wp_search_stopwords", "compat_filter_stopwords", 10, 1]
     }));
+    // A hooked filter not given `$this` is a decision-4 boundary: the state is written before it and read after.
     assert_eq!(
         counted(&world),
-        (0, 0),
-        "a filter not given $this: no write, no read"
+        (1, 1),
+        "a filter not given $this: one write, one read"
     );
     world.setup_step(&serde_json::json!({
         "call": "add_filter", "args": ["post_search_columns", "compat_filter_search_columns", 10, 3]
     }));
-    assert_eq!(counted(&world), (1, 1), "post_search_columns hooked");
+    assert_eq!(
+        counted(&world),
+        (2, 2),
+        "post_search_columns hooked beside it"
+    );
 }
 
 #[test]
@@ -487,7 +498,11 @@ fn objects_reset_and_foreach_as_php_8_5_does() {
     assert_eq!(
         world
             .api
-            .parse_search_order_with(&world.this(), &QueryState::default(), &vars)
+            .parse_search_order_with(
+                &world.this(),
+                &QueryState::default(),
+                VarsRef::Given(&mut vars.clone()),
+            )
             .unwrap(),
         b"(t LIKE 'x') DESC".to_vec()
     );
@@ -556,7 +571,11 @@ fn live_objects_are_walked_by_the_objects_port() {
     assert_eq!(
         world
             .api
-            .parse_search_order_with(&world.this(), &QueryState::default(), &vars)
+            .parse_search_order_with(
+                &world.this(),
+                &QueryState::default(),
+                VarsRef::Given(&mut vars.clone()),
+            )
             .unwrap(),
         b"(t LIKE 'x') DESC".to_vec()
     );
@@ -589,7 +608,11 @@ fn live_objects_are_walked_by_the_objects_port() {
     assert_eq!(
         world
             .api
-            .parse_search_order_with(&world.this(), &QueryState::default(), &vars)
+            .parse_search_order_with(
+                &world.this(),
+                &QueryState::default(),
+                VarsRef::Given(&mut vars.clone()),
+            )
             .unwrap(),
         b" DESC".to_vec()
     );

@@ -14,8 +14,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::query::on;
 use super::vars::{empty, read};
-use super::{QueryParserApi, QueryThis};
-use crate::date::get_option;
+use super::{QueryParserApi, QueryThis, across};
 use crate::hooks::hook_error;
 use crate::php::cast::int_cast;
 use crate::php::{array_key_first, identical, reset, string, truthy};
@@ -31,7 +30,7 @@ fn taxonomy_name(key: &PhpKey) -> Vec<u8> {
 impl QueryParserApi {
     /// `$value->$name` as PHP reads it from outside the object: the property where `isset()` holds, else null (PHP
     /// warns of a missing property, and of a read on anything but an object).
-    pub(super) fn property_of(
+    pub(crate) fn property_of(
         &self,
         value: &PhpValue,
         name: &[u8],
@@ -77,26 +76,26 @@ impl QueryParserApi {
             let category_name = this.get(state, &string("category_name"), None)?;
 
             if truthy(&cat) {
-                return Ok(Some(terms.get_term(&cat, b"category")?));
+                return Ok(Some(across(this, state, || {
+                    terms.get_term(&cat, b"category")
+                })?));
             } else if truthy(&category_name) {
-                return Ok(Some(terms.get_term_by(
-                    &string("slug"),
-                    &category_name,
-                    b"category",
-                )?));
+                return Ok(Some(across(this, state, || {
+                    terms.get_term_by(&string("slug"), &category_name, b"category")
+                })?));
             }
         } else if on(&state.flags.is_tag) {
             let tag_id = this.get(state, &string("tag_id"), None)?;
             let tag = this.get(state, &string("tag"), None)?;
 
             if truthy(&tag_id) {
-                return Ok(Some(terms.get_term(&tag_id, b"post_tag")?));
+                return Ok(Some(across(this, state, || {
+                    terms.get_term(&tag_id, b"post_tag")
+                })?));
             } else if truthy(&tag) {
-                return Ok(Some(terms.get_term_by(
-                    &string("slug"),
-                    &tag,
-                    b"post_tag",
-                )?));
+                return Ok(Some(across(this, state, || {
+                    terms.get_term_by(&string("slug"), &tag, b"post_tag")
+                })?));
             }
         } else {
             // For other tax queries, grab the first term from the first clause.
@@ -115,10 +114,14 @@ impl QueryParserApi {
                     let field = read(&query, &string("field"))?;
                     let first = reset(&*self.ports.objects, &read(&query, &string("terms"))?)?;
                     if identical(&string("term_id"), &field) {
-                        return Ok(Some(terms.get_term(&first, &taxonomy)?));
+                        return Ok(Some(across(this, state, || {
+                            terms.get_term(&first, &taxonomy)
+                        })?));
                     }
                     // `$query['field']` as it is: get_term_by() compares it strictly and loosely itself.
-                    return Ok(Some(terms.get_term_by(&field, &first, &taxonomy)?));
+                    return Ok(Some(across(this, state, || {
+                        terms.get_term_by(&field, &first, &taxonomy)
+                    })?));
                 }
             }
         }
@@ -155,7 +158,8 @@ impl QueryParserApi {
                     && identical(&string("category"), &self.property_of(&term, b"taxonomy")?)
                 {
                     // `_make_cat_compat( $this->queried_object )`, which changes it by reference.
-                    state.queried_object = Some(self.ports.terms.make_cat_compat(&term)?);
+                    let compat = across(this, state, || self.ports.terms.make_cat_compat(&term))?;
+                    state.queried_object = Some(compat);
                 }
             }
         } else if on(&state.flags.is_post_type_archive) {
@@ -166,8 +170,8 @@ impl QueryParserApi {
 
             state.queried_object = Some(self.ports.posts.post_type_object(&post_type)?);
         } else if on(&state.flags.is_posts_page) {
-            let page_for_posts = get_option(&*self.ports.options, "page_for_posts")?;
-            let posts_page = self.ports.posts.get_post(&page_for_posts)?;
+            let page_for_posts = self.option(this, state, "page_for_posts")?;
+            let posts_page = across(this, state, || self.ports.posts.get_post(&page_for_posts))?;
             if truthy(&posts_page) {
                 state.queried_object = Some(posts_page.clone());
                 state.queried_object_id = Some(PhpValue::Int(int_cast(
@@ -186,7 +190,9 @@ impl QueryParserApi {
             if author != 0 {
                 state.queried_object_id = Some(PhpValue::Int(author));
             } else if truthy(&author_name) {
-                let user = self.ports.users.get_user_by(b"slug", &author_name)?;
+                let user = across(this, state, || {
+                    self.ports.users.get_user_by(b"slug", &author_name)
+                })?;
                 if truthy(&user) {
                     state.queried_object_id = Some(self.property_of(&user, b"ID")?);
                 }
@@ -195,7 +201,7 @@ impl QueryParserApi {
             if let Some(id) = state.queried_object_id.clone()
                 && truthy(&id)
             {
-                let user = self.ports.users.get_userdata(&id)?;
+                let user = across(this, state, || self.ports.users.get_userdata(&id))?;
                 if truthy(&user) {
                     state.queried_object = Some(user);
                 }

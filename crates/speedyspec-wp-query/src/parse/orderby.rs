@@ -9,8 +9,9 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::vars::{empty, read};
-use super::{QueryParserApi, QueryThis};
-use crate::php::cast::{absint, int_cast};
+use super::{QueryParserApi, QueryThis, across, hooked_call};
+use crate::php::cast::int_cast;
+use crate::php::ids;
 use crate::php::patterns::RAND_SEED;
 use crate::php::strings::sanitize_key_value;
 use crate::php::{identical, implode, loosely_equal, reset, string, string_arg, type_error};
@@ -155,8 +156,11 @@ impl QueryParserApi {
                 None => Vec::new(),
             },
             Arm::PostNameIn => {
-                let vars = state.query_vars.as_ref().unwrap_or(&PhpValue::Null);
-                if empty(vars, &string("post_name__in"))? {
+                let blank = empty(
+                    state.query_vars.as_ref().unwrap_or(&PhpValue::Null),
+                    &string("post_name__in"),
+                )?;
+                if blank {
                     Vec::new()
                 } else {
                     let names = self.query_var(state, "post_name__in")?;
@@ -165,10 +169,10 @@ impl QueryParserApi {
                     };
                     let mut sanitized = Vec::with_capacity(items.len());
                     for (k, v) in items {
-                        sanitized.push((
-                            k.clone(),
-                            self.ports.formatting.sanitize_title_for_query(v)?,
-                        ));
+                        let title = across(this, state, || {
+                            self.ports.formatting.sanitize_title_for_query(v)
+                        })?;
+                        sanitized.push((k.clone(), title));
                     }
                     let names = implode(strings, b"','", &PhpValue::Array(sanitized))?;
                     concat(&[b"FIELD( ", &posts[..], b".post_name,'", &names, b"' )"])
@@ -195,7 +199,10 @@ impl QueryParserApi {
                     None if rand_with_seed => interpolate(strings, &orderby)?,
                     // Default: order by post field.
                     None => {
-                        let key = sanitize_key_value(&*self.ports.hooks, &orderby)?;
+                        let hooks = &*self.ports.hooks;
+                        let key = hooked_call(this, state, hooks, &["sanitize_key"], || {
+                            sanitize_key_value(hooks, &orderby)
+                        })?;
                         concat(&[&posts[..], b".post_", &interpolate(strings, &key)?])
                     }
                 }
@@ -242,21 +249,14 @@ impl QueryParserApi {
         )
     }
 
-    /// `array_map( 'absint', $this->query_vars[ $name ] )` when it is not empty, `None` when it is.
+    /// `array_map( 'absint', $this->query_vars[ $name ] )` ([`ids::absint_map`]) when it is not empty, `None` when it
+    /// is.
     fn absint_list(&self, state: &QueryState, name: &str) -> Result<Option<PhpValue>, QueryError> {
         let vars = state.query_vars.as_ref().unwrap_or(&PhpValue::Null);
         if empty(vars, &string(name))? {
             return Ok(None);
         }
-        match self.query_var(state, name)? {
-            PhpValue::Array(items) => Ok(Some(PhpValue::Array(
-                items
-                    .into_iter()
-                    .map(|(k, v)| (k, PhpValue::Int(absint(&v))))
-                    .collect(),
-            ))),
-            other => Err(type_error("array_map", 2, "array", "array", &other)),
-        }
+        ids::absint_map(&self.query_var(state, name)?).map(Some)
     }
 
     /// `parse_order( $order )` (L1849): `ASC` for a string that upper-cases to `ASC`, `DESC` for anything else.

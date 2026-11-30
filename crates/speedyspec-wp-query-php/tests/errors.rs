@@ -7,6 +7,10 @@
 //! `post_search_columns`, `wp_search_stopwords`, `wp_query_search_exclusion_prefix`, `sanitize_key`, `wp_parse_str`,
 //! `gettext_with_context`), and nothing is left kept after one throws.
 //!
+//! So does it for each of the 39 hooks the run natives' `get_posts()` and `set_found_posts()` fire (and the calls they
+//! make fire: `get_meta_sql`, `wp_cache_set_last_changed`), as compat/query-run records them, and for a throwing
+//! `pre_option_sticky_posts`; after each, the same query runs as stock `WP_Query::query()` runs it.
+//!
 //! Each case runs in a fresh request over compat/date-query/setup.php, the parse cases over
 //! compat/query-parse/setup.php. Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`).
 
@@ -166,6 +170,7 @@ fn main() {
     );
 
     parse_hooks_rethrow(&booted, &root, &mut failures);
+    run_hooks_rethrow(&booted, &root, &mut failures);
     rust_caller_drains_what_it_met(&booted, &setup, &mut failures);
     build_value_drains_what_was_kept(&booted, &setup, &mut failures);
 
@@ -223,6 +228,110 @@ fn parse_hooks_rethrow(booted: &support::Booted, root: &std::path::Path, failure
                  $same = speedyspec_same(fn () => {call}); \
                  remove_filter('{hook}', 'speedyspec_throw'); \
                  try {{ {call}; }} catch (Throwable $e) {{ return 'still failing: ' . $e->getMessage(); }} \
+                 return $same ?: 'not the same exception';"
+            ),
+        );
+    }
+}
+
+/// The 39 hooks compat/query-run records (`compat_run_hook_names()`), in RC2's order, then `pre_option_sticky_posts`,
+/// each with a query that fires it and the user logged in for it.
+const RUN_HOOKS: [(&str, &str, u32); 40] = [
+    ("pre_get_posts", "array()", 0),
+    ("wp_allow_query_attachment_by_filename", "array()", 0),
+    ("posts_search", "array('s' => 'foo')", 0),
+    ("posts_search_orderby", "array('s' => 'foo')", 0),
+    ("posts_where", "array()", 0),
+    ("posts_join", "array()", 0),
+    ("comment_feed_join", "array('feed' => 'comments-rss2')", 0),
+    ("comment_feed_where", "array('feed' => 'comments-rss2')", 0),
+    (
+        "comment_feed_groupby",
+        "array('feed' => 'comments-rss2')",
+        0,
+    ),
+    (
+        "comment_feed_orderby",
+        "array('feed' => 'comments-rss2')",
+        0,
+    ),
+    ("comment_feed_limits", "array('feed' => 'comments-rss2')", 0),
+    ("posts_where_paged", "array()", 0),
+    ("posts_groupby", "array()", 0),
+    ("posts_join_paged", "array()", 0),
+    ("posts_orderby", "array()", 0),
+    ("posts_distinct", "array()", 0),
+    ("post_limits", "array()", 0),
+    ("posts_fields", "array()", 0),
+    ("posts_clauses", "array()", 0),
+    ("posts_selection", "array()", 0),
+    ("posts_where_request", "array()", 0),
+    ("posts_groupby_request", "array()", 0),
+    ("posts_join_request", "array()", 0),
+    ("posts_orderby_request", "array()", 0),
+    ("posts_distinct_request", "array()", 0),
+    ("posts_fields_request", "array()", 0),
+    ("post_limits_request", "array()", 0),
+    ("posts_clauses_request", "array()", 0),
+    ("posts_request", "array()", 0),
+    ("posts_pre_query", "array()", 0),
+    ("split_the_query", "array()", 0),
+    ("posts_request_ids", "array()", 0),
+    ("posts_results", "array()", 0),
+    ("the_preview", "array('p' => 20, 'preview' => 'true')", 1),
+    ("the_posts", "array()", 0),
+    ("found_posts_query", "array()", 0),
+    ("found_posts", "array()", 0),
+    (
+        "get_meta_sql",
+        "array('meta_query' => array(array('key' => 'color')))",
+        0,
+    ),
+    ("wp_cache_set_last_changed", "array()", 0),
+    ("pre_option_sticky_posts", "array()", 0),
+];
+
+/// The run natives' hooks, over compat/query-run/setup.php: a callback that throws on any of them reaches the caller
+/// of `query_query()` as the same object, and nothing stays kept: the same query then runs, and its request, posts,
+/// found rows, comment count, query vars and `is_*` flags are stock `WP_Query::query()`'s.
+fn run_hooks_rethrow(booted: &support::Booted, root: &std::path::Path, failures: &mut usize) {
+    let setup = format!(
+        "{} $GLOBALS['speedyspec_thrown'] = new RuntimeException('from a callback'); \
+         function speedyspec_throw() {{ throw $GLOBALS['speedyspec_thrown']; }} \
+         function speedyspec_same(callable $run): bool {{ \
+             try {{ $run(); }} catch (RuntimeException $e) {{ return $e === $GLOBALS['speedyspec_thrown']; }} \
+             return false; \
+         }} \
+         function speedyspec_ran(WP_Query $q): array {{ \
+             return array($q->request, array_map(static fn ($p) => $p->ID, $q->posts), $q->found_posts, \
+                 $q->comment_count, $q->query_vars, array_filter(get_object_vars($q), \
+                 static fn ($name) => str_starts_with($name, 'is_'), ARRAY_FILTER_USE_KEY)); \
+         }} \
+         return true;",
+        support::setup_code("query-run", root, false)
+    );
+    for (hook, args, user) in RUN_HOOKS {
+        support::yes(
+            &booted.php,
+            &setup,
+            failures,
+            &format!("run_hook_exception_is_the_same_object: {hook}"),
+            &format!(
+                "use SpeedySpec\\WpQuery\\Native as N; \
+                 wp_set_current_user({user}); \
+                 wp_cache_flush(); \
+                 add_filter('{hook}', 'speedyspec_throw'); \
+                 $same = speedyspec_same(fn () => N\\query_query(new WP_Query(), {args})); \
+                 remove_filter('{hook}', 'speedyspec_throw'); \
+                 wp_cache_flush(); \
+                 $q = new WP_Query(); \
+                 try {{ N\\query_query($q, {args}); }} catch (Throwable $e) {{ return 'still failing: ' . $e->getMessage(); }} \
+                 wp_cache_flush(); \
+                 $stock = new WP_Query(); \
+                 $stock->query({args}); \
+                 if (speedyspec_ran($q) !== speedyspec_ran($stock)) {{ \
+                     return var_export(array(speedyspec_ran($q), speedyspec_ran($stock)), true); \
+                 }} \
                  return $same ?: 'not the same exception';"
             ),
         );

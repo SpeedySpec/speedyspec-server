@@ -38,7 +38,7 @@
 use speedyspec_php::native::{Args, NativeError};
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_wp_query::{QueryParserApi, QueryThis, VarsRef};
+use speedyspec_wp_query::{QueryParserApi, QueryRunnerApi, QueryThis, VarsRef};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use crate::codec::{from_php, helper_untouched, string, to_php};
@@ -76,7 +76,7 @@ pub(crate) const UNTOUCHED_NATIVES: [(&str, UntouchedNative); 4] = [
 ];
 
 /// The first `count` arguments converted, for the rules to read.
-fn converted(args: &Args<'_>, count: usize) -> Result<Vec<Value>, NativeError> {
+pub(crate) fn converted(args: &Args<'_>, count: usize) -> Result<Vec<Value>, NativeError> {
     (0..count.min(args.len())).map(|i| args.value(i)).collect()
 }
 
@@ -87,23 +87,28 @@ fn untouched(name: &str, args: &[Value]) -> R {
 
 /// The caller's by-value argument `i` for the PHP assignment: through its accessor (argument `accessor`) when one is
 /// given, else the argument itself as PHP passed it; none when it was not passed.
-fn argument(args: &Args<'_>, x: &[Value], i: usize, accessor: usize) -> Option<Argument> {
+pub(crate) fn argument(
+    args: &Args<'_>,
+    x: &[Value],
+    i: usize,
+    accessor: usize,
+) -> Option<Argument> {
     match setter(x, accessor) {
         Some(accessor) => Some(Argument::Accessor(accessor)),
         None => (i < args.len()).then(|| Argument::Passed(args.pass(i))),
     }
 }
 
-fn php_in(value: &Value) -> Result<PhpValue, NativeError> {
+pub(crate) fn php_in(value: &Value) -> Result<PhpValue, NativeError> {
     from_php(value).map_err(thrown)
 }
 
-fn php_out(value: &PhpValue) -> R {
+pub(crate) fn php_out(value: &PhpValue) -> R {
     to_php(value).map_err(thrown)
 }
 
 /// Argument `i`, or `default` where the caller left it out (a PHP parameter's default value).
-fn optional(x: &[Value], i: usize, default: PhpValue) -> Result<PhpValue, NativeError> {
+pub(crate) fn optional(x: &[Value], i: usize, default: PhpValue) -> Result<PhpValue, NativeError> {
     match x.get(i) {
         Some(value) => php_in(value),
         None => Ok(default),
@@ -126,8 +131,31 @@ fn with_query<T>(
         &mut PhpValue,
     ) -> Result<T, QueryError>,
 ) -> Result<T, NativeError> {
+    with_runner(
+        object,
+        vars,
+        setter,
+        argument,
+        |runner, this, state, vars| body(runner.parser(), this, state, vars),
+    )
+}
+
+/// As [`with_query`], with the run side: the body is given the area's [`QueryRunnerApi`], whose parser is the
+/// parse side's.
+pub(crate) fn with_runner<T>(
+    object: &Value,
+    vars: &mut PhpValue,
+    setter: Option<Value>,
+    argument: Option<Argument>,
+    body: impl FnOnce(
+        &QueryRunnerApi,
+        &dyn QueryThis,
+        &mut QueryState,
+        &mut PhpValue,
+    ) -> Result<T, QueryError>,
+) -> Result<T, NativeError> {
     let shared = shared()?;
-    let api = &*shared.query;
+    let runner = &*shared.runner;
     let (class, initial) = query_state::read_classed(object).map_err(thrown)?;
     let given = setter.as_ref().map(|_| vars.clone());
     let sync = QuerySync::new(object, &initial, setter, given.as_ref())
@@ -135,11 +163,11 @@ fn with_query<T>(
         .of_class(&class);
     let mut state = initial;
     let out = if class == QUERY_CLASS {
-        let this = ExactQuery::new(api, &sync);
-        body(api, &this, &mut state, vars)
+        let this = ExactQuery::new(runner, &sync);
+        body(runner, &this, &mut state, vars)
     } else {
-        let this = PhpQueryThis::new(&sync);
-        body(api, &this, &mut state, vars)
+        let this = PhpQueryThis::new(runner, &sync);
+        body(runner, &this, &mut state, vars)
     };
     let written = sync.write_back(&state);
     let published = sync.publish(given.as_ref().map(|_| &*vars));
@@ -265,7 +293,7 @@ fn query_parse_search(x: &[Value]) -> R {
         &mut vars,
         setter(x, 2),
         None,
-        |api, this, state, vars| api.parse_search_with(this, state, vars),
+        |api, this, state, vars| api.parse_search_with(this, state, VarsRef::Given(vars)),
     )?;
     Ok(bytes_out(&sql))
 }
@@ -297,9 +325,9 @@ fn query_get_search_stopwords(x: &[Value]) -> R {
 /// `parse_search_order( &$query_vars )`: it changes nothing, so a setter, when given, is never called.
 fn query_parse_search_order(x: &[Value]) -> R {
     let object = object(x)?;
-    let vars = php_in(&a(x, 1))?;
+    let mut vars = php_in(&a(x, 1))?;
     let sql = on_query(&object, |api, this, state| {
-        api.parse_search_order_with(this, state, &vars)
+        api.parse_search_order_with(this, state, VarsRef::Given(&mut vars))
     })?;
     Ok(bytes_out(&sql))
 }

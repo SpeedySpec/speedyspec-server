@@ -12,9 +12,10 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::DateQueryApi;
 use speedyspec_wp_query::MetaQueryApi;
 use speedyspec_wp_query::QueryParserApi;
+use speedyspec_wp_query::QueryRunnerApi;
 use speedyspec_wp_query_contracts::{
     ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, QueryError, QueryParser,
-    QueryState,
+    QueryRunner, QueryState,
 };
 
 use crate::adapters::{describe, take_parked};
@@ -286,5 +287,58 @@ impl QueryParser for GuardedParser {
         let main = kept(|| self.0.is_main_query(owner));
         let _ = take_parked();
         main
+    }
+}
+
+/// [`QueryRunnerApi`] for Rust callers.
+pub struct GuardedRunner(pub(crate) Rc<QueryRunnerApi>);
+
+impl QueryRunner for GuardedRunner {
+    fn query(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.query(state, owner, query))
+    }
+
+    fn get_posts(&self, state: &mut QueryState, owner: &HookValue) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.get_posts(state, owner))
+    }
+
+    fn set_found_posts(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query_vars: &PhpValue,
+        limits: &PhpValue,
+    ) -> Result<(), QueryError> {
+        guarded(|| self.0.set_found_posts(state, owner, query_vars, limits))
+    }
+
+    fn generate_cache_key(
+        &self,
+        state: &mut QueryState,
+        args: &PhpValue,
+        sql: &[u8],
+    ) -> Result<Vec<u8>, QueryError> {
+        guarded(|| self.0.generate_cache_key(state, args, sql))
+    }
+
+    fn lazyload_term_meta(
+        &self,
+        check: PhpValue,
+        term_id: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.lazyload_term_meta(check, term_id))
+    }
+
+    fn lazyload_comment_meta(
+        &self,
+        check: PhpValue,
+        comment_id: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.lazyload_comment_meta(check, comment_id))
     }
 }

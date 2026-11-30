@@ -811,6 +811,8 @@ pub struct SiteRequest {
     pub main: Cell<bool>,
     pub admin: Cell<bool>,
     pub rest: Cell<bool>,
+    /// `wp_using_ext_object_cache()`.
+    pub ext_object_cache: Cell<bool>,
     pub get: RefCell<Vec<(Vec<u8>, PhpValue)>>,
 }
 
@@ -831,9 +833,14 @@ impl Request for SiteRequest {
             .is_none_or(|(_, v)| speedyspec_php_serialize::semantics::is_empty(v))
     }
 
-    /// The replay has one query, so `$GLOBALS['wp_the_query'] === $query` is whether the step made it the main one.
-    fn is_main_query(&self, _query: &HookValue) -> bool {
-        self.main.get()
+    /// The replay's query is the step's, so `$GLOBALS['wp_the_query'] === $query` is whether the step made it the
+    /// main one; the stickies' nested query never is.
+    fn is_main_query(&self, query: &HookValue) -> bool {
+        self.main.get() && *query != HookValue::Str("WP_Query#other".into())
+    }
+
+    fn using_ext_object_cache(&self) -> Result<bool, QueryError> {
+        Ok(self.ext_object_cache.get())
     }
 }
 
@@ -1292,20 +1299,108 @@ pub fn parse_str(query: &[u8]) -> PhpValue {
     PhpValue::Array(out)
 }
 
-/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the ASCII titles the
-/// scenarios pass, hooked on `sanitize_title` at 10 as setup.php hooks it: lowercased, entities and every byte
-/// but `[%a-z0-9 _-]` removed, `.` and white space made `-`, runs of `-` made one, and `-` trimmed.
+/// `utf8_uri_encode( $utf8_string, 200 )` (formatting.php L907): each multibyte character's bytes as lowercase
+/// `%xx`, ASCII kept, cut before the character that would take the encoded length past 200.
+fn utf8_uri_encode(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut length = 0;
+    for c in text.chars() {
+        let mut buf = [0u8; 4];
+        let bytes = c.encode_utf8(&mut buf).as_bytes();
+        let this_length = if bytes.len() == 1 { 1 } else { bytes.len() * 3 };
+        if length + this_length > 200 {
+            break;
+        }
+        if bytes.len() == 1 {
+            out.push(bytes[0]);
+        } else {
+            for b in bytes {
+                out.extend(format!("%{b:02x}").into_bytes());
+            }
+        }
+        length += this_length;
+    }
+    out
+}
+
+/// `strip_tags( $text )` for the titles the scenarios pass: each `<…>` removed, and an unclosed `<` with the rest.
+fn strip_tags(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == b'<' {
+            match text[i..].iter().position(|b| *b == b'>') {
+                Some(end) => i += end + 1,
+                None => break,
+            }
+            continue;
+        }
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// `preg_replace( '|<open>([a-fA-F0-9][a-fA-F0-9])<close>|', '<to>$1<after>', $text )`, left to right.
+fn replace_octets(text: &[u8], open: &[u8], close: &[u8], to: &[u8], after: &[u8]) -> Vec<u8> {
+    let hex = |b: u8| b.is_ascii_hexdigit();
+    let width = open.len() + 2 + close.len();
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if text[i..].starts_with(open)
+            && i + width <= text.len()
+            && hex(text[i + open.len()])
+            && hex(text[i + open.len() + 1])
+            && text[i + open.len() + 2..].starts_with(close)
+        {
+            out.extend_from_slice(to);
+            out.extend_from_slice(&text[i + open.len()..i + open.len() + 2]);
+            out.extend_from_slice(after);
+            i += width;
+            continue;
+        }
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the titles the scenarios
+/// pass, hooked on `sanitize_title` at 10 as setup.php hooks it, step by step: `strip_tags()` (tags only: PHP's
+/// comment and NUL handling is not ported); the escaped octets kept through `---XX---` (so a literal `---ab---` also
+/// becomes `%ab`, as in RC2) and every other `%` removed; UTF-8 text `mb_strtolower()`ed (Rust's Unicode lowercase)
+/// and `utf8_uri_encode()`d at 200; lowercased; entities removed by `/&.+?;/` (at least one byte before the `;`,
+/// none of them a newline); `.` made `-`; every byte but `[%a-z0-9 _-]` removed; white space made `-`, runs of `-`
+/// made one, and `-` trimmed. The `save` context's extra replacements are not ported: no scenario reaches them.
 pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookError> {
-    let title = text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null)).to_ascii_lowercase();
+    let raw = strip_tags(&text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null)));
+    let marked = replace_octets(&raw, b"%", b"", b"---", b"---");
+    let unpercented: Vec<u8> = marked.into_iter().filter(|b| *b != b'%').collect();
+    let octets = replace_octets(&unpercented, b"---", b"---", b"%", b"");
+    let title = match std::str::from_utf8(&octets) {
+        Ok(text) => utf8_uri_encode(&text.to_lowercase()),
+        Err(_) => octets,
+    }
+    .to_ascii_lowercase();
     let mut no_entities = Vec::new();
     let mut i = 0;
     while i < title.len() {
-        if title[i] == b'&'
-            && let Some(end) = title[i + 1..].iter().position(|b| *b == b';')
-            && end > 0
-        {
-            i += end + 2;
-            continue;
+        if title[i] == b'&' {
+            // `.+?;`: the first `;` after at least one byte, no newline on the way.
+            let rest = &title[i + 1..];
+            let semicolon = rest
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, b)| **b == b';')
+                .map(|(at, _)| at);
+            if let Some(at) = semicolon
+                && !rest[..at].contains(&b'\n')
+            {
+                i += at + 2;
+                continue;
+            }
         }
         no_entities.push(title[i]);
         i += 1;
@@ -1334,4 +1429,380 @@ pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookE
         .rposition(|b| *b != b'-')
         .map_or(start, |e| e + 1);
     Ok(HookValue::Bytes(collapsed[start..end].to_vec()))
+}
+
+// ---- compat/query-run's seed (setup.php's compat_run_seed() and its registrations) ----
+
+/// A post of compat/query-run's seed: the columns `get_posts()` and its doubles read (setup.php's
+/// `compat_run_post_row()` and `compat_run_post_rows()`).
+#[derive(Clone, Debug)]
+pub struct RunPost {
+    pub id: i64,
+    pub post_type: &'static str,
+    pub status: &'static str,
+    pub author: i64,
+    pub parent: i64,
+    pub name: String,
+    pub title: String,
+    pub content: String,
+    pub excerpt: String,
+    pub date: String,
+    pub menu_order: i64,
+    pub comment_count: i64,
+    pub password: &'static str,
+    pub mime_type: &'static str,
+}
+
+/// compat/query-run's base time, `2026-01-01 00:00:00` UTC (`compat_run_base()`).
+pub const RUN_BASE: i64 = 1_767_225_600;
+
+/// compat/query-run's frozen clock, the base plus one day (`compat_run_clock()`).
+pub const RUN_CLOCK: i64 = 1_767_312_000;
+
+/// `gmdate( 'Y-m-d H:i:s', $timestamp )`.
+pub fn gmdate(timestamp: i64) -> String {
+    let days = timestamp.div_euclid(86_400);
+    let secs = timestamp.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+/// `compat_run_minute( $id )`: the posts 70-74 first, then every other one ten minutes on.
+fn run_minute(id: i64) -> i64 {
+    if (70..=74).contains(&id) {
+        id - 70
+    } else {
+        id + 10
+    }
+}
+
+/// `compat_run_post_row( $id, $type, $status, $author, $parent )` before its `$more`.
+fn run_post(
+    id: i64,
+    post_type: &'static str,
+    status: &'static str,
+    author: i64,
+    parent: i64,
+) -> RunPost {
+    RunPost {
+        id,
+        post_type,
+        status,
+        author,
+        parent,
+        name: format!("post-{id}"),
+        title: format!("Title {id}"),
+        content: format!("Content {id}"),
+        excerpt: String::new(),
+        date: gmdate(RUN_BASE + 60 * run_minute(id)),
+        menu_order: 0,
+        comment_count: 0,
+        password: "",
+        mime_type: "",
+    }
+}
+
+/// compat/query-run's posts, in ID order (`compat_run_post_rows()`).
+pub fn run_posts() -> Vec<RunPost> {
+    let mut posts = Vec::new();
+    for id in 1..=12 {
+        let mut post = run_post(id, "post", "publish", if id % 2 == 1 { 1 } else { 3 }, 0);
+        post.menu_order = id % 3;
+        post.comment_count = match id {
+            1 => 8,
+            2 => 2,
+            3 => 3,
+            4 => 4,
+            5 => 5,
+            6 => 1,
+            _ => 0,
+        };
+        post.password = match id {
+            7 => "secret",
+            8 => "burrito",
+            _ => "",
+        };
+        posts.push(post);
+    }
+    for (id, status, author) in [
+        (20, "draft", 3),
+        (21, "pending", 1),
+        (22, "private", 3),
+        (23, "future", 1),
+        (24, "trash", 3),
+        (25, "auto-draft", 3),
+        (26, "compat_protected", 3),
+        (27, "compat_private", 1),
+        (28, "unregistered", 3),
+    ] {
+        let mut post = run_post(id, "post", status, author, 0);
+        if id == 23 {
+            post.date = "2026-06-01 00:00:00".into();
+        }
+        posts.push(post);
+    }
+    let mut about = run_post(30, "page", "publish", 1, 0);
+    about.name = "about".into();
+    about.title = "About".into();
+    about.comment_count = 3;
+    posts.push(about);
+    let mut team = run_post(31, "page", "publish", 1, 30);
+    team.name = "team".into();
+    team.title = "Team".into();
+    posts.push(team);
+    for (id, parent, name, mime_type) in [
+        (40, 0, "photo", "image/jpeg"),
+        (41, 1, "doc", "application/pdf"),
+    ] {
+        let mut attachment = run_post(id, "attachment", "inherit", 1, parent);
+        attachment.name = name.into();
+        attachment.title = "bar foo".into();
+        attachment.content = "foo bar".into();
+        attachment.mime_type = mime_type;
+        posts.push(attachment);
+    }
+    for id in [50, 51, 52] {
+        let mut book = run_post(id, "book", "publish", 1, 0);
+        book.name = format!("book-{id}");
+        book.title = format!("Book {id}");
+        posts.push(book);
+    }
+    let mut pt = run_post(53, "wptests_pt", "publish", 1, 0);
+    pt.name = "pt-53".into();
+    posts.push(pt);
+    let mut menu = run_post(60, "nav_menu_item", "publish", 1, 0);
+    menu.name = "menu-60".into();
+    menu.title = String::new();
+    posts.push(menu);
+    for (id, title, content, excerpt) in [
+        (
+            70,
+            "This post has foo",
+            "This post has foo but also bar",
+            "",
+        ),
+        (
+            71,
+            "About",
+            "This post has only bar",
+            "This post has bar and baz",
+        ),
+        (
+            72,
+            "0",
+            "This post has only foo-bar -HYPHENATION_TEST",
+            "this post contains zeroes",
+        ),
+        (
+            73,
+            "Beta 1",
+            "This post has only foo - bar #OCTOTHORPE_TEST",
+            "This post has only foo",
+        ),
+        (74, "1", "1 about", "this post contains no zeroes"),
+    ] {
+        let mut post = run_post(id, "post", "publish", 3, 0);
+        post.name = format!("name-{id}");
+        post.title = title.into();
+        post.content = content.into();
+        post.excerpt = excerpt.into();
+        posts.push(post);
+    }
+    posts
+}
+
+/// A seeded post's `wp_posts` row, as MySQL's text gives each column (`SELECT wp_posts.*`).
+pub fn run_post_row(post: &RunPost) -> speedyspec_wp_db_contracts::WpRow {
+    let id = post.id.to_string();
+    let columns: Vec<(&str, String)> = vec![
+        ("ID", id.clone()),
+        ("post_author", post.author.to_string()),
+        ("post_date", post.date.clone()),
+        ("post_date_gmt", post.date.clone()),
+        ("post_content", post.content.clone()),
+        ("post_title", post.title.clone()),
+        ("post_excerpt", post.excerpt.clone()),
+        ("post_status", post.status.into()),
+        ("comment_status", "open".into()),
+        ("ping_status", "open".into()),
+        ("post_password", post.password.into()),
+        ("post_name", post.name.clone()),
+        ("to_ping", String::new()),
+        ("pinged", String::new()),
+        ("post_modified", post.date.clone()),
+        ("post_modified_gmt", post.date.clone()),
+        ("post_content_filtered", String::new()),
+        ("post_parent", post.parent.to_string()),
+        ("guid", format!("http://example.org/?p={id}")),
+        ("menu_order", post.menu_order.to_string()),
+        ("post_type", post.post_type.into()),
+        ("post_mime_type", post.mime_type.into()),
+        ("comment_count", post.comment_count.to_string()),
+    ];
+    speedyspec_wp_db_contracts::WpRow {
+        fields: columns
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), Some(value.into_bytes())))
+            .collect(),
+    }
+}
+
+/// A seeded post by ID.
+pub fn run_post_by_id(id: i64) -> RunPost {
+    run_posts()
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap_or_else(|| panic!("no seeded post {id}"))
+}
+
+/// A `bool` property.
+fn flag(name: &str, value: bool) -> (PhpKey, PhpValue) {
+    (php_key(name), PhpValue::Bool(value))
+}
+
+/// The post types compat/query-run registers, in registration order: `create_initial_post_types()`'s (post.php,
+/// 7.2-RC2), then `book` and `wptests_pt`. Each carries the properties `get_post_types()`'s callers filter on,
+/// `exclude_from_search` resolved as `WP_Post_Type::set_props()` resolves it (`! $public` when not given).
+pub fn run_post_types() -> Vec<speedyspec_wp_posts_contracts::PostType> {
+    use speedyspec_wp_posts_contracts::{PostType, PostTypeName};
+    let builtin: [(&str, bool); 16] = [
+        ("post", true),
+        ("page", true),
+        ("attachment", true),
+        ("revision", false),
+        ("nav_menu_item", false),
+        ("custom_css", false),
+        ("customize_changeset", false),
+        ("oembed_cache", false),
+        ("user_request", false),
+        ("wp_block", false),
+        ("wp_template", false),
+        ("wp_template_part", false),
+        ("wp_global_styles", false),
+        ("wp_navigation", false),
+        ("wp_font_family", false),
+        ("wp_font_face", false),
+    ];
+    let mut types: Vec<PostType> = builtin
+        .iter()
+        .map(|(name, public)| {
+            PostType::new(
+                PostTypeName::new(*name),
+                vec![
+                    (php_key("name"), s(name)),
+                    flag("public", *public),
+                    flag("exclude_from_search", !public),
+                    flag("_builtin", true),
+                ],
+            )
+        })
+        .collect();
+    for (name, exclude) in [("book", false), ("wptests_pt", true)] {
+        types.push(PostType::new(
+            PostTypeName::new(name),
+            vec![
+                (php_key("name"), s(name)),
+                flag("public", true),
+                flag("exclude_from_search", exclude),
+                flag("_builtin", false),
+            ],
+        ));
+    }
+    types
+}
+
+/// The post statuses compat/query-run registers, in registration order: `create_initial_post_types()`'s, then
+/// `compat_protected` and `compat_private`, each with the flags `register_post_status()` resolves (`internal` when
+/// none of `public`, `internal`, `protected` and `private` is given; `exclude_from_search` `internal` and
+/// `show_in_admin_all_list` `! internal` when not given).
+pub fn run_post_statuses() -> Vec<speedyspec_wp_posts_contracts::PostStatusObject> {
+    use speedyspec_wp_posts_contracts::{PostStatusName, PostStatusObject};
+    // name, public, protected, private, internal, exclude_from_search (None: resolved), builtin.
+    type Status = (&'static str, bool, bool, bool, bool, Option<bool>, bool);
+    let statuses: [Status; 14] = [
+        ("publish", true, false, false, false, None, true),
+        ("future", false, true, false, false, None, true),
+        ("draft", false, true, false, false, None, true),
+        ("pending", false, true, false, false, None, true),
+        ("private", false, false, true, false, None, true),
+        ("trash", false, false, false, true, None, true),
+        ("auto-draft", false, false, false, true, None, true),
+        ("inherit", false, false, false, true, Some(false), true),
+        (
+            "request-pending",
+            false,
+            false,
+            false,
+            true,
+            Some(false),
+            true,
+        ),
+        (
+            "request-confirmed",
+            false,
+            false,
+            false,
+            true,
+            Some(false),
+            true,
+        ),
+        (
+            "request-failed",
+            false,
+            false,
+            false,
+            true,
+            Some(false),
+            true,
+        ),
+        (
+            "request-completed",
+            false,
+            false,
+            false,
+            true,
+            Some(false),
+            true,
+        ),
+        ("compat_protected", false, true, false, false, None, false),
+        ("compat_private", false, false, true, false, None, false),
+    ];
+    statuses
+        .iter()
+        .map(
+            |&(name, public, protected, private, internal, exclude, builtin)| {
+                PostStatusObject::new(
+                    PostStatusName::new(name),
+                    vec![
+                        (php_key("label"), s(name)),
+                        flag("exclude_from_search", exclude.unwrap_or(internal)),
+                        flag("_builtin", builtin),
+                        flag("public", public),
+                        flag("internal", internal),
+                        flag("protected", protected),
+                        flag("private", private),
+                        flag("publicly_queryable", public),
+                        flag("show_in_admin_status_list", !internal || name == "trash"),
+                        flag("show_in_admin_all_list", !internal),
+                        flag("date_floating", false),
+                        (php_key("name"), s(name)),
+                    ],
+                )
+            },
+        )
+        .collect()
 }

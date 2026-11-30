@@ -6,6 +6,8 @@
 //! - With a `TaxQuery` twin too, `parse_query( 'cat=5' )` builds the twin's tax query and is a category archive.
 //! - A `Users` twin's logged-in user drops the search's `post_password` clause.
 //! - An exception a twin throws reaches the caller as the same object, and the request goes on.
+//! - A `Comments` twin answers the home comment feed of the run natives: its objects are `$q->comments`, and their
+//!   posts are what the feed's posts query asks for; its exception reaches the caller as the same object.
 //!
 //! Each case runs in a fresh request. Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`, database `<database>_query_twins`).
 
@@ -64,6 +66,33 @@ class Speedyspec_Users implements SpeedySpec\WpQuery\Users {
     public function get_user_by($field, $value): mixed { return false; }
     public function get_userdata($user_id): mixed { return false; }
 }
+class Speedyspec_Comments implements SpeedySpec\WpQuery\Comments {
+    public $calls = array();
+    public $throw = false;
+    public function feed_comments($ids): mixed {
+        $this->calls[] = $ids;
+        if ($this->throw) { throw $GLOBALS['speedyspec_thrown']; }
+        return array_map(static fn ($id) => (object) array('comment_ID' => $id, 'comment_post_ID' => '5'), $ids);
+    }
+}
+/** The tables the comment feed reads, with comment 9 on post 5, and the feed's option. */
+function speedyspec_comment_tables(): void {
+    global $wpdb;
+    wp_cache_flush();
+    $wpdb->query('DROP TABLE IF EXISTS wp_comments');
+    $wpdb->query('DROP TABLE IF EXISTS wp_posts');
+    $wpdb->query('CREATE TABLE wp_posts (ID bigint unsigned NOT NULL PRIMARY KEY, post_status varchar(20) NOT NULL, '
+        . "post_type varchar(20) NOT NULL, post_name varchar(200) NOT NULL DEFAULT '', post_date datetime NOT NULL)");
+    $wpdb->query('CREATE TABLE wp_comments (comment_ID bigint unsigned NOT NULL PRIMARY KEY, '
+        . 'comment_post_ID bigint unsigned NOT NULL, comment_approved varchar(20) NOT NULL, '
+        . 'comment_type varchar(20) NOT NULL, comment_date_gmt datetime NOT NULL)');
+    $wpdb->query("INSERT INTO wp_posts VALUES (5, 'publish', 'post', 'about', '2026-01-01 00:00:00')");
+    $wpdb->query("INSERT INTO wp_comments VALUES (9, 5, '1', 'comment', '2026-01-01 00:00:00')");
+    // No wp_options and no post statuses in a bare worker: their errors are expected.
+    $wpdb->suppress_errors(true);
+    add_filter('pre_option_posts_per_rss', 'speedyspec_ten');
+}
+function speedyspec_ten() { return 10; }
 function speedyspec_bind(string $port, object $twin): void {
     SpeedySpec\Container\Container::getInstance()->bind($port, fn () => $twin, true);
 }
@@ -154,6 +183,45 @@ fn main() {
         $object = N\query_get_queried_object($r);
         return (is_object($object) && 'twin' === $object->slug && 3 === count($terms->calls))
             ?: var_export(array($object, $terms->calls), true);
+        "#,
+    );
+
+    yes(
+        "comments_twin_answers_the_comment_feed",
+        r#"
+        if (function_exists('get_comment') || function_exists('_prime_comment_caches')) { return 'WordPress is loaded'; }
+        speedyspec_comment_tables();
+        $comments = new Speedyspec_Comments();
+        speedyspec_bind('SpeedySpec\WpQuery\Comments', $comments);
+        $q = new WP_Query();
+        N\query_query($q, array('feed' => 'comments-rss2'));
+        return (array(array('9')) === $comments->calls && 1 === count($q->comments)
+            && '9' === $q->comments[0]->comment_ID && 1 === $q->comment_count
+            && str_contains($q->request, 'AND wp_posts.ID IN (5)'))
+            ?: var_export(array($comments->calls, $q->comments, $q->comment_count, $q->request), true);
+        "#,
+    );
+
+    yes(
+        "comments_twin_exception_is_the_same_object",
+        r#"
+        speedyspec_comment_tables();
+        $comments = new Speedyspec_Comments();
+        $comments->throw = true;
+        speedyspec_bind('SpeedySpec\WpQuery\Comments', $comments);
+        try {
+            N\query_query(new WP_Query(), array('feed' => 'comments-rss2'));
+            return 'no exception';
+        } catch (RuntimeException $e) {
+            if ($e !== $GLOBALS['speedyspec_thrown']) { return 'another exception: ' . $e->getMessage(); }
+        }
+        // Nothing stays kept: the next query asks the twin again and answers.
+        $comments->throw = false;
+        wp_cache_flush();
+        $q = new WP_Query();
+        N\query_query($q, array('feed' => 'comments-rss2'));
+        return (2 === count($comments->calls) && 1 === $q->comment_count)
+            ?: var_export(array($comments->calls, $q->comments), true);
         "#,
     );
 

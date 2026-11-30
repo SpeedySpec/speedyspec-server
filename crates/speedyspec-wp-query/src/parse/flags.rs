@@ -8,7 +8,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::query::{no, on, yes};
 use super::vars::{isset, read};
-use super::{QueryParserApi, QueryThis, VarsRef};
+use super::{QueryParserApi, QueryThis, VarsRef, hooked_call};
 use crate::php::cast::{int_cast, wp_checkdate};
 use crate::php::sort::spaceship;
 use crate::php::{identical, loosely_equal, string, truthy};
@@ -53,7 +53,7 @@ impl QueryParserApi {
     }
 
     /// The date flags (L924-L990).
-    fn date_flags(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    fn date_flags(&self, this: &dyn QueryThis, state: &mut QueryState) -> Result<(), QueryError> {
         let blank = string("");
         for name in ["second", "minute", "hour"] {
             if !identical(&self.qv(state, name)?, &blank) {
@@ -73,7 +73,9 @@ impl QueryParserApi {
             );
             if truthy(&monthnum)
                 && truthy(&year)
-                && !wp_checkdate(&*self.ports.hooks, &monthnum, &day, &year, date.as_bytes())?
+                && !hooked_call(this, state, &*self.ports.hooks, &["wp_checkdate"], || {
+                    wp_checkdate(&*self.ports.hooks, &monthnum, &day, &year, date.as_bytes())
+                })?
             {
                 self.set_qv(state, "error", string("404"))?;
             } else {
@@ -127,7 +129,7 @@ impl QueryParserApi {
         if self.query_has_search(state)? {
             state.flags.is_search = yes();
         }
-        self.date_flags(state)?;
+        self.date_flags(this, state)?;
 
         state.query_vars_hash = no();
         this.parse_tax_query(state, VarsRef::Property)?;

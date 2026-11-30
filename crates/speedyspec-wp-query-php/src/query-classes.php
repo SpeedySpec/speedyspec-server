@@ -872,4 +872,206 @@ namespace SpeedySpec\WpQuery\Php
         \_make_cat_compat($term);
         return $term;
     }
+    /**
+     * `count( $value )` of a `Countable` object; null for any other object.
+     */
+    function query_count(object $value): ?int
+    {
+        return $value instanceof \Countable ? \count($value) : null;
+    }
+
+    /**
+     * `'' . $value`, as `get_posts()`'s concatenation makes a value a string.
+     */
+    function query_text($value): string
+    {
+        return '' . $value;
+    }
+
+    /**
+     * `array_map( 'get_post', $posts )` (class-wp-query.php L3335, L3476, L3673), of a list.
+     *
+     * @return list<mixed>
+     */
+    function query_posts_from(array $posts): array
+    {
+        return \array_map('get_post', $posts);
+    }
+
+    /**
+     * `update_post_caches( $this->posts, $post_type, … )` (class-wp-query.php L3677), which takes `$posts` by
+     *  reference: given a variable, as WordPress gives it one, so PHP does not warn that a value was passed.
+     */
+    function query_update_post_caches($posts, $post_type, bool $update_term_cache, bool $update_meta_cache): void
+    {
+        \update_post_caches($posts, $post_type, $update_term_cache, $update_meta_cache);
+    }
+
+    /**
+     * `$object->$name = $value`, in `WP_Query`'s scope for a `WP_Query` and from outside for any other object, as
+     *  `get_posts()` writes `$this->posts[ $key ]->ID` (PHP's own `Error` where the property may not be written).
+     */
+    function query_set_property(object $object, string $name, $value): void
+    {
+        if ($object instanceof \WP_Query)
+        {
+            $write = \Closure::bind(static function (object $o) use ($name, $value): void
+            {
+                $o->$name = $value;
+            }, null, 'WP_Query');
+            $write($object);
+            return;
+        }
+        $object->$name = $value;
+    }
+
+    /**
+     * `$query->$method( $query->query_vars )` from `WP_Query`'s scope, the property itself passed by reference, as
+     *  `get_posts()` passes its `$query_vars = &$this->query_vars` to `parse_search()` and `parse_search_order()`.
+     *
+     * @return mixed
+     */
+    function query_call_with_property(object $query, string $method)
+    {
+        $call = \Closure::bind(static fn (object $q) => $q->$method($q->query_vars), null, 'WP_Query');
+        return $call($query);
+    }
+
+    /**
+     * `$this->meta_query = new WP_Meta_Query(); $this->meta_query->parse_query_vars( $query_vars );`
+     *  (class-wp-query.php L1963-L1964): the new object, and what `parse_query_vars()` threw (null if nothing).
+     *
+     * @return array{0: mixed, 1: ?\Throwable}
+     */
+    function query_new_meta_query(object $query, $query_vars): array
+    {
+        $query->meta_query = new \WP_Meta_Query();
+        try
+        {
+            $query->meta_query->parse_query_vars($query_vars);
+        }
+        catch (\Throwable $e)
+        {
+            return array($query->meta_query, $e);
+        }
+        return array($query->meta_query, null);
+    }
+
+    /**
+     * `$this->meta_query->get_sql( 'post', $wpdb->posts, 'ID', $this )` (L2503), on the object held (PHP's own
+     *  `Error` where it holds none).
+     *
+     * @return mixed
+     */
+    function query_meta_sql($meta_query, string $table, object $query)
+    {
+        return $meta_query->get_sql('post', $table, 'ID', $query);
+    }
+
+    /**
+     * `new WP_Date_Query( $args )` (L2155, L2162).
+     */
+    function query_new_date_query($args): object
+    {
+        return new \WP_Date_Query($args);
+    }
+
+    /**
+     * `$date_query->get_sql()`, as `$where .=` makes it a string (L2156, L2163).
+     */
+    function query_date_sql($date_query): string
+    {
+        return '' . $date_query->get_sql();
+    }
+
+    /**
+     * `_prime_comment_caches( $comment_ids ); array_map( 'get_comment', $comment_ids )` (L2925-L2928, L3595-L3599).
+     *
+     * @return list<mixed>
+     */
+    function query_feed_comments(array $comment_ids): array
+    {
+        \_prime_comment_caches($comment_ids);
+        return \array_map('get_comment', $comment_ids);
+    }
+
+    /**
+     * `$wpdb->placeholder_escape()`; `''` where `$wpdb` has none.
+     */
+    function query_placeholder_escape(): string
+    {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+        if (!\is_object($wpdb) || !\method_exists($wpdb, 'placeholder_escape'))
+        {
+            return '';
+        }
+        return $wpdb->placeholder_escape();
+    }
+
+    /**
+     * `$wpdb->remove_placeholder_escape( $text )`; the text where `$wpdb` has none.
+     */
+    function query_remove_placeholder_escape(string $text): string
+    {
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+        if (!\is_object($wpdb) || !\method_exists($wpdb, 'remove_placeholder_escape'))
+        {
+            return $text;
+        }
+        return $wpdb->remove_placeholder_escape($text);
+    }
+
+    /**
+     * A registry's objects (`$wp_post_types`, `$wp_post_statuses`), read live: `[ key, get_object_vars( $object ) ]`
+     *  for each object, or for the one under `$name`; none while the registry is unset.
+     *
+     * @return list<array{0: int|string, 1: array<string, mixed>}>
+     */
+    function query_registry(string $global, ?string $name = null): array
+    {
+        $registry = $GLOBALS[$global] ?? null;
+        if (!\is_array($registry))
+        {
+            return array();
+        }
+        if (null !== $name)
+        {
+            $registry = isset($registry[$name]) && $registry[$name] ? array($name => $registry[$name]) : array();
+        }
+        $rows = array();
+        foreach ($registry as $key => $object)
+        {
+            if (\is_object($object))
+            {
+                $rows[] = array($key, \get_object_vars($object));
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * `( new WP_Query() )->query( $args )`; `array()` where `WP_Query` is not declared.
+     *
+     * @return mixed
+     */
+    function query_new_query($args)
+    {
+        if (!\class_exists('WP_Query'))
+        {
+            return array();
+        }
+        return (new \WP_Query())->query($args);
+    }
+
+    /**
+     * `wp_cache_get( $key, $group, $force, $found )`: whether it was found, and the value.
+     *
+     * @return array{0: bool, 1: mixed}
+     */
+    function query_cache_get($key, $group, bool $force): array
+    {
+        $found = false;
+        $value = \wp_cache_get($key, $group, $force, $found);
+        return array((bool) $found, $value);
+    }
 }

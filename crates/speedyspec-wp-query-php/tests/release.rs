@@ -69,6 +69,16 @@ fn main() {
                 == std::fs::read_to_string(release.join("wp-includes/class-wp-query.php")).unwrap(),
         "class-wp-query.php differs",
     );
+    // The run side is not native as a class either: stock's get_posts() and its private set_found_posts() stay, so the
+    // run natives' tests call them on stock's objects.
+    check(
+        &mut failures,
+        "prepare_release_keeps_stock_get_posts",
+        query.contains("\tpublic function get_posts() {")
+            && query.contains("\tprivate function set_found_posts( $query_vars, $limits ) {")
+            && query.contains("\tpublic function query( $query ) {"),
+        "get_posts(), set_found_posts() or query() is missing",
+    );
     // Every other file is the release's own.
     let settings = std::fs::read_to_string(root.join("wp-settings.php")).expect("wp-settings.php");
     check(

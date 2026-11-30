@@ -272,7 +272,9 @@ impl World {
     }
 }
 
-/// A recorded step's report without `php_errors` (PHP's engine warnings and deprecations), which replays ignore.
+/// A recorded step's report without `php_errors` (PHP's engine warnings and deprecations). The Rust replay raises
+/// none, and a native may leave them out but not add or change any (the PHP replay checks that), so an empty list
+/// is always within the recording's.
 pub fn without_php_errors(report: &PhpValue) -> PhpValue {
     PhpValue::Array(
         entries(report)

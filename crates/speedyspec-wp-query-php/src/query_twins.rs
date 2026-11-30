@@ -1,17 +1,20 @@
-//! The PHP twins of the ports to unported code (`TaxQuery`, `Terms`, `Users`), and [`PhpBoundQuery`], the adapter that
-//! makes a PHP implementation of any of them the Rust port.
+//! The PHP twins of the ports to unported code (`TaxQuery`, `Terms`, `Users`, `Comments`), and [`PhpBoundQuery`], the
+//! adapter that makes a PHP implementation of any of them the Rust port.
 //!
 //! `#[php_port]` declares each interface at the start of every request. A PHP object implementing one, bound in the
 //! container at the port's key ([`TAX_QUERY`](speedyspec_wp_query_contracts::TAX_QUERY),
-//! [`TERMS`](speedyspec_wp_query_contracts::TERMS), [`USERS`](speedyspec_wp_query_contracts::USERS)), replaces the
-//! PHP adapter for the request. Values cross as PHP holds them, each method answering what the WordPress function it
-//! stands for answers:
+//! [`TERMS`](speedyspec_wp_query_contracts::TERMS), [`USERS`](speedyspec_wp_query_contracts::USERS),
+//! [`COMMENTS`](speedyspec_wp_query_contracts::COMMENTS)), replaces the PHP adapter for the request. Values cross as
+//! PHP holds them, each method answering what the WordPress function it stands for answers:
 //!
 //! - `query_var_taxonomies()` answers `get_taxonomies( array(), 'objects' )`'s array, `build()` a tax query object
 //!   (its `queries`, `relation` and `queried_terms` are read from it) or `null`, and `get_sql()` its `get_sql()`;
 //! - the term methods answer the term functions', `make_cat_compat()` the term after the call;
 //! - the user methods answer the user functions'; `current_user_can()` takes the capability, then its arguments as
-//!   a list.
+//!   a list;
+//! - `feed_comments()` takes the comment feed's ids as `get_col()` answered them and answers
+//!   `_prime_comment_caches( $ids ); array_map( 'get_comment', $ids )`'s array (anything but an array is no
+//!   comments, the contract's neutral).
 //!
 //! An exception the object throws is kept for the native function to rethrow, as the PHP adapters keep it.
 //!
@@ -23,10 +26,11 @@ use speedyspec_php_ext::{PhpObject, PortError, Value, php_port};
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{is_empty, to_php_int};
 use speedyspec_wp_query_contracts::{
-    ParsedTaxQuery, QueryError, QueryVarTaxonomy, TaxQuery, Terms, Users,
+    Comments, ParsedTaxQuery, QueryError, QueryVarTaxonomy, TaxQuery, Terms, Users,
 };
 
 use crate::adapters::{is_parked, stopped};
+use crate::boundary::Boundary;
 use crate::codec::{helper, method, string};
 use crate::query_adapters::{
     arg, is_object, list, no_tax_sql, parsed_tax_query, ran, taxonomy_rows,
@@ -66,6 +70,12 @@ pub trait UsersTwin {
     fn get_userdata(&self, user_id: Value) -> Result<Value, PortError>;
 }
 
+/// The comment functions' twin, as the comment feed reaches them.
+#[php_port(name = "SpeedySpec\\WpQuery\\Comments")]
+pub trait CommentsTwin {
+    fn feed_comments(&self, ids: Value) -> Result<Value, PortError>;
+}
+
 /// A PHP object implementing one of the twins above, as the Rust port.
 pub struct PhpBoundQuery(PhpObject);
 
@@ -88,17 +98,22 @@ impl PhpBoundQuery {
 
 /// [`TaxQuery`] bound to a PHP object.
 pub(crate) fn tax_query(object: PhpObject) -> Rc<dyn TaxQuery> {
-    Rc::new(PhpBoundQuery::new(object))
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
 }
 
 /// [`Terms`] bound to a PHP object.
 pub(crate) fn terms(object: PhpObject) -> Rc<dyn Terms> {
-    Rc::new(PhpBoundQuery::new(object))
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
 }
 
 /// [`Users`] bound to a PHP object.
 pub(crate) fn users(object: PhpObject) -> Rc<dyn Users> {
-    Rc::new(PhpBoundQuery::new(object))
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
+}
+
+/// [`Comments`] bound to a PHP object.
+pub(crate) fn comments(object: PhpObject) -> Rc<dyn Comments> {
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
 }
 
 impl TaxQuery for PhpBoundQuery {
@@ -214,5 +229,15 @@ impl Users for PhpBoundQuery {
 
     fn get_userdata(&self, user_id: &PhpValue) -> Result<PhpValue, QueryError> {
         self.call("get_userdata", vec![arg(user_id)?])
+    }
+}
+
+impl Comments for PhpBoundQuery {
+    fn feed_comments(&self, ids: &[PhpValue]) -> Result<Vec<PhpValue>, QueryError> {
+        let given = ids.iter().map(arg).collect::<Result<Vec<_>, _>>()?;
+        Ok(match self.call("feed_comments", vec![list(given)])? {
+            PhpValue::Array(items) => items.into_iter().map(|(_, v)| v).collect(),
+            _ => Vec::new(),
+        })
     }
 }

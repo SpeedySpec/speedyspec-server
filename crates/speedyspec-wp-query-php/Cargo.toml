@@ -11,6 +11,10 @@ license.workspace = true
 seam = "query"
 role = "php"
 
+[features]
+# Hooks for tests only: the counters run_this reads (state reads and writes, $this dispatches, crossings).
+test-hooks = []
+
 [dependencies]
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
@@ -20,7 +24,10 @@ speedyspec-php-ext.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-query = { path = "../speedyspec-wp-query" }
 speedyspec-wp-query-contracts.workspace = true
 
@@ -82,4 +89,17 @@ harness = false
 
 [[test]]
 name = "twins"
+harness = false
+
+[[test]]
+name = "run"
+harness = false
+
+[[test]]
+name = "run_this"
+harness = false
+required-features = ["test-hooks"]
+
+[[test]]
+name = "cache_undeclared"
 harness = false

@@ -2,16 +2,17 @@
 //! taxonomy query vars, the vars changed by reference as WordPress changes them, `$this->tax_query` built by the
 //! taxonomy port, then the `parse_tax_query` action with `$this`.
 
+use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::array_merge;
-use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::query::on;
 use super::vars::{empty, entry_mut, isset, read, unset, write};
-use super::{QueryParserApi, QueryThis, VarsRef};
+use super::{QueryParserApi, QueryThis, VarsRef, across};
 use crate::php::cast::{absint, int_cast};
+use crate::php::ids;
 use crate::php::patterns::{TAGS_AND, TAGS_IN, TERMS_AND, TERMS_IN};
-use crate::php::sort::{array_unique, php_sort};
+use crate::php::sort::php_sort;
 use crate::php::strings::{str_contains_checked, urldecode};
 use crate::php::{append, identical, key, list, split_list, string, string_arg, to_array};
 use crate::walk::interpolate;
@@ -42,14 +43,14 @@ impl QueryParserApi {
         match vars {
             VarsRef::Property => {
                 let mut query_vars = state.query_vars.take().unwrap_or(PhpValue::Null);
-                let built = self.tax_clauses(state, &mut query_vars);
+                let built = self.tax_clauses(this, state, &mut query_vars, true);
                 state.query_vars = Some(query_vars);
-                self.store_tax_query(state, &built?)?;
+                self.store_tax_query(this, state, &built?)?;
                 self.action(this, state, "parse_tax_query", None)
             }
             VarsRef::Given(query_vars) => {
-                let built = self.tax_clauses(state, query_vars)?;
-                self.store_tax_query(state, &built)?;
+                let built = self.tax_clauses(this, state, query_vars, false)?;
+                self.store_tax_query(this, state, &built)?;
                 self.action(this, state, "parse_tax_query", Some(query_vars))
             }
         }
@@ -58,10 +59,11 @@ impl QueryParserApi {
     /// `$this->tax_query = new WP_Tax_Query( $tax_query )` (L1434).
     fn store_tax_query(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         tax_query: &PhpValue,
     ) -> Result<(), QueryError> {
-        let built = self.ports.tax_query.build(tax_query)?;
+        let built = across(this, state, || self.ports.tax_query.build(tax_query))?;
         state.tax_query = Some(built.map_or(PhpValue::Null, |parsed| parsed.object));
         Ok(())
     }
@@ -81,21 +83,13 @@ impl QueryParserApi {
     }
 
     /// `sort( array_map( $map, array_unique( (array) $value ) ) )`: the `category__*`, `tag__*` and `tag_slug__*`
-    /// lists (L1310-L1428), keys kept by `array_map()` and dropped by `sort()`.
+    /// lists (L1310-L1428), keys kept by `array_map()` and dropped by `sort()` ([`ids::sorted_unique_map`]).
     fn unique_sorted(
         &self,
         value: PhpValue,
         map: impl Fn(&PhpValue) -> Result<PhpValue, QueryError>,
     ) -> Result<PhpValue, QueryError> {
-        let unique = array_unique(
-            &*self.ports.strings,
-            &to_array(&*self.ports.objects, value)?,
-        )?;
-        let mapped = unique
-            .into_iter()
-            .map(|(k, v)| Ok((k, map(&v)?)))
-            .collect::<Result<Vec<(PhpKey, PhpValue)>, QueryError>>()?;
-        php_sort(&*self.ports.strings, &PhpValue::Array(mapped))
+        ids::sorted_unique_map(&*self.ports.strings, &*self.ports.objects, value, map)
     }
 
     /// `$query_vars[ $name ] = sort( array_map( 'absint', array_unique( (array) … ) ) )` when not empty, and its
@@ -110,18 +104,44 @@ impl QueryParserApi {
         if empty(query_vars, &string(name))? {
             return Ok(());
         }
-        let ids = self.unique_sorted(read(query_vars, &string(name))?, |v| {
-            Ok(PhpValue::Int(absint(v)))
-        })?;
+        let ids = ids::sorted_unique_absints(
+            &*self.ports.strings,
+            &*self.ports.objects,
+            read(query_vars, &string(name))?,
+        )?;
         write(&*self.ports.strings, query_vars, &string(name), ids.clone())?;
         append(tax_query, clause_of(ids))
     }
 
+    /// A port call that may run a callback while the clauses are built (decision 4's boundary), over the state
+    /// lent for it ([`across`]). Where `query_vars` are the property itself (`alias`, taken out of the state while
+    /// the clauses are built), they are put back for the call and taken out again after, with what a callback
+    /// changed through `$GLOBALS['wp_query']`.
+    fn vars_across<T>(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &mut PhpValue,
+        alias: bool,
+        call: impl FnOnce() -> Result<T, QueryError>,
+    ) -> Result<T, QueryError> {
+        if !alias {
+            return across(this, state, call);
+        }
+        state.query_vars = Some(std::mem::replace(query_vars, PhpValue::Null));
+        let out = across(this, state, call);
+        *query_vars = state.query_vars.take().unwrap_or(PhpValue::Null);
+        out
+    }
+
     /// The `$tax_query` array `parse_tax_query()` builds (L1202-L1432), changing `query_vars` as WordPress does.
+    /// `alias` says the vars are the property itself, taken out of `state` meanwhile.
     fn tax_clauses(
         &self,
-        state: &QueryState,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
         query_vars: &mut PhpValue,
+        alias: bool,
     ) -> Result<PhpValue, QueryError> {
         let strings = &*self.ports.strings;
         let var = string;
@@ -150,7 +170,7 @@ impl QueryParserApi {
             let imploded = self.implode(&tag)?;
             write(strings, query_vars, &var("tag"), imploded)?;
         }
-        self.tag_slugs(state, query_vars)?;
+        self.tag_slugs(this, state, query_vars, alias)?;
 
         if !empty(query_vars, &var("tag_id"))? {
             let tag_id = PhpValue::Int(absint(&read(query_vars, &var("tag_id"))?));
@@ -181,8 +201,11 @@ impl QueryParserApi {
             if empty(query_vars, &var(name))? {
                 continue;
             }
-            let slugs = self.unique_sorted(read(query_vars, &var(name))?, |v| {
-                self.ports.formatting.sanitize_title_for_query(v)
+            let given = read(query_vars, &var(name))?;
+            // `array_map( 'sanitize_title_for_query', … )` fires `sanitize_title` per slug: one boundary, as nothing
+            // else changes the state between them.
+            let slugs = self.vars_across(this, state, query_vars, alias, || {
+                self.unique_sorted(given, |v| self.ports.formatting.sanitize_title_for_query(v))
             })?;
             write(strings, query_vars, &var(name), slugs.clone())?;
             let mut pairs = vec![
@@ -371,7 +394,13 @@ impl QueryParserApi {
 
     /// The `tag` query var as slugs (L1355-L1375): `tag_slug__in` for a comma list or a single tag, sorted after each
     /// slug; `tag_slug__and` for a `+` list (or any tag beside a `cat`). Only on a query whose vars changed.
-    fn tag_slugs(&self, state: &QueryState, query_vars: &mut PhpValue) -> Result<(), QueryError> {
+    fn tag_slugs(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &mut PhpValue,
+        alias: bool,
+    ) -> Result<(), QueryError> {
         let strings = &*self.ports.strings;
         let var = string;
         let tag = read(query_vars, &var("tag"))?;
@@ -381,7 +410,12 @@ impl QueryParserApi {
         {
             return Ok(());
         }
-        let slug = |value: &PhpValue| self.ports.terms.sanitize_term_slug(value, b"post_tag");
+        // `sanitize_term_field( 'slug', … 'db' )` fires `pre_term_slug` and `pre_post_tag_slug`: a boundary.
+        let slug = |state: &mut QueryState, query_vars: &mut PhpValue, value: &PhpValue| {
+            self.vars_across(this, state, query_vars, alias, || {
+                self.ports.terms.sanitize_term_slug(value, b"post_tag")
+            })
+        };
         let sort_in = |query_vars: &mut PhpValue| -> Result<(), QueryError> {
             let sorted = php_sort(strings, &read(query_vars, &var("tag_slug__in"))?)?;
             write(strings, query_vars, &var("tag_slug__in"), sorted)
@@ -393,7 +427,7 @@ impl QueryParserApi {
                 unreachable!("preg_split() answers a list")
             };
             for (_, tag) in tags {
-                let tag = slug(&tag)?;
+                let tag = slug(state, query_vars, &tag)?;
                 append(entry_mut(query_vars, &var("tag_slug__in"))?, tag)?;
                 sort_in(query_vars)?;
             }
@@ -405,11 +439,11 @@ impl QueryParserApi {
                 unreachable!("preg_split() answers a list")
             };
             for (_, tag) in tags {
-                let tag = slug(&tag)?;
+                let tag = slug(state, query_vars, &tag)?;
                 append(entry_mut(query_vars, &var("tag_slug__and"))?, tag)?;
             }
         } else {
-            let tag = slug(&tag)?;
+            let tag = slug(state, query_vars, &tag)?;
             write(strings, query_vars, &var("tag"), tag)?;
             let tag = read(query_vars, &var("tag"))?;
             append(entry_mut(query_vars, &var("tag_slug__in"))?, tag)?;
