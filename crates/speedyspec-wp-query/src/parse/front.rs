@@ -7,9 +7,9 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{is_empty, key_to_string, loose_eq, to_php_int, unset};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
-use super::QueryParserApi;
 use super::query::{no, on, vars, yes};
 use super::vars::unset as unset_var;
+use super::{QueryParserApi, QueryThis, across, hooked_call, option_hooks};
 use crate::date::get_option;
 use crate::php::patterns::POSTNAME_FIRST;
 use crate::php::{identical, string, string_arg, truthy};
@@ -18,27 +18,48 @@ use crate::php::{identical, string, string_arg, truthy};
 const FRONT_PAGE_KEYS: [&str; 4] = ["preview", "page", "paged", "cpage"];
 
 impl QueryParserApi {
-    /// `get_option( $name )`.
-    fn option(&self, name: &str) -> Result<PhpValue, QueryError> {
-        get_option(&*self.ports.options, name)
+    /// `get_option( $name )`, a decision-4 boundary where its filters are hooked.
+    pub(super) fn option(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        name: &str,
+    ) -> Result<PhpValue, QueryError> {
+        let hooks = option_hooks(name);
+        let names: Vec<&str> = hooks.iter().map(String::as_str).collect();
+        hooked_call(this, state, &*self.ports.hooks, &names, || {
+            get_option(&*self.ports.options, name)
+        })
     }
 
     /// Whether `show_on_front` is `'page'` (`'page' === get_option( 'show_on_front' )`).
-    fn shows_page_on_front(&self) -> Result<bool, QueryError> {
-        Ok(identical(&self.option("show_on_front")?, &string("page")))
+    fn shows_page_on_front(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<bool, QueryError> {
+        Ok(identical(
+            &self.option(this, state, "show_on_front")?,
+            &string("page"),
+        ))
     }
 
     /// L1081-L1102: a home query on a site showing a page on the front, given nothing but `preview`, `page`, `paged`
     /// and `cpage` (an empty `pagename` and `embed` ignored), is that page; its `paged` is moved to `page`.
-    pub(super) fn front_page(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    pub(super) fn front_page(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         if !(on(&state.flags.is_home)
-            && self.shows_page_on_front()?
-            && truthy(&self.option("page_on_front")?))
+            && self.shows_page_on_front(this, state)?
+            && truthy(&self.option(this, state, "page_on_front")?))
         {
             return Ok(());
         }
         let query = state.query.clone().unwrap_or(PhpValue::Null);
-        let PhpValue::Array(mut parsed) = self.ports.formatting.parse_args(&query)? else {
+        let parsed = across(this, state, || self.ports.formatting.parse_args(&query))?;
+        let PhpValue::Array(mut parsed) = parsed else {
             return Ok(());
         };
         // 'pagename' can be set and empty depending on matched rewrite rules. Ignore an empty 'pagename'.
@@ -55,7 +76,7 @@ impl QueryParserApi {
         if parsed.is_empty() || only_paging {
             state.flags.is_page = yes();
             state.flags.is_home = no();
-            let page_on_front = self.option("page_on_front")?;
+            let page_on_front = self.option(this, state, "page_on_front")?;
             self.set_qv(state, "page_id", page_on_front)?;
             // Correct <!--nextpage--> for 'page_on_front'.
             if !self.qv_empty(state, "paged")? {
@@ -69,8 +90,15 @@ impl QueryParserApi {
 
     /// The posts page, when the page `id` is it on a site showing a page on the front (L1116-L1120 for the `pagename`
     /// page, L1128-L1132 for `page_id`); each caller checks the privacy page after it.
-    fn posts_page(&self, state: &mut QueryState, id: &PhpValue) -> Result<(), QueryError> {
-        if self.shows_page_on_front()? && loose_eq(&self.option("page_for_posts")?, id) {
+    fn posts_page(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        id: &PhpValue,
+    ) -> Result<(), QueryError> {
+        if self.shows_page_on_front(this, state)?
+            && loose_eq(&self.option(this, state, "page_for_posts")?, id)
+        {
             state.flags.is_page = no();
             state.flags.is_home = yes();
             state.flags.is_posts_page = yes();
@@ -79,12 +107,18 @@ impl QueryParserApi {
     }
 
     /// L1104-L1124: the `pagename` page as the queried object.
-    pub(super) fn pagename_object(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    pub(super) fn pagename_object(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         let pagename = self.qv(state, "pagename")?;
         if identical(&pagename, &string("")) {
             return Ok(());
         }
-        let mut object = self.ports.posts.page_by_path(&pagename, b"page")?;
+        let mut object = across(this, state, || {
+            self.ports.posts.page_by_path(&pagename, b"page")
+        })?;
         state.queried_object = Some(object.clone());
 
         if truthy(&object)
@@ -93,11 +127,13 @@ impl QueryParserApi {
                 &string("attachment"),
             )
         {
-            let structure = self.option("permalink_structure")?;
+            let structure = self.option(this, state, "permalink_structure")?;
             let subject = string_arg(&*self.ports.strings, "preg_match", 2, "subject", &structure)?;
             if POSTNAME_FIRST.is_match(&subject)? {
                 // See if we also have a post with the same slug.
-                let post = self.ports.posts.page_by_path(&pagename, b"post")?;
+                let post = across(this, state, || {
+                    self.ports.posts.page_by_path(&pagename, b"post")
+                })?;
                 if truthy(&post) {
                     object = post;
                     state.queried_object = Some(object.clone());
@@ -119,8 +155,11 @@ impl QueryParserApi {
             .clone()
             .filter(|v| !matches!(v, PhpValue::Null))
         {
-            self.posts_page(state, &id)?;
-            if loose_eq(&self.option("wp_page_for_privacy_policy")?, &id) {
+            self.posts_page(this, state, &id)?;
+            if loose_eq(
+                &self.option(this, state, "wp_page_for_privacy_policy")?,
+                &id,
+            ) {
                 state.flags.is_privacy_policy = yes();
             }
         }
@@ -128,13 +167,20 @@ impl QueryParserApi {
     }
 
     /// L1126-L1131: the posts page and the privacy page by `page_id`.
-    pub(super) fn page_id_pages(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    pub(super) fn page_id_pages(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         let page_id = self.qv(state, "page_id")?;
         if !truthy(&page_id) {
             return Ok(());
         }
-        self.posts_page(state, &page_id)?;
-        if loose_eq(&self.option("wp_page_for_privacy_policy")?, &page_id) {
+        self.posts_page(this, state, &page_id)?;
+        if loose_eq(
+            &self.option(this, state, "wp_page_for_privacy_policy")?,
+            &page_id,
+        ) {
             state.flags.is_privacy_policy = yes();
         }
         Ok(())

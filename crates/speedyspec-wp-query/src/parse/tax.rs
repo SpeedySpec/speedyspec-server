@@ -8,7 +8,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::query::on;
 use super::vars::{empty, entry_mut, isset, read, unset, write};
-use super::{QueryParserApi, QueryThis, VarsRef};
+use super::{QueryParserApi, QueryThis, VarsRef, across};
 use crate::php::cast::{absint, int_cast};
 use crate::php::ids;
 use crate::php::patterns::{TAGS_AND, TAGS_IN, TERMS_AND, TERMS_IN};
@@ -45,12 +45,12 @@ impl QueryParserApi {
                 let mut query_vars = state.query_vars.take().unwrap_or(PhpValue::Null);
                 let built = self.tax_clauses(state, &mut query_vars);
                 state.query_vars = Some(query_vars);
-                self.store_tax_query(state, &built?)?;
+                self.store_tax_query(this, state, &built?)?;
                 self.action(this, state, "parse_tax_query", None)
             }
             VarsRef::Given(query_vars) => {
                 let built = self.tax_clauses(state, query_vars)?;
-                self.store_tax_query(state, &built)?;
+                self.store_tax_query(this, state, &built)?;
                 self.action(this, state, "parse_tax_query", Some(query_vars))
             }
         }
@@ -59,10 +59,11 @@ impl QueryParserApi {
     /// `$this->tax_query = new WP_Tax_Query( $tax_query )` (L1434).
     fn store_tax_query(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         tax_query: &PhpValue,
     ) -> Result<(), QueryError> {
-        let built = self.ports.tax_query.build(tax_query)?;
+        let built = across(this, state, || self.ports.tax_query.build(tax_query))?;
         state.tax_query = Some(built.map_or(PhpValue::Null, |parsed| parsed.object));
         Ok(())
     }

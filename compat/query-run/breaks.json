@@ -7,6 +7,14 @@
       "php": "PHP raises the E_WARNING (or E_DEPRECATED) and carries on with the value it coerced ('Array', 0, null), so the request, the statements and the result are built from that value; a fatal Error is thrown as itself.",
       "port": "The natives coerce exactly as PHP does and carry on with the same value, and throw the same Error class with the same message, so every other field of the step is the same, but they raise no E_WARNING or E_DEPRECATED. The replays compare every field but php_errors for this reason, as the query-parse area's do.",
       "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (the phase-1 ruling, kept by phase 2). WordPress-raised notices (_deprecated_argument, _deprecated_function, _doing_it_wrong) are recorded in notices and compared."
+    },
+    {
+      "scenario": "query-run:options-statement-text",
+      "category": "technical",
+      "input": "A run whose ports reach the options API inside the step: _get_term_hierarchy()'s update_option( '{taxonomy}_children' ) under a hierarchical tax query (the taxQuery, results-query_cat and results-query_category_name scenarios, the term mutations of cacheResults and lazyLoadTermMeta), the sticky_posts update_option() of the cacheResults sticky scenarios, and the alloptions reload after a mutation",
+      "php": "Stock option.php runs its own statements through $wpdb, with identifier quotes (INSERT INTO `wp_options` (`option_name`, …), UPDATE `wp_options` SET `option_value` = …, DELETE FROM `wp_options` WHERE `option_name` = …), SELECT autoload … without LIMIT 1, and the alloptions IN list spaced ( 'yes', … ).",
+      "port": "The worker's native options area (speedyspec-wp-options-php, booted beside the query area as the runtime boots it) runs the same reads and writes, with the same answers, affected rows and num_queries, through its own SQL text: no identifier quotes, SELECT autoload … LIMIT 1, and IN ('yes', …). The query-run replay compares each such statement by its place in the log and its answer, not its text; every statement WP_Query itself runs, and every other port's, is compared byte for byte.",
+      "why": "The statements are the options seam's, not WP_Query's, and the text is the options area's own (byte parity with option.php's SQL text is the options seam's to decide); the query natives never build them. No row, answer or count differs."
     }
   ],
   "wordpress_tests": []

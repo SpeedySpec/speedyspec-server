@@ -59,7 +59,7 @@ pub use cache::QueryCache;
 
 use crate::date::DateQueryApi;
 use crate::meta::MetaQueryApi;
-use crate::parse::{NativeQuery, ParserPorts, QueryParserApi, QueryThis};
+use crate::parse::{NativeQuery, ParserPorts, QueryParserApi, QueryThis, across};
 
 /// Everything `get_posts()` reaches (Parameter Object): the parser's ports, and the run side's.
 pub struct RunnerPorts {
@@ -144,7 +144,9 @@ impl QueryRunnerApi {
         query: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
         this.init(state)?;
-        let parsed = self.ports.parser.formatting.parse_args(query)?;
+        let parsed = across(this, state, || {
+            self.ports.parser.formatting.parse_args(query)
+        })?;
         let as_it_is = match query {
             PhpValue::Array(_) => parsed == *query,
             PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. } => true,
@@ -206,21 +208,21 @@ impl QueryRunnerApi {
     ) -> Result<Build, QueryError> {
         let mut build = Build::default();
         self.start(this, state)?;
-        self.caller_get_posts(state)?;
-        self.defaults(state, &mut build)?;
+        self.caller_get_posts(this, state)?;
+        self.defaults(this, state, &mut build)?;
         self.fields(state, &mut build)?;
         self.dates_and_title(this, state, &mut build)?;
-        self.singular(state, &mut build)?;
+        self.singular(this, state, &mut build)?;
         self.search(this, state, &mut build)?;
         self.taxonomies(this, state, &mut build)?;
         self.queried_term_vars(this, state)?;
         self.groupby(this, state, &mut build)?;
-        self.authors(state, &mut build)?;
+        self.authors(this, state, &mut build)?;
         self.comment_count(state, &mut build)?;
         self.mime_and_meta(this, state, &mut build)?;
         self.order(this, state, &mut build)?;
-        self.post_type_and_caps(state, &mut build)?;
-        self.statuses(state, &mut build)?;
+        self.post_type_and_caps(this, state, &mut build)?;
+        self.statuses(this, state, &mut build)?;
         Ok(build)
     }
 

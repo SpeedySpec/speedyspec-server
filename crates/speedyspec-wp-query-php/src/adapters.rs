@@ -140,6 +140,41 @@ impl Notices for PhpNotices {
             thrown_error(thrown);
         }
     }
+
+    fn query_deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &[u8],
+    ) -> Result<(), QueryError> {
+        deprecation("_deprecated_argument", function, version, message)
+    }
+
+    fn query_deprecated_function(
+        &self,
+        function: &str,
+        version: &str,
+        replacement: &[u8],
+    ) -> Result<(), QueryError> {
+        deprecation("_deprecated_function", function, version, replacement)
+    }
+}
+
+/// `$notice( $function, $version, $text )` (`_deprecated_argument()`, `_deprecated_function()`), when it is
+/// declared (functions.php); nothing otherwise.
+fn deprecation(notice: &str, function: &str, version: &str, text: &[u8]) -> Result<(), QueryError> {
+    if is_parked() {
+        return Err(stopped());
+    }
+    if !exists(notice) {
+        return Ok(());
+    }
+    let args = [
+        string(function.as_bytes()),
+        string(version.as_bytes()),
+        string(text),
+    ];
+    php(notice, &args).map(|_| ()).map_err(thrown_error)
 }
 
 /// `esc_html( $text )`, WordPress's own, given the value as WordPress gives it.
@@ -248,6 +283,26 @@ impl Notices for Resolved<dyn Notices> {
     fn doing_it_wrong(&self, function: &str, message: &[u8], version: &str) {
         let port = self.port().unwrap_or_else(|_| self.fallback.clone());
         port.doing_it_wrong(function, message, version);
+    }
+
+    fn query_deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &[u8],
+    ) -> Result<(), QueryError> {
+        self.port()?
+            .query_deprecated_argument(function, version, message)
+    }
+
+    fn query_deprecated_function(
+        &self,
+        function: &str,
+        version: &str,
+        replacement: &[u8],
+    ) -> Result<(), QueryError> {
+        self.port()?
+            .query_deprecated_function(function, version, replacement)
     }
 }
 

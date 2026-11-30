@@ -13,7 +13,7 @@ use speedyspec_wp_hooks_contracts::{Count, HookName};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::vars::{empty, entry_mut, read, write};
-use super::{QueryParserApi, QueryThis, VarsRef};
+use super::{QueryParserApi, QueryThis, VarsRef, across, any_hooked, hooked_call};
 use crate::hooks::{apply_filters, hook_error};
 use crate::php::patterns::{EXCLUDED_TERM, ONE_LETTER, QUOTED_TERM, SEARCH_TOKENS};
 use crate::php::sort::spaceship;
@@ -107,6 +107,50 @@ impl QueryParserApi {
         let filtered = filtered?;
         read_back?;
         from_filter(hook, &filtered)
+    }
+
+    /// A call that may run PHP while `parse_search()` holds `given` (decision 4's boundary): a hook not given
+    /// `$this` among `names` (where one is hooked, `all` included), or, with `names` empty, a port call
+    /// ([`across`]). The vars are handed over first as [`filter_with_this`](Self::filter_with_this) hands them, and
+    /// read back after.
+    fn boundary_with_vars<T>(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        given: &mut PhpValue,
+        alias: bool,
+        names: &[&str],
+        call: impl FnOnce() -> Result<T, QueryError>,
+    ) -> Result<T, QueryError> {
+        if names.is_empty() {
+            if !alias {
+                return across(this, state, call);
+            }
+            state.query_vars = Some(given.clone());
+            let out = across(this, state, call);
+            *given = state.query_vars.clone().unwrap_or(PhpValue::Null);
+            return out;
+        }
+        if !any_hooked(&*self.ports.hooks, names)? {
+            return call();
+        }
+        if alias {
+            state.query_vars = Some(given.clone());
+            this.before_hook(state, None)?;
+        } else {
+            this.before_hook(state, Some(&*given))?;
+        }
+        let out = call();
+        let read_back = if alias {
+            let read = this.after_hook(state, None);
+            *given = state.query_vars.clone().unwrap_or(PhpValue::Null);
+            read
+        } else {
+            this.after_hook(state, Some(given))
+        };
+        let out = out?;
+        read_back?;
+        Ok(out)
     }
 
     /// Before a `$this->` step `parse_search()` calls while it holds `query_vars`: lent to the caller's variable
@@ -283,15 +327,22 @@ impl QueryParserApi {
             columns.into_iter().map(|(_, c)| c).collect()
         };
 
-        let exclusion_prefix = from_filter(
-            "wp_query_search_exclusion_prefix",
-            &apply_filters(
-                &*self.ports.hooks,
-                "wp_query_search_exclusion_prefix",
-                to_hook_value(&string("-")),
-                Vec::new(),
-            )?,
+        let prefix = self.boundary_with_vars(
+            this,
+            state,
+            query_vars,
+            alias,
+            &["wp_query_search_exclusion_prefix"],
+            || {
+                apply_filters(
+                    &*self.ports.hooks,
+                    "wp_query_search_exclusion_prefix",
+                    to_hook_value(&string("-")),
+                    Vec::new(),
+                )
+            },
         )?;
+        let exclusion_prefix = from_filter("wp_query_search_exclusion_prefix", &prefix)?;
 
         let mut search = Vec::new();
         let attachment = state
@@ -368,7 +419,10 @@ impl QueryParserApi {
         // 7.2-RC2 keeps this guard (trunk dropped it after RC2).
         if !is_empty(&PhpValue::Str(search.clone())) {
             search = concat(&[b" AND (", &search, b") "]);
-            if !self.ports.users.is_user_logged_in()? {
+            let users = &*self.ports.users;
+            if !self.boundary_with_vars(this, state, query_vars, alias, &[], || {
+                users.is_user_logged_in()
+            })? {
                 search.extend(concat(&[b" AND (", &posts, b".post_password = '') "]));
             }
         }
@@ -428,7 +482,7 @@ impl QueryParserApi {
     /// filter, stored as the filter answers it.
     pub(super) fn get_search_stopwords_body(
         &self,
-        _this: &dyn QueryThis,
+        this: &dyn QueryThis,
         state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
         if let Some(stopwords) = &state.stopwords
@@ -437,10 +491,11 @@ impl QueryParserApi {
             return Ok(stopwords.clone());
         }
 
-        let translated = self
-            .ports
-            .translator
-            .translate_with_context(STOPWORDS, STOPWORDS_CONTEXT)?;
+        let translated = across(this, state, || {
+            self.ports
+                .translator
+                .translate_with_context(STOPWORDS, STOPWORDS_CONTEXT)
+        })?;
         let words = string_arg(&*self.ports.strings, "explode", 2, "string", &translated)?;
         let mut stopwords = Vec::new();
         for word in words.split(|b| *b == b',') {
@@ -450,12 +505,15 @@ impl QueryParserApi {
             }
         }
 
-        let filtered = apply_filters(
-            &*self.ports.hooks,
-            "wp_search_stopwords",
-            to_hook_value(&list(stopwords)),
-            Vec::new(),
-        )?;
+        let hooks = &*self.ports.hooks;
+        let filtered = hooked_call(this, state, hooks, &["wp_search_stopwords"], || {
+            apply_filters(
+                hooks,
+                "wp_search_stopwords",
+                to_hook_value(&list(stopwords)),
+                Vec::new(),
+            )
+        })?;
         let stopwords = from_filter("wp_search_stopwords", &filtered)?;
         state.stopwords = Some(stopwords.clone());
         Ok(stopwords)

@@ -43,7 +43,7 @@ use speedyspec_wp_query_contracts::{
 
 pub use hash::query_vars_hash;
 pub use this::{NativeQuery, QueryExposure, QueryThis, VarsRef};
-pub(crate) use this::{hooked_call, option_hooks};
+pub(crate) use this::{across, any_hooked, hooked_call, option_hooks};
 
 use crate::hooks::hook_error;
 use crate::php::value_name;

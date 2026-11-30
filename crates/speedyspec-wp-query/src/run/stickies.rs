@@ -12,8 +12,8 @@ use super::QueryRunnerApi;
 use super::build::Build;
 use super::ports::post_error;
 use super::vars::on;
-use crate::parse::QueryThis;
 use crate::parse::vars::read;
+use crate::parse::{QueryThis, across};
 use crate::php::array::{array_diff, array_search_strict, array_splice, in_array_strict};
 use crate::php::sort::spaceship;
 use crate::php::{count, foreach_values, key, string, truthy};
@@ -90,11 +90,12 @@ impl QueryRunnerApi {
         ] {
             args.push((key(name), self.qv(state, name)?));
         }
-        let stickies = self
-            .ports
-            .stickies
-            .get_posts(PhpValue::Array(args))
-            .map_err(post_error)?;
+        let stickies = across(this, state, || {
+            self.ports
+                .stickies
+                .get_posts(PhpValue::Array(args))
+                .map_err(post_error)
+        })?;
         for sticky_post in foreach_values(&*self.ports.parser.objects, &stickies)? {
             if let Some(PhpValue::Array(posts)) = state.posts.as_mut() {
                 array_splice(posts, sticky_offset, Some(0), vec![sticky_post]);

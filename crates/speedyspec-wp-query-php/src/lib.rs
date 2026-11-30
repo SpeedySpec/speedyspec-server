@@ -65,12 +65,29 @@
 //! The parser itself is bound at [`speedyspec_wp_query_contracts::QUERY_PARSER`] for Rust callers, guarded
 //! ([`GuardedParser`]).
 //!
+//! **`WP_Query`'s run side** (`get_posts()`, `query()`, `set_found_posts()`, `generate_cache_key()` and the two
+//! deprecated lazy-load methods) is exposed the same way (`run_native`), over the Rust rules' `QueryRunnerApi`, which
+//! [`QueryArea::new`] also binds at [`speedyspec_wp_query_contracts::QUERY_RUNNER`] for Rust callers, guarded
+//! ([`GuardedRunner`]). Its ports are PHP adapters bound in the container ([`PhpComments`], [`PhpMenuItems`],
+//! [`PhpPostMimeTypes`], [`PhpSqlText`], [`PhpMicrotime`], [`PhpHookRegistry`], [`PhpPostTypes`],
+//! [`PhpPostStatuses`], [`PhpStickyPosts`], [`PhpClock`], [`PhpLocaleStrings`], and the `wp_cache_*()` functions
+//! under [`PhpValueCache`]), each replaceable by a Rust implementation bound at its key. The `$this->meta_query`,
+//! `$this->date_query` and `$this->tax_query` steps call the objects the query holds, in PHP, on both paths.
+//!
+//! **Decision 4's boundaries.** A callback that is not given `$this` but reads `$GLOBALS['wp_query']` sees the state
+//! as WordPress has set it, and its writes are kept: where such a hook has a callback (`sanitize_key`,
+//! `wp_checkdate`, the option filters, `wp_search_stopwords`, `wp_cache_set_last_changed`, wpdb's `query`, …) the
+//! rules write the state to the object before it and read it back after, and each PHP adapter whose calls can run a
+//! callback is decorated by [`Boundary`], which does the same around the call over the state the running native
+//! lends it. A natively bound port and an unhooked hook are no boundary.
+//!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
 //! method bodies and their `$this->` steps), Data Mapper (the object's properties and the Rust state), Decorator
-//! ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the exact `WP_Query`'s `$this` over `NativeQuery`),
-//! Bridge (one PHP-bound adapter, one twin per port).
+//! ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the exact `WP_Query`'s `$this` over `NativeQuery`,
+//! [`Boundary`], [`PhpValueCache`]), Bridge (one PHP-bound adapter, one twin per port).
 
 mod adapters;
+mod boundary;
 mod codec;
 mod guarded;
 mod hooks;
@@ -81,6 +98,8 @@ mod query_state;
 mod query_this;
 mod query_twins;
 mod release;
+mod run_adapters;
+mod run_native;
 mod state;
 mod this;
 
@@ -93,20 +112,27 @@ use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::HookApi;
+use speedyspec_wp_i18n_contracts::LocaleStrings;
+use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::Options;
-use speedyspec_wp_query::{DateQueryApi, MetaQueryApi, ParserPorts, QueryParserApi};
+use speedyspec_wp_posts_contracts::{Clock, PostQuery, PostStatuses, PostTypes};
+use speedyspec_wp_query::{
+    DateQueryApi, MetaQueryApi, ParserPorts, QueryParserApi, QueryRunnerApi, RunnerPorts,
+};
 use speedyspec_wp_query_contracts::{
-    DATE_QUERIES, DateParser, DateQueries, Escaper, Formatting, META_QUERIES, MetaQueries,
-    MetaTables, Notices, ObjectStrings, ObjectValues, PostObjects, QUERY_PARSER, QueryParser,
-    Request, TaxQuery, Terms, Translator, Users,
+    Comments, DATE_QUERIES, DateParser, DateQueries, Escaper, Formatting, HookRegistry,
+    META_QUERIES, MenuItems, MetaQueries, MetaTables, Notices, ObjectStrings, ObjectValues,
+    PostMimeTypes, PostObjects, QUERY_PARSER, QUERY_RUNNER, QueryClock, QueryParser, QueryRunner,
+    Request, SqlText, TaxQuery, Terms, Translator, Users,
 };
 
 pub use adapters::{
     DATE_PARSER, ESCAPER, META_TABLES, NOTICES, OBJECT_STRINGS, PhpDateParser, PhpEscaper,
     PhpMetaTables, PhpNotices, PhpObjectStrings, Resolved,
 };
+pub use boundary::Boundary;
 pub use codec::{Thrown, from_php, to_php};
-pub use guarded::{GuardedDate, GuardedMeta, GuardedParser};
+pub use guarded::{GuardedDate, GuardedMeta, GuardedParser, GuardedRunner};
 pub use hooks::{ParkingOptions, PhpValueHooks};
 pub use native::NATIVE;
 pub use query_adapters::{
@@ -115,6 +141,33 @@ pub use query_adapters::{
     TRANSLATOR, USERS,
 };
 pub use query_twins::{PhpBoundQuery, TaxQueryTwin, TermsTwin, UsersTwin};
+pub use run_adapters::{
+    CLOCK, COMMENTS, HOOK_REGISTRY, LOCALE_STRINGS, MENU_ITEMS, OBJECT_CACHE, POST_MIME_TYPES,
+    POST_STATUSES, POST_TYPES, PhpClock, PhpComments, PhpHookRegistry, PhpLocaleStrings,
+    PhpMenuItems, PhpMicrotime, PhpObjectCache, PhpPostMimeTypes, PhpPostStatuses, PhpPostTypes,
+    PhpSqlText, PhpStickyPosts, PhpValueCache, QUERY_CLOCK, SQL_TEXT, STICKY_POSTS,
+};
+
+/// How many times this thread has read and written a `WP_Query` object's state, `(reads, writes)`: for the tests
+/// that count them. Not an API: hidden from the docs, and no other crate may depend on it.
+#[doc(hidden)]
+pub fn sync_counts() -> (u64, u64) {
+    query_state::counts()
+}
+
+/// How many `$this->method()` calls this thread has dispatched to a `WP_Query` object in PHP: for the tests. Not
+/// an API: hidden from the docs, and no other crate may depend on it.
+#[doc(hidden)]
+pub fn dispatch_count() -> u64 {
+    query_this::dispatches()
+}
+
+/// How many decision-4 boundaries this thread has crossed with a state lent: for the tests. Not an API: hidden
+/// from the docs, and no other crate may depend on it.
+#[doc(hidden)]
+pub fn crossing_count() -> u64 {
+    boundary::crossings()
+}
 pub use release::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
 };
@@ -155,6 +208,8 @@ pub(crate) struct Shared {
     pub(crate) meta: Rc<MetaQueryApi>,
     /// `WP_Query`'s parse side, over the PHP adapters of its ports.
     pub(crate) query: Rc<QueryParserApi>,
+    /// `WP_Query`'s run side, over the parse side and the PHP adapters of its ports.
+    pub(crate) runner: Rc<QueryRunnerApi>,
     date: DateParts,
     /// The request's `is_multisite()`, read once the first date query needs it.
     multisite: Cell<Option<bool>>,
@@ -198,22 +253,22 @@ fn parser_ports(
         tax_query: Rc::new(Resolved::<dyn TaxQuery>::bind(
             container,
             TAX_QUERY,
-            Rc::new(PhpTaxQuery),
+            Rc::new(Boundary::new(Rc::new(PhpTaxQuery))),
         )),
         terms: Rc::new(Resolved::<dyn Terms>::bind(
             container,
             TERMS,
-            Rc::new(PhpTerms),
+            Rc::new(Boundary::new(Rc::new(PhpTerms))),
         )),
         users: Rc::new(Resolved::<dyn Users>::bind(
             container,
             USERS,
-            Rc::new(PhpUsers),
+            Rc::new(Boundary::new(Rc::new(PhpUsers))),
         )),
         posts: Rc::new(Resolved::<dyn PostObjects>::bind(
             container,
             POST_OBJECTS,
-            Rc::new(PhpPostObjects),
+            Rc::new(Boundary::new(Rc::new(PhpPostObjects))),
         )),
         request: Rc::new(Resolved::<dyn Request>::bind(
             container,
@@ -223,15 +278,94 @@ fn parser_ports(
         formatting: Rc::new(Resolved::<dyn Formatting>::bind(
             container,
             FORMATTING,
-            Rc::new(PhpFormatting),
+            Rc::new(Boundary::new(Rc::new(PhpFormatting))),
         )),
         translator: Rc::new(Resolved::<dyn Translator>::bind(
             container,
             TRANSLATOR,
-            Rc::new(PhpTranslator),
+            Rc::new(Boundary::new(Rc::new(PhpTranslator))),
         )),
         objects,
         strings,
+    }
+}
+
+/// The run side's ports: the parser's, then each run-side port's PHP adapter bound in `container` as its default
+/// (the ones that may run a callback decorated as decision-4 boundaries), so a Rust implementation bound at the key
+/// replaces it.
+fn runner_ports(
+    container: &Rc<Container>,
+    parser: ParserPorts,
+    date: DateParts,
+    meta: Rc<MetaQueryApi>,
+) -> RunnerPorts {
+    let cache: Rc<dyn ObjectCache> = Rc::new(PhpValueCache::new(Rc::new(PhpObjectCache)));
+    let notices = date.notices.clone();
+    RunnerPorts {
+        parser,
+        cache: Rc::new(Resolved::<dyn ObjectCache>::bind(
+            container,
+            OBJECT_CACHE,
+            cache,
+        )),
+        comments: Rc::new(Resolved::<dyn Comments>::bind(
+            container,
+            COMMENTS,
+            Rc::new(Boundary::new(Rc::new(PhpComments))),
+        )),
+        post_types: Rc::new(Resolved::<dyn PostTypes>::bind(
+            container,
+            POST_TYPES,
+            Rc::new(PhpPostTypes),
+        )),
+        post_statuses: Rc::new(Resolved::<dyn PostStatuses>::bind(
+            container,
+            POST_STATUSES,
+            Rc::new(PhpPostStatuses),
+        )),
+        clock: Rc::new(Resolved::<dyn Clock>::bind(
+            container,
+            CLOCK,
+            Rc::new(Boundary::new(Rc::new(PhpClock))),
+        )),
+        stickies: Rc::new(Resolved::<dyn PostQuery>::bind(
+            container,
+            STICKY_POSTS,
+            Rc::new(Boundary::new(Rc::new(PhpStickyPosts))),
+        )),
+        l10n: Rc::new(Resolved::<dyn LocaleStrings>::bind(
+            container,
+            LOCALE_STRINGS,
+            Rc::new(Boundary::new(Rc::new(PhpLocaleStrings))),
+        )),
+        mime_types: Rc::new(Resolved::<dyn PostMimeTypes>::bind(
+            container,
+            POST_MIME_TYPES,
+            Rc::new(PhpPostMimeTypes),
+        )),
+        sql: Rc::new(Resolved::<dyn SqlText>::bind(
+            container,
+            SQL_TEXT,
+            Rc::new(PhpSqlText),
+        )),
+        microtime: Rc::new(Resolved::<dyn QueryClock>::bind(
+            container,
+            QUERY_CLOCK,
+            Rc::new(PhpMicrotime),
+        )),
+        menus: Rc::new(Resolved::<dyn MenuItems>::bind(
+            container,
+            MENU_ITEMS,
+            Rc::new(Boundary::new(Rc::new(PhpMenuItems))),
+        )),
+        registry_hooks: Rc::new(Resolved::<dyn HookRegistry>::bind(
+            container,
+            HOOK_REGISTRY,
+            Rc::new(PhpHookRegistry),
+        )),
+        notices,
+        meta,
+        date: Rc::new(move || date.api(adapters::is_multisite())),
     }
 }
 
@@ -286,20 +420,27 @@ impl QueryArea {
             notices: Rc::new(Resolved::<dyn Notices>::bind(
                 &container,
                 NOTICES,
-                Rc::new(PhpNotices),
+                Rc::new(Boundary::new(Rc::new(PhpNotices))),
             )),
         };
-        let query = Rc::new(QueryParserApi::new(parser_ports(
+        let ports = parser_ports(
             &container,
             hooks.clone(),
             wpdb.clone(),
             date.options.clone(),
             strings.clone(),
             objects,
-        )));
+        );
+        let query = Rc::new(QueryParserApi::new(ports.clone()));
         let parser: Rc<dyn QueryParser> = Rc::new(GuardedParser(query.clone()));
         container.bind_port::<dyn QueryParser>(QUERY_PARSER, move |_, _| Ok(parser.clone()));
         let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables).with_strings(strings));
+        let runner = Rc::new(QueryRunnerApi::new(
+            query.clone(),
+            runner_ports(&container, ports, date.clone(), meta.clone()),
+        ));
+        let bound: Rc<dyn QueryRunner> = Rc::new(GuardedRunner(runner.clone()));
+        container.bind_port::<dyn QueryRunner>(QUERY_RUNNER, move |_, _| Ok(bound.clone()));
         // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
         let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
         container.bind_port::<dyn MetaQueries>(META_QUERIES, move |_, _| Ok(bound.clone()));
@@ -310,6 +451,7 @@ impl QueryArea {
         let shared = Rc::new(Shared {
             meta,
             query,
+            runner,
             date,
             multisite: Cell::new(None),
         });
@@ -335,6 +477,7 @@ impl NativeArea for QueryArea {
 
     fn request_start(&self) {
         // A request that ended without its end (a fatal error, an aborted worker) leaves nothing behind.
+        boundary::clear();
         codec::clear_live();
         codec::reset_depth();
         query_this::forget_overrides();
@@ -346,6 +489,7 @@ impl NativeArea for QueryArea {
     }
 
     fn request_end(&self) {
+        boundary::clear();
         codec::clear_live();
         codec::reset_depth();
         query_this::forget_overrides();

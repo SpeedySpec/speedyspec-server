@@ -21,7 +21,7 @@ use speedyspec_wp_query_contracts::{Clauses, QueryError, QueryState};
 
 use super::QueryRunnerApi;
 use super::build::Build;
-use crate::parse::QueryThis;
+use crate::parse::{QueryThis, across};
 use crate::php::array::in_array_strict;
 use crate::php::sort::spaceship;
 use crate::php::strings::str_replace;
@@ -69,13 +69,16 @@ impl QueryRunnerApi {
     /// or wrote; a `query` filter callback that threw is the hook's error.
     fn rows_of(
         &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
         query: &PhpValue,
     ) -> Result<Vec<speedyspec_wp_db_contracts::WpRow>, QueryError> {
         if !truthy(query) {
             return Ok(Vec::new());
         }
         let sql = interpolate(self.strings(), query)?;
-        match self.ports.parser.wpdb.query_bytes(&sql) {
+        let ran = self.statement(this, state, || Ok(self.ports.parser.wpdb.query_bytes(&sql)))?;
+        match ran {
             Ok(QueryOutcome::Rows(rows)) => Ok(rows.to_vec()),
             Ok(_) => Ok(Vec::new()),
             Err(WpDbError::Hook(e)) => Err(QueryError::Hook(e.message)),
@@ -85,9 +88,14 @@ impl QueryRunnerApi {
 
     /// `$wpdb->get_col( $query )`: the first column of each row as a list, each through `get_var()`'s reading: a
     /// string, or null for `NULL` and for `''`.
-    pub(super) fn get_col_of(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
+    pub(super) fn get_col_of(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
         Ok(list(
-            self.rows_of(query)?
+            self.rows_of(this, state, query)?
                 .iter()
                 .map(|row| match row.fields.first() {
                     // wpdb's `get_col()` reads each value through `get_var()`, which answers null for `''`.
@@ -99,15 +107,30 @@ impl QueryRunnerApi {
     }
 
     /// `$wpdb->get_results( $query )`: each row a `stdClass`, as a list.
-    pub(super) fn get_results_of(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
-        Ok(list(self.rows_of(query)?.iter().map(row_object).collect()))
+    pub(super) fn get_results_of(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        Ok(list(
+            self.rows_of(this, state, query)?
+                .iter()
+                .map(row_object)
+                .collect(),
+        ))
     }
 
     /// `$wpdb->get_var( $query )`: the first column of the first row, null where there is none and for `''`
     /// (`isset( $values[ $x ] ) && '' !== $values[ $x ]`).
-    pub(super) fn get_var(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
+    pub(super) fn get_var(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
         Ok(self
-            .rows_of(query)?
+            .rows_of(this, state, query)?
             .first()
             .and_then(|row| row.fields.first())
             .and_then(|(_, value)| value.clone())
@@ -329,7 +352,7 @@ impl QueryRunnerApi {
         )?;
         if !truthy(&split) {
             let request = state.request.clone().unwrap_or(PhpValue::Null);
-            let rows = self.get_results_of(&request)?;
+            let rows = self.get_results_of(this, state, &request)?;
             Self::set_posts(this, state, rows);
             return self.found_posts_now(this, state, build);
         }
@@ -366,13 +389,15 @@ impl QueryRunnerApi {
         state.request = Some(filtered);
         this.replaced("request");
         let request = state.request.clone().unwrap_or(PhpValue::Null);
-        let post_ids = self.get_col_of(&request)?;
+        let post_ids = self.get_col_of(this, state, &request)?;
         if truthy(&post_ids) {
             Self::set_posts(this, state, post_ids.clone());
             self.found_posts_now(this, state, build)?;
             let ids = crate::php::foreach_values(&*self.ports.parser.objects, &post_ids)?;
             let (terms, meta) = self.cache_flags(state)?;
-            self.ports.parser.posts.prime_post_caches(&ids, terms, meta)
+            across(this, state, || {
+                self.ports.parser.posts.prime_post_caches(&ids, terms, meta)
+            })
         } else {
             Self::set_posts(this, state, PhpValue::Array(Vec::new()));
             Ok(())

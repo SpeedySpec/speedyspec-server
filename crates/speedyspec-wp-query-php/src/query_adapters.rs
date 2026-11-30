@@ -65,6 +65,26 @@ pub(crate) fn ran(call: impl FnOnce() -> Result<Value, Thrown>) -> Result<PhpVal
     answer(&value)
 }
 
+/// A value as concatenation makes it a string (`'' . $value`): a string's bytes as they are, the scalars PHP's way,
+/// and anything else through PHP itself (an array is `Array`, with PHP's warning; a `Stringable` its
+/// `__toString()`; any other object PHP's `Error`).
+pub(crate) fn bytes_or_text(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
+    match value {
+        PhpValue::Str(bytes) => Ok(bytes.clone()),
+        PhpValue::Null | PhpValue::Bool(false) => Ok(Vec::new()),
+        PhpValue::Bool(true) => Ok(b"1".to_vec()),
+        PhpValue::Int(i) => Ok(i.to_string().into_bytes()),
+        other => {
+            let given = arg(other)?;
+            let text = ran(|| helper("query_text", &[given]))?;
+            Ok(match text {
+                PhpValue::Str(bytes) => bytes,
+                _ => Vec::new(),
+            })
+        }
+    }
+}
+
 /// `$name( ...$args )`, or `neutral` where the function is not declared.
 fn function_or(name: &str, args: &[Value], neutral: PhpValue) -> Result<PhpValue, QueryError> {
     if is_parked() {
@@ -312,6 +332,77 @@ impl PostObjects for PhpPostObjects {
     fn post_type_object(&self, post_type: &PhpValue) -> Result<PhpValue, QueryError> {
         function_or("get_post_type_object", &[arg(post_type)?], PhpValue::Null)
     }
+
+    /// `array_map( 'get_post', $posts )`, in PHP, so each `WP_Post` is the one post.php builds and caches.
+    fn posts_from(&self, posts: &[PhpValue]) -> Result<Vec<PhpValue>, QueryError> {
+        if is_parked() {
+            return Err(stopped());
+        }
+        if !exists("get_post") {
+            return Ok(vec![PhpValue::Null; posts.len()]);
+        }
+        let given = posts.iter().map(arg).collect::<Result<Vec<_>, _>>()?;
+        let objects = ran(|| helper("query_posts_from", &[list(given)]))?;
+        Ok(values(entries(objects)).collect())
+    }
+
+    fn post_status(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        function_or("get_post_status", &[arg(post)?], PhpValue::Bool(false))
+    }
+
+    fn prime_post_caches(
+        &self,
+        ids: &[PhpValue],
+        terms: bool,
+        meta: bool,
+    ) -> Result<(), QueryError> {
+        let given = ids.iter().map(arg).collect::<Result<Vec<_>, _>>()?;
+        function_or(
+            "_prime_post_caches",
+            &[list(given), Value::Bool(terms), Value::Bool(meta)],
+            PhpValue::Null,
+        )
+        .map(|_| ())
+    }
+
+    fn prime_parent_id_caches(&self, ids: &[PhpValue]) -> Result<(), QueryError> {
+        let given = ids.iter().map(arg).collect::<Result<Vec<_>, _>>()?;
+        function_or(
+            "_prime_post_parent_id_caches",
+            &[list(given)],
+            PhpValue::Null,
+        )
+        .map(|_| ())
+    }
+
+    fn update_post_caches(
+        &self,
+        posts: &PhpValue,
+        post_type: &PhpValue,
+        terms: bool,
+        meta: bool,
+    ) -> Result<(), QueryError> {
+        function_or(
+            "update_post_caches",
+            &[
+                arg(posts)?,
+                arg(post_type)?,
+                Value::Bool(terms),
+                Value::Bool(meta),
+            ],
+            PhpValue::Null,
+        )
+        .map(|_| ())
+    }
+
+    fn queue_term_meta_lazyload(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        function_or(
+            "wp_queue_posts_for_term_meta_lazyload",
+            &[arg(posts)?],
+            PhpValue::Null,
+        )
+        .map(|_| ())
+    }
 }
 
 /// The request as PHP holds it.
@@ -341,6 +432,14 @@ impl Request for PhpRequest {
                 true
             }
         }
+    }
+
+    fn using_ext_object_cache(&self) -> Result<bool, QueryError> {
+        Ok(yes(&function_or(
+            "wp_using_ext_object_cache",
+            &[],
+            PhpValue::Bool(false),
+        )?))
     }
 
     fn is_main_query(&self, query: &HookValue) -> bool {
@@ -487,6 +586,40 @@ impl ObjectValues for PhpObjectValues {
             _ => None,
         })
     }
+
+    /// `$object->$name = $value` on a live object, in `WP_Query`'s scope where it is a `WP_Query` and from outside
+    /// otherwise (PHP's own `Error` for one it may not write); a plain one as the contract writes it.
+    fn set_property(
+        &self,
+        object: &mut PhpValue,
+        name: &[u8],
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        match object {
+            PhpValue::Custom { .. } => {
+                let args = [arg(object)?, string(name), arg(&value)?];
+                ran(|| helper("query_set_property", &args)).map(|_| ())
+            }
+            _ => PlainSet.set_property(object, name, value),
+        }
+    }
+}
+
+/// The contract's own `set_property()` for a plain value.
+struct PlainSet;
+
+impl ObjectValues for PlainSet {
+    fn property(&self, _: &PhpValue, _: &[u8]) -> Result<Option<PhpValue>, QueryError> {
+        Ok(None)
+    }
+
+    fn instance_of(&self, _: &PhpValue, _: &str) -> bool {
+        false
+    }
+
+    fn serialize(&self, _: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        Ok(Vec::new())
+    }
 }
 
 impl TaxQuery for Resolved<dyn TaxQuery> {
@@ -582,6 +715,42 @@ impl PostObjects for Resolved<dyn PostObjects> {
     fn post_type_object(&self, post_type: &PhpValue) -> Result<PhpValue, QueryError> {
         self.port()?.post_type_object(post_type)
     }
+
+    fn posts_from(&self, posts: &[PhpValue]) -> Result<Vec<PhpValue>, QueryError> {
+        self.port()?.posts_from(posts)
+    }
+
+    fn post_status(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.port()?.post_status(post)
+    }
+
+    fn prime_post_caches(
+        &self,
+        ids: &[PhpValue],
+        terms: bool,
+        meta: bool,
+    ) -> Result<(), QueryError> {
+        self.port()?.prime_post_caches(ids, terms, meta)
+    }
+
+    fn prime_parent_id_caches(&self, ids: &[PhpValue]) -> Result<(), QueryError> {
+        self.port()?.prime_parent_id_caches(ids)
+    }
+
+    fn update_post_caches(
+        &self,
+        posts: &PhpValue,
+        post_type: &PhpValue,
+        terms: bool,
+        meta: bool,
+    ) -> Result<(), QueryError> {
+        self.port()?
+            .update_post_caches(posts, post_type, terms, meta)
+    }
+
+    fn queue_term_meta_lazyload(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        self.port()?.queue_term_meta_lazyload(posts)
+    }
 }
 
 impl Request for Resolved<dyn Request> {
@@ -601,6 +770,10 @@ impl Request for Resolved<dyn Request> {
     fn is_main_query(&self, query: &HookValue) -> bool {
         let port = self.port().unwrap_or_else(|_| self.fallback.clone());
         port.is_main_query(query)
+    }
+
+    fn using_ext_object_cache(&self) -> Result<bool, QueryError> {
+        self.port()?.using_ext_object_cache()
     }
 }
 
@@ -652,6 +825,15 @@ impl ObjectValues for Resolved<dyn ObjectValues> {
 
     fn array_cast(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
         self.port()?.array_cast(value)
+    }
+
+    fn set_property(
+        &self,
+        object: &mut PhpValue,
+        name: &[u8],
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        self.port()?.set_property(object, name, value)
     }
 
     fn count_of(&self, value: &PhpValue) -> Result<Option<i64>, QueryError> {

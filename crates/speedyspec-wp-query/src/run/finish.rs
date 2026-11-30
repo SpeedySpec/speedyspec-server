@@ -12,7 +12,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::execute::Execution;
-use crate::parse::QueryThis;
+use crate::parse::{QueryThis, across};
 use crate::php::array::wp_list_pluck;
 use crate::php::{count_value, foreach_values, identical, reset, truthy};
 
@@ -40,11 +40,15 @@ impl QueryRunnerApi {
                 let (terms, meta) = self.cache_flags(state)?;
                 let posts = Self::posts_of(state);
                 if run.unfiltered && identical(&run.unfiltered_posts, &posts) {
-                    post_objects.update_post_caches(&posts, &build.post_type, terms, meta)?;
+                    across(this, state, || {
+                        post_objects.update_post_caches(&posts, &build.post_type, terms, meta)
+                    })?;
                 } else {
                     let ids = wp_list_pluck(objects, &*self.ports.notices, &posts, b"ID")?;
                     let ids = foreach_values(objects, &PhpValue::Array(ids))?;
-                    post_objects.prime_post_caches(&ids, terms, meta)?;
+                    across(this, state, || {
+                        post_objects.prime_post_caches(&ids, terms, meta)
+                    })?;
                 }
             }
             state.post = Some(reset(objects, &Self::posts_of(state))?);
@@ -54,12 +58,16 @@ impl QueryRunnerApi {
             Self::set_posts(this, state, PhpValue::Array(Vec::new()));
         }
         if !is_empty(&Self::posts_of(state)) && truthy(&self.qv(state, "update_menu_item_cache")?) {
-            self.ports
-                .menus
-                .update_menu_item_cache(&Self::posts_of(state))?;
+            let posts = Self::posts_of(state);
+            across(this, state, || {
+                self.ports.menus.update_menu_item_cache(&posts)
+            })?;
         }
         if truthy(&self.qv(state, "lazy_load_term_meta")?) {
-            post_objects.queue_term_meta_lazyload(&Self::posts_of(state))?;
+            let posts = Self::posts_of(state);
+            across(this, state, || {
+                post_objects.queue_term_meta_lazyload(&posts)
+            })?;
         }
         Ok(Self::posts_of(state))
     }

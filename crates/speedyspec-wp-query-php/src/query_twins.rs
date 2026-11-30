@@ -27,6 +27,7 @@ use speedyspec_wp_query_contracts::{
 };
 
 use crate::adapters::{is_parked, stopped};
+use crate::boundary::Boundary;
 use crate::codec::{helper, method, string};
 use crate::query_adapters::{
     arg, is_object, list, no_tax_sql, parsed_tax_query, ran, taxonomy_rows,
@@ -88,17 +89,17 @@ impl PhpBoundQuery {
 
 /// [`TaxQuery`] bound to a PHP object.
 pub(crate) fn tax_query(object: PhpObject) -> Rc<dyn TaxQuery> {
-    Rc::new(PhpBoundQuery::new(object))
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
 }
 
 /// [`Terms`] bound to a PHP object.
 pub(crate) fn terms(object: PhpObject) -> Rc<dyn Terms> {
-    Rc::new(PhpBoundQuery::new(object))
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
 }
 
 /// [`Users`] bound to a PHP object.
 pub(crate) fn users(object: PhpObject) -> Rc<dyn Users> {
-    Rc::new(PhpBoundQuery::new(object))
+    Rc::new(Boundary::new(Rc::new(PhpBoundQuery::new(object))))
 }
 
 impl TaxQuery for PhpBoundQuery {

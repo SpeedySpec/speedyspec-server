@@ -9,7 +9,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::vars::{empty, read};
-use super::{QueryParserApi, QueryThis};
+use super::{QueryParserApi, QueryThis, across, hooked_call};
 use crate::php::cast::int_cast;
 use crate::php::ids;
 use crate::php::patterns::RAND_SEED;
@@ -156,8 +156,11 @@ impl QueryParserApi {
                 None => Vec::new(),
             },
             Arm::PostNameIn => {
-                let vars = state.query_vars.as_ref().unwrap_or(&PhpValue::Null);
-                if empty(vars, &string("post_name__in"))? {
+                let blank = empty(
+                    state.query_vars.as_ref().unwrap_or(&PhpValue::Null),
+                    &string("post_name__in"),
+                )?;
+                if blank {
                     Vec::new()
                 } else {
                     let names = self.query_var(state, "post_name__in")?;
@@ -166,10 +169,10 @@ impl QueryParserApi {
                     };
                     let mut sanitized = Vec::with_capacity(items.len());
                     for (k, v) in items {
-                        sanitized.push((
-                            k.clone(),
-                            self.ports.formatting.sanitize_title_for_query(v)?,
-                        ));
+                        let title = across(this, state, || {
+                            self.ports.formatting.sanitize_title_for_query(v)
+                        })?;
+                        sanitized.push((k.clone(), title));
                     }
                     let names = implode(strings, b"','", &PhpValue::Array(sanitized))?;
                     concat(&[b"FIELD( ", &posts[..], b".post_name,'", &names, b"' )"])
@@ -196,7 +199,10 @@ impl QueryParserApi {
                     None if rand_with_seed => interpolate(strings, &orderby)?,
                     // Default: order by post field.
                     None => {
-                        let key = sanitize_key_value(&*self.ports.hooks, &orderby)?;
+                        let hooks = &*self.ports.hooks;
+                        let key = hooked_call(this, state, hooks, &["sanitize_key"], || {
+                            sanitize_key_value(hooks, &orderby)
+                        })?;
                         concat(&[&posts[..], b".post_", &interpolate(strings, &key)?])
                     }
                 }

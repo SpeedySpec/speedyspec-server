@@ -9,6 +9,7 @@ use super::QueryRunnerApi;
 use super::build::Build;
 use super::vars::vars;
 use crate::parse::vars::entry_mut;
+use crate::parse::{QueryThis, across};
 use crate::php::array::wp_slash;
 use crate::php::cast::{absint, int_cast};
 use crate::php::ids::{absint_map, wp_parse_id_list};
@@ -27,12 +28,13 @@ impl QueryRunnerApi {
     /// L2410-L2456, in order.
     pub(super) fn authors(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
     ) -> Result<(), QueryError> {
         self.author_list(state)?;
         self.author_in(state, build)?;
-        self.author_name(state, build)
+        self.author_name(this, state, build)
     }
 
     /// L2412-L2421: `author` (its `urldecode()`d, slashed text) split on commas and white space, each `intval()`
@@ -125,7 +127,12 @@ impl QueryRunnerApi {
     /// L2444-L2456: `author_name`'s last path segment (the one before a trailing slash),
     /// `sanitize_title_for_query()`ed; `author` the ID of the user with that slug (or `get_user_by()`'s answer
     /// where it found none); `$whichauthor` its condition.
-    fn author_name(&self, state: &mut QueryState, build: &mut Build) -> Result<(), QueryError> {
+    fn author_name(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        build: &mut Build,
+    ) -> Result<(), QueryError> {
         let name = self.qv(state, "author_name")?;
         if identical(&name, &string("")) {
             return Ok(());
@@ -141,14 +148,15 @@ impl QueryRunnerApi {
             };
             self.set_qv(state, "author_name", PhpValue::Str(chosen.to_vec()))?;
         }
-        let sanitized = self
-            .ports
-            .parser
-            .formatting
-            .sanitize_title_for_query(&self.qv(state, "author_name")?)?;
+        let slug = self.qv(state, "author_name")?;
+        let sanitized = across(this, state, || {
+            self.ports.parser.formatting.sanitize_title_for_query(&slug)
+        })?;
         self.set_qv(state, "author_name", sanitized)?;
         let slug = self.qv(state, "author_name")?;
-        let user = self.ports.parser.users.get_user_by(b"slug", &slug)?;
+        let user = across(this, state, || {
+            self.ports.parser.users.get_user_by(b"slug", &slug)
+        })?;
         self.set_qv(state, "author", user)?;
         let user = self.qv(state, "author")?;
         if truthy(&user) {

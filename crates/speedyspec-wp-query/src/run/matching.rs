@@ -13,7 +13,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::vars::on;
-use crate::parse::{QueryThis, VarsRef};
+use crate::parse::{QueryThis, VarsRef, across};
 use crate::php::array::{array_intersect, in_array_strict};
 use crate::php::sort::php_sort;
 use crate::php::{identical, list, string, string_arg, truthy, type_error};
@@ -130,10 +130,11 @@ impl QueryRunnerApi {
             let searchable =
                 self.get_post_types(&[(key("exclude_from_search"), PhpValue::Bool(false))])?;
             for (_, name) in searchable {
+                let terms = &*self.ports.parser.terms;
                 let object_taxonomies = if identical(&name, &string("attachment")) {
-                    self.ports.parser.terms.taxonomies_for_attachments()?
+                    across(this, state, || terms.taxonomies_for_attachments())?
                 } else {
-                    self.ports.parser.terms.object_taxonomies(&name)?
+                    across(this, state, || terms.object_taxonomies(&name))?
                 };
                 let PhpValue::Array(object_taxonomies) = &object_taxonomies else {
                     return Err(type_error(
@@ -204,16 +205,18 @@ impl QueryRunnerApi {
                 continue;
             }
             let taxonomy = key_value(&taxonomy);
-            let lookup = |name: &str| -> Result<PhpValue, QueryError> {
+            let lookup = |state: &mut QueryState, name: &str| -> Result<PhpValue, QueryError> {
                 let field = offset(&items, &key("field"))?;
                 let term = offset(&offset(&items, &key("terms"))?, &PhpKey::Int(0))?;
-                self.ports
-                    .parser
-                    .terms
-                    .get_term_by(&field, &term, name.as_bytes())
+                across(this, state, || {
+                    self.ports
+                        .parser
+                        .terms
+                        .get_term_by(&field, &term, name.as_bytes())
+                })
             };
             if identical(&taxonomy, &string("category")) {
-                let cat = lookup("category")?;
+                let cat = lookup(state, "category")?;
                 if truthy(&cat) {
                     let id = self.parser.property_of(&cat, b"term_id")?;
                     this.set(state, &string("cat"), id)?;
@@ -222,7 +225,7 @@ impl QueryRunnerApi {
                 }
             }
             if identical(&taxonomy, &string("post_tag")) {
-                let tag = lookup("post_tag")?;
+                let tag = lookup(state, "post_tag")?;
                 if truthy(&tag) {
                     let id = self.parser.property_of(&tag, b"term_id")?;
                     this.set(state, &string("tag_id"), id)?;

@@ -12,8 +12,8 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::execute::Execution;
-use crate::parse::QueryThis;
 use crate::parse::vars::read;
+use crate::parse::{QueryThis, across};
 use crate::php::cast::int_cast;
 use crate::php::{count, list, string, type_error};
 
@@ -63,7 +63,9 @@ impl QueryRunnerApi {
             return Ok(Some(Self::posts_of(state)));
         }
         if self.fields_are(state, "id=>parent")? {
-            self.ports.parser.posts.prime_parent_id_caches(&ids)?;
+            across(this, state, || {
+                self.ports.parser.posts.prime_parent_id_caches(&ids)
+            })?;
             let keys: Vec<PhpValue> = ids
                 .iter()
                 .map(|id| PhpValue::Str(parent_key(int_cast(id))))
@@ -89,10 +91,9 @@ impl QueryRunnerApi {
             return Ok(Some(PhpValue::Array(post_parents)));
         }
         let (terms, meta) = self.cache_flags(state)?;
-        self.ports
-            .parser
-            .posts
-            .prime_post_caches(&ids, terms, meta)?;
+        across(this, state, || {
+            self.ports.parser.posts.prime_post_caches(&ids, terms, meta)
+        })?;
         let posts = self.posts_from(&PhpValue::Array(post_ids))?;
         Self::set_posts(this, state, posts);
         Ok(None)
@@ -109,7 +110,7 @@ impl QueryRunnerApi {
         if self.fields_are(state, "ids")? {
             if matches!(Self::posts_of(state), PhpValue::Null) {
                 let request = state.request.clone().unwrap_or(PhpValue::Null);
-                let col = self.get_col_of(&request)?;
+                let col = self.get_col_of(this, state, &request)?;
                 Self::set_posts(this, state, col);
             }
             let ints = PhpValue::Array(intvals(&Self::posts_of(state))?);
@@ -126,7 +127,7 @@ impl QueryRunnerApi {
         }
         if matches!(Self::posts_of(state), PhpValue::Null) {
             let request = state.request.clone().unwrap_or(PhpValue::Null);
-            let rows = self.get_results_of(&request)?;
+            let rows = self.get_results_of(this, state, &request)?;
             Self::set_posts(this, state, rows);
         }
         state.post_count = Some(PhpValue::Int(count(&Self::posts_of(state))? as i64));

@@ -75,6 +75,8 @@ pub fn prepared() -> PathBuf {
 pub struct Booted {
     pub php: Php,
     pub container: Rc<Container>,
+    /// The object cache area's own (Rust) cache.
+    pub cache: Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache>,
 }
 
 /// Boots PHP with the twins, the container, the Hook API, `wpdb`, the object cache, the options API and the query
@@ -117,6 +119,7 @@ fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
     };
     let wpdb = WpDbArea::new(container.clone(), hooks.api(), registry, config);
     let cache = ObjectCacheArea::new(container.clone(), None);
+    let object_cache: Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache> = cache.api();
     let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
     let query = QueryArea::new(container.clone(), hooks.api(), wpdb.api(), options.api());
     let base = ContainerArea::new("tests", container.clone());
@@ -143,7 +146,11 @@ fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
         areas,
     })
     .expect("PHP boots");
-    Booted { php, container }
+    Booted {
+        php,
+        container,
+        cache: object_cache,
+    }
 }
 
 /// `text` as a PHP string literal.
@@ -211,10 +218,35 @@ fn without_php_errors(json: &mut serde_json::Value) {
     }
 }
 
+/// Every statement on `wp_options` replaced by a marker, at any depth: the native options area the worker boots
+/// writes and reads its table with its own SQL text (`compat/query-run/breaks.json`,
+/// `query-run:options-statement-text`). The statement's place, its answer and `num_queries` are still compared.
+fn without_options_text(json: &mut serde_json::Value) {
+    match json {
+        serde_json::Value::String(text)
+            if text.contains("wp_options")
+                && ["SELECT ", "INSERT ", "UPDATE ", "DELETE "]
+                    .iter()
+                    .any(|verb| text.starts_with(verb)) =>
+        {
+            *text = "{wp_options statement}".into();
+        }
+        serde_json::Value::Object(map) => map.values_mut().for_each(without_options_text),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(without_options_text),
+        _ => {}
+    }
+}
+
 /// Replays `compat/<area>` (single site) through the native query area, over MySQL database `<database>_<suffix>`:
 /// every recorded step must be equal in every field but `php_errors` (the engine's own warnings). Exits non-zero
 /// when any step differs; reports a skip without MySQL.
 pub fn replay(area: &'static str, suffix: &str) {
+    replay_with(area, suffix, false)
+}
+
+/// As [`replay`], the options area's statement text left out where `options_text` holds (see
+/// [`without_options_text`]).
+pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
     let Some(url) = mysql(suffix) else {
         return;
     };
@@ -232,6 +264,9 @@ pub fn replay(area: &'static str, suffix: &str) {
     let json = |step: &speedyspec_compat::StepResult| {
         let mut json = serde_json::to_value(step).unwrap_or_default();
         without_php_errors(&mut json);
+        if options_text {
+            without_options_text(&mut json);
+        }
         json
     };
     let (mut steps, mut equal, mut failed) = (0, 0, 0);

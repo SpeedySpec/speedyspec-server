@@ -460,15 +460,20 @@ fn unhooked_search_columns_skip_the_object() {
     world.setup_step(&serde_json::json!({
         "call": "add_filter", "args": ["wp_search_stopwords", "compat_filter_stopwords", 10, 1]
     }));
+    // A hooked filter not given `$this` is a decision-4 boundary: the state is written before it and read after.
     assert_eq!(
         counted(&world),
-        (0, 0),
-        "a filter not given $this: no write, no read"
+        (1, 1),
+        "a filter not given $this: one write, one read"
     );
     world.setup_step(&serde_json::json!({
         "call": "add_filter", "args": ["post_search_columns", "compat_filter_search_columns", 10, 3]
     }));
-    assert_eq!(counted(&world), (1, 1), "post_search_columns hooked");
+    assert_eq!(
+        counted(&world),
+        (2, 2),
+        "post_search_columns hooked beside it"
+    );
 }
 
 #[test]

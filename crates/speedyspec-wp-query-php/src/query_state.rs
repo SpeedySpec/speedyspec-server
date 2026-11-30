@@ -20,6 +20,24 @@ use crate::state::read as read_vars;
 /// The class that declares `WP_Query`'s properties, whose scope reads and writes them.
 pub(crate) const QUERY_CLASS: &str = "WP_Query";
 
+thread_local! {
+    /// How many times an object's state was read ([`read_classed`]) and written ([`write`], only where something
+    /// changed), for the tests that count them.
+    static COUNTS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The reads and writes of a `WP_Query`'s state so far in this thread: `(reads, writes)`.
+pub(crate) fn counts() -> (u64, u64) {
+    COUNTS.with(std::cell::Cell::get)
+}
+
+fn count(read: u64, written: u64) {
+    COUNTS.with(|c| {
+        let (r, w) = c.get();
+        c.set((r + read, w + written));
+    });
+}
+
 /// A typed `bool` property (`is_sitemap`, `is_random`) as the state holds it.
 fn typed_bool(value: Option<PhpValue>) -> Option<bool> {
     value.map(|v| match v {
@@ -175,6 +193,7 @@ fn state_of(vars: &[(Key, Value)]) -> Result<QueryState, Thrown> {
 
 /// A `WP_Query`'s class and its properties as the state, read in `WP_Query`'s scope.
 pub(crate) fn read_classed(object: &Value) -> Result<(String, QueryState), Thrown> {
+    count(1, 0);
     let (class, vars) = read_vars(object, QUERY_CLASS)?;
     Ok((class, state_of(&vars)?))
 }
@@ -293,6 +312,10 @@ pub(crate) fn write(
     after: &QueryState,
     whole: &[&str],
 ) -> Result<(), Thrown> {
+    // Nothing changed since the object last held the state: nothing to compare, nothing to write.
+    if before == after && whole.is_empty() {
+        return Ok(());
+    }
     let mut assign = Vec::new();
     let mut unset = Vec::new();
     let mut entries = Vec::new();
@@ -333,6 +356,7 @@ pub(crate) fn write(
     if assign.is_empty() && unset.is_empty() && entries.is_empty() {
         return Ok(());
     }
+    count(0, 1);
     helper(
         "query_write",
         &[

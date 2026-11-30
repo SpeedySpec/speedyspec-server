@@ -20,7 +20,10 @@ speedyspec-php-ext.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-query = { path = "../speedyspec-wp-query" }
 speedyspec-wp-query-contracts.workspace = true
 
@@ -82,4 +85,12 @@ harness = false
 
 [[test]]
 name = "twins"
+harness = false
+
+[[test]]
+name = "run"
+harness = false
+
+[[test]]
+name = "run_this"
 harness = false

@@ -12,7 +12,7 @@ use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_wp_query_contracts::{QueryError, QueryState, Slot};
 
 use super::vars::{empty, isset, read, write};
-use super::{QueryParserApi, QueryThis, query_vars_hash};
+use super::{QueryParserApi, QueryThis, across, hooked_call, query_vars_hash};
 use crate::php::cast::{absint, int_cast, is_scalar};
 use crate::php::patterns::{CAT, DIGITS, POST_STATUS, preg_replace};
 use crate::php::sort::{array_unique, php_sort};
@@ -95,10 +95,10 @@ impl QueryParserApi {
         self.request_flags(state)?;
         self.comments_feed(state)?;
         self.home(this, state)?;
-        self.front_page(state)?;
-        self.pagename_object(state)?;
-        self.page_id_pages(state)?;
-        self.post_type_and_status(state)?;
+        self.front_page(this, state)?;
+        self.pagename_object(this, state)?;
+        self.page_id_pages(this, state)?;
+        self.post_type_and_status(this, state)?;
         self.posts_page_comments(state)?;
         state.flags.is_singular = flag(self.singular(state));
         if loosely_equal(
@@ -128,7 +128,7 @@ impl QueryParserApi {
     ) -> Result<(), QueryError> {
         if !is_empty(query) {
             this.init(state)?;
-            let parsed = self.ports.formatting.parse_args(query)?;
+            let parsed = across(this, state, || self.ports.formatting.parse_args(query))?;
             // An array is handed on as it is, and an object as its properties, so the two properties hold the
             // caller's own entries, references and all.
             let as_it_is = match query {
@@ -330,7 +330,13 @@ impl QueryParserApi {
     }
 
     /// L1133-L1155: `post_type` and `post_status`, an array made unique, sanitized and sorted.
-    fn post_type_and_status(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    ///
+    /// `sanitize_key` is a decision-4 boundary: a callback not given `$this` may read `$GLOBALS['wp_query']`.
+    fn post_type_and_status(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         let strings = &*self.ports.strings;
         let hooks = &*self.ports.hooks;
         for name in ["post_type", "post_status"] {
@@ -340,13 +346,20 @@ impl QueryParserApi {
             let value = self.qv(state, name)?;
             let cleaned = match &value {
                 PhpValue::Array(items) => {
-                    let mapped = array_unique(strings, items)?
-                        .into_iter()
-                        .map(|(k, v)| Ok((k, sanitize_key_value(hooks, &v)?)))
-                        .collect::<Result<Vec<_>, QueryError>>()?;
+                    let unique = array_unique(strings, items)?;
+                    let mapped = hooked_call(this, state, hooks, &["sanitize_key"], || {
+                        unique
+                            .into_iter()
+                            .map(|(k, v)| Ok((k, sanitize_key_value(hooks, &v)?)))
+                            .collect::<Result<Vec<_>, QueryError>>()
+                    })?;
                     php_sort(strings, &PhpValue::Array(mapped))?
                 }
-                _ if name == "post_type" => sanitize_key_value(hooks, &value)?,
+                _ if name == "post_type" => {
+                    hooked_call(this, state, hooks, &["sanitize_key"], || {
+                        sanitize_key_value(hooks, &value)
+                    })?
+                }
                 _ => preg_replace(strings, &POST_STATUS, b"", &value)?,
             };
             self.set_qv(state, name, cleaned)?;

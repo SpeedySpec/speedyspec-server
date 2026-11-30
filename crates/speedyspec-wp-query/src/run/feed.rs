@@ -10,12 +10,14 @@ use md5::{Digest, Md5};
 use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError};
+
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::vars::on;
-use crate::parse::{QueryThis, hooked_call};
+
+use crate::parse::{QueryThis, across, hooked_call};
 use crate::php::cast::int_cast;
 use crate::php::{identical, list, string, truthy, type_error};
 
@@ -38,9 +40,16 @@ impl QueryRunnerApi {
     }
 
     /// `$wpdb->get_col( $query )`: the first column of each row, a string or null, as a list. A failed statement
-    /// answers `array()`, as wpdb's does; a `query` filter callback that threw is the hook's error.
-    pub(super) fn get_col(&self, sql: &[u8]) -> Result<Vec<PhpValue>, QueryError> {
-        match self.ports.parser.wpdb.query_bytes(sql) {
+    /// answers `array()`, as wpdb's does; a `query` filter callback that threw is the hook's error. wpdb's own
+    /// `query` filter is a decision-4 boundary.
+    pub(super) fn get_col(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        sql: &[u8],
+    ) -> Result<Vec<PhpValue>, QueryError> {
+        let ran = self.statement(this, state, || Ok(self.ports.parser.wpdb.query_bytes(sql)))?;
+        match ran {
             Ok(QueryOutcome::Rows(rows)) => Ok(rows
                 .iter()
                 .map(|row| match row.fields.first() {
@@ -149,7 +158,7 @@ impl QueryRunnerApi {
                 &string("comment_date_gmt DESC"),
                 &[],
             )?);
-            let per_rss = self.option("posts_per_rss")?;
+            let per_rss = self.option_this(this, state, "posts_per_rss")?;
             let prepared = self.prepare_value(b"LIMIT %d", per_rss);
             climits = Some(self.filter_this(this, state, "comment_feed_limits", &prepared, &[])?);
         }
@@ -226,7 +235,7 @@ impl QueryRunnerApi {
         let comment_ids = match cache.get_salted(&cache_key, "comment-queries", last_changed)? {
             Some(ids) if !identical(&ids, &PhpValue::Bool(false)) => ids,
             _ => {
-                let ids = list(self.get_col(comments_request)?);
+                let ids = list(self.get_col(this, state, comments_request)?);
                 cache.set_salted(&cache_key, ids.clone(), "comment-queries", last_changed)?;
                 ids
             }
@@ -242,7 +251,7 @@ impl QueryRunnerApi {
             ));
         };
         let ids: Vec<PhpValue> = entries.iter().map(|(_, v)| v.clone()).collect();
-        let objects = self.ports.comments.feed_comments(&ids)?;
+        let objects = across(this, state, || self.ports.comments.feed_comments(&ids))?;
         let kept: Vec<(PhpKey, PhpValue)> =
             entries.into_iter().map(|(k, _)| k).zip(objects).collect();
         let count = kept.len();

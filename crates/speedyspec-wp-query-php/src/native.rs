@@ -82,6 +82,7 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     let converted = natives
         .into_iter()
         .chain(crate::query_native::NATIVES)
+        .chain(crate::run_native::NATIVES)
         .map(|(name, body)| {
             native::function(&format!("{NATIVE}{name}"), move |x| {
                 entered(|| settled(body(x)))
@@ -89,6 +90,7 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         });
     let untouched = crate::query_native::UNTOUCHED_NATIVES
         .into_iter()
+        .chain(crate::run_native::UNTOUCHED_NATIVES)
         .map(|(name, body)| {
             native::raw_function(&format!("{NATIVE}{name}"), move |args| {
                 entered(|| settled(body(args)))

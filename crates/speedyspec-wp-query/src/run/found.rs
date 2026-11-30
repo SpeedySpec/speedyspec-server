@@ -37,7 +37,7 @@ impl QueryRunnerApi {
                 &string("SELECT FOUND_ROWS()"),
                 &[],
             )?;
-            php_max0(int_cast(&self.get_var(&sql)?))
+            php_max0(int_cast(&self.get_var(this, state, &sql)?))
         } else {
             match &posts {
                 PhpValue::Array(items) => items.len() as i64,

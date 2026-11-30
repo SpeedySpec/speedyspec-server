@@ -123,6 +123,20 @@ pub trait QueryThis {
         Ok(())
     }
 
+    /// Before a call to a port that may run PHP (decision 4's boundary): lends `state` to this `$this` for the call,
+    /// so a port whose bound adapter runs PHP code (a plugin's callback reading `$GLOBALS['wp_query']`) can write
+    /// the state to the object before it runs and read the object back after. A `$this` that lends takes the state
+    /// and gives it back at [`reclaim_state`](QueryThis::reclaim_state), as the object then holds it. Nothing by
+    /// default: a `$this` whose state lives in Rust alone has nothing to lend it to.
+    fn lend_state(&self, state: &mut QueryState) {
+        let _ = state;
+    }
+
+    /// After that call: `state` back, as the call left it.
+    fn reclaim_state(&self, state: &mut QueryState) {
+        let _ = state;
+    }
+
     /// `$this->init()` (L559), as `parse_query()` calls it (L829).
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError>;
 
@@ -290,6 +304,20 @@ pub trait QueryThis {
         let _ = state;
         Err(not_bound("tax_query->get_sql"))
     }
+}
+
+/// A port call that may run PHP, as a decision-4 boundary: `this` holds `state` for the call
+/// ([`QueryThis::lend_state`]) and gives it back after, whatever the call answered. `call` must not need `state`:
+/// the arguments it passes are read before.
+pub(crate) fn across<T>(
+    this: &dyn QueryThis,
+    state: &mut QueryState,
+    call: impl FnOnce() -> Result<T, QueryError>,
+) -> Result<T, QueryError> {
+    this.lend_state(state);
+    let out = call();
+    this.reclaim_state(state);
+    out
 }
 
 /// Whether any of `names` (or `all`) has a callback, as `has_filter()` answers it: nothing is counted as fired.

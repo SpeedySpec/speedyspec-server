@@ -16,7 +16,7 @@ use super::build::Build;
 use crate::date::get_option;
 use crate::hooks::hook_error;
 use crate::parse::vars::{empty, isset, read, write};
-use crate::parse::{QueryThis, hooked_call, option_hooks, query_vars_hash};
+use crate::parse::{QueryThis, across, hooked_call, option_hooks, query_vars_hash};
 use crate::php::cast::{absint, int_cast, is_scalar};
 use crate::php::sprintf::sprintf;
 use crate::php::strings::{stripslashes, trim_chars};
@@ -227,6 +227,17 @@ impl QueryRunnerApi {
         })
     }
 
+    /// A statement through wpdb, whose own `query` filter is a decision-4 boundary: where it is hooked (`all`
+    /// included), `this` writes the state to the object first and reads it back after.
+    pub(super) fn statement<T>(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        call: impl FnOnce() -> Result<T, QueryError>,
+    ) -> Result<T, QueryError> {
+        hooked_call(this, state, &*self.ports.parser.hooks, &["query"], call)
+    }
+
     /// `apply_filters( $hook, $value )` of a filter not given `$this` (decision 4): where it is hooked, a callback
     /// may read `$GLOBALS['wp_query']`, so `this` writes the state to the object first and reads it back after.
     pub(super) fn filter_unbound(
@@ -301,11 +312,15 @@ impl QueryRunnerApi {
 
     /// L1987-L1998: `caller_get_posts` is deprecated (`_deprecated_argument()` with the translated notice) and
     /// stands in for `ignore_sticky_posts`.
-    pub(super) fn caller_get_posts(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    pub(super) fn caller_get_posts(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         if !self.qv_isset(state, "caller_get_posts")? {
             return Ok(());
         }
-        let format = self.translate(CALLER_GET_POSTS)?;
+        let format = across(this, state, || self.translate(CALLER_GET_POSTS))?;
         let format = string_arg(self.strings(), "sprintf", 1, "format", &format)?;
         let message = sprintf(
             &format,
@@ -314,9 +329,11 @@ impl QueryRunnerApi {
                 b"<code>ignore_sticky_posts</code>",
             ],
         )?;
-        self.ports
-            .notices
-            .query_deprecated_argument("WP_Query", "3.1.0", &message)?;
+        across(this, state, || {
+            self.ports
+                .notices
+                .query_deprecated_argument("WP_Query", "3.1.0", &message)
+        })?;
         if !self.qv_isset(state, "ignore_sticky_posts")? {
             let caller = self.qv(state, "caller_get_posts")?;
             self.set_qv(state, "ignore_sticky_posts", caller)?;
@@ -329,6 +346,7 @@ impl QueryRunnerApi {
     /// `nopaging`, `comments_per_page`, the static front page, `page` and `no_found_rows`.
     pub(super) fn defaults(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
     ) -> Result<(), QueryError> {
@@ -351,7 +369,7 @@ impl QueryRunnerApi {
             self.set_qv(state, "post_type", string(any))?;
         }
         build.post_type = self.qv(state, "post_type")?;
-        self.posts_per_page(state)?;
+        self.posts_per_page(this, state)?;
         if !self.qv_isset(state, "comments_per_page")?
             || loosely_equal(
                 self.strings(),
@@ -359,10 +377,10 @@ impl QueryRunnerApi {
                 &self.qv(state, "comments_per_page")?,
             )?
         {
-            let option = self.option("comments_per_page")?;
+            let option = self.option_this(this, state, "comments_per_page")?;
             self.set_qv(state, "comments_per_page", option)?;
         }
-        self.static_front_page(state)?;
+        self.static_front_page(this, state)?;
         if self.qv_isset(state, "page")? {
             let page = self.qv(state, "page")?;
             let page = if is_scalar(&page) {
@@ -381,9 +399,13 @@ impl QueryRunnerApi {
     /// L2028-L2061: `posts_per_page` from the option where empty, `showposts`, `posts_per_archive_page` on an
     /// archive or search, `nopaging` where unset, the feed's `posts_per_rss`, then `(int)`, `abs()` below -1 and 1
     /// for 0.
-    fn posts_per_page(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    fn posts_per_page(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         if self.qv_empty(state, "posts_per_page")? {
-            let option = self.option("posts_per_page")?;
+            let option = self.option_this(this, state, "posts_per_page")?;
             self.set_qv(state, "posts_per_page", option)?;
         }
         if self.qv_isset(state, "showposts")? && truthy(&self.qv(state, "showposts")?) {
@@ -415,7 +437,7 @@ impl QueryRunnerApi {
             let per_rss = if !self.qv_empty(state, "posts_per_rss")? {
                 self.qv(state, "posts_per_rss")?
             } else {
-                self.option("posts_per_rss")?
+                self.option_this(this, state, "posts_per_rss")?
             };
             self.set_qv(state, "posts_per_page", per_rss)?;
             self.set_qv(state, "nopaging", PhpValue::Bool(false))?;
@@ -436,7 +458,11 @@ impl QueryRunnerApi {
 
     /// L2067-L2071: the home query of a site showing a page on the front is that page, unless it was given
     /// arguments other than a preview.
-    fn static_front_page(&self, state: &mut QueryState) -> Result<(), QueryError> {
+    fn static_front_page(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
         if !on(&state.flags.is_home) {
             return Ok(());
         }
@@ -447,14 +473,16 @@ impl QueryRunnerApi {
         if !(no_query || identical(&string("true"), &self.qv(state, "preview")?)) {
             return Ok(());
         }
-        if !identical(&self.option("show_on_front")?, &string("page"))
-            || !truthy(&self.option("page_on_front")?)
+        if !identical(
+            &self.option_this(this, state, "show_on_front")?,
+            &string("page"),
+        ) || !truthy(&self.option_this(this, state, "page_on_front")?)
         {
             return Ok(());
         }
         state.flags.is_page = Some(PhpValue::Bool(true));
         state.flags.is_home = Some(PhpValue::Bool(false));
-        let page_on_front = self.option("page_on_front")?;
+        let page_on_front = self.option_this(this, state, "page_on_front")?;
         self.set_qv(state, "page_id", page_on_front)
     }
 
@@ -532,13 +560,18 @@ impl QueryRunnerApi {
         }
         if !date_parameters.is_empty() {
             let date_query = this.new_date_query(&list(vec![PhpValue::Array(date_parameters)]))?;
-            build.where_.extend(this.date_sql(&date_query)?);
+            // `get_date_sql` is not given `$this`: a decision-4 boundary.
+            build
+                .where_
+                .extend(across(this, state, || this.date_sql(&date_query))?);
         }
         if !self.qv_empty(state, "date_query")? {
             let args = self.qv(state, "date_query")?;
             state.date_query = Some(this.new_date_query(&args)?);
             let held = state.date_query.clone().unwrap_or(PhpValue::Null);
-            build.where_.extend(this.date_sql(&held)?);
+            build
+                .where_
+                .extend(across(this, state, || this.date_sql(&held))?);
         }
         self.post_type_query_var(state)?;
         let title = self.qv(state, "title")?;

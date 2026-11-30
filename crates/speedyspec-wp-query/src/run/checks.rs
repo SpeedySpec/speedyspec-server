@@ -17,8 +17,8 @@ use super::QueryRunnerApi;
 use super::build::Build;
 use super::execute::Execution;
 use super::vars::on;
-use crate::parse::QueryThis;
 use crate::parse::vars::read;
+use crate::parse::{QueryThis, across};
 use crate::php::array::in_array_strict;
 use crate::php::cast::int_cast;
 use crate::php::{identical, string, truthy};
@@ -39,10 +39,17 @@ impl QueryRunnerApi {
         }
     }
 
-    /// `current_user_can( $cap, $this->posts[0]->ID )`.
-    fn can_first(&self, state: &QueryState, cap: &PhpValue) -> Result<bool, QueryError> {
+    /// `current_user_can( $cap, $this->posts[0]->ID )`, a decision-4 boundary.
+    fn can_first(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        cap: &PhpValue,
+    ) -> Result<bool, QueryError> {
         let id = self.parser.property_of(&Self::first_post(state)?, b"ID")?;
-        self.ports.parser.users.current_user_can(cap, &[id])
+        across(this, state, || {
+            self.ports.parser.users.current_user_can(cap, &[id])
+        })
     }
 
     /// `get_post_status_object( $status )` (post.php L1536): null for a status that is not a string or not
@@ -70,11 +77,8 @@ impl QueryRunnerApi {
         if !truthy(&Self::posts_of(state)) || !(on(&flags.is_single) || on(&flags.is_page)) {
             return Ok(());
         }
-        let status = self
-            .ports
-            .parser
-            .posts
-            .post_status(&Self::first_post(state)?)?;
+        let first = Self::first_post(state)?;
+        let status = across(this, state, || self.ports.parser.posts.post_status(&first))?;
         let first = Self::first_post(state)?;
         if identical(
             &string("attachment"),
@@ -92,20 +96,20 @@ impl QueryRunnerApi {
         if !in_array_strict(&status, &asked) {
             match self.status_object(&status) {
                 Some([public, protected, private]) if !public => {
-                    if !self.ports.parser.users.is_user_logged_in()? {
+                    if !across(this, state, || self.ports.parser.users.is_user_logged_in())? {
                         Self::set_posts(this, state, PhpValue::Array(Vec::new()));
                     } else if protected {
-                        if !self.can_first(state, &build.edit_cap)? {
+                        if !self.can_first(this, state, &build.edit_cap)? {
                             Self::set_posts(this, state, PhpValue::Array(Vec::new()));
                         } else {
                             state.flags.is_preview = Some(PhpValue::Bool(true));
                             if !identical(&string("future"), &status) {
-                                let now = self.current_time_mysql()?;
+                                let now = across(this, state, || self.current_time_mysql())?;
                                 self.date_first_post(state, run, PhpValue::Str(now))?;
                             }
                         }
                     } else if private {
-                        if !self.can_first(state, &build.read_cap)? {
+                        if !self.can_first(this, state, &build.read_cap)? {
                             Self::set_posts(this, state, PhpValue::Array(Vec::new()));
                         }
                     } else {
@@ -114,7 +118,7 @@ impl QueryRunnerApi {
                 }
                 Some(_) => {}
                 None => {
-                    if !self.can_first(state, &build.edit_cap)? {
+                    if !self.can_first(this, state, &build.edit_cap)? {
                         Self::set_posts(this, state, PhpValue::Array(Vec::new()));
                     }
                 }
@@ -122,11 +126,11 @@ impl QueryRunnerApi {
         }
         if on(&state.flags.is_preview)
             && truthy(&Self::posts_of(state))
-            && self.can_first(state, &build.edit_cap)?
+            && self.can_first(this, state, &build.edit_cap)?
         {
             let first = Self::first_post(state)?;
             let preview = self.filter_this(this, state, "the_preview", &first, &[])?;
-            let post = self.ports.parser.posts.get_post(&preview)?;
+            let post = across(this, state, || self.ports.parser.posts.get_post(&preview))?;
             Self::set_first_post(state, post);
             this.replaced("posts");
         }

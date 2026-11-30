@@ -17,6 +17,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::vars::on;
+use crate::parse::{QueryThis, across};
 use crate::php::array::in_array_strict;
 use crate::php::sort::php_sort;
 use crate::php::strings::str_replace;
@@ -51,6 +52,7 @@ impl QueryRunnerApi {
     /// and the capabilities.
     pub(super) fn post_type_and_caps(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
     ) -> Result<(), QueryError> {
@@ -125,7 +127,10 @@ impl QueryRunnerApi {
                     PhpValue::Str([b"read_private_".as_slice(), &cap, b"s"].concat());
             }
         }
-        build.user_id = PhpValue::Int(self.ports.parser.users.get_current_user_id()? as i64);
+        let user_id = across(this, state, || {
+            self.ports.parser.users.get_current_user_id()
+        })?;
+        build.user_id = PhpValue::Int(user_id as i64);
         Ok(())
     }
 
@@ -189,6 +194,7 @@ impl QueryRunnerApi {
     /// L2665-L2780: the status block.
     pub(super) fn statuses(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
     ) -> Result<(), QueryError> {
@@ -196,9 +202,9 @@ impl QueryRunnerApi {
             build.where_.extend(build.post_type_where.clone());
         } else if !self.qv_empty(state, "post_status")? {
             build.where_.extend(build.post_type_where.clone());
-            self.asked_statuses(state, build)?;
+            self.asked_statuses(this, state, build)?;
         } else if !Self::is_singular(state) {
-            self.queried_type_statuses(state, build)?;
+            self.queried_type_statuses(this, state, build)?;
         } else {
             build.where_.extend(build.post_type_where.clone());
         }
@@ -222,7 +228,12 @@ impl QueryRunnerApi {
     /// L2668-L2731: `post_status` given (a list or a comma-separated string), sorted into `$q_status`; `any`
     /// excludes the statuses hidden from search, otherwise each registered status asked for, `private` apart where
     /// `perm` is `readable`; the editable and readable limits by capability; the `p2` rewrite of a status join.
-    fn asked_statuses(&self, state: &mut QueryState, build: &mut Build) -> Result<(), QueryError> {
+    fn asked_statuses(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        build: &mut Build,
+    ) -> Result<(), QueryError> {
         let posts = self.posts_table();
         let users = &*self.ports.parser.users;
         let given = self.qv(state, "post_status")?;
@@ -274,7 +285,9 @@ impl QueryRunnerApi {
         }
         if !r_status.is_empty() {
             if perm(self, state, "editable")?
-                && !users.current_user_can(&build.edit_others_cap, &[])?
+                && !across(this, state, || {
+                    users.current_user_can(&build.edit_others_cap, &[])
+                })?
             {
                 statuswheres.push(self.own_posts(build, &r_status));
             } else {
@@ -284,7 +297,9 @@ impl QueryRunnerApi {
         }
         if !p_status.is_empty() {
             if perm(self, state, "readable")?
-                && !users.current_user_can(&build.read_private_cap, &[])?
+                && !across(this, state, || {
+                    users.current_user_can(&build.read_private_cap, &[])
+                })?
             {
                 statuswheres.push(self.own_posts(build, &p_status));
             } else {
@@ -330,6 +345,7 @@ impl QueryRunnerApi {
     /// only, without the type's `read_private_posts`).
     fn queried_type_statuses(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
     ) -> Result<(), QueryError> {
@@ -376,7 +392,7 @@ impl QueryRunnerApi {
                     type_where.extend(self.prepare(&sql, &[status]));
                 }
             }
-            if users.is_user_logged_in()?
+            if across(this, state, || users.is_user_logged_in())?
                 && self
                     .ports
                     .parser
@@ -394,7 +410,10 @@ impl QueryRunnerApi {
                 ]
                 .concat();
                 for status in names(self.get_post_stati(&args(&[("private", true)]))?) {
-                    let clause = if users.current_user_can(&build.read_private_cap, &[])? {
+                    let can = across(this, state, || {
+                        users.current_user_can(&build.read_private_cap, &[])
+                    })?;
+                    let clause = if can {
                         self.prepare(&readable, &[status])
                     } else {
                         self.prepare(&own, &[build.user_id.clone(), status])

@@ -12,6 +12,7 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::vars::on;
+use crate::parse::{QueryThis, across};
 use crate::php::ids::absint_map;
 use crate::php::sort::{array_unique, php_sort};
 use crate::php::{
@@ -33,14 +34,26 @@ impl QueryRunnerApi {
     }
 
     /// `sanitize_title_for_query( $title )`.
-    fn sanitize_title(&self, title: &PhpValue) -> Result<PhpValue, QueryError> {
-        self.ports.parser.formatting.sanitize_title_for_query(title)
+    fn sanitize_title(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        title: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        across(this, state, || {
+            self.ports.parser.formatting.sanitize_title_for_query(title)
+        })
     }
 
     /// `sanitize_title_for_query( wp_basename( $path ) )`.
-    fn sanitize_basename(&self, path: &PhpValue) -> Result<PhpValue, QueryError> {
+    fn sanitize_basename(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        path: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
         let base = self.ports.parser.formatting.basename(path)?;
-        self.sanitize_title(&base)
+        self.sanitize_title(this, state, &base)
     }
 
     /// ` AND {$wpdb->posts}.post_name = '<slug>'`.
@@ -58,18 +71,21 @@ impl QueryRunnerApi {
     /// L2190-L2294, in order.
     pub(super) fn singular(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
     ) -> Result<(), QueryError> {
         if self.qv_given(state, "name")? {
-            let name = self.sanitize_title(&self.qv(state, "name")?)?;
+            let name = self.qv(state, "name")?;
+            let name = self.sanitize_title(this, state, &name)?;
             self.set_qv(state, "name", name)?;
             let name = self.qv(state, "name")?;
             build.where_.extend(self.post_name_where(&name)?);
         } else if self.qv_given(state, "pagename")? {
-            self.pagename(state, build)?;
+            self.pagename(this, state, build)?;
         } else if self.qv_given(state, "attachment")? {
-            let attachment = self.sanitize_basename(&self.qv(state, "attachment")?)?;
+            let attachment = self.qv(state, "attachment")?;
+            let attachment = self.sanitize_basename(this, state, &attachment)?;
             self.set_qv(state, "attachment", attachment)?;
             let attachment = self.qv(state, "attachment")?;
             self.set_qv(state, "name", attachment.clone())?;
@@ -77,7 +93,7 @@ impl QueryRunnerApi {
         } else if let PhpValue::Array(names) = self.qv(state, "post_name__in")?
             && !names.is_empty()
         {
-            self.post_name_in(state, build, names)?;
+            self.post_name_in(this, state, build, names)?;
         }
         if truthy(&self.qv(state, "attachment_id")?) {
             let id = crate::php::cast::absint(&self.qv(state, "attachment_id")?);
@@ -86,11 +102,14 @@ impl QueryRunnerApi {
         self.post_ids(state, build)?;
         self.post_parents(state, build)?;
         if truthy(&self.qv(state, "page_id")?) {
-            let shows_page = identical(&self.option("show_on_front")?, &string("page"));
+            let shows_page = identical(
+                &self.option_this(this, state, "show_on_front")?,
+                &string("page"),
+            );
             if !shows_page
                 || !loosely_equal(
                     self.strings(),
-                    &self.option("page_for_posts")?,
+                    &self.option_this(this, state, "page_for_posts")?,
                     &self.qv(state, "page_id")?,
                 )?
             {
@@ -107,7 +126,12 @@ impl QueryRunnerApi {
     /// L2198-L2238: the page `pagename` names (the queried object's ID when set, else `get_page_by_path()` in the
     /// first hierarchical queried type that has it), unless it is the posts page; an attachment found so makes the
     /// query an attachment's.
-    fn pagename(&self, state: &mut QueryState, build: &mut Build) -> Result<(), QueryError> {
+    fn pagename(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        build: &mut Build,
+    ) -> Result<(), QueryError> {
         let posts = &*self.ports.parser.posts;
         let reqpage = match state.queried_object_id.clone() {
             Some(id) if !matches!(id, PhpValue::Null) => id,
@@ -122,8 +146,10 @@ impl QueryRunnerApi {
                         {
                             continue;
                         }
+                        let pagename = self.qv(state, "pagename")?;
+                        let post_type = self.text(&name)?;
                         let page =
-                            posts.page_by_path(&self.qv(state, "pagename")?, &self.text(&name)?)?;
+                            across(this, state, || posts.page_by_path(&pagename, &post_type))?;
                         let stop = truthy(&page);
                         found = Some(page);
                         if stop {
@@ -131,7 +157,10 @@ impl QueryRunnerApi {
                         }
                     }
                 } else {
-                    found = Some(posts.page_by_path(&self.qv(state, "pagename")?, b"page")?);
+                    let pagename = self.qv(state, "pagename")?;
+                    found = Some(across(this, state, || {
+                        posts.page_by_path(&pagename, b"page")
+                    })?);
                 }
                 match found {
                     Some(page) if truthy(&page) => self.parser.property_of(&page, b"ID")?,
@@ -139,14 +168,17 @@ impl QueryRunnerApi {
                 }
             }
         };
-        let page_for_posts = self.option("page_for_posts")?;
-        if identical(&self.option("show_on_front")?, &string("page"))
-            && truthy(&page_for_posts)
+        let page_for_posts = self.option_this(this, state, "page_for_posts")?;
+        if identical(
+            &self.option_this(this, state, "show_on_front")?,
+            &string("page"),
+        ) && truthy(&page_for_posts)
             && loosely_equal(self.strings(), &reqpage, &page_for_posts)?
         {
             return Ok(());
         }
-        let pagename = self.sanitize_basename(&self.qv(state, "pagename")?)?;
+        let pagename = self.qv(state, "pagename")?;
+        let pagename = self.sanitize_basename(this, state, &pagename)?;
         self.set_qv(state, "pagename", pagename)?;
         let pagename = self.qv(state, "pagename")?;
         self.set_qv(state, "name", pagename)?;
@@ -174,13 +206,14 @@ impl QueryRunnerApi {
     /// `IN` list; the var keeps the unsorted list for the `post_name__in` order.
     fn post_name_in(
         &self,
+        this: &dyn QueryThis,
         state: &mut QueryState,
         build: &mut Build,
         names: Vec<(speedyspec_php_serialize::PhpKey, PhpValue)>,
     ) -> Result<(), QueryError> {
         let mut sanitized = Vec::with_capacity(names.len());
         for (key, name) in names {
-            sanitized.push((key, self.sanitize_title(&name)?));
+            sanitized.push((key, self.sanitize_title(this, state, &name)?));
         }
         self.set_qv(state, "post_name__in", PhpValue::Array(sanitized.clone()))?;
         let unique = array_unique(self.strings(), &sanitized)?;
