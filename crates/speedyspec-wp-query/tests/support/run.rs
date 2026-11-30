@@ -778,12 +778,21 @@ fn key_text(value: &HookValue) -> String {
 pub struct RecordingCache {
     store: RefCell<Vec<((String, String), HookValue)>>,
     pub calls: RefCell<Vec<CacheCall>>,
+    /// Each set and add's group, key and expiry, in order.
+    pub expiries: RefCell<Vec<(String, String, i64)>>,
 }
 
 impl RecordingCache {
     /// The calls since the last take.
     pub fn take_calls(&self) -> Vec<CacheCall> {
         self.calls.take()
+    }
+
+    /// `wp_cache_delete( $key, $group )`, unrecorded.
+    pub fn flush_key(&self, group: &str, key: &str) {
+        self.store
+            .borrow_mut()
+            .retain(|((g, k), _)| !(g == group && k == key));
     }
 
     /// `wp_cache_flush()`: every entry gone.
@@ -874,9 +883,12 @@ impl ObjectCache for RecordingCache {
         key: &HookValue,
         data: HookValue,
         group: &HookValue,
-        _expire: i64,
+        expire: i64,
     ) -> Result<bool, ObjectCacheError> {
         let (group, key) = (key_text(group), key_text(key));
+        self.expiries
+            .borrow_mut()
+            .push((group.clone(), key.clone(), expire));
         self.calls.borrow_mut().push(CacheCall::Add {
             group: group.clone(),
             key: key.clone(),
@@ -911,9 +923,12 @@ impl ObjectCache for RecordingCache {
         key: &HookValue,
         data: HookValue,
         group: &HookValue,
-        _expire: i64,
+        expire: i64,
     ) -> Result<bool, ObjectCacheError> {
         let (group, key) = (key_text(group), key_text(key));
+        self.expiries
+            .borrow_mut()
+            .push((group.clone(), key.clone(), expire));
         self.calls.borrow_mut().push(CacheCall::Set {
             group: group.clone(),
             key: key.clone(),
@@ -1039,8 +1054,22 @@ impl Clock for FrozenClock {
         Ok(local.to_vec())
     }
 
-    fn timestamp(&self, _datetime: &[u8]) -> Option<i64> {
-        unimplemented!("get_posts() reads no timestamp")
+    /// `strtotime()` in UTC of a `Y-m-d H:i:s` date, as `time()` reads `now_gmt()` (the random-content pool).
+    fn timestamp(&self, datetime: &[u8]) -> Option<i64> {
+        let text = std::str::from_utf8(datetime).ok()?;
+        let (date, time) = text.split_once(' ')?;
+        let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
+        let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+        let mut t = time.split(':').map(|p| p.parse::<i64>().ok());
+        let (h, min, s) = (t.next()??, t.next()??, t.next()??);
+        // Howard Hinnant's days_from_civil.
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = y.div_euclid(400);
+        let yoe = y.rem_euclid(400);
+        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        Some(days * 86_400 + h * 3600 + min * 60 + s)
     }
 }
 

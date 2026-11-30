@@ -28,6 +28,11 @@
 //! lookups' statements through wpdb, their answers through the salted query cache, and the link and `wp_redirect()`
 //! through the [`Links`](speedyspec_wp_query_contracts::Links) port. A native cannot `exit`, so
 //! [`RedirectApi::old_slug_redirect`] answers whether it called `wp_redirect()` and the PHP shim exits (decision 3).
+//! [`RandomContentApi`] is query.php's 13 random-content functions (L1274-L1930): the check and the post types,
+//! `pre_get_posts`, the sample, the four clause filters, `posts_pre_query`'s pool in the `random-content` cache group,
+//! the redirect and the rewrite flush, each `$query->…()` through the query's [`QueryThis`], `wp_rand()` and
+//! `shuffle()` through the [`Random`](speedyspec_wp_query_contracts::Random) port. `php_builtins::Mt19937` is PHP 8.5's
+//! MT19937 with its `shuffle()` and `mt_rand()`, for a Rust world that must draw as PHP's seeded state draws.
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -89,7 +94,10 @@
 //! - **Composed Method** (phase 4): [`RedirectApi`]'s functions in RC2's order (the guess of the post type, the
 //!   hierarchical check, the old-slug then old-date lookup, the two filters, the link, the redirect).
 //! - **Gateway** (phase 4): the old-slug and old-date answers in `post-queries`, salted with the `posts`
-//!   `last_changed`, over the same query cache.
+//!   `last_changed`, and the random-content pool, its lock and `max_post_id` in `random-content` with RC2's expiries,
+//!   over the same query cache.
+//! - **Composed Method** (phase 4): [`RandomContentApi::posts_pre_query`] as the lookup, the cached pool (fresh,
+//!   stale or empty), the three sampled attempts and the new pool under its lock, in RC2's order.
 //! - **Null Object** (phase 4): [`MemoryGlobals`], [`NoLinks`], [`NoRewriteRules`], [`NoResponses`] and
 //!   [`SeededRandom`] answer each [`SurfacePorts`] port as its contract documents.
 //!
@@ -106,6 +114,7 @@ mod hooks;
 mod meta;
 mod parse;
 mod php;
+mod random;
 mod redirect;
 mod run;
 mod walk;
@@ -120,6 +129,7 @@ pub use parse::neutral::{
 pub use parse::{
     NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
 };
+pub use random::RandomContentApi;
 pub use redirect::{GlobalQuery, RedirectApi};
 pub use run::neutral::{
     MemoryGlobals, NoComments, NoHookRegistry, NoLinks, NoMenuItems, NoMimeTypes, NoPostStatuses,
@@ -134,6 +144,7 @@ pub use walk::NoObjectStrings;
 #[doc(hidden)]
 pub mod php_builtins {
     pub use crate::php::call_builtin as call;
+    pub use crate::php::mt::Mt19937;
     pub use crate::run::{Build, QueryCache};
 
     use speedyspec_php_serialize::PhpValue;

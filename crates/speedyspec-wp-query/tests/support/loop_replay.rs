@@ -391,7 +391,7 @@ pub fn materialize(posts: &LoopPosts, value: &PhpValue, list_context: bool) -> P
 
 /// A scenario argument as `compat_base_value()` makes it: `compat_post`, `compat_fake_post`, `compat_user`,
 /// `compat_query` and setup.php's `compat_object`/`compat_stringable`.
-fn base_value(posts: &LoopPosts, value: &serde_json::Value) -> Option<PhpValue> {
+pub fn base_value(posts: &LoopPosts, value: &serde_json::Value) -> Option<PhpValue> {
     if let serde_json::Value::Object(map) = value
         && map.len() == 1
     {

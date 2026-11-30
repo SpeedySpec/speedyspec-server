@@ -16,18 +16,19 @@ use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_posts_contracts::{
     PostStatusObject, PostStatuses, PostType, PostTypeName, PostTypes,
 };
+use speedyspec_wp_query::php_builtins::Mt19937;
 use speedyspec_wp_query::{
-    DateQueryApi, MemoryGlobals, MetaQueryApi, NoComments, NoHookRegistry, NoMenuItems,
-    NoMimeTypes, NoResponses, NoRewriteRules, NoStickies, ParserPorts, PlainObjects, QueryLoopApi,
-    QueryParserApi, QueryRunnerApi, RedirectApi, RunnerPorts, SeededRandom, SurfacePorts,
-    WpdbMetaTables,
+    DateQueryApi, MemoryGlobals, MetaQueryApi, NoComments, NoMenuItems, NoMimeTypes, NoStickies,
+    ParserPorts, PlainObjects, QueryLoopApi, QueryParserApi, QueryRunnerApi, RandomContentApi,
+    RedirectApi, RunnerPorts, SurfacePorts, WpdbMetaTables,
 };
-use speedyspec_wp_query_contracts::{Links, QueryError, SqlText};
+use speedyspec_wp_query_contracts::{
+    HookRegistry, Links, PostObjects, QueryError, Random, Request, Responses, RewriteRules,
+    SqlText, Terms,
+};
 
 use super::date::{TestDates, TestEscaper, TestOptions};
-use super::loop_site::{
-    LoopNotices, LoopPost, LoopPosts, LoopRequest, LoopTerms, LoopUsers, loop_posts,
-};
+use super::loop_site::{LoopNotices, LoopPost, LoopPosts, LoopTerms, LoopUsers, loop_posts};
 use super::run::{Answer, FrozenClock, RecorderSqlText, RecordingCache, SetupStrings, Statement};
 use super::run_site::{RunTaxQuery, RunTerms};
 use super::site::{
@@ -65,6 +66,11 @@ impl LoopPosts {
                 _ => {}
             }
         }
+    }
+
+    /// compat_change's `delete_post`: the row gone.
+    pub fn delete(&self, id: i64) {
+        self.posts.borrow_mut().retain(|p| p.id != id);
     }
 
     /// A post by ID, as the site holds it.
@@ -218,14 +224,31 @@ pub fn port_statement(sql: &[u8]) -> bool {
 /// The functions' wpdb: WordPress's own `prepare()`, and each statement answered from the step's recorded ones, the
 /// first with its bytes. The function's own statements run are kept in order; one the recording lacks is kept as
 /// missing and answered with no rows.
-#[derive(Default)]
 pub struct FnWpdb {
     pub prepared: super::TestWpdb,
     script: RefCell<Vec<Statement>>,
+    /// Which statements are the function's own (the rest the ports').
+    pub own: Cell<fn(&[u8]) -> bool>,
+    /// The step's `query` filter twins: a statement holding the first text becomes the second, as setup.php's
+    /// `compat_fn_highest_post_id()` and `compat_fn_no_posts_max_id()` rewrite `SELECT MAX(ID)`.
+    pub query_filters: RefCell<Vec<(&'static str, &'static str)>>,
     /// The function's own statements, in the order they ran.
     pub ran: RefCell<Vec<Vec<u8>>>,
     /// The statements that ran with no recorded answer.
     pub missing: RefCell<Vec<Vec<u8>>>,
+}
+
+impl Default for FnWpdb {
+    fn default() -> Self {
+        FnWpdb {
+            prepared: super::TestWpdb::default(),
+            script: RefCell::default(),
+            own: Cell::new(|sql| !port_statement(sql)),
+            query_filters: RefCell::default(),
+            ran: RefCell::default(),
+            missing: RefCell::default(),
+        }
+    }
 }
 
 impl FnWpdb {
@@ -280,10 +303,15 @@ impl Wpdb for FnWpdb {
     }
 
     fn query_bytes(&self, sql: &[u8]) -> Result<QueryOutcome, WpDbError> {
-        let sql = RecorderSqlText
+        let mut sql = RecorderSqlText
             .remove_placeholder_escape(sql)
             .expect("the escape removed");
-        if !port_statement(&sql) {
+        for (holding, becomes) in self.query_filters.borrow().iter() {
+            if String::from_utf8_lossy(&sql).contains(holding) {
+                sql = becomes.as_bytes().to_vec();
+            }
+        }
+        if (self.own.get())(&sql) {
             self.ran.borrow_mut().push(sql.clone());
         }
         let mut script = self.script.borrow_mut();
@@ -356,6 +384,17 @@ impl Wpdb for FnWpdb {
 
 // ---- the link templates ----
 
+/// A post's category slug, as `%category%` writes it: the random suite's 100 (`arts`) and 101 (`sport`), none for
+/// every other.
+fn category(id: i64) -> &'static str {
+    match id {
+        100 => "arts",
+        101 => "sport",
+        // The seed holds no default category term, so `%category%` is empty and `home_url()` drops the slash.
+        _ => "",
+    }
+}
+
 /// `untrailingslashit()`: every trailing `/` and `\` removed.
 fn untrailingslashit(text: &str) -> &str {
     text.trim_end_matches(['/', '\\'])
@@ -370,6 +409,10 @@ pub struct FnLinks {
     pub capture: Rc<RefCell<Option<PhpValue>>>,
     /// Whether `wp_redirect()` is prevented (`redirect: prevent`) rather than captured.
     pub prevent: Cell<bool>,
+    /// A `post_link` twin's answer for every post (`compat_fn_post_link_elsewhere`).
+    pub post_link: RefCell<Option<String>>,
+    /// The rewrite slug of each post type registered with one (`quote`'s `quotes` from setup.php).
+    pub bases: RefCell<Vec<(String, String)>>,
 }
 
 impl FnLinks {
@@ -436,15 +479,24 @@ impl FnLinks {
                         .replace("%second%", &part(17, 19))
                         .replace("%postname%", &post.name)
                         .replace("%post_id%", &id.to_string())
-                        .replace("%category%", "uncategorized");
-                    format!("{HOME}{}", self.user_slash(&link))
+                        .replace("%category%", category(id));
+                    if let Some(link) = self.post_link.borrow().clone() {
+                        return Some(link);
+                    }
+                    let link = link.replace("//", "/");
+                    format!("{HOME}/{}", self.user_slash(link.trim_start_matches('/')))
                 }
             }
             other => {
                 if plain {
                     format!("{HOME}/?{other}={}", post.name)
                 } else {
-                    let base = if other == "quote" { "quotes" } else { other };
+                    let base = self
+                        .bases
+                        .borrow()
+                        .iter()
+                        .find(|(t, _)| t == other)
+                        .map_or(other.to_owned(), |(_, b)| b.clone());
                     format!(
                         "{HOME}/{}",
                         self.user_slash(&format!("{base}/{}", post.name))
@@ -495,6 +547,287 @@ impl Links for FnLinks {
     }
 }
 
+// ---- the terms ----
+
+/// The terms and taxonomies: the loop's, plus the taxonomies a scenario registers for its post types.
+pub struct FnTerms {
+    pub inner: LoopTerms,
+    pub registered: RefCell<Vec<(String, Vec<String>)>>,
+}
+
+impl FnTerms {
+    /// The registered taxonomies of `object_type`, added to `base`'s list.
+    fn with_registered(&self, base: PhpValue, object_type: &[u8]) -> PhpValue {
+        let mut names: Vec<PhpValue> = match base {
+            PhpValue::Array(items) => items.into_iter().map(|(_, v)| v).collect(),
+            _ => Vec::new(),
+        };
+        for (taxonomy, types) in self.registered.borrow().iter() {
+            if types.iter().any(|t| t.as_bytes() == object_type) {
+                names.push(s(taxonomy));
+            }
+        }
+        super::list(names)
+    }
+}
+
+impl Terms for FnTerms {
+    fn get_term(&self, term: &PhpValue, taxonomy: &[u8]) -> Result<PhpValue, QueryError> {
+        self.inner.get_term(term, taxonomy)
+    }
+
+    fn get_term_by(
+        &self,
+        field: &PhpValue,
+        value: &PhpValue,
+        taxonomy: &[u8],
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.get_term_by(field, value, taxonomy)
+    }
+
+    fn sanitize_term_slug(
+        &self,
+        value: &PhpValue,
+        taxonomy: &[u8],
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.sanitize_term_slug(value, taxonomy)
+    }
+
+    fn make_cat_compat(&self, term: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.inner.make_cat_compat(term)
+    }
+
+    /// `get_taxonomies_for_attachments()`: the loop's, and each registered for `attachment` or `attachment:<mime>`.
+    fn taxonomies_for_attachments(&self) -> Result<PhpValue, QueryError> {
+        let mut names: Vec<PhpValue> = match self.inner.taxonomies_for_attachments()? {
+            PhpValue::Array(items) => items.into_iter().map(|(_, v)| v).collect(),
+            _ => Vec::new(),
+        };
+        for (taxonomy, types) in self.registered.borrow().iter() {
+            if types
+                .iter()
+                .any(|t| t == "attachment" || t.starts_with("attachment:"))
+            {
+                names.push(s(taxonomy));
+            }
+        }
+        Ok(super::list(names))
+    }
+
+    fn object_taxonomies(&self, object_type: &PhpValue) -> Result<PhpValue, QueryError> {
+        let base = self.inner.object_taxonomies(object_type)?;
+        Ok(match object_type {
+            PhpValue::Str(t) => self.with_registered(base, t),
+            _ => base,
+        })
+    }
+
+    fn taxonomy_names(&self) -> Result<Vec<PhpValue>, QueryError> {
+        let mut names = self.inner.taxonomy_names()?;
+        names.extend(self.registered.borrow().iter().map(|(t, _)| s(t)));
+        Ok(names)
+    }
+}
+
+// ---- the random numbers ----
+
+/// setup.php's `wp_rand()` (an LCG over `$GLOBALS['compat_rand_state']`) and PHP's `shuffle()` over the MT19937
+/// state `mt_srand()` seeds, both restarted at each step's seed as `compat_rand_reset()` restarts them.
+pub struct SequenceRandom {
+    state: Cell<i64>,
+    mt: RefCell<Mt19937>,
+    /// The `wp_rand()` draws since the reset.
+    pub draws: Cell<usize>,
+}
+
+impl Default for SequenceRandom {
+    fn default() -> Self {
+        SequenceRandom {
+            state: Cell::new(20_261_201),
+            mt: RefCell::new(Mt19937::new(20_261_201)),
+            draws: Cell::new(0),
+        }
+    }
+}
+
+impl SequenceRandom {
+    /// `compat_rand_reset( $seed )`: the LCG's state and `mt_srand( $seed )`.
+    pub fn reset(&self, seed: i64) {
+        self.state.set(seed);
+        *self.mt.borrow_mut() = Mt19937::new(seed);
+        self.draws.set(0);
+    }
+}
+
+impl Random for SequenceRandom {
+    /// `wp_rand( $min, $max )` as setup.php declares it: the bounds swapped where reversed, the state advanced
+    /// (`* 1103515245 + 12345`, mod 2^31), then `$min + $state % ($max - $min + 1)`.
+    fn random_between(&self, min: i64, max: i64) -> Result<i64, QueryError> {
+        let (min, max) = if max < min { (max, min) } else { (min, max) };
+        let state = (self.state.get() * 1_103_515_245 + 12_345) % 2_147_483_648;
+        self.state.set(state);
+        self.draws.set(self.draws.get() + 1);
+        Ok(min + state % (max - min + 1))
+    }
+
+    fn shuffle(&self, mut values: Vec<PhpValue>) -> Vec<PhpValue> {
+        self.mt.borrow_mut().shuffle(&mut values);
+        values
+    }
+}
+
+// ---- the request ----
+
+/// The request around a step: `is_admin()` (a step's `admin`), `$_SERVER['REQUEST_METHOD']` (`GET` for a request
+/// unless it says otherwise; a direct call keeps the last request's), and the main query (`$wp_the_query`) by its
+/// marker.
+pub struct FnRequest {
+    pub hooks: Rc<WpHookApi>,
+    pub admin: Cell<bool>,
+    pub method: RefCell<Option<Vec<u8>>>,
+    pub main: RefCell<HookValue>,
+}
+
+impl Request for FnRequest {
+    fn is_admin(&self) -> Result<bool, QueryError> {
+        Ok(self.admin.get())
+    }
+
+    fn is_serving_rest_request(&self) -> Result<bool, QueryError> {
+        Ok(false)
+    }
+
+    fn get_param_is_empty(&self, _name: &[u8]) -> bool {
+        true
+    }
+
+    fn is_main_query(&self, query: &HookValue) -> bool {
+        *query == *self.main.borrow()
+    }
+
+    fn request_method(&self) -> Option<Vec<u8>> {
+        self.method.borrow().clone()
+    }
+}
+
+// ---- the post objects ----
+
+/// The site's posts, and `get_post_type_object()` as the registry holds each type: a `WP_Post_Type` of its
+/// properties (`randomable` among them).
+pub struct FnPosts {
+    pub inner: Rc<LoopPosts>,
+    pub registry: Rc<FnRegistry>,
+}
+
+impl PostObjects for FnPosts {
+    fn page_by_path(&self, path: &PhpValue, post_type: &[u8]) -> Result<PhpValue, QueryError> {
+        self.inner.page_by_path(path, post_type)
+    }
+
+    fn get_post(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.inner.get_post(post)
+    }
+
+    fn update_post_author_caches(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        self.inner.update_post_author_caches(posts)
+    }
+
+    fn post_type_object(&self, post_type: &PhpValue) -> Result<PhpValue, QueryError> {
+        let PhpValue::Str(name) = post_type else {
+            return Ok(PhpValue::Null);
+        };
+        Ok(self
+            .registry
+            .post_type(&String::from_utf8_lossy(name))
+            .map_or(PhpValue::Null, |t| PhpValue::Object {
+                class: "WP_Post_Type".into(),
+                properties: t.properties().to_vec(),
+            }))
+    }
+}
+
+// ---- $wp_rewrite, the headers and the running hook ----
+
+/// `$wp_rewrite` under the scenario's structure: pretty permalinks where there is one, the random base (`random`
+/// unless a step sets it), whether post permalinks share it (`/%postname%/` after the root), and each flush counted.
+pub struct FnRewrite {
+    pub links: Rc<FnLinks>,
+    pub random_base: RefCell<String>,
+    pub flushes: Cell<usize>,
+}
+
+impl RewriteRules for FnRewrite {
+    fn using_permalinks(&self) -> Result<bool, QueryError> {
+        Ok(!self.links.structure.borrow().is_empty())
+    }
+
+    fn random_base(&self) -> Result<Vec<u8>, QueryError> {
+        Ok(self.random_base.borrow().clone().into_bytes())
+    }
+
+    fn post_permalinks_share_random_base(&self) -> Result<bool, QueryError> {
+        let structure = self.links.structure.borrow();
+        let rest = structure
+            .strip_prefix("/index.php/")
+            .or_else(|| structure.strip_prefix('/'));
+        Ok(matches!(rest, Some("%postname%" | "%postname%/")))
+    }
+
+    fn flush_rewrite_rules(&self, _hard: bool) -> Result<(), QueryError> {
+        self.flushes.set(self.flushes.get() + 1);
+        Ok(())
+    }
+}
+
+/// The response's headers as `headers_list()` reports them: `nocache_headers()`' two, and each `header()`.
+#[derive(Default)]
+pub struct FnResponses {
+    pub sent: RefCell<Vec<String>>,
+}
+
+impl Responses for FnResponses {
+    fn nocache_headers(&self) -> Result<(), QueryError> {
+        let mut sent = self.sent.borrow_mut();
+        sent.push("Expires: Wed, 11 Jan 1984 05:00:00 GMT".into());
+        sent.push("Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private".into());
+        Ok(())
+    }
+
+    fn headers_sent(&self) -> bool {
+        false
+    }
+
+    fn header(&self, line: &[u8]) -> Result<(), QueryError> {
+        self.sent
+            .borrow_mut()
+            .push(String::from_utf8_lossy(line).into_owned());
+        Ok(())
+    }
+}
+
+/// `current_action()`: the hook a `do_action` step runs, else none.
+#[derive(Default)]
+pub struct FnHookRegistry {
+    pub current: RefCell<Option<String>>,
+}
+
+impl HookRegistry for FnHookRegistry {
+    fn remove_all_filters(&self, _hook: &[u8]) -> Result<(), QueryError> {
+        Ok(())
+    }
+
+    fn query_current_filter(&self) -> PhpValue {
+        self.query_current_action()
+    }
+
+    fn query_current_action(&self) -> PhpValue {
+        self.current
+            .borrow()
+            .as_ref()
+            .map_or(PhpValue::Bool(false), |hook| s(hook))
+    }
+}
+
 // ---- the world ----
 
 /// One scenario's world.
@@ -510,9 +843,16 @@ pub struct FnWorld {
     pub registry: Rc<FnRegistry>,
     pub links: Rc<FnLinks>,
     pub capture: Rc<RefCell<Option<PhpValue>>>,
+    pub terms: Rc<FnTerms>,
+    pub request: Rc<FnRequest>,
+    pub random: Rc<SequenceRandom>,
+    pub rewrite: Rc<FnRewrite>,
+    pub responses: Rc<FnResponses>,
+    pub registry_hooks: Rc<FnHookRegistry>,
     pub runner: Rc<QueryRunnerApi>,
     pub loop_api: Rc<QueryLoopApi>,
     pub redirect: RedirectApi,
+    pub random_content: RandomContentApi,
 }
 
 impl FnWorld {
@@ -547,19 +887,31 @@ impl FnWorld {
             notices: notices.clone(),
         });
         let wpdb = Rc::new(FnWpdb::default());
+        let registry = Rc::new(FnRegistry::default());
+        let request = Rc::new(FnRequest {
+            hooks: hooks.clone(),
+            admin: Cell::new(false),
+            method: RefCell::new(None),
+            main: RefCell::new(HookValue::Null),
+        });
+        let terms = Rc::new(FnTerms {
+            inner: LoopTerms {
+                run: RunTerms::default(),
+            },
+            registered: RefCell::new(Vec::new()),
+        });
         let ports = ParserPorts {
             hooks: hooks.clone(),
             wpdb: wpdb.clone(),
             options: options.clone(),
             tax_query: Rc::new(RunTaxQuery::default()),
-            terms: Rc::new(LoopTerms {
-                run: RunTerms::default(),
-            }),
+            terms: terms.clone(),
             users: Rc::new(LoopUsers),
-            posts: posts.clone(),
-            request: Rc::new(LoopRequest {
-                hooks: hooks.clone(),
+            posts: Rc::new(FnPosts {
+                inner: posts.clone(),
+                registry: registry.clone(),
             }),
+            request: request.clone(),
             formatting: Rc::new(SiteFormatting {
                 hooks: hooks.clone(),
             }),
@@ -571,7 +923,7 @@ impl FnWorld {
         };
         let cache = Rc::new(RecordingCache::default());
         let clock = Rc::new(FrozenClock::default());
-        let registry = Rc::new(FnRegistry::default());
+        let registry_hooks = Rc::new(FnHookRegistry::default());
         let meta = Rc::new(MetaQueryApi::new(
             ports.hooks.clone(),
             ports.wpdb.clone(),
@@ -614,7 +966,7 @@ impl FnWorld {
                 sql: Rc::new(RecorderSqlText),
                 microtime: clock.clone(),
                 menus: Rc::new(NoMenuItems),
-                registry_hooks: Rc::new(NoHookRegistry),
+                registry_hooks: registry_hooks.clone(),
                 notices: notices.clone(),
                 meta,
                 date,
@@ -626,16 +978,26 @@ impl FnWorld {
             posts: posts.clone(),
             capture: capture.clone(),
             prevent: Cell::new(false),
+            post_link: RefCell::new(None),
+            bases: RefCell::new(vec![("quote".into(), "quotes".into())]),
         });
+        let random = Rc::new(SequenceRandom::default());
+        let rewrite = Rc::new(FnRewrite {
+            links: links.clone(),
+            random_base: RefCell::new("random".into()),
+            flushes: Cell::new(0),
+        });
+        let responses = Rc::new(FnResponses::default());
         let surface = || SurfacePorts {
             globals: globals.clone(),
             links: links.clone(),
-            rewrite: Rc::new(NoRewriteRules),
-            responses: Rc::new(NoResponses),
-            random: Rc::new(SeededRandom::default()),
+            rewrite: rewrite.clone(),
+            responses: responses.clone(),
+            random: random.clone(),
         };
         let loop_api = Rc::new(QueryLoopApi::new(runner.clone(), surface()));
         let redirect = RedirectApi::new(runner.clone(), surface());
+        let random_content = RandomContentApi::new(runner.clone(), surface());
         FnWorld {
             hooks,
             options,
@@ -648,9 +1010,16 @@ impl FnWorld {
             registry,
             links,
             capture,
+            terms,
+            request,
+            random,
+            rewrite,
+            responses,
+            registry_hooks,
             runner,
             loop_api,
             redirect,
+            random_content,
         }
     }
 }

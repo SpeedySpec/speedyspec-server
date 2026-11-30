@@ -323,6 +323,9 @@ impl LoopPosts {
         if let Some(v) = get("menu_order") {
             post.menu_order = to_php_int(&v);
         }
+        if let Some(v) = get("post_password") {
+            post.password = text(v);
+        }
         let mut posts = self.posts.borrow_mut();
         posts.retain(|p| p.id != id);
         posts.push(post);

@@ -249,7 +249,13 @@ pub fn decode(value: &serde_json::Value) -> PhpValue {
                 .collect(),
         ),
         serde_json::Value::Object(map) if map.contains_key("float") => {
-            PhpValue::Float(map["float"].as_f64().unwrap())
+            // A fixture writes the floats JSON cannot hold by name.
+            PhpValue::Float(match map["float"].as_str() {
+                Some("NAN") => f64::NAN,
+                Some("INF") => f64::INFINITY,
+                Some("-INF") => f64::NEG_INFINITY,
+                _ => map["float"].as_f64().unwrap(),
+            })
         }
         other => panic!("an unrecorded value form {other}"),
     }

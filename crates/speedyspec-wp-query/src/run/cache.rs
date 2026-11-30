@@ -109,6 +109,58 @@ impl<'a> QueryCache<'a> {
             .map_err(cache_error)
     }
 
+    /// `wp_cache_get( $key, $group )`, for the callers outside the query cache: the value, PHP's `false` on a miss.
+    pub(crate) fn read(&self, key: &[u8], group: &str) -> Result<PhpValue, QueryError> {
+        self.get(key, group)
+    }
+
+    /// `wp_cache_set( $key, $data, $group, $expire )`.
+    pub(crate) fn write(
+        &self,
+        key: &[u8],
+        data: &PhpValue,
+        group: &str,
+        expire: i64,
+    ) -> Result<(), QueryError> {
+        self.cache
+            .set(
+                &to_hook_value(&text(key)),
+                to_hook_value(data),
+                &to_hook_value(&text(group.as_bytes())),
+                expire,
+            )
+            .map(|_| ())
+            .map_err(cache_error)
+    }
+
+    /// `wp_cache_add( $key, $data, $group, $expire )`: whether it stored the value (false where the key is held).
+    pub(crate) fn add(
+        &self,
+        key: &[u8],
+        data: &PhpValue,
+        group: &str,
+        expire: i64,
+    ) -> Result<bool, QueryError> {
+        self.cache
+            .add(
+                &to_hook_value(&text(key)),
+                to_hook_value(data),
+                &to_hook_value(&text(group.as_bytes())),
+                expire,
+            )
+            .map_err(cache_error)
+    }
+
+    /// `wp_cache_delete( $key, $group )`.
+    pub(crate) fn delete(&self, key: &[u8], group: &str) -> Result<bool, QueryError> {
+        self.cache
+            .delete(
+                &to_hook_value(&text(key)),
+                &to_hook_value(&text(group.as_bytes())),
+            )
+            .map_err(cache_error)
+    }
+
     /// `wp_cache_get_last_changed( $group )`: the group's `last_changed` where it is truthy, else
     /// [`set_last_changed`](Self::set_last_changed)'s new time.
     pub fn get_last_changed(&self, group: &str) -> Result<PhpValue, QueryError> {
