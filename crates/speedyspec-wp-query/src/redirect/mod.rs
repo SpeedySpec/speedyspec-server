@@ -64,12 +64,24 @@ pub(crate) fn conditional_before_query(
     runner: &QueryRunnerApi,
     function: &str,
 ) -> Result<(), QueryError> {
+    conditional_notice(runner, function, "3.1.0")
+}
+
+/// `_doing_it_wrong( $function, __( 'Conditional query tags do not work before the query is run. …' ), $version )`,
+/// as each of query.php's conditional functions raises it where `$wp_query` is not set (L162-L947: `3.1.0`, but
+/// `is_sitemap()`'s `7.1.0`, `is_random()`'s `7.2.0` and `is_main_query()`'s `6.1.0`). The `__()` (its `gettext`
+/// filters) and the notice (its `doing_it_wrong_run` action) run PHP; with no `$wp_query` there is no state to lend.
+pub fn conditional_notice(
+    runner: &QueryRunnerApi,
+    function: &str,
+    version: &str,
+) -> Result<(), QueryError> {
     let message = runner.translate(CONDITIONALS_BEFORE_QUERY)?;
     let message = string_arg(runner.strings(), "_doing_it_wrong", 2, "message", &message)?;
     runner
         .ports()
         .notices
-        .doing_it_wrong(function, &message, "3.1.0");
+        .doing_it_wrong(function, &message, version);
     Ok(())
 }
 

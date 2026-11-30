@@ -23,6 +23,7 @@ use crate::php::array::{Listed, wp_filter_object_list};
 ///
 /// The run side's own ports are the runner's ([`QueryRunnerApi::ports`]), which the surface reaches through the
 /// runner it is given, so they are not held twice.
+#[derive(Clone)]
 pub struct SurfacePorts {
     /// `$GLOBALS`: `$post`, `$id`, `$authordata`, the other postdata globals, `$comment`, `$wp_query` and
     /// `$wp_the_query`.

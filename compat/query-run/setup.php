@@ -1228,6 +1228,28 @@ function compat_query_by_reference(): array
 function compat_query_call(WP_Query $q, string $method, array $args)
 {
     $by_reference = in_array($method, compat_query_by_reference(), true);
+    // The stock-object differential replays (the port's tests only): a native called on stock WordPress's object,
+    // as phases 2 and 3 replayed, unless a Compat_Query_Override overrides the method.
+    $overridden = $q instanceof Compat_Query_Override && array_key_exists($method, $q->compat_overrides);
+    if (defined('SPEEDYSPEC_COMPAT_NATIVE_CALLS') && SPEEDYSPEC_COMPAT_NATIVE_CALLS && !$overridden)
+    {
+        $native = 'SpeedySpec\\WpQuery\\Native\\query_' . $method;
+        if ($by_reference)
+        {
+            $query_vars = $args[0] ?? null;
+            $set = static function &(...$value) use (&$query_vars)
+            {
+                if ($value)
+                {
+                    $query_vars = $value[0];
+                }
+                return $query_vars;
+            };
+            $result = $native($q, $query_vars, $set);
+            return [$result, $query_vars];
+        }
+        return $native($q, ...$args);
+    }
     $call = Closure::bind(
         static function (WP_Query $q, string $method, array $args, bool $by_reference)
         {

@@ -79,13 +79,14 @@ pub trait QueryThis {
     /// `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` (L830-L831) where `$query` is an
     /// array, which `wp_parse_args()` hands on as it is, or an object, whose properties it hands on: whether this
     /// `$this` made the two assignments itself, from the caller's own value, so the references inside it are kept as
-    /// PHP's copies keep them. `state` then holds what they left. `false` by default: the body assigns the parsed
-    /// value.
+    /// PHP's copies keep them. `state` holds the parsed value in both on entry, and what the assignments left on
+    /// return. `false` by default: the body assigns the parsed value.
     ///
     /// The body asks the formatting port first either way. For an array it offers this only where the port handed
-    /// the array on unchanged. For an object the port's answer is not used when this answers `true`: the properties
-    /// are then `get_object_vars()` of the caller's object, as `wp_parse_args()` reads them, whatever a port bound in
-    /// the adapter's place would have answered.
+    /// the array on unchanged, so the state already holds what the assignments leave. For an object the port's
+    /// answer is not used when this answers `true`: `$this` reads the two properties back, `get_object_vars()` of the
+    /// caller's object as `wp_parse_args()` reads them, whatever a port bound in the adapter's place would have
+    /// answered.
     fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
         let _ = state;
         Ok(false)

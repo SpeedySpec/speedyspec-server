@@ -138,10 +138,7 @@ impl QueryLoopApi {
         if identical(&PhpValue::Bool(false), &elements) {
             return Ok(false);
         }
-        for name in PostData::KEYS {
-            let element = self.offset(&elements, &string(name))?;
-            self.set_global(this, state, name, element)?;
-        }
+        self.set_globals_from(this, state, &PostData::KEYS, &elements)?;
         self.fire(
             this,
             state,

@@ -103,3 +103,8 @@ required-features = ["test-hooks"]
 [[test]]
 name = "cache_undeclared"
 harness = false
+
+[[test]]
+name = "loop_this"
+harness = false
+required-features = ["test-hooks"]

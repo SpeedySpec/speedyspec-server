@@ -86,16 +86,49 @@
 //! [`PhpObjectValues`] (a live object's own `__toString()`, `count()` or `__get()`) and [`PhpValueCache`] (an object
 //! cache drop-in's own filters) are deliberately not decorated; see [`Boundary`].
 //!
+//! **`WP_Query`'s loop, postdata, conditionals, constructor and magic methods** (phase 4) are natives the same way
+//! (`loop_native`): `query_next_post`, `query_the_post`, `query_have_posts`, `query_rewind_posts`, the comment
+//! loop's four, `query_setup_postdata`, `query_generate_postdata`, `query_reset_postdata`, `query_construct`,
+//! `query_magic_get`, `query_magic_isset`, `query_magic_call`, and one `query_<name>` for each of the 13
+//! conditionals that take arguments or read options, over the rules' `QueryLoopApi`. Each maps only the properties
+//! its body reads and writes, as the rules list them beside each body (`speedyspec_wp_query::fields`), a
+//! field-masked Data Mapper (`field_mask`): the rest stay unset to the rules and are never written back, which a
+//! debug build asserts. The phase-2 and phase-3 natives keep their whole read. Decision 2's 18 conditionals that
+//! only read a flag (`is_archive()`, `is_date()`, `is_day()`, `is_comment_feed()`, `is_home()`, `is_month()`,
+//! `is_paged()`, `is_preview()`, `is_robots()`, `is_favicon()`, `is_sitemap()`, `is_random()`, `is_search()`,
+//! `is_time()`, `is_trackback()`, `is_year()`, `is_404()`, `is_embed()`) have no method native: the class keeps
+//! WordPress's one-line body, since a native would map the object to read one property.
+//!
+//! **query.php's 62 functions** are natives under their own names (`function_native`, a Proxy over
+//! `$GLOBALS['wp_query']` and `$GLOBALS['wp_the_query']`): the unset-global notice through `__()` and
+//! `_doing_it_wrong()`, an exact `WP_Query`'s body in Rust over the method's mask, a subclass's through its `$this`,
+//! and anything else through PHP's own dispatch. **post.php's `get_posts()` family** (`get_posts()`,
+//! `get_children()`, `get_pages()`, `wp_get_recent_posts()`) are natives over the rules' `PostFamilyApi`
+//! (`family_native`), whose `WP_Query` runs through [`NativePostQuery`], posts-contracts' `PostQuery` over a native
+//! query; a PHP exception met inside it is kept, so the outer native rethrows the same object.
+//!
+//! Phase 4's ports are PHP adapters bound in the container ([`PhpGlobals`] at [`GLOBALS`], [`PhpLinks`] at
+//! [`LINKS`], [`PhpRewriteRules`] at [`REWRITE_RULES`], [`PhpResponses`] at [`RESPONSES`], [`PhpRandom`] at
+//! [`RANDOM`]), each decorated by [`Boundary`] where a call can run a callback or a destructor (a global write, the
+//! link filters, `get_random_base()`'s `_x()`, the flush, `nocache_headers`, a pluggable `wp_rand()`). The crossings
+//! of one lend share one read of the object, after the last of them.
+//!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, [`PhpBoundQuery`] over a PHP twin of a port, the
-//! subclass `$this`), Template Method (the method bodies and their `$this->` steps), Data Mapper (the object's
-//! properties and the Rust state), Decorator ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the exact
-//! `WP_Query`'s `$this` over `NativeQuery`, [`Boundary`], [`PhpValueCache`]).
+//! subclass `$this`, [`NativePostQuery`] behind posts-contracts' `PostQuery`), Template Method (the method bodies and
+//! their `$this->` steps), Data Mapper with a field mask (the object's properties and the Rust state), Proxy (the
+//! query.php functions over the globals), Decorator ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the
+//! exact `WP_Query`'s `$this` over `NativeQuery`, [`Boundary`], [`PhpValueCache`]).
 
 mod adapters;
 mod boundary;
 mod codec;
+mod family_native;
+mod field_mask;
+mod function_native;
 mod guarded;
 mod hooks;
+mod loop_adapters;
+mod loop_native;
 mod native;
 mod query_adapters;
 mod query_native;
@@ -122,13 +155,14 @@ use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_posts_contracts::{Clock, PostQuery, PostStatuses, PostTypes};
 use speedyspec_wp_query::{
-    DateQueryApi, MetaQueryApi, ParserPorts, QueryParserApi, QueryRunnerApi, RunnerPorts,
+    DateQueryApi, MetaQueryApi, ParserPorts, PostFamilyApi, QueryLoopApi, QueryParserApi,
+    QueryRunnerApi, RandomContentApi, RedirectApi, RunnerPorts, SurfacePorts,
 };
 use speedyspec_wp_query_contracts::{
-    Comments, DATE_QUERIES, DateParser, DateQueries, Escaper, Formatting, HookRegistry,
-    META_QUERIES, MenuItems, MetaQueries, MetaTables, Notices, ObjectStrings, ObjectValues,
+    Comments, DATE_QUERIES, DateParser, DateQueries, Escaper, Formatting, Globals, HookRegistry,
+    Links, META_QUERIES, MenuItems, MetaQueries, MetaTables, Notices, ObjectStrings, ObjectValues,
     PostMimeTypes, PostObjects, QUERY_PARSER, QUERY_RUNNER, QueryClock, QueryParser, QueryRunner,
-    Request, SqlText, TaxQuery, Terms, Translator, Users,
+    Random, Request, Responses, RewriteRules, SqlText, TaxQuery, Terms, Translator, Users,
 };
 
 pub use adapters::{
@@ -137,8 +171,13 @@ pub use adapters::{
 };
 pub use boundary::Boundary;
 pub use codec::{Thrown, from_php, to_php};
+pub use family_native::NativePostQuery;
 pub use guarded::{GuardedDate, GuardedMeta, GuardedParser, GuardedRunner};
 pub use hooks::{ParkingOptions, PhpValueHooks};
+pub use loop_adapters::{
+    GLOBALS, LINKS, PhpGlobals, PhpLinks, PhpRandom, PhpResponses, PhpRewriteRules, RANDOM,
+    RESPONSES, REWRITE_RULES,
+};
 pub use native::NATIVE;
 pub use query_adapters::{
     FORMATTING, OBJECT_VALUES, POST_OBJECTS, PhpFormatting, PhpObjectValues, PhpPostObjects,
@@ -172,6 +211,20 @@ pub fn dispatch_count() -> u64 {
 #[cfg(feature = "test-hooks")]
 pub fn crossing_count() -> u64 {
     boundary::crossings()
+}
+/// The `WP_Query` property names this thread has read and written since the last call, `(read, written)`, each in
+/// order with repeats: for the tests that check a native maps only its mask. Under the `test-hooks` feature only;
+/// not an API.
+#[cfg(feature = "test-hooks")]
+pub fn field_names() -> (Vec<String>, Vec<String>) {
+    query_state::take_fields()
+}
+
+/// The calls this thread has made from Rust into PHP since the last call, by function or helper name, in order: for
+/// the tests that list a native's crossings. Under the `test-hooks` feature only; not an API.
+#[cfg(feature = "test-hooks")]
+pub fn php_calls() -> Vec<String> {
+    codec::take_calls()
 }
 pub use release::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
@@ -215,6 +268,14 @@ pub(crate) struct Shared {
     pub(crate) query: Rc<QueryParserApi>,
     /// `WP_Query`'s run side, over the parse side and the PHP adapters of its ports.
     pub(crate) runner: Rc<QueryRunnerApi>,
+    /// `WP_Query`'s loop, postdata and conditionals, over the run side and phase 4's ports.
+    pub(crate) surface: Rc<QueryLoopApi>,
+    /// query.php's old-slug redirect.
+    pub(crate) redirect: Rc<RedirectApi>,
+    /// query.php's random-content functions.
+    pub(crate) random: Rc<RandomContentApi>,
+    /// post.php's `get_posts()` family.
+    pub(crate) family: Rc<PostFamilyApi>,
     date: DateParts,
     /// The request's `is_multisite()`, read once the first date query needs it.
     multisite: Cell<Option<bool>>,
@@ -278,7 +339,7 @@ fn parser_ports(
         request: Rc::new(Resolved::<dyn Request>::bind(
             container,
             REQUEST,
-            Rc::new(PhpRequest),
+            Rc::new(Boundary::new(Rc::new(PhpRequest))),
         )),
         formatting: Rc::new(Resolved::<dyn Formatting>::bind(
             container,
@@ -374,6 +435,39 @@ fn runner_ports(
     }
 }
 
+/// Phase 4's ports: each PHP adapter bound in `container` as its port's default, the ones whose calls can run a
+/// callback or a destructor decorated as decision-4 boundaries, so a Rust implementation bound at the key replaces
+/// it.
+fn surface_ports(container: &Rc<Container>) -> SurfacePorts {
+    SurfacePorts {
+        globals: Rc::new(Resolved::<dyn Globals>::bind(
+            container,
+            GLOBALS,
+            Rc::new(Boundary::new(Rc::new(PhpGlobals))),
+        )),
+        links: Rc::new(Resolved::<dyn Links>::bind(
+            container,
+            LINKS,
+            Rc::new(Boundary::new(Rc::new(PhpLinks))),
+        )),
+        rewrite: Rc::new(Resolved::<dyn RewriteRules>::bind(
+            container,
+            REWRITE_RULES,
+            Rc::new(Boundary::new(Rc::new(PhpRewriteRules))),
+        )),
+        responses: Rc::new(Resolved::<dyn Responses>::bind(
+            container,
+            RESPONSES,
+            Rc::new(Boundary::new(Rc::new(PhpResponses))),
+        )),
+        random: Rc::new(Resolved::<dyn Random>::bind(
+            container,
+            RANDOM,
+            Rc::new(Boundary::new(Rc::new(PhpRandom::new()))),
+        )),
+    }
+}
+
 /// The native area of WordPress's meta and date query classes, and of `WP_Query`'s parse side.
 pub struct QueryArea {
     shared: Rc<Shared>,
@@ -446,6 +540,15 @@ impl QueryArea {
         ));
         let bound: Rc<dyn QueryRunner> = Rc::new(GuardedRunner(runner.clone()));
         container.bind_port::<dyn QueryRunner>(QUERY_RUNNER, move |_, _| Ok(bound.clone()));
+        let surface_ports = surface_ports(&container);
+        let surface = Rc::new(QueryLoopApi::new(runner.clone(), surface_ports.clone()));
+        let redirect = Rc::new(RedirectApi::new(runner.clone(), surface_ports.clone()));
+        let random = Rc::new(RandomContentApi::new(runner.clone(), surface_ports.clone()));
+        let family = Rc::new(PostFamilyApi::new(
+            runner.clone(),
+            surface_ports,
+            Rc::new(family_native::NativePostQuery),
+        ));
         // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
         let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
         container.bind_port::<dyn MetaQueries>(META_QUERIES, move |_, _| Ok(bound.clone()));
@@ -457,6 +560,10 @@ impl QueryArea {
             meta,
             query,
             runner,
+            surface,
+            redirect,
+            random,
+            family,
             date,
             multisite: Cell::new(None),
         });
@@ -487,6 +594,7 @@ impl NativeArea for QueryArea {
         codec::clear_live();
         codec::reset_depth();
         query_this::forget_overrides();
+        adapters::forget_declared();
         self.shared.multisite.set(None);
         let _ = adapters::take_parked();
         if let Err(err) = speedyspec_php::eval("speedyspec://wp-query-classes", CLASSES) {
@@ -499,6 +607,7 @@ impl NativeArea for QueryArea {
         codec::clear_live();
         codec::reset_depth();
         query_this::forget_overrides();
+        adapters::forget_declared();
         self.shared.multisite.set(None);
         let _ = adapters::take_parked();
     }

@@ -119,6 +119,7 @@ mod conditionals;
 mod cursor;
 mod date;
 mod family;
+pub mod fields;
 mod hooks;
 mod meta;
 mod parse;
@@ -140,7 +141,7 @@ pub use parse::{
     NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
 };
 pub use random::RandomContentApi;
-pub use redirect::{GlobalQuery, RedirectApi};
+pub use redirect::{GlobalQuery, RedirectApi, conditional_notice};
 pub use run::neutral::{
     MemoryGlobals, NoComments, NoHookRegistry, NoLinks, NoMenuItems, NoMimeTypes, NoPostStatuses,
     NoPostTypes, NoResponses, NoRewriteRules, NoStickies, PlainSqlText, PlainStrings, SeededRandom,

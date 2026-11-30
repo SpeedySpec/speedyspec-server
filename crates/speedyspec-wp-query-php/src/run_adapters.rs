@@ -187,6 +187,25 @@ impl HookRegistry for PhpHookRegistry {
     fn remove_all_filters(&self, hook: &[u8]) -> Result<(), QueryError> {
         ask("remove_all_filters", &[string(hook)]).map(|_| ())
     }
+
+    /// `current_filter()`; `false` where it is not declared.
+    fn query_current_filter(&self) -> PhpValue {
+        current("current_filter")
+    }
+
+    /// `current_action()`; `false` where it is not declared.
+    fn query_current_action(&self) -> PhpValue {
+        current("current_action")
+    }
+}
+
+/// `current_filter()` or `current_action()`, which run no callback; `false` where undeclared or once an exception
+/// is kept.
+fn current(name: &str) -> PhpValue {
+    match ask(name, &[]) {
+        Ok(Some(answer)) => answer,
+        _ => PhpValue::Bool(false),
+    }
 }
 
 /// A registry's objects as `[ key, get_object_vars( $object ) ]` pairs, read live from `$GLOBALS[ $global ]`; one
@@ -783,6 +802,16 @@ impl QueryClock for Resolved<dyn QueryClock> {
 impl HookRegistry for Resolved<dyn HookRegistry> {
     fn remove_all_filters(&self, hook: &[u8]) -> Result<(), QueryError> {
         self.port()?.remove_all_filters(hook)
+    }
+
+    fn query_current_filter(&self) -> PhpValue {
+        let port = self.port().unwrap_or_else(|_| self.fallback.clone());
+        port.query_current_filter()
+    }
+
+    fn query_current_action(&self) -> PhpValue {
+        let port = self.port().unwrap_or_else(|_| self.fallback.clone());
+        port.query_current_action()
     }
 }
 

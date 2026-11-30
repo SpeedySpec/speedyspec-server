@@ -192,7 +192,7 @@ jobs:
           # <db>_query_run for its run replay, <db>_query_classes, <db>_query_errors, <db>_query_this,
           # <db>_query_run_this, <db>_query_fallbacks, <db>_query_cache_undeclared and <db>_query_twins for the PHP
           # tests, <db>_get_meta_sql for the get_meta_sql() replay, <db>_query_wordpress for WordPress's own.
-          scripts/linux-php.sh cargo test -p speedyspec-wp-query-php --features test-hooks --test compat --test errors --test classes --test release --test wordpress --test get_meta_sql --test query_this --test parse --test parse_rest --test fallbacks --test cache_undeclared --test twins --test run --test run_this
+          scripts/linux-php.sh cargo test -p speedyspec-wp-query-php --features test-hooks --test compat --test errors --test classes --test release --test wordpress --test get_meta_sql --test query_this --test parse --test parse_rest --test fallbacks --test cache_undeclared --test twins --test run --test run_this --test loop_this
           # <db>_taxonomy_registry for the registry replay, <db>_taxonomy_php, <db>_taxonomy_errors and
           # <db>_taxonomy_replacement for the PHP tests, <db>_taxonomy_wordpress for WordPress's own.
           scripts/linux-php.sh cargo test -p speedyspec-wp-taxonomy-php --test compat --test registry --test errors --test release --test replacement --test consumers --test wordpress

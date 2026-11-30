@@ -111,18 +111,44 @@ impl QueryLoopApi {
     /// `global $name, …;` at a function's start: each global that is not set is created, null, as PHP's `global`
     /// statement binds it (a theme then sees `$id` and the rest set to null even where the function goes no
     /// further).
+    ///
+    /// The writes are one boundary: nothing between them reads or changes the state, so the state is lent once
+    /// for all of them.
     pub(crate) fn declare_globals(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
         names: &[&str],
     ) -> Result<(), QueryError> {
-        for name in names {
-            if self.globals().read_global(name)?.is_none() {
-                self.set_global(this, state, name, PhpValue::Null)?;
+        let globals = self.globals();
+        across(this, state, || {
+            for name in names {
+                if globals.read_global(name)?.is_none() {
+                    globals.write_global(name, PhpValue::Null)?;
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
+    }
+
+    /// `$name = $elements[ $name ];` for each name in order, as `setup_postdata()` sets its nine globals (L4917-L4925):
+    /// one boundary for all of them, since nothing between the writes reads or changes the state (an `ArrayAccess`
+    /// answer's `offsetGet()` is the object's own code, read through the objects port as everywhere else).
+    pub(crate) fn set_globals_from(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        names: &[&str],
+        elements: &PhpValue,
+    ) -> Result<(), QueryError> {
+        let globals = self.globals();
+        across(this, state, || {
+            for name in names {
+                let element = self.offset(elements, &crate::php::string(name))?;
+                globals.write_global(name, element)?;
+            }
+            Ok(())
+        })
     }
 
     /// An action given `$this` (in `args` where WordPress puts it), skipped when nothing is hooked (`all`

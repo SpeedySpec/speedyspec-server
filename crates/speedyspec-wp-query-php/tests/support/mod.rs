@@ -165,8 +165,20 @@ pub fn literal(text: &str) -> String {
 
 /// The code that loads `compat/<area>/setup.php` over `root`, single site or multisite.
 pub fn setup_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
+    setup_code_with(area, root, multisite, false)
+}
+
+/// As [`setup_code`]; with `native_calls`, the setup's `compat_query_call()` calls the natives on stock
+/// WordPress's own objects (`SPEEDYSPEC_COMPAT_NATIVE_CALLS`), as the phase-2 and phase-3 replays did.
+pub fn setup_code_with(
+    area: &str,
+    root: &std::path::Path,
+    multisite: bool,
+    native_calls: bool,
+) -> String {
     format!(
         "define('SPEEDYSPEC_COMPAT_WP_ROOT', {}); define('SPEEDYSPEC_COMPAT_PORT', true); \
+         define('SPEEDYSPEC_COMPAT_NATIVE_CALLS', {native_calls}); \
          define('SPEEDYSPEC_COMPAT_MULTISITE', {multisite}); require {};",
         literal(&format!("{}/", root.display())),
         literal(
@@ -199,8 +211,19 @@ pub fn runner(
     area: Rc<Cell<&'static str>>,
     multisite: Rc<Cell<bool>>,
 ) -> speedyspec_compat::PhpRunner {
+    runner_with(php, root, area, multisite, Rc::new(Cell::new(false)))
+}
+
+/// As [`runner`]; with `native_calls`, through the natives on stock objects ([`setup_code_with`]).
+pub fn runner_with(
+    php: Php,
+    root: PathBuf,
+    area: Rc<Cell<&'static str>>,
+    multisite: Rc<Cell<bool>>,
+    native_calls: Rc<Cell<bool>>,
+) -> speedyspec_compat::PhpRunner {
     speedyspec_compat::PhpRunner::new(php, move |php| {
-        let code = setup_code(area.get(), &root, multisite.get());
+        let code = setup_code_with(area.get(), &root, multisite.get(), native_calls.get());
         php.eval("speedyspec://compat/query-setup", &code)
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -379,17 +402,48 @@ pub fn replay(area: &'static str, suffix: &str) {
 /// As [`replay`], the options area's statement text left out where `options_text` holds (see
 /// [`without_options_text`]).
 pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
+    replay_modes(area, suffix, options_text, &[false])
+}
+
+/// As [`replay_with`], then again with each step's `WP_Query` calls made through the natives on stock WordPress's
+/// own objects (decision 8's stock-object variant, `SPEEDYSPEC_COMPAT_NATIVE_CALLS`), in the same worker: until the
+/// class is declared, only the second pass reaches the natives.
+pub fn replay_and_native_calls(area: &'static str, suffix: &str, options_text: bool) {
+    replay_modes(area, suffix, options_text, &[false, true])
+}
+
+fn replay_modes(area: &'static str, suffix: &str, options_text: bool, modes: &[bool]) {
     let Some(url) = mysql(suffix) else {
         return;
     };
     let booted = boot(&url);
     let root = prepared();
-    let mut runner = runner(
+    let native_calls = Rc::new(Cell::new(false));
+    let mut runner = runner_with(
         booted.php,
         root,
         Rc::new(Cell::new(area)),
         Rc::new(Cell::new(false)),
+        native_calls.clone(),
     );
+    let mut any_failed = false;
+    for &mode in modes {
+        native_calls.set(mode);
+        any_failed |= !replay_pass(&mut runner, area, options_text, mode);
+    }
+    if any_failed {
+        std::process::exit(1);
+    }
+}
+
+/// One pass of [`replay_modes`]: whether every step was equal.
+fn replay_pass(
+    runner: &mut speedyspec_compat::PhpRunner,
+    area: &'static str,
+    options_text: bool,
+    native_calls: bool,
+) -> bool {
+    let label = if native_calls { " (native calls)" } else { "" };
     let only = std::env::var("SPEEDYSPEC_COMPAT_ONLY").ok();
     let (catalogue, fixture, _breaks) =
         speedyspec_compat::load_for(area, false).expect("the compat files load");
@@ -412,7 +466,7 @@ pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
             .results
             .get(&scenario.name)
             .unwrap_or_else(|| panic!("{area}: no recording of {}", scenario.name));
-        let actual = match speedyspec_compat::ScenarioRunner::run(&mut runner, scenario) {
+        let actual = match speedyspec_compat::ScenarioRunner::run(runner, scenario) {
             Ok(actual) => actual,
             Err(why) => {
                 eprintln!(
@@ -460,12 +514,13 @@ pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
             failed += 1;
         }
     }
-    println!("{area}: {equal}/{steps} steps equal");
+    println!("{area}{label}: {equal}/{steps} steps equal");
     if failed > 0 {
-        eprintln!("FAIL: {area}_replay_matches: {failed} steps differ");
-        std::process::exit(1);
+        eprintln!("FAIL: {area}_replay_matches{label}: {failed} steps differ");
+        return false;
     }
-    println!("ok: {area}_replay_matches");
+    println!("ok: {area}_replay_matches{label}");
+    true
 }
 
 /// Reports one check; the test fails at the end when any did.

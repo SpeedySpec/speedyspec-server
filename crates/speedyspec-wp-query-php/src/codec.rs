@@ -97,8 +97,35 @@ pub(crate) fn reset_depth() {
 #[derive(Debug)]
 pub struct Thrown(pub Option<Value>);
 
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    /// Every call from Rust into PHP, by name, for the tests that list them.
+    static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes a call from Rust into PHP, for the tests (`test-hooks` only).
+fn crossed(callable: &Value) {
+    #[cfg(feature = "test-hooks")]
+    CALLS.with(|c| {
+        let name = match &*callable.read() {
+            Value::Str(s) => s.trim_start_matches(HELPERS).to_owned(),
+            _ => "<callable>".to_owned(),
+        };
+        c.borrow_mut().push(name);
+    });
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = callable;
+}
+
+/// The calls from Rust into PHP since the last call, by name, in order.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn take_calls() -> Vec<String> {
+    CALLS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+}
+
 /// Calls a PHP callable, keeping the exception it throws.
 pub(crate) fn call(callable: &Value, args: &[Value]) -> Result<Value, Thrown> {
+    crossed(callable);
     speedyspec_php::call_catching(callable, args).map_err(|failure| Thrown(failure.exception))
 }
 
@@ -115,6 +142,7 @@ pub(crate) fn helper(name: &str, args: &[Value]) -> Result<Value, Thrown> {
 /// Calls one of the classes' file's helpers, its answer passed through unconverted: the very value PHP returned,
 /// so an array keeps the references inside it when it goes back to PHP.
 pub(crate) fn helper_untouched(name: &str, args: &[Value]) -> Result<Value, Thrown> {
+    crossed(&Value::Str(name.into()));
     speedyspec_php::Callable::new(Value::Str(format!("{HELPERS}{name}")))
         .call(args)
         .map_err(|failure| Thrown(failure.exception))

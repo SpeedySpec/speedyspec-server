@@ -5,5 +5,5 @@
 mod support;
 
 fn main() {
-    support::replay("query-parse-rest", "query_parse");
+    support::replay_and_native_calls("query-parse-rest", "query_parse", false);
 }
