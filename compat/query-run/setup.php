@@ -74,6 +74,8 @@ declare(strict_types=1);
  *  The corpus is kept compact (the driver reports every array as key/value pairs, so structure is costly):
  *  - a list of `WP_Post`s (or `WP_Comment`s) is `"WP_Post:<id>,<id>"`, one object `"WP_Post:<id>"`;
  *  - an ID list from the cache or the lazy loader is `"int:<id>,.."` or `"str:<id>,.."` (the entries' PHP type);
+ *  - a statement's cache-priming rows are a count and an md5 over the rows sorted by their full JSON encoding
+ *    (compat_run_rows_md5()), so MySQL's order among rows tying on `ORDER BY` never reaches the digest;
  *  - `leading` and `removed` of a query_vars diff are comma-separated key lists;
  *  - a value equal to one reported elsewhere in the step is a reference string `"=<where>"`: `"=request"`,
  *    `"=state.query_vars"`, `"=state.props.posts"`, `"=snapshots.request_at_pre_query"`, `"=args.0"` (a hook's
@@ -1364,6 +1366,7 @@ function compat_snapshot_pre_query($posts, $q = null)
     if ($q instanceof WP_Query && $q === compat_run_query())
     {
         $GLOBALS['compat_snapshots']['request_at_pre_query'] = compat_plain($q->request ?? null);
+        $GLOBALS['compat_request_at_pre_query'] = $q->request ?? null;
     }
     return $posts;
 }
@@ -1426,17 +1429,16 @@ function compat_run_fields(array $query_vars)
 }
 
 /**
- * The `( $args, $sql )` generate_cache_key() was given, when the step generated a key (`$q->query_cache_key`
- *  changed during the step); null otherwise.
+ * The `( $args, $sql )` generate_cache_key() was given, when the step generated a key
+ *  ({@link compat_run_generated()}); null otherwise.
  *
  * @return array<string, mixed>|null
  */
-function compat_run_cache_input(WP_Query $q, $key_before): ?array
+function compat_run_cache_input(bool $generated): ?array
 {
     global $wpdb;
     $input = $GLOBALS['compat_cache_input'] ?? null;
-    $key = compat_run_cache_key($q);
-    if (null === $input || $key === $key_before || '' === $key)
+    if (!$generated || null === $input)
     {
         return null;
     }
@@ -1445,6 +1447,57 @@ function compat_run_cache_input(WP_Query $q, $key_before): ?array
         ? str_replace($fields, "{$wpdb->posts}.*", $input['request'])
         : null;
     return ['args' => compat_query_vars_diff($input['args']), 'sql' => compat_plain($sql)];
+}
+
+/**
+ * Whether the step's get_posts() called generate_cache_key(), by RC2's own condition (L3256-L3287), evaluated from
+ *  what the recorder saw rather than from `query_cache_key` (which init() never resets, so a reused query that
+ *  generates the same key leaves it unchanged):
+ *  - the run reached `posts_pre_query` (the snapshot recorder kept the vars and request after its last callback);
+ *  - `$query_vars['cache_results']` is truthy then;
+ *  - `$fields` (compat_run_fields()) is one of `wp_posts.*`, `wp_posts.ID, wp_posts.post_parent`, `wp_posts.ID`;
+ *  - `$orderby` (with its `ORDER BY ` prefix) holds no ` RAND(` once upper-cased. It is read from `$old_request`, the
+ *    request before `posts_request` (the request at `posts_pre_query` when `posts_request` has no scenario callback,
+ *    else what a recorder at `PHP_INT_MIN` on `posts_request` kept): the line before the last of its
+ *    `"\n\t\t\t\t\t "`-separated lines (L3217-L3223).
+ *  Nothing here reads or writes the query beyond what the recorders kept, so `$q` is unchanged, and both sides
+ *  derive it the same way.
+ */
+function compat_run_generated(): bool
+{
+    global $wpdb;
+    $input = $GLOBALS['compat_cache_input'] ?? null;
+    if (null === $input || !is_array($input['args']) || empty($input['args']['cache_results']))
+    {
+        return false;
+    }
+    $fields = compat_run_fields($input['args']);
+    $cacheable = ["{$wpdb->posts}.*", "{$wpdb->posts}.ID, {$wpdb->posts}.post_parent", "{$wpdb->posts}.ID"];
+    if (!in_array($fields, $cacheable, true))
+    {
+        return false;
+    }
+    $old_request = $GLOBALS['compat_old_request'] ?? ($GLOBALS['compat_request_at_pre_query'] ?? null);
+    if (!is_string($old_request))
+    {
+        return false;
+    }
+    $lines = explode("\n\t\t\t\t\t ", $old_request);
+    $orderby = count($lines) >= 2 ? $lines[count($lines) - 2] : '';
+    return !str_contains(strtoupper($orderby), ' RAND(');
+}
+
+/**
+ * Keeps the request before `posts_request` filters it (`$old_request`), for compat_run_generated(): hooked at
+ *  `PHP_INT_MIN` on `posts_request` only when the scenario hooks `posts_request`. It answers its argument unchanged.
+ */
+function compat_snapshot_old_request($request, $q = null)
+{
+    if ($q instanceof WP_Query && $q === compat_run_query())
+    {
+        $GLOBALS['compat_old_request'] = $request;
+    }
+    return $request;
 }
 
 /**
@@ -1471,7 +1524,7 @@ function compat_statement_log($sql)
  *    digits, else `{"col": [value, ...]}`;
  *  - `id=>parent` rows (`ID` and `post_parent` only): `{"columns": "ID,post_parent", "rows": "<ID>:<parent>,.."}`;
  *  - any other rows (the meta, term and user caches' priming): `{"columns": "<a>,<b>,..", "count": n, "md5": ..}`,
- *    the md5 of the rows' values as JSON, the rows being the seed's.
+ *    the rows being the seed's; the md5 is over the rows in a canonical order ({@link compat_run_rows_md5()}).
  */
 function compat_statement_finish(): void
 {
@@ -1530,7 +1583,7 @@ function compat_statement_finish(): void
             }
             $entry += ['ID', 'post_parent'] === $columns
                 ? ['columns' => 'ID,post_parent', 'rows' => implode(',', array_map(static fn ($r) => implode(':', $r), $values))]
-                : ['columns' => implode(',', $columns), 'count' => count($values), 'md5' => md5(json_encode($values, JSON_INVALID_UTF8_SUBSTITUTE))];
+                : ['columns' => implode(',', $columns), 'count' => count($values), 'md5' => compat_run_rows_md5($values)];
         }
         if ($unstable)
         {
@@ -1560,6 +1613,19 @@ function compat_run_id_list($ids)
         }
     }
     return compat_plain($ids);
+}
+
+/**
+ * The digest of priming rows, independent of the order MySQL returned them in (rows tying on `ORDER BY t.name`
+ *  come back in either order): each row's values encoded as `json_encode()` does by default (strings as MySQL sent
+ *  them; `/` escaped as `\/` and non-ASCII as `\uXXXX`; invalid UTF-8 substituted), the encoded rows sorted by
+ *  byte order (`strcmp`), joined by `\n`, then md5.
+ */
+function compat_run_rows_md5(array $rows): string
+{
+    $encoded = array_map(static fn ($row) => json_encode($row, JSON_INVALID_UTF8_SUBSTITUTE), $rows);
+    usort($encoded, 'strcmp');
+    return md5(implode("\n", $encoded));
 }
 
 /**
@@ -1940,6 +2006,10 @@ function compat_query_run($args, $opts = array()): array
     }
     $filters = $opts['filters'] ?? [];
     compat_run_add_filters($filters);
+    if ([] !== array_filter($filters, static fn ($filter) => 'posts_request' === $filter[0]))
+    {
+        add_filter('posts_request', 'compat_snapshot_old_request', PHP_INT_MIN, 2);
+    }
     if (compat_run_hooks_fields($filters))
     {
         add_filter('posts_fields_request', 'compat_snapshot_fields', PHP_INT_MAX, 2);
@@ -1956,7 +2026,8 @@ function compat_query_run($args, $opts = array()): array
     $GLOBALS['compat_hook_open'] = [];
     $GLOBALS['compat_hook_vars'] = [];
     $GLOBALS['compat_hook_given'] = [];
-    unset($GLOBALS['compat_cache_input'], $GLOBALS['compat_fields']);
+    unset($GLOBALS['compat_cache_input'], $GLOBALS['compat_fields'], $GLOBALS['compat_old_request'],
+        $GLOBALS['compat_request_at_pre_query']);
     $GLOBALS['compat_statements'] = [];
     $key_before = compat_run_cache_key($q);
     $existed = '' !== $key_before && false !== wp_cache_get($key_before, 'post-queries');
@@ -1988,6 +2059,7 @@ function compat_query_run($args, $opts = array()): array
     {
         compat_run_remove_hook_recorders($opts['record_hooks']);
     }
+    remove_filter('posts_request', 'compat_snapshot_old_request', PHP_INT_MIN);
     remove_filter('posts_fields_request', 'compat_snapshot_fields', PHP_INT_MAX);
     remove_filter('posts_clauses_request', 'compat_snapshot_fields', PHP_INT_MAX);
     compat_run_remove_filters($filters);
@@ -2003,10 +2075,11 @@ function compat_query_run($args, $opts = array()): array
         }
     }
 
-    // The step generated a key when it changed `query_cache_key`; it hit when the key was in the cache before and no
-    // posts SELECT (the request or the split ID request, both `WHERE 1=1`) ran.
+    // The step generated a key when RC2's condition held (compat_run_generated()); it hit when the key was in the cache
+    // before the step (seen by an earlier step and still held) and no posts SELECT (the request or the split ID
+    // request, both `WHERE 1=1`) ran.
     $key_after = compat_run_cache_key($q);
-    $generated = '' !== $key_after && $key_after !== $key_before;
+    $generated = compat_run_generated() && '' !== $key_after;
     if ($generated)
     {
         $existed = in_array($key_after, $GLOBALS['compat_seen_keys'], true)
@@ -2064,7 +2137,7 @@ function compat_query_run($args, $opts = array()): array
         $lazy = compat_run_id_list($lazy);
     }
     // Values the snapshots share with the state are given as `{"same": "<where>"}` rather than repeated.
-    $snapshots = $GLOBALS['compat_snapshots'] + ['cache_key_input' => compat_run_cache_input($q, $key_before)];
+    $snapshots = $GLOBALS['compat_snapshots'] + ['cache_key_input' => compat_run_cache_input($generated)];
     $state_vars = $state['query_vars'] ?? null;
     if (array_key_exists('query_vars_at_where', $snapshots) && $snapshots['query_vars_at_where'] === $state_vars)
     {
