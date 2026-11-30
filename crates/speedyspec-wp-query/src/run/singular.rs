@@ -186,7 +186,7 @@ impl QueryRunnerApi {
         build
             .where_
             .extend(self.prepare_wrapped(&sql, reqpage.clone()));
-        let object = posts.get_post(&reqpage)?;
+        let object = across(this, state, || posts.get_post(&reqpage))?;
         if is_object(&object)
             && identical(
                 &self.parser.property_of(&object, b"post_type")?,

@@ -35,7 +35,6 @@ use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_hooks_contracts::{HasFilterResult, HookName};
 use speedyspec_wp_query::{
     NativeQuery, QueryExposure, QueryParserApi, QueryRunnerApi, QueryThis, VarsRef,
 };
@@ -412,20 +411,6 @@ fn tax_property_of(state: &QueryState, name: &str) -> Result<PhpValue, QueryErro
     }
 }
 
-/// Whether `hook` (or `all`) has a callback, as `has_filter()` answers it.
-fn hooked(runner: &QueryRunnerApi, hook: &str) -> Result<bool, QueryError> {
-    let hooks = &*runner.ports().parser.hooks;
-    for name in [hook, "all"] {
-        let found = hooks
-            .has_filter(&HookName::from(name), None, None)
-            .map_err(|e| QueryError::Hook(e.message))?;
-        if !matches!(found, HasFilterResult::No) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// The steps both `$this`es take on the objects the query holds (`$this->meta_query`, `$this->date_query`,
 /// `$this->tax_query`): each is a PHP object (WordPress's classes, a plugin's subclass of them a hook put there),
 /// so its methods are called in PHP, on the object held.
@@ -458,21 +443,15 @@ impl Held<'_> {
         }
     }
 
-    /// `$this->meta_query->get_sql( 'post', $wpdb->posts, 'ID', $this )` (L2503), on the object held: `get_meta_sql`
-    /// is given `$this` as its context, so where it is hooked the state is written to the object first and read
-    /// back after.
+    /// `$this->meta_query->get_sql( 'post', $wpdb->posts, 'ID', $this )` (L2503), on the object held, always a
+    /// boundary: besides `get_meta_sql` (given `$this`), it fires `sanitize_key` (class-wp-meta-query.php L397) and
+    /// `meta_query_find_compatible_table_alias` (L905), and a plugin's subclass may run anything.
     fn meta_sql(&self, state: &mut QueryState, table: &[u8]) -> Result<PhpValue, QueryError> {
         let held = state.meta_query.clone().unwrap_or(PhpValue::Null);
         let args = [arg(&held)?, string(table), self.sync.object().clone()];
-        if !hooked(self.runner, "get_meta_sql")? {
-            return ran(|| helper("query_meta_sql", &args));
-        }
-        self.sync.write(state, None)?;
-        let sql = ran(|| helper("query_meta_sql", &args));
-        let read = self.sync.read(state, None);
-        let sql = sql?;
-        read?;
-        Ok(sql)
+        self.sync.across(state, || {
+            boundary::crossing(|| ran(|| helper("query_meta_sql", &args)))
+        })
     }
 
     /// `$this->meta_query->queries` (L2406, L2502): null where the property holds no object.
@@ -486,21 +465,19 @@ impl Held<'_> {
         }
     }
 
-    /// `new WP_Date_Query( $args )` (L2155, L2162).
+    /// `new WP_Date_Query( $args )` (L2155, L2162), always a boundary over the state the rules lend for it: the
+    /// constructor fires `date_query_valid_columns` (class-wp-date-query.php L170, L516) and may raise
+    /// `_doing_it_wrong()` (L409, L458), whose hooks run callbacks.
     fn new_date_query(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
         let given = arg(args)?;
-        ran(|| helper("query_new_date_query", &[given]))
+        boundary::crossing(|| ran(|| helper("query_new_date_query", &[given])))
     }
 
-    /// `$date_query->get_sql()` (L2156, L2163), as `$where .=` makes it a string; the `get_date_sql` filter is not
-    /// given the query, so where it is hooked the call is a decision-4 boundary over the state lent for it.
+    /// `$date_query->get_sql()` (L2156, L2163), as `$where .=` makes it a string, always a boundary over the state
+    /// the rules lend for it: it fires `date_query_valid_columns` again (L732) and `get_date_sql`.
     fn date_sql(&self, date_query: &PhpValue) -> Result<Vec<u8>, QueryError> {
         let given = arg(date_query)?;
-        let sql = if hooked(self.runner, "get_date_sql")? {
-            boundary::crossing(|| ran(|| helper("query_date_sql", &[given])))?
-        } else {
-            ran(|| helper("query_date_sql", &[given]))?
-        };
+        let sql = boundary::crossing(|| ran(|| helper("query_date_sql", &[given])))?;
         bytes_or_text(&sql)
     }
 

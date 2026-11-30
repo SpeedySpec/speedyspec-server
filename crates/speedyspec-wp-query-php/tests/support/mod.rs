@@ -218,22 +218,95 @@ fn without_php_errors(json: &mut serde_json::Value) {
     }
 }
 
-/// Every statement on `wp_options` replaced by a marker, at any depth: the native options area the worker boots
-/// writes and reads its table with its own SQL text (`compat/query-run/breaks.json`,
-/// `query-run:options-statement-text`). The statement's place, its answer and `num_queries` are still compared.
+/// What the options API itself runs on `wp_options`, told by its shape: option.php's statements (identifier quotes
+/// and all) and the native options area's (`compat/query-run/breaks.json`, `query-run:options-statement-text`), as
+/// `get_option()`, `wp_load_alloptions()`, `add_option()`, `update_option()` and `delete_option()` issue them.
+/// The marker keeps what the statement is and the option it names; `None` for any other statement, a `WP_Query`
+/// request joining `wp_options` included.
+pub fn options_statement(sql: &str) -> Option<String> {
+    let plain = sql.replace('`', "");
+    let name_at = |text: &str, prefix: &str| -> Option<String> {
+        let rest = text.strip_prefix(prefix)?;
+        let end = rest.find('\'')?;
+        Some(rest[..end].to_owned())
+    };
+    let exact =
+        |name: &str, rest: &str, tails: &[&str]| tails.contains(&rest) && !name.contains('\'');
+    if let Some(name) = name_at(
+        &plain,
+        "SELECT option_value FROM wp_options WHERE option_name = '",
+    ) {
+        let rest = &plain
+            ["SELECT option_value FROM wp_options WHERE option_name = '".len() + name.len()..];
+        return exact(&name, rest, &["' LIMIT 1"]).then(|| format!("{{options read {name}}}"));
+    }
+    if let Some(name) = name_at(
+        &plain,
+        "SELECT autoload FROM wp_options WHERE option_name = '",
+    ) {
+        let rest =
+            &plain["SELECT autoload FROM wp_options WHERE option_name = '".len() + name.len()..];
+        return exact(&name, rest, &["'", "' LIMIT 1"])
+            .then(|| format!("{{options autoload {name}}}"));
+    }
+    if plain.starts_with("SELECT option_name, option_value FROM wp_options WHERE autoload IN (")
+        && plain.ends_with(')')
+        && !plain.contains(" JOIN ")
+    {
+        return Some("{options alloptions}".into());
+    }
+    if let Some(name) = name_at(
+        &plain,
+        "INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('",
+    ) {
+        return plain
+            .contains(" ON DUPLICATE KEY UPDATE option_name = VALUES(option_name)")
+            .then(|| format!("{{options add {name}}}"));
+    }
+    if plain.starts_with("UPDATE wp_options SET option_value = ") {
+        let at = plain.rfind(" WHERE option_name = '")?;
+        let name = name_at(&plain[at..], " WHERE option_name = '")?;
+        let rest = &plain[at + " WHERE option_name = '".len() + name.len()..];
+        return exact(&name, rest, &["'"]).then(|| format!("{{options update {name}}}"));
+    }
+    if let Some(name) = name_at(&plain, "DELETE FROM wp_options WHERE option_name = '") {
+        let rest = &plain["DELETE FROM wp_options WHERE option_name = '".len() + name.len()..];
+        return exact(&name, rest, &["'"]).then(|| format!("{{options delete {name}}}"));
+    }
+    None
+}
+
+/// The step's own statement log (the top-level `statements` entry of what the step returned) with each statement
+/// the options API ran replaced by its marker ([`options_statement`]). Nothing else is touched: the hook records'
+/// copies, the requests and every other statement stay as they are, compared byte for byte.
 fn without_options_text(json: &mut serde_json::Value) {
-    match json {
-        serde_json::Value::String(text)
-            if text.contains("wp_options")
-                && ["SELECT ", "INSERT ", "UPDATE ", "DELETE "]
-                    .iter()
-                    .any(|verb| text.starts_with(verb)) =>
-        {
-            *text = "{wp_options statement}".into();
+    use serde_json::Value as J;
+    let Some(J::Array(entries)) = json.get_mut("returned").and_then(|r| r.get_mut("array")) else {
+        return;
+    };
+    for entry in entries.iter_mut() {
+        let J::Array(pair) = entry else { continue };
+        if pair.first().and_then(J::as_str) != Some("statements") {
+            continue;
         }
-        serde_json::Value::Object(map) => map.values_mut().for_each(without_options_text),
-        serde_json::Value::Array(items) => items.iter_mut().for_each(without_options_text),
-        _ => {}
+        let Some(J::Array(statements)) = pair.get_mut(1).and_then(|v| v.get_mut("array")) else {
+            continue;
+        };
+        for statement in statements.iter_mut() {
+            let Some(J::Array(fields)) = statement.get_mut(1).and_then(|s| s.get_mut("array"))
+            else {
+                continue;
+            };
+            for field in fields.iter_mut() {
+                let J::Array(kv) = field else { continue };
+                if kv.first().and_then(J::as_str) != Some("sql") {
+                    continue;
+                }
+                if let Some(marker) = kv.get(1).and_then(J::as_str).and_then(options_statement) {
+                    kv[1] = J::String(marker);
+                }
+            }
+        }
     }
 }
 

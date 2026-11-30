@@ -171,7 +171,7 @@ impl QueryParserApi {
             state.queried_object = Some(self.ports.posts.post_type_object(&post_type)?);
         } else if on(&state.flags.is_posts_page) {
             let page_for_posts = self.option(this, state, "page_for_posts")?;
-            let posts_page = self.ports.posts.get_post(&page_for_posts)?;
+            let posts_page = across(this, state, || self.ports.posts.get_post(&page_for_posts))?;
             if truthy(&posts_page) {
                 state.queried_object = Some(posts_page.clone());
                 state.queried_object_id = Some(PhpValue::Int(int_cast(

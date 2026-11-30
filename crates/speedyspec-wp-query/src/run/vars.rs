@@ -559,7 +559,9 @@ impl QueryRunnerApi {
             }
         }
         if !date_parameters.is_empty() {
-            let date_query = this.new_date_query(&list(vec![PhpValue::Array(date_parameters)]))?;
+            // `new WP_Date_Query()` fires `date_query_valid_columns` and may raise `_doing_it_wrong()`: a boundary.
+            let args = list(vec![PhpValue::Array(date_parameters)]);
+            let date_query = across(this, state, || this.new_date_query(&args))?;
             // `get_date_sql` is not given `$this`: a decision-4 boundary.
             build
                 .where_
@@ -567,7 +569,8 @@ impl QueryRunnerApi {
         }
         if !self.qv_empty(state, "date_query")? {
             let args = self.qv(state, "date_query")?;
-            state.date_query = Some(this.new_date_query(&args)?);
+            let made = across(this, state, || this.new_date_query(&args))?;
+            state.date_query = Some(made);
             let held = state.date_query.clone().unwrap_or(PhpValue::Null);
             build
                 .where_

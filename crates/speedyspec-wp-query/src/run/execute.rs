@@ -187,7 +187,8 @@ impl QueryRunnerApi {
         }
 
         if truthy(&Self::posts_of(state)) {
-            let posts = self.posts_from(&Self::posts_of(state))?;
+            let posts = Self::posts_of(state);
+            let posts = self.posts_from(this, state, &posts)?;
             Self::set_posts(this, state, posts);
         }
         run.unfiltered_posts = Self::posts_of(state);
@@ -416,7 +417,12 @@ impl QueryRunnerApi {
     /// `array_map( 'get_post', $posts )` (one array, so its keys are kept): the posts through
     /// [`PostObjects::posts_from`](speedyspec_wp_query_contracts::PostObjects::posts_from); anything but an array is
     /// `array_map()`'s `TypeError`.
-    pub(super) fn posts_from(&self, posts: &PhpValue) -> Result<PhpValue, QueryError> {
+    pub(super) fn posts_from(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        posts: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
         let PhpValue::Array(items) = posts else {
             return Err(crate::php::type_error(
                 "array_map",
@@ -427,7 +433,8 @@ impl QueryRunnerApi {
             ));
         };
         let values: Vec<PhpValue> = items.iter().map(|(_, v)| v.clone()).collect();
-        let objects = self.ports.parser.posts.posts_from(&values)?;
+        // `get_post()` of a post not cached reads it through wpdb (its `query` filter): a decision-4 boundary.
+        let objects = across(this, state, || self.ports.parser.posts.posts_from(&values))?;
         Ok(PhpValue::Array(
             items.iter().map(|(k, _)| k.clone()).zip(objects).collect(),
         ))

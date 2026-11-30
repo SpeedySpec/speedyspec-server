@@ -94,7 +94,7 @@ impl QueryRunnerApi {
         across(this, state, || {
             self.ports.parser.posts.prime_post_caches(&ids, terms, meta)
         })?;
-        let posts = self.posts_from(&PhpValue::Array(post_ids))?;
+        let posts = self.posts_from(this, state, &PhpValue::Array(post_ids))?;
         Self::set_posts(this, state, posts);
         Ok(None)
     }

@@ -76,10 +76,12 @@
 //!
 //! **Decision 4's boundaries.** A callback that is not given `$this` but reads `$GLOBALS['wp_query']` sees the state
 //! as WordPress has set it, and its writes are kept: where such a hook has a callback (`sanitize_key`,
-//! `wp_checkdate`, the option filters, `wp_search_stopwords`, `wp_cache_set_last_changed`, wpdb's `query`, …) the
-//! rules write the state to the object before it and read it back after, and each PHP adapter whose calls can run a
-//! callback is decorated by [`Boundary`], which does the same around the call over the state the running native
-//! lends it. A natively bound port and an unhooked hook are no boundary.
+//! `wp_checkdate`, every hook `get_option()` can reach, `wp_search_stopwords`, `wp_cache_set_last_changed`, wpdb's
+//! `query`, …) the rules write the state to the object before it and read it back after. A check through
+//! `has_filter()` skips a boundary only where it covers every hook the call can reach; otherwise the call always
+//! crosses: each PHP adapter whose calls can run a callback (`get_post()` included, which reads through wpdb) is
+//! decorated by [`Boundary`], and the held meta and date query objects' calls cross too, over the state the running
+//! native lends. A natively bound port and an unhooked hook are no boundary.
 //!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
 //! method bodies and their `$this->` steps), Data Mapper (the object's properties and the Rust state), Decorator

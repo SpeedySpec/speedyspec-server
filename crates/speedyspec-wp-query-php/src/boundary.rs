@@ -7,9 +7,10 @@
 //! decorates each PHP adapter (Decorator): around a call that may run a callback it writes the lent state to the
 //! object, only what changed since the object last held it and nothing when nothing did, and reads the object back
 //! after ([`crossing`]). A port bound natively (a Rust implementation at the port's key) is not decorated, so its
-//! calls are no boundary; a call made with nothing lent (a Rust caller, a native that lends nothing) crosses
-//! nothing either. The adapter methods that run no callback (`get_post()`, `wp_basename()`, the registries) pass
-//! straight through.
+//! calls are no boundary. A call made with nothing lent by its own caller (a Rust caller, a native that lends
+//! nothing) crosses the state lent last, if any: an outer native's, whose object already holds it, so the cost is
+//! one read. Only the adapter methods that can reach no hook at all (`get_post_type_object()`, `wp_basename()`,
+//! the search lowercasing, the attachment and object taxonomies, the taxonomy registry) pass straight through.
 //!
 //! The stack is taken and given back strictly in order; no borrow of it is held while PHP runs, so a native PHP
 //! calls meanwhile lends and reclaims above it.
@@ -289,8 +290,9 @@ impl<P: PostObjects + ?Sized> PostObjects for Boundary<P> {
         crossing(|| self.inner.page_by_path(path, post_type))
     }
 
+    /// A post not cached is read through wpdb, whose `query` filter runs callbacks.
     fn get_post(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
-        self.inner.get_post(post)
+        crossing(|| self.inner.get_post(post))
     }
 
     fn post_type_object(&self, post_type: &PhpValue) -> Result<PhpValue, QueryError> {
@@ -298,7 +300,7 @@ impl<P: PostObjects + ?Sized> PostObjects for Boundary<P> {
     }
 
     fn posts_from(&self, posts: &[PhpValue]) -> Result<Vec<PhpValue>, QueryError> {
-        self.inner.posts_from(posts)
+        crossing(|| self.inner.posts_from(posts))
     }
 
     fn post_status(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {

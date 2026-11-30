@@ -34,7 +34,8 @@ impl QueryRunnerApi {
         let post_objects = &*self.ports.parser.posts;
         if truthy(&Self::posts_of(state)) {
             state.post_count = Some(PhpValue::Int(count_value(objects, &Self::posts_of(state))?));
-            let posts = self.posts_from(&Self::posts_of(state))?;
+            let posts = Self::posts_of(state);
+            let posts = self.posts_from(this, state, &posts)?;
             Self::set_posts(this, state, posts);
             if self.cache_results(state)? {
                 let (terms, meta) = self.cache_flags(state)?;

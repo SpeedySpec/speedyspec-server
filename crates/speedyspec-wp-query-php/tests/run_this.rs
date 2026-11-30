@@ -314,7 +314,7 @@ fn main() {
                 $GLOBALS['wp_query'] = $q;
                 'stock' === $side ? $q->query($args) : N\query_query($q, $args);
                 $marks = array_values(array_filter(array_keys($q->query_vars), static fn ($k) => str_starts_with($k, 'mark_')));
-                $sides[$side] = array($GLOBALS['seen'], $marks, $q->request);
+                $sides[$side] = array($GLOBALS['seen'], $marks, $q->request, $q->query_vars['posts_per_page'] ?? null);
             }
             foreach ($hooks as $hook) {
                 remove_filter($hook, 'speedyspec_global_mark', 10);
@@ -393,6 +393,88 @@ fn main() {
         $ok = $out['stock'] === $out['native'] && array(3 => 0, 31 => 30) === $out['native'][0]
             && 3 === $out['native'][1] && 30 === $out['native'][2] && true === $out['native'][3];
         return $ok ?: var_export($out, true);
+        "#,
+    );
+
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "global_reader_on_every_boundary",
+        r#"
+        update_option('sticky_posts', array());
+        /** Records what the global query holds when the hook runs, and marks it. */
+        function speedyspec_boundary_mark($value = null) {
+            $q = $GLOBALS['wp_query'];
+            $hook = current_filter();
+            if ('query' === $hook && !(is_string($value) && str_contains($value, 'WHERE ID = 3 LIMIT 1'))) {
+                return $value;
+            }
+            $vars = is_array($q->query_vars) ? $q->query_vars : array();
+            $GLOBALS['seen'][] = array($hook, $q->is_home, $q->is_date, $q->is_tag, $q->is_search,
+                $vars['posts_per_page'] ?? null, $vars['year'] ?? null,
+                is_array($q->posts) ? count($q->posts) : null, $vars['author__in'] ?? null);
+            // Kept only where the rules read the object back: the limit, or the vars written back, show it.
+            $q->query_vars['mark_' . $hook] = true;
+            $q->query_vars['posts_per_page'] = 1;
+            return $value;
+        }
+        /** A posts_pre_query answer of IDs, so get_post() reads post 3 through wpdb. */
+        function speedyspec_boundary_ids($posts) {
+            return array(3, 4);
+        }
+        $runs = array(
+            // 1. new WP_Date_Query() and its get_sql(): date_query_valid_columns.
+            'date' => array(array('year' => 2026, 'monthnum' => 1), array('date_query_valid_columns')),
+            // 2. WP_Meta_Query::get_sql(): sanitize_key and the compatible table alias filter.
+            // (`author` is parsed just before, with no boundary between: a stale object would not have it.)
+            'meta' => array(array('author' => '3', 'meta_query' => array('relation' => 'OR',
+                array('key' => 'color', 'value' => '00ff00'), array('key' => 'color', 'value' => 'ff0000'))),
+                array('sanitize_key', 'meta_query_find_compatible_table_alias')),
+            // 3. get_option()'s alloptions filters.
+            'options' => array(array(), array('pre_wp_load_alloptions', 'alloptions')),
+            // 4. parse_tax_query()'s slugs: sanitize_title, pre_term_slug and pre_post_tag_slug.
+            'tax' => array(array('tag' => 'tag-a', 'tag_slug__in' => array('tag-a')),
+                array('sanitize_title', 'pre_term_slug', 'pre_post_tag_slug')),
+            // 5. get_post() of a post not cached: wpdb's query filter on its own statement.
+            'get_post' => array(array('posts_per_page' => 2), array('query')),
+        );
+        $report = array();
+        $ok = true;
+        foreach ($runs as $name => [$args, $hooks]) {
+            $sides = array();
+            foreach (array('stock', 'native') as $side) {
+                foreach ($hooks as $hook) {
+                    add_filter($hook, 'speedyspec_boundary_mark', 10, 1);
+                }
+                if ('get_post' === $name) {
+                    add_filter('posts_pre_query', 'speedyspec_boundary_ids', 10, 1);
+                }
+                wp_cache_flush();
+                $GLOBALS['seen'] = array();
+                $q = new WP_Query();
+                $GLOBALS['wp_query'] = $q;
+                try {
+                    'stock' === $side ? $q->query($args) : N\query_query($q, $args);
+                } catch (Throwable $e) {
+                    $GLOBALS['seen'][] = array(get_class($e), $e->getMessage());
+                }
+                foreach ($hooks as $hook) {
+                    remove_filter($hook, 'speedyspec_boundary_mark', 10);
+                }
+                remove_filter('posts_pre_query', 'speedyspec_boundary_ids', 10);
+                $marks = array_values(array_filter(array_keys((array) $q->query_vars),
+                    static fn ($k) => str_starts_with((string) $k, 'mark_')));
+                $sides[$side] = array($GLOBALS['seen'], $marks, $q->request);
+            }
+            $same = $sides['stock'] === $sides['native'] && array() !== $sides['native'][0]
+                && array() !== $sides['native'][1];
+            $ok = $ok && $same;
+            if (!$same) {
+                $report[$name] = speedyspec_diff($sides['stock'], $sides['native']);
+            }
+        }
+        return $ok ?: var_export($report, true);
         "#,
     );
 

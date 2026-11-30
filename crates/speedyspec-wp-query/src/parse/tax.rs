@@ -43,13 +43,13 @@ impl QueryParserApi {
         match vars {
             VarsRef::Property => {
                 let mut query_vars = state.query_vars.take().unwrap_or(PhpValue::Null);
-                let built = self.tax_clauses(state, &mut query_vars);
+                let built = self.tax_clauses(this, state, &mut query_vars, true);
                 state.query_vars = Some(query_vars);
                 self.store_tax_query(this, state, &built?)?;
                 self.action(this, state, "parse_tax_query", None)
             }
             VarsRef::Given(query_vars) => {
-                let built = self.tax_clauses(state, query_vars)?;
+                let built = self.tax_clauses(this, state, query_vars, false)?;
                 self.store_tax_query(this, state, &built)?;
                 self.action(this, state, "parse_tax_query", Some(query_vars))
             }
@@ -113,11 +113,35 @@ impl QueryParserApi {
         append(tax_query, clause_of(ids))
     }
 
+    /// A port call that may run a callback while the clauses are built (decision 4's boundary), over the state
+    /// lent for it ([`across`]). Where `query_vars` are the property itself (`alias`, taken out of the state while
+    /// the clauses are built), they are put back for the call and taken out again after, with what a callback
+    /// changed through `$GLOBALS['wp_query']`.
+    fn vars_across<T>(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &mut PhpValue,
+        alias: bool,
+        call: impl FnOnce() -> Result<T, QueryError>,
+    ) -> Result<T, QueryError> {
+        if !alias {
+            return across(this, state, call);
+        }
+        state.query_vars = Some(std::mem::replace(query_vars, PhpValue::Null));
+        let out = across(this, state, call);
+        *query_vars = state.query_vars.take().unwrap_or(PhpValue::Null);
+        out
+    }
+
     /// The `$tax_query` array `parse_tax_query()` builds (L1202-L1432), changing `query_vars` as WordPress does.
+    /// `alias` says the vars are the property itself, taken out of `state` meanwhile.
     fn tax_clauses(
         &self,
-        state: &QueryState,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
         query_vars: &mut PhpValue,
+        alias: bool,
     ) -> Result<PhpValue, QueryError> {
         let strings = &*self.ports.strings;
         let var = string;
@@ -146,7 +170,7 @@ impl QueryParserApi {
             let imploded = self.implode(&tag)?;
             write(strings, query_vars, &var("tag"), imploded)?;
         }
-        self.tag_slugs(state, query_vars)?;
+        self.tag_slugs(this, state, query_vars, alias)?;
 
         if !empty(query_vars, &var("tag_id"))? {
             let tag_id = PhpValue::Int(absint(&read(query_vars, &var("tag_id"))?));
@@ -177,8 +201,11 @@ impl QueryParserApi {
             if empty(query_vars, &var(name))? {
                 continue;
             }
-            let slugs = self.unique_sorted(read(query_vars, &var(name))?, |v| {
-                self.ports.formatting.sanitize_title_for_query(v)
+            let given = read(query_vars, &var(name))?;
+            // `array_map( 'sanitize_title_for_query', … )` fires `sanitize_title` per slug: one boundary, as nothing
+            // else changes the state between them.
+            let slugs = self.vars_across(this, state, query_vars, alias, || {
+                self.unique_sorted(given, |v| self.ports.formatting.sanitize_title_for_query(v))
             })?;
             write(strings, query_vars, &var(name), slugs.clone())?;
             let mut pairs = vec![
@@ -367,7 +394,13 @@ impl QueryParserApi {
 
     /// The `tag` query var as slugs (L1355-L1375): `tag_slug__in` for a comma list or a single tag, sorted after each
     /// slug; `tag_slug__and` for a `+` list (or any tag beside a `cat`). Only on a query whose vars changed.
-    fn tag_slugs(&self, state: &QueryState, query_vars: &mut PhpValue) -> Result<(), QueryError> {
+    fn tag_slugs(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &mut PhpValue,
+        alias: bool,
+    ) -> Result<(), QueryError> {
         let strings = &*self.ports.strings;
         let var = string;
         let tag = read(query_vars, &var("tag"))?;
@@ -377,7 +410,12 @@ impl QueryParserApi {
         {
             return Ok(());
         }
-        let slug = |value: &PhpValue| self.ports.terms.sanitize_term_slug(value, b"post_tag");
+        // `sanitize_term_field( 'slug', … 'db' )` fires `pre_term_slug` and `pre_post_tag_slug`: a boundary.
+        let slug = |state: &mut QueryState, query_vars: &mut PhpValue, value: &PhpValue| {
+            self.vars_across(this, state, query_vars, alias, || {
+                self.ports.terms.sanitize_term_slug(value, b"post_tag")
+            })
+        };
         let sort_in = |query_vars: &mut PhpValue| -> Result<(), QueryError> {
             let sorted = php_sort(strings, &read(query_vars, &var("tag_slug__in"))?)?;
             write(strings, query_vars, &var("tag_slug__in"), sorted)
@@ -389,7 +427,7 @@ impl QueryParserApi {
                 unreachable!("preg_split() answers a list")
             };
             for (_, tag) in tags {
-                let tag = slug(&tag)?;
+                let tag = slug(state, query_vars, &tag)?;
                 append(entry_mut(query_vars, &var("tag_slug__in"))?, tag)?;
                 sort_in(query_vars)?;
             }
@@ -401,11 +439,11 @@ impl QueryParserApi {
                 unreachable!("preg_split() answers a list")
             };
             for (_, tag) in tags {
-                let tag = slug(&tag)?;
+                let tag = slug(state, query_vars, &tag)?;
                 append(entry_mut(query_vars, &var("tag_slug__and"))?, tag)?;
             }
         } else {
-            let tag = slug(&tag)?;
+            let tag = slug(state, query_vars, &tag)?;
             write(strings, query_vars, &var("tag"), tag)?;
             let tag = read(query_vars, &var("tag"))?;
             append(entry_mut(query_vars, &var("tag_slug__in"))?, tag)?;

@@ -354,12 +354,34 @@ pub(crate) fn hooked_call<T>(
     Ok(out)
 }
 
-/// The hooks `get_option( $name )` fires for a callback to see (option.php): `pre_option_{$name}`, the generic
-/// `pre_option`, `default_option_{$name}` and `option_{$name}`.
-pub(crate) fn option_hooks(name: &str) -> [String; 4] {
-    [
+/// Every hook `get_option( $name )` can reach for a callback to see (RC2 option.php): `pre_option_{$name}` and the
+/// generic `pre_option`; `wp_load_alloptions()`'s `pre_wp_load_alloptions`, `wp_autoload_values_to_autoload`,
+/// `pre_cache_alloptions` and `alloptions`; wpdb's own `query` filter where the read reaches the table; then
+/// `default_option_{$name}` and `option_{$name}`. A deprecated name (`blacklist_keys`, `comment_whitelist`) raises
+/// `_deprecated_argument()` (`deprecated_argument_run`, `deprecated_argument_trigger_error`) and reads its
+/// replacement instead. A read is a boundary unless none of them (nor `all`) is hooked.
+pub(crate) fn option_hooks(name: &str) -> Vec<String> {
+    let replacement = match name {
+        "blacklist_keys" => Some("disallowed_keys"),
+        "comment_whitelist" => Some("comment_previously_approved"),
+        _ => None,
+    };
+    if let Some(replacement) = replacement {
+        let mut hooks = vec![
+            "deprecated_argument_run".to_owned(),
+            "deprecated_argument_trigger_error".to_owned(),
+        ];
+        hooks.extend(option_hooks(replacement));
+        return hooks;
+    }
+    vec![
         format!("pre_option_{name}"),
         "pre_option".to_owned(),
+        "pre_wp_load_alloptions".to_owned(),
+        "wp_autoload_values_to_autoload".to_owned(),
+        "pre_cache_alloptions".to_owned(),
+        "alloptions".to_owned(),
+        "query".to_owned(),
         format!("default_option_{name}"),
         format!("option_{name}"),
     ]
