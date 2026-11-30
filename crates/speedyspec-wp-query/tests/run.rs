@@ -25,8 +25,8 @@ use speedyspec_wp_query::{VarsRef, sanitize_title_for_query_neutral};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use support::parse::{TestObject, arg, field, owner};
 use support::run::{
-    CacheCall, FrozenClock, HookEntry, Recorded, RecordingCache, RunWorld, Seen, run_baselines,
-    run_scenarios,
+    CacheCall, FrozenClock, HookEntry, Recorded, RecordingCache, RunWorld, Seen,
+    matches_with_markers, run_baselines, run_scenarios,
 };
 use support::run_replay::{Ran, Replay, replay_corpus};
 use support::site::SiteStrings;
@@ -821,6 +821,9 @@ fn matches_around(marker: &str, mine: &[u8], recorded: &[u8]) -> bool {
 /// The tax query's `where` marker (`support::run_site::TAX_WHERE`).
 const TAX_WHERE_MARKER: &str = support::run_site::TAX_WHERE;
 
+/// The tax query's `join` marker (`support::run_site::TAX_JOIN`).
+const TAX_JOIN_MARKER: &str = support::run_site::TAX_JOIN;
+
 /// A value, compactly, for a failure message.
 fn show(value: &PhpValue) -> String {
     match value {
@@ -836,79 +839,6 @@ fn show(value: &PhpValue) -> String {
         other => format!("{other:?}"),
     }
 }
-
-/// `mine` matches `recorded` where `mine` holds the tax query's markers (`TAX_JOIN`, `TAX_WHERE`) for the SQL the
-/// taxonomy port owns: the literal bytes between the markers match in order, and each marker's span in the recording
-/// is `WP_Tax_Query`'s, as [`matches_around`] checks one.
-fn matches_with_markers(mine: &[u8], recorded: &[u8]) -> bool {
-    let markers = [TAX_JOIN_MARKER.as_bytes(), TAX_WHERE_MARKER.as_bytes()];
-    let next_marker = |from: usize| -> Option<(usize, usize)> {
-        markers
-            .iter()
-            .enumerate()
-            .filter_map(|(m, token)| {
-                mine[from..]
-                    .windows(token.len())
-                    .position(|w| w == *token)
-                    .map(|at| (from + at, m))
-            })
-            .min()
-    };
-    let Some((first, _)) = next_marker(0) else {
-        return mine == recorded;
-    };
-    if !recorded.starts_with(&mine[..first]) {
-        return false;
-    }
-    let (mut at_mine, mut at_recorded) = (first, first);
-    while let Some((marker_at, m)) = next_marker(at_mine) {
-        let after = marker_at + markers[m].len();
-        let literal_end = next_marker(after).map_or(mine.len(), |(next, _)| next);
-        let literal = &mine[after..literal_end];
-        let rest = &recorded[at_recorded..];
-        let last = literal_end == mine.len();
-        let found = if last {
-            rest.ends_with(literal).then(|| rest.len() - literal.len())
-        } else {
-            (0..=rest.len().saturating_sub(literal.len()))
-                .find(|&i| rest[i..].starts_with(literal) && span_is(m, &rest[..i]))
-        };
-        let Some(span_end) = found else {
-            return false;
-        };
-        if !span_is(m, &rest[..span_end]) {
-            return false;
-        }
-        at_recorded += span_end + literal.len();
-        at_mine = literal_end;
-        if last {
-            return at_recorded == recorded.len();
-        }
-    }
-    unreachable!("the last literal ends the walk")
-}
-
-/// Whether `span` is what `WP_Tax_Query` gives for marker `m` (0 the join, 1 the where).
-fn span_is(m: usize, span: &[u8]) -> bool {
-    if m == 1 {
-        [b" AND ( \n".as_slice(), b" AND 0 = 1"]
-            .iter()
-            .any(|s| span.starts_with(s))
-    } else {
-        span.is_empty()
-            || [
-                b"\n\t\t\tLEFT JOIN ".as_slice(),
-                b" LEFT JOIN ",
-                b" INNER JOIN ",
-                b"\n\t\t\tINNER JOIN ",
-            ]
-            .iter()
-            .any(|s| span.starts_with(s))
-    }
-}
-
-/// The tax query's `join` marker (`support::run_site::TAX_JOIN`).
-const TAX_JOIN_MARKER: &str = support::run_site::TAX_JOIN;
 
 /// A tally of why steps were or were not compared.
 type Tally = std::collections::BTreeMap<&'static str, usize>;
@@ -1002,9 +932,9 @@ fn where_differences(baselines: &support::parse::Baselines, ran: &Ran) -> Option
 /// at `posts_where` and `posts_join` (the tax query's own SQL a checked wildcard), `$groupby` and `$orderby` at
 /// `posts_groupby` and `posts_orderby` (after the comment feed and the post-paging `posts_where_paged` and
 /// `posts_join_paged`), and `query_vars` at `posts_where`, every key, value and position; each captured by the same
-/// recorder in Rust, so a step that never fires one (`suppress_filters`, a throw) matches by its absence. Where
-/// nothing after the request can change them (no filter, override or `then`), the flags and
-/// `query_vars_changed`/`query_vars_hash` are compared with the step's final state.
+/// recorder in Rust, so a step that never fires one (`suppress_filters`, a throw) matches by its absence. Where no
+/// filter or override runs, the flags and `query_vars_changed`/`query_vars_hash` are compared with the step's final
+/// state. Every statement of `get_posts()`'s own ran, and no other.
 #[test]
 fn where_matches_recording() {
     let mut tally = Tally::new();
@@ -1021,27 +951,19 @@ fn where_matches_recording() {
             *tally.entry("never reached posts_where").or_default() += 1;
             return;
         };
+        if let Some(e) = statements_differ(&ran) {
+            differ.push(e);
+        }
         let opts = &ran.opts;
         let quiet = ["filters", "override", "then"]
             .iter()
             .all(|k| opts.get(*k).is_none());
         if quiet {
             let recorded = &ran.recorded;
-            // The recorded flags are exactly what L3510-L3512 leave.
-            let flipped = [
-                ("is_page", false),
-                ("is_single", true),
-                ("is_attachment", true),
-            ]
-            .iter()
-            .all(|(n, v)| recorded.prop(n) == Some(&PhpValue::Bool(*v)));
             for (name, value) in &support::parse::reported(&ran.state) {
                 let compared = name.starts_with("is_")
                     || matches!(name.as_str(), "query_vars_changed" | "query_vars_hash");
-                let later = (flipped
-                    && matches!(name.as_str(), "is_page" | "is_single" | "is_attachment"))
-                    || (name == "is_preview" && recorded.prop(name) == Some(&PhpValue::Bool(true)));
-                if compared && !later && recorded.prop(name) != Some(value) {
+                if compared && recorded.prop(name) != Some(value) {
                     differ.push(format!(
                         "{name}\n    mine     {}\n    recorded {:?}",
                         show(value),
@@ -1070,9 +992,8 @@ fn where_matches_recording() {
     );
     // Pinned, so a step that drops out of the replay (or out of the recording) fails here.
     let expected: Tally = [
-        ("replayed", 780),
-        ("state compared", 652),
-        ("reuse", 37),
+        ("replayed", 817),
+        ("state compared", 689),
         ("override answering an early method", 7),
         ("never reached posts_where", 6),
         ("post_mime_type", 4),
@@ -1123,9 +1044,10 @@ fn post_status_where_matrix() {
     );
 }
 
-/// Every step's `$this->request` when `posts_pre_query` would fire (after `posts_request`), byte for byte against
-/// the recorder's `snapshots.request_at_pre_query` (kept at `PHP_INT_MIN` on `posts_pre_query`; the final `request`
-/// differs after a split), the tax query's SQL a checked wildcard; and every recorded comment-feed statement ran.
+/// Every step's `$this->request` when `posts_pre_query` fires (after `posts_request`), byte for byte against the
+/// recorder's `snapshots.request_at_pre_query` (kept at `PHP_INT_MIN` on `posts_pre_query` by the same recorder in
+/// Rust; the final `request` differs after a split), the tax query's SQL a checked wildcard; and every statement of
+/// `get_posts()`'s own ran, and no other.
 #[test]
 fn request_bytes_match_recording() {
     let mut tally = Tally::new();
@@ -1139,17 +1061,20 @@ fn request_bytes_match_recording() {
             Replay::Ran(ran) => ran,
         };
         let theirs = ran.recorded.at("snapshots.request_at_pre_query");
-        match (&theirs, &ran.outcome) {
-            (None, Err(_)) => {
+        let mine = ran.snapshot("request_at_pre_query").cloned();
+        match (&theirs, &mine) {
+            (None, None) => {
                 *tally.entry("threw before posts_pre_query").or_default() += 1;
             }
-            (None, Ok(_)) => failed.push(format!(
+            (None, Some(_)) => failed.push(format!(
                 "{}: the recording never reached posts_pre_query, the port did",
                 ran.context
             )),
-            (Some(_), Err(e)) => failed.push(format!("{}: {e}", ran.context)),
-            (Some(theirs), Ok(_)) => {
-                let mine = ran.state.request.clone().unwrap_or(PhpValue::Null);
+            (Some(_), None) => failed.push(format!(
+                "{}: the port never reached posts_pre_query: {:?}",
+                ran.context, ran.outcome
+            )),
+            (Some(theirs), Some(mine)) => {
                 let same = match (&mine, theirs) {
                     (PhpValue::Str(m), PhpValue::Str(t)) => matches_with_markers(m, t),
                     (m, t) => support::parse::plain(m) == *t,
@@ -1159,31 +1084,11 @@ fn request_bytes_match_recording() {
                         "{} ({}):\n    mine     {}\n    recorded {}",
                         ran.context,
                         show(&ran.args),
-                        show(&mine),
+                        show(mine),
                         show(theirs)
                     ));
-                } else if !ran.mismatched.is_empty() {
-                    failed.push(format!(
-                        "{}: comment statements differ: {:?}",
-                        ran.context,
-                        ran.mismatched
-                            .iter()
-                            .map(|(m, t)| format!(
-                                "\n    mine     {}\n    recorded {:?}",
-                                String::from_utf8_lossy(m),
-                                t.as_ref().map(|t| String::from_utf8_lossy(t).into_owned())
-                            ))
-                            .collect::<Vec<_>>()
-                    ));
-                } else if ran.feed_before_request() && !ran.unrun.is_empty() {
-                    failed.push(format!(
-                        "{}: comment statements never run: {:?}",
-                        ran.context,
-                        ran.unrun
-                            .iter()
-                            .map(|s| String::from_utf8_lossy(s).into_owned())
-                            .collect::<Vec<_>>()
-                    ));
+                } else if let Some(e) = statements_differ(&ran) {
+                    failed.push(format!("{}: {e}", ran.context));
                 } else {
                     *tally.entry("replayed").or_default() += 1;
                 }
@@ -1197,8 +1102,7 @@ fn request_bytes_match_recording() {
         failed.join("\n")
     );
     let expected: Tally = [
-        ("replayed", 786),
-        ("reuse", 37),
+        ("replayed", 823),
         ("override answering an early method", 7),
         ("post_mime_type", 4),
         ("filter without a Rust twin", 1),
@@ -1264,8 +1168,48 @@ fn unset_mark() -> PhpValue {
     assoc(vec![("unset", PhpValue::Bool(true))])
 }
 
-/// `compat_run_posts()` of the posts (or comments) a query holds: a list of `WP_Post`s as `"WP_Post:<ids>"` (of
-/// `WP_Comment`s as `"WP_Comment:<ids>"`), else plain.
+/// `compat_plain()`: a `WP_Post` as `"WP_Post:<ID>"` and a `WP_Comment` as `"WP_Comment:<comment_ID>"`, anywhere in
+/// the value; every other value as `support::parse::plain()` reports it.
+fn run_plain(value: &PhpValue) -> PhpValue {
+    match value {
+        PhpValue::Array(items) => PhpValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| (k.clone(), run_plain(v)))
+                .collect(),
+        ),
+        PhpValue::Object { class, properties } if class == "WP_Post" || class == "WP_Comment" => {
+            let id = if class == "WP_Post" {
+                "ID"
+            } else {
+                "comment_ID"
+            };
+            let id = properties
+                .iter()
+                .find(|(k, _)| *k == php_key(id))
+                .map(|(_, v)| speedyspec_php_serialize::semantics::to_php_string(v))
+                .unwrap_or_default();
+            s(&format!("{class}:{}", String::from_utf8_lossy(&id)))
+        }
+        PhpValue::Object { class, properties } if class != "WP_Tax_Query" => PhpValue::Array(vec![
+            (php_key("class"), s(class)),
+            (
+                php_key("props"),
+                PhpValue::Array(
+                    properties
+                        .iter()
+                        .map(|(k, v)| (k.clone(), run_plain(v)))
+                        .collect(),
+                ),
+            ),
+        ]),
+        other => support::parse::plain(other),
+    }
+}
+
+/// `compat_run_posts()` of the posts (or comments) a query holds, and `compat_run_argument()` of any other value: a
+/// non-empty list of `WP_Post`s as `"WP_Post:<ids>"` (of `WP_Comment`s as `"WP_Comment:<ids>"`), else
+/// [`run_plain`].
 fn run_posts(value: &PhpValue) -> PhpValue {
     if let PhpValue::Array(items) = value
         && !items.is_empty()
@@ -1295,7 +1239,7 @@ fn run_posts(value: &PhpValue) -> PhpValue {
             }
         }
     }
-    support::parse::plain(value)
+    run_plain(value)
 }
 
 /// What our query held, as `compat_run_this()` reports it in full.
@@ -1418,26 +1362,44 @@ fn same_seen(
     }
 }
 
-/// The hooks only Task 6 fires (`posts_pre_query` on).
-const AFTER_REQUEST: [&str; 8] = [
-    "posts_pre_query",
-    "split_the_query",
-    "posts_request_ids",
-    "posts_results",
-    "the_preview",
-    "the_posts",
-    "found_posts_query",
-    "found_posts",
-];
+/// What differs between the statements `get_posts()` ran and its own recorded ones: one the script lacked or whose
+/// bytes differ, or one never run.
+fn statements_differ(ran: &Ran) -> Option<String> {
+    if !ran.mismatched.is_empty() {
+        return Some(format!(
+            "statements differ: {:?}",
+            ran.mismatched
+                .iter()
+                .map(|(m, t)| format!(
+                    "\n    mine     {}\n    recorded {:?}",
+                    String::from_utf8_lossy(m),
+                    t.as_ref().map(|t| String::from_utf8_lossy(t).into_owned())
+                ))
+                .collect::<Vec<_>>()
+        ));
+    }
+    if !ran.unrun.is_empty() {
+        return Some(format!(
+            "statements never run: {:?}",
+            ran.unrun
+                .iter()
+                .map(|s| String::from_utf8_lossy(s).into_owned())
+                .collect::<Vec<_>>()
+        ));
+    }
+    None
+}
 
-/// Whether the recording's first entry past ours is one Task 6 fires first after the request: a hook only it fires,
-/// another query's (the stickies' nested `get_posts()`), a singular comment feed's `comment_feed_*` (L3555-L3577),
-/// a `get_meta_sql` that is not the posts' meta query (the term meta Task 6 primes), or a `wp_cache_set_last_changed`
-/// for `posts` or `terms` (the query cache's salt), or for `comment` in a singular comment feed.
-fn fired_after_request(next: &PhpValue, ran: &Ran) -> bool {
-    let text = |name: &str| field(next, name).and_then(support::run::text_of);
+/// Whether a recorded entry may be one a port fired inside its call (the term query `update_object_term_cache()`
+/// runs, the meta cache, the lazy loader): any hook `all` saw, a `get_meta_sql` that is not the posts' meta query,
+/// or a `wp_cache_set_last_changed`.
+fn port_entry(recorded: &PhpValue) -> bool {
+    let text = |name: &str| field(recorded, name).and_then(support::run::text_of);
+    if text("all").is_some() {
+        return true;
+    }
     let arg = |i: i64| {
-        field(next, "args")
+        field(recorded, "args")
             .and_then(|a| match a {
                 PhpValue::Array(items) => items
                     .iter()
@@ -1447,22 +1409,9 @@ fn fired_after_request(next: &PhpValue, ran: &Ran) -> bool {
             })
             .and_then(support::run::text_of)
     };
-    let flags = &ran.state.flags;
-    let on = |f: &Option<PhpValue>| f.as_ref() == Some(&PhpValue::Bool(true));
-    let singular_feed = on(&flags.is_comment_feed) && on(&flags.is_singular);
-    if text("query") == Some("other") {
-        return true;
-    }
-    let hook = text("hook").or_else(|| text("all")).unwrap_or("");
-    match hook {
-        _ if AFTER_REQUEST.contains(&hook) => true,
-        "comment_feed_join"
-        | "comment_feed_where"
-        | "comment_feed_groupby"
-        | "comment_feed_orderby"
-        | "comment_feed_limits" => singular_feed,
-        "get_meta_sql" => arg(2) != Some("post"),
-        "wp_cache_set_last_changed" => arg(0) != Some("comment") || singular_feed,
+    match text("hook") {
+        Some("get_meta_sql") => arg(2) != Some("post"),
+        Some("wp_cache_set_last_changed") => true,
         _ => false,
     }
 }
@@ -1476,6 +1425,17 @@ fn same_entry(
 ) -> Result<(), String> {
     let text = |name: &str| field(recorded, name).and_then(support::run::text_of);
     match mine {
+        HookEntry::Port(port) => Err(format!("{port} is not a recorded entry")),
+        HookEntry::Other(hook) => {
+            if text("hook") == Some(hook.as_str()) && text("query") == Some("other") {
+                Ok(())
+            } else {
+                Err(format!(
+                    "other query's {hook} / recorded {}",
+                    show(recorded)
+                ))
+            }
+        }
         HookEntry::All(hook) => match text("all") {
             Some(theirs) if theirs == hook => Ok(()),
             _ => Err(format!("all {hook} / recorded {}", show(recorded))),
@@ -1545,10 +1505,10 @@ fn same_entry(
 }
 
 /// Every `hooks-*` step's recorded `hooks` (the 39 `compat_hook_in()`/`compat_hook_out()` entries a step names, the
-/// `compat_global_mark()` reports, and `hooks-all`'s `all`), from the first through `posts_request`, against the same
-/// recorders in Rust: each hook's name, order, arguments (the pieces, and `$this` as the object held it, field by
-/// field) and answer, with `suppress_filters` false and true. The recording's entries after ours must start with a
-/// hook Task 6 fires.
+/// `compat_global_mark()` reports, and `hooks-all`'s `all`), every one of them, against the same recorders in Rust:
+/// each hook's name, order, arguments (the pieces, and `$this` as the object held it, field by field) and answer,
+/// with `suppress_filters` false and true; a hook given the stickies' nested query by its name. Every statement of
+/// `get_posts()`'s own ran, and no other.
 #[test]
 fn filter_chain_matches_recording() {
     let mut tally = Tally::new();
@@ -1569,25 +1529,45 @@ fn filter_chain_matches_recording() {
             .unwrap_or_default();
         let mut previous = None;
         let mut differ = None;
+        let mut j = 0;
+        let (mut compared, mut ported) = (0, 0);
         for (i, mine) in ran.hooks.iter().enumerate() {
-            let Some(recorded) = theirs.get(i) else {
-                differ = Some(format!("entry {i}: mine {mine:?}, none recorded"));
+            if matches!(mine, HookEntry::Port(_)) {
+                // The port's own hooks, up to where ours go on.
+                let next = ran.hooks[i + 1..]
+                    .iter()
+                    .find(|e| !matches!(e, HookEntry::Port(_)));
+                while let Some(recorded) = theirs.get(j)
+                    && port_entry(recorded)
+                    && next.is_none_or(|n| {
+                        same_entry(baselines, recorded, n, &mut previous.clone()).is_err()
+                    })
+                {
+                    j += 1;
+                    ported += 1;
+                }
+                continue;
+            }
+            let Some(recorded) = theirs.get(j) else {
+                differ = Some(format!("entry {j}: mine {mine:?}, none recorded"));
                 break;
             };
             if let Err(e) = same_entry(baselines, recorded, mine, &mut previous) {
-                differ = Some(format!("entry {i}: {e}"));
+                differ = Some(format!("entry {j}: {e}"));
                 break;
             }
+            j += 1;
+            compared += 1;
         }
         if differ.is_none()
-            && let Some(next) = theirs.get(ran.hooks.len())
-            && (ran.outcome.is_err() || !fired_after_request(next, &ran))
+            && let Some(next) = theirs.get(j)
         {
-            differ = Some(format!(
-                "entry {}: recorded {}, mine none",
-                ran.hooks.len(),
-                show(next)
-            ));
+            differ = Some(format!("entry {j}: recorded {}, mine none", show(next)));
+        }
+        if differ.is_none()
+            && let Some(e) = statements_differ(&ran)
+        {
+            differ = Some(e);
         }
         match differ {
             Some(e) => failed.push(format!("{} ({}): {e}", ran.context, show(&ran.args))),
@@ -1601,7 +1581,8 @@ fn filter_chain_matches_recording() {
                         "replayed, suppress_filters false"
                     })
                     .or_default() += 1;
-                *tally.entry("entries compared").or_default() += ran.hooks.len();
+                *tally.entry("entries compared").or_default() += compared;
+                *tally.entry("entries the ports fired").or_default() += ported;
             }
         }
     });
@@ -1614,17 +1595,18 @@ fn filter_chain_matches_recording() {
     let expected: Tally = [
         ("replayed, suppress_filters false", 48),
         ("replayed, suppress_filters true", 2),
-        ("entries compared", 269),
+        ("entries compared", 413),
+        ("entries the ports fired", 66),
     ]
     .into_iter()
     .collect();
     assert_eq!(tally, expected, "the hooks steps replayed");
 }
 
-/// The comment feed of a query that is not singular, in both shapes (the front's, and an archive's or a search's
-/// with the posts' `JOIN` and `WHERE`): every recorded comment `SELECT` ran with its bytes (the wpdb double asserts
-/// them), the `comment-queries` entry at `comment_feed:<md5>` holds the recorded IDs under the `comment:posts`
-/// salt, and `$this->comments` and `comment_count` are the recorded ones.
+/// The comment feeds, in their three shapes (the front's and an archive's or a search's with the posts' `JOIN` and
+/// `WHERE`, before the request; a singular query's after its posts): every recorded comment `SELECT` ran with its
+/// bytes, the `comment-queries` entry at `comment_feed:<md5>` holds the recorded IDs under the `comment:posts`
+/// salt (a singular feed's under `comment` alone), and `$this->comments` and `comment_count` are the recorded ones.
 #[test]
 fn comment_feed_request_matches() {
     use support::run::{id_list, text_of};
@@ -1634,23 +1616,25 @@ fn comment_feed_request_matches() {
         let Replay::Ran(ran) = replay else {
             return;
         };
-        if !ran.feed_before_request() || ran.outcome.is_err() {
+        if !(ran.feed_before_request() || ran.singular_feed()) || ran.outcome.is_err() {
             return;
         }
         let flags = &ran.state.flags;
         let on = |f: &Option<PhpValue>| f.as_ref().is_some_and(|v| *v == PhpValue::Bool(true));
-        let shape = if on(&flags.is_archive) || on(&flags.is_search) {
+        let shape = if ran.singular_feed() {
+            if ran.state.comments.is_some() {
+                "singular"
+            } else {
+                "singular without posts"
+            }
+        } else if on(&flags.is_archive) || on(&flags.is_search) {
             "archive or search"
         } else {
             "home"
         };
         let mut differ = Vec::new();
-        if !ran.unrun.is_empty() || !ran.mismatched.is_empty() {
-            differ.push(format!(
-                "comment statements: never run {:?}, unscripted or different {:?}",
-                ran.unrun.len(),
-                ran.mismatched.len()
-            ));
+        if let Some(e) = statements_differ(&ran) {
+            differ.push(e);
         }
         let cache = field(&ran.recorded.report, "cache").expect("the cache report");
         let entries = field(cache, "comment_queries")
@@ -1664,12 +1648,8 @@ fn comment_feed_request_matches() {
         };
         for entry in &entries {
             let key = text_of(field(entry, "key").unwrap()).unwrap();
-            let held = world.cache.held("comment-queries", key);
-            let Some(held) = held else {
-                // A singular feed's entry (salt `comment` alone), written by Task 6.
-                if text_of(field(entry, "salt").unwrap()) != Some("comment") {
-                    differ.push(format!("no comment-queries entry at {key}"));
-                }
+            let Some(held) = world.cache.held("comment-queries", key) else {
+                differ.push(format!("no comment-queries entry at {key}"));
                 continue;
             };
             let ids = field(entry, "ids").and_then(text_of).and_then(id_list);
@@ -1680,6 +1660,7 @@ fn comment_feed_request_matches() {
                 "comment:posts" => {
                     format!("{}:{}", last("comment").unwrap(), last("posts").unwrap())
                 }
+                "comment" => last("comment").unwrap(),
                 other => other.to_owned(),
             };
             if field(&held, "salt") != Some(&s(&salt)) {
@@ -1701,7 +1682,7 @@ fn comment_feed_request_matches() {
         }
     });
     assert!(failed.is_empty(), "{}", failed.join("\n"));
-    let expected: Tally = [("home", 19), ("archive or search", 8)]
+    let expected: Tally = [("home", 19), ("archive or search", 8), ("singular", 11)]
         .into_iter()
         .collect();
     assert_eq!(tally, expected, "the comment feeds replayed, by shape");
@@ -1735,7 +1716,7 @@ fn odd_clause_answers() {
             return;
         };
         let theirs = ran.recorded.at("snapshots.request_at_pre_query");
-        let mine = ran.state.request.clone();
+        let mine = ran.snapshot("request_at_pre_query").cloned();
         if theirs.is_some() && theirs == mine {
             replayed.push(helper.to_owned());
         } else {
@@ -1818,4 +1799,1030 @@ fn paged_limits_match_php_cli() {
             ),
         }
     }
+}
+
+// ---- get_posts() from posts_pre_query to its answer (Task 6) ----
+
+/// The run properties `compat_run_state()` reports beside the flags, in its order.
+const RUN_PROPS: [&str; 11] = [
+    "posts",
+    "post",
+    "post_count",
+    "found_posts",
+    "max_num_pages",
+    "comments",
+    "comment_count",
+    "request",
+    "query_cache_key",
+    "query_vars_changed",
+    "query_vars_hash",
+];
+
+/// A reported id list's ids sorted, as setup.php reports an unseeded `RAND()` step's (`"WP_Post:<ids>"`, or a list).
+fn sorted_ids(value: PhpValue) -> PhpValue {
+    match &value {
+        PhpValue::Str(_) => {
+            let text = support::run::text_of(&value).unwrap_or_default().to_owned();
+            match text.split_once(':') {
+                Some((class, ids)) if !ids.is_empty() => {
+                    let mut ids: Vec<i64> = ids.split(',').map(|i| i.parse().unwrap()).collect();
+                    ids.sort();
+                    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+                    s(&format!("{class}:{}", ids.join(",")))
+                }
+                _ => value,
+            }
+        }
+        PhpValue::Array(items) => {
+            let mut values: Vec<PhpValue> = items.iter().map(|(_, v)| v.clone()).collect();
+            values.sort_by_key(speedyspec_php_serialize::semantics::to_php_int);
+            list(values)
+        }
+        _ => value,
+    }
+}
+
+/// The step's answer as setup.php reports it (`result`, or `threw` and `message`), against ours.
+fn outcome_differs(ran: &Ran, unstable: bool) -> Option<String> {
+    let report = &ran.recorded.report;
+    let threw = field(report, "threw").and_then(support::run::text_of);
+    match (&ran.outcome, threw) {
+        (Err(e), Some(class)) => {
+            let message = field(report, "message").and_then(support::run::text_of);
+            let (mine_class, mine_message) = match e {
+                QueryError::Type(m) => ("TypeError".to_owned(), m.clone()),
+                QueryError::Thrown { class, message } => (class.clone(), message.clone()),
+                other => ("?".to_owned(), other.to_string()),
+            };
+            (mine_class != class || Some(mine_message.as_str()) != message).then(|| {
+                format!("threw {mine_class}: {mine_message} / recorded {class}: {message:?}")
+            })
+        }
+        (Ok(answer), None) => {
+            let theirs = ran.recorded.resolve(field(report, "result").unwrap());
+            let mine = run_posts(answer);
+            let (mine, theirs) = if unstable {
+                (sorted_ids(mine), sorted_ids(theirs))
+            } else {
+                (mine, theirs)
+            };
+            (mine != theirs).then(|| format!("result {} / recorded {}", show(&mine), show(&theirs)))
+        }
+        (Err(e), None) => Some(format!("threw {e}, recorded an answer")),
+        (Ok(answer), Some(class)) => Some(format!("answered {}, recorded {class}", show(answer))),
+    }
+}
+
+/// What differs between the step's final state and the recorded one: every run property and flag, and
+/// `query_vars`, as `compat_run_state()` reports them (an unset property by its absence); the request with the tax
+/// query's SQL a checked wildcard, and a cache key made from such a request only by its form.
+fn state_differs(ran: &Ran, unstable: bool) -> Vec<String> {
+    let slots = support::parse::slots(&ran.state);
+    let mine = |name: &str| {
+        slots
+            .iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, v)| v.clone())
+    };
+    let taxed = |v: &Option<PhpValue>| matches!(v, Some(PhpValue::Str(r)) if r.windows(3).any(|w| w == b"\x01TA"));
+    let mut differ = Vec::new();
+    let names = RUN_PROPS
+        .iter()
+        .copied()
+        .chain(FLAGS.iter().copied())
+        .chain(["query_vars"]);
+    for name in names {
+        if unstable && name == "post" {
+            continue;
+        }
+        let theirs = ran.recorded.prop(name).map(|v| ran.recorded.resolve(v));
+        let ours = mine(name).map(|v| match name {
+            "posts" | "comments" => run_posts(&v),
+            _ => run_plain(&v),
+        });
+        let (ours, theirs) = if unstable && name == "posts" {
+            (ours.map(sorted_ids), theirs.map(sorted_ids))
+        } else {
+            (ours, theirs)
+        };
+        let same = match (name, &ours, &theirs) {
+            ("request", Some(PhpValue::Str(m)), Some(PhpValue::Str(t))) => {
+                matches_with_markers(m, t)
+            }
+            ("query_cache_key", Some(PhpValue::Str(m)), Some(PhpValue::Str(t)))
+                if taxed(&ran.state.request)
+                    || taxed(&ran.snapshot("request_at_pre_query").cloned()) =>
+            {
+                let form = |k: &[u8]| k.len() == 41 && k.starts_with(b"wp_query:");
+                form(m) && form(t)
+            }
+            _ => ours == theirs,
+        };
+        if !same {
+            differ.push(format!(
+                "{name}: mine {} / recorded {}",
+                ours.as_ref().map_or("unset".into(), show),
+                theirs.as_ref().map_or("unset".into(), show)
+            ));
+        }
+    }
+    differ
+}
+
+/// Every compat/query-run step, whole: its answer (or what it threw), its final state (every run property, every
+/// flag and `query_vars`), every statement of `get_posts()`'s own in order and byte for byte (no other ran), and
+/// `num_queries`: the recorded count is the statements the port ran plus those the ports' doubles stand for.
+#[test]
+fn results_match_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, _world, replay| {
+        let ran = match replay {
+            Replay::Skipped(reason) => {
+                *tally.entry(reason).or_default() += 1;
+                return;
+            }
+            Replay::Ran(ran) => ran,
+        };
+        let unstable = ran.truth("unstable");
+        let mut differ = Vec::new();
+        differ.extend(outcome_differs(&ran, unstable));
+        differ.extend(state_differs(&ran, unstable));
+        differ.extend(statements_differ(&ran));
+        let num_queries = field(&ran.recorded.report, "num_queries").cloned();
+        if num_queries != Some(PhpValue::Int((ran.ran + ran.ported) as i64)) {
+            differ.push(format!(
+                "num_queries {num_queries:?} / mine {} run and {} the ports'",
+                ran.ran, ran.ported
+            ));
+        }
+        if differ.is_empty() {
+            *tally.entry("replayed").or_default() += 1;
+            if ran.outcome.is_err() {
+                *tally.entry("replayed, threw").or_default() += 1;
+            }
+            if unstable {
+                *tally.entry("replayed, unstable order").or_default() += 1;
+            }
+            if ran.truth("reuse") {
+                *tally
+                    .entry("replayed, reusing the previous query")
+                    .or_default() += 1;
+            }
+            *tally.entry("statements run").or_default() += ran.ran;
+            *tally.entry("statements the ports ran").or_default() += ran.ported;
+        } else {
+            failed.push(format!(
+                "{} ({}):\n  {}",
+                ran.context,
+                show(&ran.args),
+                differ.join("\n  ")
+            ));
+        }
+    });
+    assert!(
+        failed.is_empty(),
+        "{} steps differ ({tally:?}):\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+    let expected: Tally = [
+        ("replayed", 823),
+        ("replayed, reusing the previous query", 37),
+        ("replayed, threw", 3),
+        ("replayed, unstable order", 5),
+        ("statements run", 1052),
+        ("statements the ports ran", 1403),
+        ("override answering an early method", 7),
+        ("post_mime_type", 4),
+        ("filter without a Rust twin", 1),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the steps replayed whole");
+}
+
+/// `compat_run_salt()`: the groups whose `last_changed` the salt is, joined as the salt is, else `stale`.
+fn symbolic_salt(world: &RunWorld, salt: Option<&PhpValue>, candidates: &[&[&str]]) -> PhpValue {
+    for groups in candidates {
+        let parts: Option<Vec<Vec<u8>>> = groups
+            .iter()
+            .map(|g| {
+                world
+                    .cache
+                    .held(g, "last_changed")
+                    .map(|v| speedyspec_php_serialize::semantics::to_php_string(&v))
+            })
+            .collect();
+        if let Some(parts) = parts
+            && salt == Some(&PhpValue::Str(parts.join(b":".as_slice())))
+        {
+            return s(&groups.join(":"));
+        }
+    }
+    s("stale")
+}
+
+/// `compat_run_id_list()`: `"int:<ids>"` or `"str:<ids>"` of a list of ints or of digit strings, else plain.
+fn id_list_of(value: &PhpValue) -> PhpValue {
+    if let PhpValue::Array(items) = value
+        && items
+            .iter()
+            .enumerate()
+            .all(|(i, (k, _))| *k == PhpKey::Int(i as i64))
+    {
+        let ints: Option<Vec<String>> = items
+            .iter()
+            .map(|(_, v)| match v {
+                PhpValue::Int(i) => Some(i.to_string()),
+                _ => None,
+            })
+            .collect();
+        if let Some(ints) = ints {
+            return s(&format!("int:{}", ints.join(",")));
+        }
+        let strs: Option<Vec<String>> = items
+            .iter()
+            .map(|(_, v)| match v {
+                PhpValue::Str(b) if !b.is_empty() && b.iter().all(u8::is_ascii_digit) => {
+                    Some(String::from_utf8_lossy(b).into_owned())
+                }
+                _ => None,
+            })
+            .collect();
+        if let Some(strs) = strs {
+            return s(&format!("str:{}", strs.join(",")));
+        }
+    }
+    run_plain(value)
+}
+
+/// `compat_run_cache()` of the world after a step: the `post-queries` entry at the step's key (the query's
+/// `query_cache_key`, or an answering override's key), the `comment-queries` entry of each comment statement the
+/// scenario has run so far (`raw`, setup.php's `compat_raw_statements`, which no step resets),
+/// the `post_parent:N` keys present, and the outcome (`skip` where no key was generated, `hit` where the key was seen
+/// before, is held, and no posts `SELECT` ran, else `miss`).
+fn cache_report(world: &RunWorld, ran: &Ran, seen: &[Vec<u8>], raw: &[Vec<u8>]) -> PhpValue {
+    let key = ran.answered_key.clone().unwrap_or_else(|| {
+        ran.state
+            .query_cache_key
+            .as_ref()
+            .map(speedyspec_php_serialize::semantics::to_php_string)
+            .unwrap_or_default()
+    });
+    let key_text = String::from_utf8_lossy(&key).into_owned();
+    let post_queries = if key.is_empty() {
+        PhpValue::Null
+    } else {
+        match world.cache.held("post-queries", &key_text) {
+            Some(entry) => match field(&entry, "data") {
+                Some(data @ PhpValue::Array(_)) => {
+                    let mut posts = field(data, "posts").cloned().unwrap_or(PhpValue::Null);
+                    if ran.truth("unstable") {
+                        posts = sorted_ids(posts);
+                    }
+                    assoc(vec![
+                        ("posts", id_list_of(&posts)),
+                        (
+                            "found_posts",
+                            field(data, "found_posts")
+                                .cloned()
+                                .unwrap_or(PhpValue::Null),
+                        ),
+                        (
+                            "max_num_pages",
+                            field(data, "max_num_pages")
+                                .cloned()
+                                .unwrap_or(PhpValue::Null),
+                        ),
+                        (
+                            "salt",
+                            symbolic_salt(
+                                world,
+                                field(&entry, "salt"),
+                                &[&["posts"], &["posts", "terms"]],
+                            ),
+                        ),
+                    ])
+                }
+                _ => assoc(vec![("value", run_plain(&entry))]),
+            },
+            None => PhpValue::Null,
+        }
+    };
+    let mut comment_queries = Vec::new();
+    let mut unique: Vec<&Vec<u8>> = Vec::new();
+    for sql in raw {
+        if !unique.contains(&sql) {
+            unique.push(sql);
+        }
+    }
+    for sql in unique {
+        if !sql.starts_with(b"SELECT ") || !sql.windows(16).any(|w| w == b"comment_ID FROM ") {
+            continue;
+        }
+        let key = format!("comment_feed:{}", md5_hex(sql));
+        let Some(entry) = world.cache.held("comment-queries", &key) else {
+            continue;
+        };
+        comment_queries.push(assoc(vec![
+            ("key", s(&key)),
+            (
+                "ids",
+                id_list_of(field(&entry, "data").unwrap_or(&PhpValue::Null)),
+            ),
+            (
+                "salt",
+                symbolic_salt(
+                    world,
+                    field(&entry, "salt"),
+                    &[&["comment", "posts"], &["comment"]],
+                ),
+            ),
+        ]));
+    }
+    let mut parents = Vec::new();
+    for post in support::site::run_posts() {
+        if let Some(parent) = world
+            .cache
+            .held("posts", &format!("post_parent:{}", post.id))
+        {
+            let parent = match parent {
+                PhpValue::Int(i) => i.to_string(),
+                PhpValue::Str(t) => format!("'{}'", String::from_utf8_lossy(&t)),
+                other => format!("{other:?}"),
+            };
+            parents.push(format!("{}:{parent}", post.id));
+        }
+    }
+    let generated = ran.generated && !key.is_empty();
+    let selected = ran.statements_ran.iter().any(|sql| {
+        sql.windows(13).any(|w| w == b"FROM wp_posts") && sql.windows(9).any(|w| w == b"WHERE 1=1")
+    });
+    let existed = seen.contains(&key) && world.cache.held("post-queries", &key_text).is_some();
+    let outcome = if !generated {
+        "skip"
+    } else if existed && !selected {
+        "hit"
+    } else {
+        "miss"
+    };
+    assoc(vec![
+        ("post_queries", post_queries),
+        ("comment_queries", list(comment_queries)),
+        ("post_parents", s(&parents.join(","))),
+        ("outcome", s(outcome)),
+    ])
+}
+
+/// `md5( $text )` as lowercase hex.
+fn md5_hex(text: &[u8]) -> String {
+    use md5::{Digest, Md5};
+    Md5::digest(text)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Every step's query cache, across the two-run and mutation scenarios: the `post-queries` entry at its key (the IDs,
+/// `found_posts`, `max_num_pages`, and the salt by the groups it is made of: `posts`, or `posts:terms` with a tax
+/// query), the comment feeds' `comment-queries` entries (salted `comment:posts`, or `comment` for a singular feed),
+/// the `post_parent:N` keys `id=>parent` primes, and whether the step skipped, missed or hit the cache.
+#[test]
+fn query_cache_matches_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let mut raw: Vec<Vec<u8>> = Vec::new();
+    let mut scenario_name = String::new();
+    replay_corpus(|_baselines, scenario, world, replay| {
+        if scenario.name != scenario_name {
+            scenario_name = scenario.name.clone();
+            seen.clear();
+            raw.clear();
+        }
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        raw.extend(ran.statements_ran.iter().cloned());
+        let theirs = field(&ran.recorded.report, "cache").cloned().unwrap();
+        let mine = cache_report(world, &ran, &seen, &raw);
+        let key = ran.answered_key.clone().or_else(|| {
+            ran.state
+                .query_cache_key
+                .as_ref()
+                .map(speedyspec_php_serialize::semantics::to_php_string)
+        });
+        if let Some(key) = key.filter(|k| !k.is_empty()) {
+            seen.push(key);
+        }
+        let mut differ = Vec::new();
+        for name in ["post_queries", "comment_queries", "post_parents", "outcome"] {
+            let (m, t) = (field(&mine, name), field(&theirs, name));
+            if m != t {
+                differ.push(format!(
+                    "{name}: mine {} / recorded {}",
+                    m.map_or("none".into(), show),
+                    t.map_or("none".into(), show)
+                ));
+            }
+        }
+        if differ.is_empty() {
+            let outcome = support::run::text_of(field(&mine, "outcome").unwrap()).unwrap();
+            *tally
+                .entry(match outcome {
+                    "hit" => "hit",
+                    "miss" => "miss",
+                    _ => "skip",
+                })
+                .or_default() += 1;
+            if !matches!(field(&mine, "comment_queries"), Some(PhpValue::Array(c)) if c.is_empty())
+            {
+                *tally.entry("with comment-queries entries").or_default() += 1;
+            }
+            if field(&mine, "post_parents") != Some(&s("")) {
+                *tally.entry("with post_parent keys").or_default() += 1;
+            }
+            if let Some(salt) = field(&mine, "post_queries").and_then(|p| field(p, "salt")) {
+                let salt = support::run::text_of(salt).unwrap();
+                *tally
+                    .entry(match salt {
+                        "posts" => "salt posts",
+                        "posts:terms" => "salt posts:terms",
+                        _ => "salt stale",
+                    })
+                    .or_default() += 1;
+            }
+        } else {
+            failed.push(format!(
+                "{} ({}):\n  {}",
+                ran.context,
+                show(&ran.args),
+                differ.join("\n  ")
+            ));
+        }
+    });
+    assert!(
+        failed.is_empty(),
+        "{} steps differ ({tally:?}):\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+    let expected: Tally = [
+        ("hit", 220),
+        ("miss", 570),
+        ("skip", 33),
+        ("salt posts", 700),
+        ("salt posts:terms", 90),
+        ("with comment-queries entries", 39),
+        ("with post_parent keys", 46),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the query cache, step by step");
+}
+
+/// The split query (L3400-L3462): where `split_the_query` held, the final `$this->request` is the ID request
+/// (`SELECT <found_rows> <distinct> wp_posts.ID`, the same lines as `$old_request`) as `posts_request_ids` left it,
+/// byte for byte against the recorded `request` (the tax query's SQL a checked wildcard), and it is the statement
+/// that ran; where it did not, the request is the one `posts_request` left. The `ext_object_cache` steps split through
+/// `wp_using_ext_object_cache()`, and the `posts_request_ids` filter's answer is what ran.
+#[test]
+fn split_request_bytes() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, _world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let (Some(PhpValue::Str(before)), Some(PhpValue::Str(after))) = (
+            ran.snapshot("request_at_pre_query"),
+            ran.state.request.as_ref(),
+        ) else {
+            return;
+        };
+        if ran.outcome.is_err() {
+            return;
+        }
+        let theirs = ran.recorded.at("request");
+        let same = match &theirs {
+            Some(PhpValue::Str(t)) => matches_with_markers(after, t),
+            _ => false,
+        };
+        let split = before != after;
+        // wpdb's `query` filter puts `%` back where the placeholder escape was before the statement runs.
+        let sent = {
+            use speedyspec_wp_query_contracts::SqlText;
+            support::run::RecorderSqlText
+                .remove_placeholder_escape(after)
+                .unwrap()
+        };
+        let ran_last = ran.statements_ran.contains(&sent);
+        if !same || (split && !ran_last) {
+            failed.push(format!(
+                "{}: request {} / recorded {:?}",
+                ran.context,
+                String::from_utf8_lossy(after),
+                theirs.map(|t| show(&t))
+            ));
+            return;
+        }
+        if !split {
+            *tally.entry("single request").or_default() += 1;
+            return;
+        }
+        *tally.entry("split").or_default() += 1;
+        if ran.truth("ext_object_cache") {
+            *tally.entry("split, ext object cache").or_default() += 1;
+        }
+        if ran
+            .opts
+            .get("filters")
+            .is_some_and(|f| f.to_string().contains("posts_request_ids"))
+        {
+            assert!(after.ends_with(b" "), "{}: the filter's space", ran.context);
+            *tally
+                .entry("split, posts_request_ids filtered")
+                .or_default() += 1;
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [
+        ("single request", 523),
+        ("split", 297),
+        ("split, ext object cache", 1),
+        ("split, posts_request_ids filtered", 1),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the split and single requests");
+}
+
+/// The sticky posts (L3602-L3649), on every step whose home query has them: the posts in the recorded order (the
+/// page's stickies moved to the front in order, then the ones fetched), and each nested `get_posts()` given RC2's
+/// nine arguments in order, `posts_per_page` the count of the stickies left.
+#[test]
+fn stickies_match_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, scenario, _world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let sticky = scenario.name.contains("tick") || !ran.nested.is_empty();
+        if !sticky {
+            return;
+        }
+        let mut differ: Vec<String> = Vec::new();
+        differ.extend(outcome_differs(&ran, ran.truth("unstable")));
+        let posts = ran.state.posts.as_ref().map(run_posts);
+        if posts.as_ref()
+            != ran
+                .recorded
+                .prop("posts")
+                .map(|v| ran.recorded.resolve(v))
+                .as_ref()
+        {
+            differ.push(format!("posts {:?}", posts.map(|p| show(&p))));
+        }
+        for args in &ran.nested {
+            let keys: Vec<String> = match args {
+                PhpValue::Array(items) => items
+                    .iter()
+                    .map(|(k, _)| support::run::key_name(k))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let expected = [
+                "post__in",
+                "post_type",
+                "post_status",
+                "posts_per_page",
+                "suppress_filters",
+                "cache_results",
+                "update_post_meta_cache",
+                "update_post_term_cache",
+                "lazy_load_term_meta",
+            ];
+            let count = field(args, "post__in")
+                .map(support::list_values)
+                .map(|v| v.len() as i64);
+            if keys != expected
+                || field(args, "post_status") != Some(&s("publish"))
+                || count.map(PhpValue::Int).as_ref() != field(args, "posts_per_page")
+            {
+                differ.push(format!("nested get_posts( {} )", show(args)));
+            }
+        }
+        if differ.is_empty() {
+            *tally.entry("replayed").or_default() += 1;
+            *tally.entry("nested get_posts()").or_default() += ran.nested.len();
+        } else {
+            failed.push(format!("{}: {}", ran.context, differ.join("; ")));
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [("replayed", 86), ("nested get_posts()", 78)]
+        .into_iter()
+        .collect();
+    assert_eq!(tally, expected, "the sticky posts");
+}
+
+/// The singular status checks (L3505-L3553) over the status matrix's singular steps: per user and status, whether
+/// the post stays (a public status, or one asked for), is dropped (logged out, no `edit_post`/`read_post`), or
+/// becomes a preview (a protected status the user can edit: `is_preview`, and `post_date` now unless it is `future`,
+/// `preview_date_is_now`); and the unattached attachment's flags.
+#[test]
+fn singular_status_checks() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, scenario, world, replay| {
+        if !scenario.name.starts_with("postStatus-") {
+            return;
+        }
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        if ran.recorded.prop("is_singular") != Some(&PhpValue::Bool(true)) {
+            return;
+        }
+        let mut differ = Vec::new();
+        for name in ["is_preview", "is_single", "is_page", "is_attachment"] {
+            let mine = support::parse::slots(&ran.state)
+                .into_iter()
+                .find(|(n, _)| *n == name)
+                .and_then(|(_, v)| v);
+            if mine.as_ref() != ran.recorded.prop(name) {
+                differ.push(format!("{name} {mine:?}"));
+            }
+        }
+        let posts = ran.state.posts.as_ref().map(run_posts);
+        let theirs = ran.recorded.prop("posts").map(|v| ran.recorded.resolve(v));
+        if posts != theirs {
+            differ.push(format!("posts {posts:?} / recorded {theirs:?}"));
+        }
+        if let Some(recorded) = field(&ran.recorded.report, "preview_date_is_now") {
+            let now = support::site::gmdate(world.clock.now.get());
+            let first = match &ran.state.posts {
+                Some(PhpValue::Array(items)) => items.first().map(|(_, p)| p.clone()),
+                _ => None,
+            };
+            let mine = match first {
+                Some(PhpValue::Object { properties, .. }) => PhpValue::Bool(
+                    properties
+                        .iter()
+                        .any(|(k, v)| *k == php_key("post_date") && *v == s(&now)),
+                ),
+                _ => PhpValue::Null,
+            };
+            if mine != *recorded {
+                differ.push(format!(
+                    "preview_date_is_now {mine:?} / recorded {recorded:?}"
+                ));
+            }
+            if mine == PhpValue::Bool(true) {
+                *tally.entry("dated now").or_default() += 1;
+            }
+        }
+        if differ.is_empty() {
+            let shown = matches!(&ran.state.posts, Some(PhpValue::Array(p)) if !p.is_empty());
+            let preview = ran.state.flags.is_preview == Some(PhpValue::Bool(true));
+            *tally
+                .entry(match (shown, preview) {
+                    (true, true) => "shown as a preview",
+                    (true, false) => "shown",
+                    (false, _) => "dropped",
+                })
+                .or_default() += 1;
+        } else {
+            failed.push(format!("{}: {}", ran.context, differ.join("; ")));
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [
+        ("shown", 21),
+        ("shown as a preview", 42),
+        ("dated now", 18),
+        ("dropped", 59),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the singular status steps");
+}
+
+/// The `posts_pre_query` answers that are not null (L3255, L3352-L3360, L3473-L3477, L3713-L3765): an empty array
+/// (`set_found_posts()` returns early), ids (made `WP_Post`s), objects, live rows, a scalar (`array_map()`'s
+/// `TypeError`), and a callback setting `found_posts` and `max_num_pages` on the query, through `found_posts`,
+/// `post_count`, `max_num_pages` and the answer.
+#[test]
+fn odd_posts_pre_query_answers() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, _world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let Some(helper) = ran
+            .opts
+            .get("filters")
+            .and_then(|f| f.as_array())
+            .into_iter()
+            .flatten()
+            .find(|f| f[0] == "posts_pre_query")
+            .and_then(|f| f[1].as_str())
+        else {
+            return;
+        };
+        let mut differ: Vec<String> = Vec::new();
+        differ.extend(outcome_differs(&ran, false));
+        for name in ["found_posts", "post_count", "max_num_pages", "posts"] {
+            let mine = support::parse::slots(&ran.state)
+                .into_iter()
+                .find(|(n, _)| *n == name)
+                .and_then(|(_, v)| v)
+                .map(|v| {
+                    if name == "posts" {
+                        run_posts(&v)
+                    } else {
+                        run_plain(&v)
+                    }
+                });
+            let theirs = ran.recorded.prop(name).map(|v| ran.recorded.resolve(v));
+            if mine != theirs {
+                differ.push(format!("{name} {mine:?} / recorded {theirs:?}"));
+            }
+        }
+        if differ.is_empty() {
+            let name = match helper
+                .strip_prefix("compat_filter_pre_query_")
+                .unwrap_or(helper)
+            {
+                "null" => "null",
+                "empty" => "empty",
+                "ids" => "ids",
+                "objects" => "objects",
+                "rows" => "rows",
+                "x" => "x",
+                "found" => "found",
+                _ => "other",
+            };
+            *tally.entry(name).or_default() += 1;
+        } else {
+            failed.push(format!("{} ({helper}): {}", ran.context, differ.join("; ")));
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [
+        ("null", 2),
+        ("empty", 1),
+        ("ids", 4),
+        ("objects", 1),
+        ("rows", 2),
+        ("x", 2),
+        ("found", 2),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the posts_pre_query answers");
+}
+
+/// `wp_queue_posts_for_term_meta_lazyload( $this->posts )` (L3695-L3697): where the step records `lazy`, the posts
+/// the lazy loader was last given are those IDs (the step's own call comes after the stickies' nested one); where it
+/// records null (`lazy_load_term_meta` off, `fields` `ids` or `id=>parent`, or a throw), it was never called.
+#[test]
+fn lazy_load_matches_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, _world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let recorded = field(&ran.recorded.report, "lazy")
+            .cloned()
+            .unwrap_or(PhpValue::Null);
+        let calls: Vec<&PhpValue> = ran
+            .calls
+            .iter()
+            .filter_map(|c| match c {
+                support::run_site::PortCall::Lazy(posts) => Some(posts),
+                _ => None,
+            })
+            .collect();
+        match (&recorded, calls.last()) {
+            (PhpValue::Null, None) => *tally.entry("not called").or_default() += 1,
+            (PhpValue::Null, Some(_)) => failed.push(format!("{}: called", ran.context)),
+            (_, None) => failed.push(format!("{}: never called", ran.context)),
+            (theirs, Some(posts)) => {
+                let ids: Vec<PhpValue> = support::list_values(posts)
+                    .into_iter()
+                    .map(|p| match &p {
+                        PhpValue::Object { properties, .. } => properties
+                            .iter()
+                            .find(|(k, _)| *k == php_key("ID"))
+                            .map_or(PhpValue::Null, |(_, v)| v.clone()),
+                        _ => p,
+                    })
+                    .collect();
+                let mut mine = id_list_of(&list(ids));
+                let mut theirs = theirs.clone();
+                if ran.truth("unstable") {
+                    mine = sorted_ids(mine);
+                    theirs = sorted_ids(theirs);
+                }
+                if mine == theirs {
+                    *tally.entry("given the posts").or_default() += 1;
+                } else {
+                    failed.push(format!(
+                        "{}: {} / recorded {}",
+                        ran.context,
+                        show(&mine),
+                        show(&theirs)
+                    ));
+                }
+            }
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [("given the posts", 547), ("not called", 276)]
+        .into_iter()
+        .collect();
+    assert_eq!(tally, expected, "the term meta lazy loader");
+}
+
+/// `lazyload_term_meta( $check, $term_id )` and `lazyload_comment_meta( $check, $comment_id )` (L5172, L5187):
+/// `_deprecated_function( __METHOD__, '4.5.0' )`, then `check` untouched, as the recording's
+/// `compat_query_deprecated` steps answered and noticed.
+#[test]
+fn deprecated_methods_notice() {
+    use speedyspec_wp_query_contracts::QueryRunner;
+    let mut replayed = 0;
+    for scenario in run_scenarios() {
+        for (i, step) in scenario.steps.iter().enumerate() {
+            if step["call"] != "compat_query_deprecated" {
+                continue;
+            }
+            let world = RunWorld::seeded();
+            let method = step["args"][0].as_str().unwrap();
+            let args = support::run::run_arg(&step["args"][1]);
+            let check = support::list_values(&args)
+                .first()
+                .cloned()
+                .unwrap_or(PhpValue::Null);
+            let id = support::list_values(&args)
+                .get(1)
+                .cloned()
+                .unwrap_or(PhpValue::Null);
+            let answer = match method {
+                "lazyload_term_meta" => world.runner.lazyload_term_meta(check.clone(), &id),
+                "lazyload_comment_meta" => world.runner.lazyload_comment_meta(check.clone(), &id),
+                other => panic!("no {other}"),
+            }
+            .unwrap();
+            let report = support::parse::record(&scenario.recorded[i]["returned"]);
+            assert_eq!(Some(&answer), field(&report, "returned"), "{method}");
+            let notices = support::list_values(field(&report, "notices").unwrap());
+            let raised = world.notices.raised.borrow().clone();
+            assert_eq!(raised.len(), notices.len(), "{method}");
+            for (mine, theirs) in raised.iter().zip(&notices) {
+                assert_eq!(mine.0, "deprecated_function");
+                assert_eq!(Some(&s(&mine.1)), field(theirs, "deprecated"));
+                assert_eq!(
+                    Some(&PhpValue::Str(mine.2.clone())),
+                    field(theirs, "replacement")
+                );
+                assert_eq!(Some(&s(&mine.3)), field(theirs, "version"));
+            }
+            replayed += 1;
+        }
+    }
+    assert_eq!(replayed, 2, "both deprecated methods");
+}
+
+/// The contracts' `query_runner_suite` (WordPress 7.2-RC2's statements and answers over the neutral ports and a
+/// scripted `wpdb`), against [`QueryRunnerApi`](speedyspec_wp_query::QueryRunnerApi).
+#[test]
+fn runner_conformance() {
+    speedyspec_wp_query_contracts::conformance::query_runner_suite(&support::run::neutral_runner);
+}
+
+/// `$is_unfiltered_query && $unfiltered_posts === $this->posts` choosing `update_post_caches()` over
+/// `_prime_post_caches()` (L3675-L3682), told from the recording alone: a request `posts_request` left as built,
+/// selecting `wp_posts.*`, whose final posts are the request's own (or the cache hit's), in order and as the same
+/// objects (no sticky moved or fetched, no `posts_results`/`the_posts` change, no `the_preview` answer), gets
+/// `update_post_caches()` with the query's post type and both flags; every other step with posts and `cache_results`
+/// gets `_prime_post_caches()` of their IDs.
+#[test]
+fn post_caches_by_identity() {
+    use support::run::{Answer, own_statement, statements, text_of};
+    use support::run_site::PortCall;
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, _world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let posts = ran.recorded.prop("posts").map(|v| ran.recorded.resolve(v));
+        let Some(final_ids) = posts
+            .as_ref()
+            .and_then(text_of)
+            .and_then(support::run::objects_of)
+        else {
+            return;
+        };
+        let cache_results = field(ran.state.query_vars.as_ref().unwrap(), "cache_results")
+            .is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(v));
+        if ran.outcome.is_err() || !cache_results || final_ids.1.is_empty() {
+            return;
+        }
+        let filters = ran
+            .opts
+            .get("filters")
+            .map(|f| f.to_string())
+            .unwrap_or_default();
+        let request_filtered = ["\"posts_request\"", "the_preview\",\"compat"]
+            .iter()
+            .any(|h| filters.contains(h));
+        let selects_all = matches!(
+            ran.snapshot("request_at_pre_query"),
+            Some(PhpValue::Str(r)) if r.windows(12).any(|w| w == b" wp_posts.*\n")
+        );
+        // The main request's IDs: what the query cache holds for its key after the step (written by it, or the hit
+        // it was answered from); else, uncached, its first posts statement (the stickies' nested one comes after).
+        let cache = field(&ran.recorded.report, "cache");
+        let cached_ids = || -> Option<Vec<i64>> {
+            let ids = text_of(field(field(cache?, "post_queries")?, "posts")?)?;
+            Some(
+                ids.split_once(':')?
+                    .1
+                    .split(',')
+                    .filter(|i| !i.is_empty())
+                    .map(|i| i.parse().unwrap())
+                    .collect(),
+            )
+        };
+        let requested: Option<Vec<i64>> = if let Some(ids) = cached_ids() {
+            Some(ids)
+        } else {
+            statements(&ran.recorded.report)
+                .into_iter()
+                .find(|st| own_statement(&st.sql) && st.sql.windows(9).any(|w| w == b"WHERE 1=1"))
+                .and_then(|st| match st.answer {
+                    Answer::Ids(ids) | Answer::Posts(ids) => Some(ids),
+                    Answer::Digest { count: 0, .. } => Some(Vec::new()),
+                    _ => None,
+                })
+        };
+        let expect_update =
+            !request_filtered && selects_all && requested.as_ref() == Some(&final_ids.1);
+        let last = ran
+            .calls
+            .iter()
+            .rev()
+            .find(|c| matches!(c, PortCall::Update(..) | PortCall::Prime(..)));
+        let ok = match (expect_update, last) {
+            (true, Some(PortCall::Update(posts, _, _, _))) => {
+                run_posts(posts)
+                    == s(&format!(
+                        "WP_Post:{}",
+                        final_ids
+                            .1
+                            .iter()
+                            .map(i64::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    ))
+            }
+            (false, Some(PortCall::Prime(ids, _, _))) => {
+                ids.iter()
+                    .map(speedyspec_php_serialize::semantics::to_php_int)
+                    .collect::<Vec<_>>()
+                    == final_ids.1
+            }
+            _ => false,
+        };
+        if ok {
+            *tally
+                .entry(if expect_update {
+                    "update_post_caches"
+                } else {
+                    "_prime_post_caches"
+                })
+                .or_default() += 1;
+        } else {
+            failed.push(format!(
+                "{}: expected {}, last call {last:?}",
+                ran.context,
+                if expect_update {
+                    "update_post_caches"
+                } else {
+                    "_prime_post_caches"
+                }
+            ));
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [("update_post_caches", 353), ("_prime_post_caches", 94)]
+        .into_iter()
+        .collect();
+    assert_eq!(tally, expected, "the post caches primed");
 }

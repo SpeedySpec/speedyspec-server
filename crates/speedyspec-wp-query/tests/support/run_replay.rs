@@ -1,39 +1,44 @@
-//! The compat/query-run replay of `get_posts()` through the `posts_request` filter: every `compat_query_run` step of
-//! every scenario, on the run seed's doubles ([`RunWorld::seeded`]), handed to the caller with what the recorders
-//! kept, so each test compares its own part (Template Method: the walk is here, the comparison is the visitor's).
+//! The compat/query-run replay of `get_posts()`, whole: every `compat_query_run` step of every scenario, on the run
+//! seed's doubles ([`RunWorld::seeded`]), handed to the caller with what the recorders kept, so each test compares
+//! its own part (Template Method: the walk is here, the comparison is the visitor's).
 //!
-//! Per scenario: one world, the scenario's clock, and setup.php's always-hooked snapshot recorder at `PHP_INT_MAX` on
-//! `posts_search`, `posts_where`, `posts_join`, `posts_groupby` and `posts_orderby` (`compat_snapshot_record()`:
-//! the piece, and at `posts_where` the query vars, for the step's own query). Per step:
-//! - the options, the user, `is_admin()`, the main query, and `exclude_from_search`, as `compat_query_run()` sets
-//!   them;
-//! - `query( $args )`'s `init()` and arguments, or the `get_posts` method's;
-//! - the scenario's filters on the hooks the replay runs, through their Rust twins;
+//! Per scenario: one world, the scenario's clock, and setup.php's always-hooked snapshot recorders: at `PHP_INT_MAX`
+//! on `posts_search`, `posts_where`, `posts_join`, `posts_groupby` and `posts_orderby` (`compat_snapshot_record()`:
+//! the piece, and at `posts_where` the query vars), and at `PHP_INT_MIN` on `posts_pre_query` (`$q->request`), each
+//! for the step's own query. Per step:
+//! - the options, the user, `is_admin()`, the main query, `wp_using_ext_object_cache()` and `exclude_from_search`,
+//!   as `compat_query_run()` sets them;
+//! - the query: a fresh one, or the previous step's (`reuse`), its state kept between the steps;
+//! - `$q->query( $args )`, or the `get_posts` method's `$q->query = wp_parse_args( $args )`, `$q->query_vars =
+//!   $q->query`, `$q->get_posts()`;
+//! - an override answering `generate_cache_key()` through a `$this` that answers it ([`Answering`]);
+//! - the scenario's filters through their Rust twins;
 //! - the `hooks-*` recorders (`compat_hook_in()` at `PHP_INT_MIN`, `compat_hook_out()` at `PHP_INT_MAX`) on the
-//!   hooks `record_hooks` names;
-//! - the recorded comment-feed statements scripted on the wpdb double (every other statement the step ran comes
-//!   after `posts_request`).
+//!   hooks `record_hooks` names, a hook given another query (the stickies' nested one) kept as its name only;
+//! - every recorded statement scripted on the wpdb double: `get_posts()`'s own must run, byte for byte, in order;
+//!   the ports' (their cache priming, the options, users and terms the parse reads) are passed over and counted.
 //!
-//! After a step the world goes on as WordPress's would have: Task 6's unconditional
-//! `wp_cache_get_last_changed( 'posts' )` (and `'terms'` with a tax query) after `posts_pre_query`, and, for a
-//! `compat_mutate` call, the `last_changed` salts its cache cleaning moves.
+//! Between the steps the world changes as WordPress's would: a `compat_mutate` call moves exactly the `last_changed`
+//! salts its cache cleaning moves, deletes the keys `clean_post_cache()` deletes, and changes the seed's posts and
+//! the sticky posts as it does; a `wp_cache_delete` call deletes its key.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use speedyspec_php_serialize::{PhpValue, from_hook_value, to_hook_value};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
 use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::Options;
-use speedyspec_wp_query::php_builtins::{Build, get_posts_to_request};
+use speedyspec_wp_query::{NativeQuery, QueryRunnerApi, QueryThis, VarsRef};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::Scenario;
 use super::parse::{Baselines, TestObject, arg, field, owner, record, remove_helper};
 use super::run::{
-    Firing, HookEntry, Recorded, RunWorld, Seen, add_run_helper, early_hook, run_arg,
+    HookEntry, Recorded, RunWorld, Seen, add_run_helper, other_owner, resolve_digests, run_arg,
     run_baselines, run_scenarios, statements,
 };
+use super::run_site::PortCall;
 
 /// The 39 hooks a `record_hooks: true` step records (`compat_run_hook_names()`).
 pub const HOOK_NAMES: [&str; 39] = [
@@ -78,7 +83,8 @@ pub const HOOK_NAMES: [&str; 39] = [
     "wp_cache_set_last_changed",
 ];
 
-/// The hooks setup.php's snapshot recorder is on through the request (`compat_run_snapshot_hooks()`).
+/// The hooks setup.php's snapshot recorder is on at `PHP_INT_MAX` through the request
+/// (`compat_run_snapshot_hooks()`).
 const SNAPSHOT_HOOKS: [&str; 5] = [
     "posts_search",
     "posts_where",
@@ -88,8 +94,8 @@ const SNAPSHOT_HOOKS: [&str; 5] = [
 ];
 
 /// The methods a `Compat_Query_Override` may answer on the path to the request; an override of one with a value
-/// changes what RC2 computes there. A null entry only records the call and runs the parent, as does every override of
-/// a later method (`generate_cache_key`, `set_found_posts`, `get_posts`'s null).
+/// changes what RC2 computes there (Task 7's subclass dispatch replays them). A null entry only records the call
+/// and runs the parent.
 const EARLY_METHODS: [&str; 9] = [
     "init",
     "parse_query",
@@ -112,19 +118,33 @@ pub struct Ran {
     pub args: PhpValue,
     /// The step's report.
     pub recorded: Recorded,
-    /// `get_posts()` through `posts_request`: its locals, or what it threw.
-    pub outcome: Result<Build, QueryError>,
+    /// `query()`'s (or `get_posts()`'s) answer, or what it threw.
+    pub outcome: Result<PhpValue, QueryError>,
     /// The state after it.
     pub state: QueryState,
-    /// What the snapshot recorder kept, by name (`search`, `where`, `join`, `groupby`, `orderby`,
-    /// `query_vars_at_where`), as setup.php's `compat_snapshots`.
+    /// What the snapshot recorders kept, by name (`search`, `where`, `join`, `groupby`, `orderby`,
+    /// `query_vars_at_where`, `request_at_pre_query`), as setup.php's `compat_snapshots`.
     pub snapshots: Vec<(String, PhpValue)>,
     /// What the `hooks-*` recorders and the reporting helpers kept, in order.
     pub hooks: Vec<HookEntry>,
-    /// The scripted comment-feed statements the step never ran.
+    /// The scripted statements of `get_posts()`'s own that the step never ran.
     pub unrun: Vec<Vec<u8>>,
     /// The statements the step ran that the script lacked, or whose bytes differ, with what it expected there.
     pub mismatched: Vec<super::run::Mismatch>,
+    /// The statements the step ran through wpdb (its own, and the stickies' nested query's), in order.
+    pub statements_ran: Vec<Vec<u8>>,
+    /// The statements it ran.
+    pub ran: usize,
+    /// Whether the step's `get_posts()` called `$this->generate_cache_key()`.
+    pub generated: bool,
+    /// The recorded statements that were the ports', which the doubles stand for.
+    pub ported: usize,
+    /// What `get_posts()` asked of the posts seam after its request, in order.
+    pub calls: Vec<PortCall>,
+    /// The key an answering `generate_cache_key()` override gave.
+    pub answered_key: Option<Vec<u8>>,
+    /// The arguments of each stickies' nested `get_posts()` the step ran.
+    pub nested: Vec<PhpValue>,
 }
 
 impl Ran {
@@ -136,17 +156,25 @@ impl Ran {
             .map(|(_, v)| v)
     }
 
-    /// Whether the step ran the comment feed before the request (L2839): a comment feed that is not singular. A
-    /// singular feed's comments come after the posts (Task 6).
+    /// Whether the step ran the comment feed before the request (L2839): a comment feed that is not singular.
     pub fn feed_before_request(&self) -> bool {
-        let on = |f: &Option<PhpValue>| f.as_ref() == Some(&PhpValue::Bool(true));
         on(&self.state.flags.is_comment_feed) && !on(&self.state.flags.is_singular)
+    }
+
+    /// Whether the step is a singular comment feed (L3555).
+    pub fn singular_feed(&self) -> bool {
+        on(&self.state.flags.is_comment_feed) && on(&self.state.flags.is_singular)
     }
 
     /// Whether the step names `name` among its options with a value that is not empty.
     pub fn truth(&self, name: &str) -> bool {
         option_truth(&self.opts, name)
     }
+}
+
+/// A flag's truth.
+fn on(flag: &Option<PhpValue>) -> bool {
+    flag.as_ref() == Some(&PhpValue::Bool(true))
 }
 
 /// A step the replay visits.
@@ -163,13 +191,9 @@ fn option_truth(opts: &serde_json::Value, name: &str) -> bool {
         .is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(&arg(v)))
 }
 
-/// Why a recorded step is not replayed, `None` for one that is: a step reusing the previous step's query (its state
-/// is the previous run's, Task 6), an override answering an early method (Task 7 replays the subclass), and a MIME
-/// type query (`wp_post_mime_type_where()` has only its neutral double).
+/// Why a recorded step is not replayed, `None` for one that is: an override answering an early method (Task 7
+/// replays the subclass), and a MIME type query (`wp_post_mime_type_where()` has only its neutral double).
 fn not_replayed(opts: &serde_json::Value, args: &PhpValue) -> Option<&'static str> {
-    if opts.get("reuse").is_some_and(|r| r.as_bool() == Some(true)) {
-        return Some("reuse");
-    }
     if let Some(serde_json::Value::Object(overrides)) = opts.get("override")
         && overrides
             .iter()
@@ -184,6 +208,13 @@ fn not_replayed(opts: &serde_json::Value, args: &PhpValue) -> Option<&'static st
     None
 }
 
+/// The answer an override gives for `method` (`["answer", value]`), where it gives one.
+fn override_answer(opts: &serde_json::Value, method: &str) -> Option<PhpValue> {
+    let entry = opts.get("override")?.get(method)?;
+    let pair = entry.as_array()?;
+    (pair.len() == 2 && pair[0].as_str() == Some("answer")).then(|| run_arg(&pair[1]))
+}
+
 /// What a recorder sees of a hook argument: the step's query (the owner) as the object holds it, else the value.
 fn seen(object: &TestObject, value: &HookValue) -> Seen {
     if *value == owner() {
@@ -193,8 +224,9 @@ fn seen(object: &TestObject, value: &HookValue) -> Seen {
     }
 }
 
-/// `compat_hook_in()` and `compat_hook_out()` on `hook`.
-fn add_hook_recorders(world: &RunWorld, hook: &str, open: &Rc<RefCell<Vec<usize>>>) {
+/// `compat_hook_in()` and `compat_hook_out()` on `hook`: a hook given another query (the stickies' nested one) is
+/// kept as its name only, with no answer.
+fn add_hook_recorders(world: &RunWorld, hook: &str, open: &Rc<RefCell<Vec<Option<usize>>>>) {
     let name = HookName::from(hook);
     let (log, object) = (world.hook_log.clone(), world.parse.object.clone());
     let (open_in, hook_name) = (open.clone(), hook.to_owned());
@@ -204,15 +236,20 @@ fn add_hook_recorders(world: &RunWorld, hook: &str, open: &Rc<RefCell<Vec<usize>
         .add_filter(
             &name,
             Callback::rust("compat_hook_in", move |args: &[HookValue]| {
-                let entry = HookEntry::Hook {
+                let first = args.first().cloned().unwrap_or(HookValue::Null);
+                let mut log = log.borrow_mut();
+                if args.contains(&other_owner()) {
+                    log.push(HookEntry::Other(hook_name.clone()));
+                    open_in.borrow_mut().push(None);
+                    return Ok::<HookValue, HookError>(first);
+                }
+                log.push(HookEntry::Hook {
                     hook: hook_name.clone(),
                     args: args.iter().map(|a| seen(&object, a)).collect(),
                     returned: None,
-                };
-                let mut log = log.borrow_mut();
-                log.push(entry);
-                open_in.borrow_mut().push(log.len() - 1);
-                Ok::<HookValue, HookError>(args.first().cloned().unwrap_or(HookValue::Null))
+                });
+                open_in.borrow_mut().push(Some(log.len() - 1));
+                Ok(first)
             }),
             &HookValue::Int(i64::MIN),
             6,
@@ -230,7 +267,7 @@ fn add_hook_recorders(world: &RunWorld, hook: &str, open: &Rc<RefCell<Vec<usize>
             &name,
             Callback::rust("compat_hook_out", move |args: &[HookValue]| {
                 let first = args.first().cloned().unwrap_or(HookValue::Null);
-                if let Some(index) = open_out.borrow_mut().pop()
+                if let Some(Some(index)) = open_out.borrow_mut().pop()
                     && let Some(HookEntry::Hook { returned, .. }) = log.borrow_mut().get_mut(index)
                 {
                     *returned = Some(seen(&object, &first));
@@ -255,7 +292,7 @@ fn recorded_hooks(opts: &serde_json::Value) -> Vec<String> {
     }
 }
 
-/// setup.php's snapshot recorder on `hook`, keeping into `kept`.
+/// setup.php's snapshot recorder on `hook` at `PHP_INT_MAX`, keeping into `kept`.
 fn add_snapshot_recorder(
     world: &RunWorld,
     hook: &str,
@@ -291,6 +328,33 @@ fn add_snapshot_recorder(
         .unwrap();
 }
 
+/// setup.php's `compat_snapshot_pre_query()` (`PHP_INT_MIN` on `posts_pre_query`): `$q->request` of the step's
+/// query, which `posts_request` has already filtered.
+fn add_pre_query_recorder(world: &RunWorld, kept: &Rc<RefCell<Vec<(String, PhpValue)>>>) {
+    let (kept, object) = (kept.clone(), world.parse.object.clone());
+    world
+        .parse
+        .hooks
+        .add_filter(
+            &HookName::from("posts_pre_query"),
+            Callback::rust("compat_snapshot_pre_query", move |args: &[HookValue]| {
+                if args.get(1) == Some(&owner()) {
+                    let request = object
+                        .state
+                        .borrow()
+                        .as_ref()
+                        .and_then(|s| s.request.clone())
+                        .unwrap_or(PhpValue::Null);
+                    put(&mut kept.borrow_mut(), "request_at_pre_query", request);
+                }
+                Ok::<HookValue, HookError>(args[0].clone())
+            }),
+            &HookValue::Int(i64::MIN),
+            2,
+        )
+        .unwrap();
+}
+
 /// `$snapshots[ $name ] = $value`.
 fn put(kept: &mut Vec<(String, PhpValue)>, name: &str, value: PhpValue) {
     match kept.iter_mut().find(|(n, _)| n == name) {
@@ -299,52 +363,99 @@ fn put(kept: &mut Vec<(String, PhpValue)>, name: &str, value: PhpValue) {
     }
 }
 
-/// Whether the query holds a tax query with clauses (`! empty( $this->tax_query->queries )`).
-fn has_tax_queries(state: &QueryState) -> bool {
-    match &state.tax_query {
-        Some(PhpValue::Object { properties, .. }) => properties
+/// A `compat_mutate` call as WordPress makes it, in the world: the `last_changed` salts its cache cleaning moves (in
+/// order: `clean_post_cache()` moves `terms` through `clean_object_term_cache()` before `posts`), the keys
+/// `clean_post_cache()` deletes, the seed's posts it changes or deletes, and `update_option( 'sticky_posts' )`. A meta
+/// or term-relationship removal that answered false moved nothing.
+fn mutate(world: &RunWorld, op: &str, args: &PhpValue, returned: &PhpValue) {
+    let argument = |i: i64| match args {
+        PhpValue::Array(items) => items
             .iter()
-            .find(|(k, _)| *k == speedyspec_php_serialize::PhpKey::Str(b"queries".to_vec()))
-            .is_some_and(|(_, v)| !speedyspec_php_serialize::semantics::is_empty(v)),
-        _ => false,
+            .find(|(k, _)| *k == PhpKey::Int(i))
+            .map_or(PhpValue::Null, |(_, v)| v.clone()),
+        _ => PhpValue::Null,
+    };
+    let changed = !speedyspec_php_serialize::semantics::is_empty(returned);
+    let clean_post = |id: i64| {
+        let posts = to_hook_value(&PhpValue::Str(b"posts".to_vec()));
+        for key in [id.to_string(), format!("post_parent:{id}")] {
+            world
+                .cache
+                .delete(&to_hook_value(&PhpValue::Str(key.into_bytes())), &posts)
+                .unwrap();
+        }
+    };
+    let moved: &[&str] = match op {
+        "posts_last_changed" => &["posts"],
+        "terms_last_changed" => &["terms"],
+        "comments_last_changed" => &["comment"],
+        "update_post_meta" | "add_post_meta" | "delete_post_meta" if changed => &["posts"],
+        "update_post_meta" | "add_post_meta" | "delete_post_meta" => &[],
+        "set_object_terms" | "insert_term" | "delete_term" => &["terms"],
+        "remove_object_terms" if changed => &["terms"],
+        "remove_object_terms" => &[],
+        "update_post" => {
+            let id = speedyspec_php_serialize::semantics::to_php_int(&argument(0));
+            if let PhpValue::Array(fields) = argument(1) {
+                for (k, v) in fields {
+                    let PhpKey::Str(name) = k else { continue };
+                    let name = String::from_utf8(name).unwrap();
+                    let v = match name.as_str() {
+                        "post_parent" => {
+                            PhpValue::Int(speedyspec_php_serialize::semantics::to_php_int(&v))
+                        }
+                        _ => v,
+                    };
+                    world.posts.changed.borrow_mut().push((id, name, v));
+                }
+            }
+            clean_post(id);
+            &["terms", "posts"]
+        }
+        "delete_post" => {
+            let id = speedyspec_php_serialize::semantics::to_php_int(&argument(0));
+            world.posts.deleted.borrow_mut().push(id);
+            clean_post(id);
+            &["terms", "posts"]
+        }
+        "insert_comment" | "delete_comment" => &["comment"],
+        "sticky" => {
+            world
+                .parse
+                .options
+                .force("sticky_posts", to_hook_value(&argument(0)));
+            &[]
+        }
+        other => panic!("compat_mutate does not know {other}"),
+    };
+    for group in moved {
+        world.runner.query_cache().set_last_changed(group).unwrap();
     }
 }
 
-/// Removes `last_changed` of `group`, so the next read sets it from the clock (a cache cleaning's
-/// `wp_cache_set_last_changed()`).
-fn move_last_changed(world: &RunWorld, group: &str) {
-    world
-        .cache
-        .delete(
-            &to_hook_value(&PhpValue::Str(b"last_changed".to_vec())),
-            &to_hook_value(&PhpValue::Str(group.as_bytes().to_vec())),
-        )
-        .unwrap();
+/// The recorded `returned` of a non-query step.
+fn returned_of(recorded: &serde_json::Value) -> PhpValue {
+    field(&record(&recorded["returned"]), "returned")
+        .cloned()
+        .unwrap_or(PhpValue::Null)
 }
 
-/// The recorded comment-feed statements of a step: its comment ID `SELECT`s (with no rows, the recorder reports a
-/// count of 0 and no columns).
-fn comment_statements(report: &PhpValue) -> Vec<super::run::Statement> {
-    statements(report)
-        .into_iter()
-        .filter(|s| {
-            s.sql.starts_with(b"SELECT ") && s.sql.windows(17).any(|w| w == b".comment_ID FROM ")
-        })
-        .collect()
-}
-
-/// Every compat/query-run step, replayed through `posts_request` and handed to `visit` with its world.
+/// Every compat/query-run step, replayed whole and handed to `visit` with its world.
 pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Replay)) {
     let scenarios = run_scenarios();
     let baselines = run_baselines(&scenarios);
     for scenario in &scenarios {
         // Every scenario's `clock` is the recorder's frozen base plus one day, the double's own.
         let world = RunWorld::seeded();
+        *world.nested.fresh.borrow_mut() = Some(super::replay::state_from(&baselines.props));
         let kept: Rc<RefCell<Vec<(String, PhpValue)>>> = Rc::default();
         for hook in SNAPSHOT_HOOKS {
             add_snapshot_recorder(&world, hook, &kept);
         }
+        add_pre_query_recorder(&world, &kept);
         let seeded = world.registry.post_types.borrow().clone();
+        // The query a `reuse` step runs on: the previous step's, where it was replayed.
+        let mut last: Option<QueryState> = None;
         for (i, step) in scenario.steps.iter().enumerate() {
             if let Some(clock) = step.get("clock").and_then(|c| c.as_i64()) {
                 world.clock.now.set(clock);
@@ -352,10 +463,19 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
             match step["call"].as_str() {
                 Some("compat_query_run") => {}
                 Some("compat_mutate") => {
-                    // clean_comment_cache(), clean_post_cache() and clean_term_cache() move their salts.
-                    for group in ["comment", "posts", "terms"] {
-                        move_last_changed(&world, group);
-                    }
+                    let args = run_arg(&step["args"][1]);
+                    let returned = returned_of(&scenario.recorded[i]);
+                    mutate(&world, step["args"][0].as_str().unwrap(), &args, &returned);
+                    continue;
+                }
+                Some("wp_cache_delete") => {
+                    world
+                        .cache
+                        .delete(
+                            &to_hook_value(&run_arg(&step["args"][0])),
+                            &to_hook_value(&run_arg(&step["args"][1])),
+                        )
+                        .unwrap();
                     continue;
                 }
                 _ => continue,
@@ -384,8 +504,19 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
             }
             let args = run_arg(&step["args"][0]);
             let recorded = Recorded::new(&baselines, record(&scenario.recorded[i]["returned"]));
+            let reuse = opts.get("reuse").is_some_and(|r| r.as_bool() == Some(true));
+            let previous = last.take();
             if let Some(reason) = not_replayed(&opts, &args) {
                 visit(&baselines, scenario, &world, Replay::Skipped(reason));
+                continue;
+            }
+            if reuse && previous.is_none() {
+                visit(
+                    &baselines,
+                    scenario,
+                    &world,
+                    Replay::Skipped("reuse of a step not replayed"),
+                );
                 continue;
             }
             world
@@ -394,6 +525,11 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 .set(opts.get("user").map_or(0, |u| u.as_i64().unwrap()));
             world.parse.request.admin.set(option_truth(&opts, "admin"));
             world.parse.request.main.set(option_truth(&opts, "main"));
+            world
+                .parse
+                .request
+                .ext_object_cache
+                .set(option_truth(&opts, "ext_object_cache"));
             let mut types = seeded.clone();
             if let Some(flag) = opts.get("exclude_from_search") {
                 let flag =
@@ -404,22 +540,12 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
             }
             *world.registry.post_types.borrow_mut() = types;
 
-            // `query( $args )`'s `init()` and arguments, or the get_posts method's (a fresh query given them).
-            let mut state = super::replay::state_from(&baselines.props);
-            if opts.get("method").and_then(|m| m.as_str()) != Some("get_posts") {
-                speedyspec_wp_query_contracts::QueryParser::init(world.runner.parser(), &mut state);
-            }
-            let parsed = world
-                .runner
-                .parser()
-                .ports()
-                .formatting
-                .parse_args(&args)
-                .unwrap();
-            state.query = Some(parsed.clone());
-            state.query_vars = Some(parsed);
+            let mut state = match previous {
+                Some(state) if reuse => state,
+                _ => super::replay::state_from(&baselines.props),
+            };
 
-            // The scenario's filters on the hooks the replay runs, through their Rust twins.
+            // The scenario's filters, through their Rust twins.
             let mut hooked: Vec<(String, String, i64)> = Vec::new();
             let mut untwinned = false;
             for filter in opts
@@ -431,9 +557,6 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 let (hook, helper) = (filter[0].as_str().unwrap(), filter[1].as_str().unwrap());
                 let (priority, accepted) =
                     (filter[2].as_i64().unwrap(), filter[3].as_i64().unwrap_or(1));
-                if early_hook(hook) == Firing::Late {
-                    continue;
-                }
                 if add_run_helper(
                     &world,
                     hook,
@@ -463,17 +586,44 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 continue;
             }
             let recorders = recorded_hooks(&opts);
-            let open: Rc<RefCell<Vec<usize>>> = Rc::default();
+            let open: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
             for hook in &recorders {
                 add_hook_recorders(&world, hook, &open);
             }
             world.hook_log.borrow_mut().clear();
+            world.posts.calls.borrow_mut().clear();
+            world.nested.calls.borrow_mut().clear();
             kept.borrow_mut().clear();
-            world.wpdb.expect(comment_statements(&recorded.report));
+            world
+                .wpdb
+                .expect(resolve_digests(statements(&recorded.report), &recorded));
+            world.wpdb.ran.borrow_mut().clear();
+            world.wpdb.ports.set(0);
             *world.wpdb.mismatched.borrow_mut() = Some(Vec::new());
 
-            let this = world.runner.native(owner()).exposed(&*world.parse.object);
-            let outcome = get_posts_to_request(&world.runner, &this, &mut state);
+            let answered_key = override_answer(&opts, "generate_cache_key")
+                .map(|key| speedyspec_php_serialize::semantics::to_php_string(&key));
+            let native = world.runner.native(owner()).exposed(&*world.parse.object);
+            let this = Answering {
+                inner: native,
+                runner: &world.runner,
+                key: answered_key.clone(),
+                generated: std::cell::Cell::new(false),
+            };
+            let outcome = if opts.get("method").and_then(|m| m.as_str()) == Some("get_posts") {
+                let parsed = world
+                    .runner
+                    .parser()
+                    .ports()
+                    .formatting
+                    .parse_args(&args)
+                    .unwrap();
+                state.query = Some(parsed.clone());
+                state.query_vars = Some(parsed);
+                this.get_posts(&mut state)
+            } else {
+                world.runner.query_with(&this, &mut state, &args)
+            };
 
             for hook in &recorders {
                 remove_helper(&world.parse.hooks, hook, "compat_hook_in", i64::MIN);
@@ -488,14 +638,7 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 .borrow_mut()
                 .take()
                 .unwrap_or_default();
-            if outcome.is_ok() {
-                // Task 6's `wp_cache_get_last_changed( 'posts' )` (and `'terms'`), after `posts_pre_query`.
-                let cache = world.runner.query_cache();
-                cache.get_last_changed("posts").unwrap();
-                if has_tax_queries(&state) {
-                    cache.get_last_changed("terms").unwrap();
-                }
-            }
+            last = Some(state.clone());
             let ran = Ran {
                 context: format!("{} step {i}", scenario.name),
                 opts,
@@ -507,8 +650,195 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 hooks: world.hook_log.borrow().clone(),
                 unrun,
                 mismatched,
+                statements_ran: world.wpdb.ran.borrow().clone(),
+                ran: world.wpdb.ran.borrow().len(),
+                generated: this.generated.get(),
+                ported: world.wpdb.ports.get(),
+                calls: world.posts.calls.borrow().clone(),
+                answered_key,
+                nested: world.nested.calls.borrow().clone(),
             };
             visit(&baselines, scenario, &world, Replay::Ran(Box::new(ran)));
         }
+    }
+}
+
+/// The `$this` of a `Compat_Query_Override` whose `generate_cache_key()` answers (`["answer", key]`): every other
+/// step WordPress's own, through [`NativeQuery`]; `get_posts()` runs its body with this `$this`, so its
+/// `$this->generate_cache_key()` reaches the override.
+pub struct Answering<'a> {
+    pub inner: NativeQuery<'a>,
+    pub runner: &'a QueryRunnerApi,
+    pub key: Option<Vec<u8>>,
+    /// Whether `generate_cache_key()` was called.
+    pub generated: std::cell::Cell<bool>,
+}
+
+impl QueryThis for Answering<'_> {
+    fn owner(&self) -> HookValue {
+        self.inner.owner()
+    }
+
+    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
+        self.inner.before_hook(state, given)
+    }
+
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.inner.after_hook(state, given)
+    }
+
+    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.inner.init(state)
+    }
+
+    fn fill_query_vars(
+        &self,
+        state: &mut QueryState,
+        query_vars: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.fill_query_vars(state, query_vars)
+    }
+
+    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
+        self.inner.parse_tax_query(state, vars)
+    }
+
+    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.inner.is_main_query(state)
+    }
+
+    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.inner.set_404(state)
+    }
+
+    fn get(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        default_value: Option<&PhpValue>,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.get(state, query_var, default_value)
+    }
+
+    fn parse_search_terms(
+        &self,
+        state: &mut QueryState,
+        terms: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.parse_search_terms(state, terms)
+    }
+
+    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.get_search_stopwords(state)
+    }
+
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.inner.parse_query(state, query)
+    }
+
+    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.get_queried_object(state)
+    }
+
+    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.meta_clauses(state)
+    }
+
+    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.tax_queries(state)
+    }
+
+    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.tax_queried_terms(state)
+    }
+
+    fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.runner.get_posts_with(self, state)
+    }
+
+    fn parse_search(
+        &self,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        self.inner.parse_search(state, vars)
+    }
+
+    fn parse_search_order(
+        &self,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        self.inner.parse_search_order(state, vars)
+    }
+
+    fn parse_orderby(
+        &self,
+        state: &mut QueryState,
+        orderby: &PhpValue,
+    ) -> Result<Option<Vec<u8>>, QueryError> {
+        self.inner.parse_orderby(state, orderby)
+    }
+
+    fn parse_order(
+        &self,
+        state: &mut QueryState,
+        order: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.parse_order(state, order)
+    }
+
+    fn set(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        self.inner.set(state, query_var, value)
+    }
+
+    fn generate_cache_key(
+        &self,
+        state: &mut QueryState,
+        args: &PhpValue,
+        sql: &[u8],
+    ) -> Result<Vec<u8>, QueryError> {
+        self.generated.set(true);
+        match &self.key {
+            Some(key) => Ok(key.clone()),
+            None => self.inner.generate_cache_key(state, args, sql),
+        }
+    }
+
+    fn new_meta_query(&self, state: &mut QueryState, vars: &PhpValue) -> Result<(), QueryError> {
+        self.inner.new_meta_query(state, vars)
+    }
+
+    fn meta_sql(&self, state: &mut QueryState, table: &[u8]) -> Result<PhpValue, QueryError> {
+        self.inner.meta_sql(state, table)
+    }
+
+    fn meta_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.meta_queries(state)
+    }
+
+    fn new_date_query(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.inner.new_date_query(args)
+    }
+
+    fn date_sql(&self, date_query: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        self.inner.date_sql(date_query)
+    }
+
+    fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.tax_sql(state)
     }
 }

@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use speedyspec_php_serialize::semantics::to_php_int;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_query_contracts::{
     ParsedTaxQuery, PostObjects, QueryError, QueryVarTaxonomy, TaxQuery, Terms, Users,
 };
@@ -98,9 +99,112 @@ fn post_type_named(name: &str) -> Option<PhpValue> {
     ))
 }
 
-/// The posts seam over the run seed.
+/// What `get_posts()` asked of the posts seam after its request, in order: the cache priming, `get_post_status()`
+/// and the term meta lazy loader.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PortCall {
+    /// `_prime_post_caches( $ids, $update_term_cache, $update_meta_cache )`.
+    Prime(Vec<PhpValue>, bool, bool),
+    /// `update_post_caches( $posts, $post_type, $update_term_cache, $update_meta_cache )`.
+    Update(PhpValue, PhpValue, bool, bool),
+    /// `_prime_post_parent_id_caches( $ids )`.
+    PrimeParents(Vec<PhpValue>),
+    /// `wp_queue_posts_for_term_meta_lazyload( $posts )`.
+    Lazy(PhpValue),
+}
+
+/// The posts seam over the run seed: the seed's posts as `get_post()` gives them (with what the scenarios'
+/// `compat_mutate` steps changed or deleted), `get_post_status()` as post.php answers it, and the cache priming
+/// noted rather than run (its statements are the seam's, which the replay counts but does not run); the post
+/// parents' cache is primed into the shared object cache, as `_prime_post_parent_id_caches()` primes it.
 #[derive(Default)]
-pub struct RunPosts;
+pub struct RunPosts {
+    /// The fields `update_post` changed, by post.
+    pub changed: std::cell::RefCell<Vec<(i64, String, PhpValue)>>,
+    /// The posts `delete_post` deleted.
+    pub deleted: std::cell::RefCell<Vec<i64>>,
+    /// What `get_posts()` asked, in order.
+    pub calls: std::cell::RefCell<Vec<PortCall>>,
+    /// The object cache the post parents are primed into.
+    pub cache: Option<Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache>>,
+    /// The replay's hook log, where each call marks that a port ran ([`HookEntry::Port`](super::run::HookEntry)).
+    pub log: Option<Rc<std::cell::RefCell<Vec<super::run::HookEntry>>>>,
+}
+
+/// `WP_Post`'s properties the run reads, in its declaration order, with their defaults.
+const POST_FIELDS: [&str; 9] = [
+    "ID",
+    "post_author",
+    "post_date",
+    "post_title",
+    "post_status",
+    "post_name",
+    "post_parent",
+    "post_type",
+    "post_mime_type",
+];
+
+impl RunPosts {
+    /// A seeded post as the site holds it now: `None` where it is not seeded or was deleted.
+    pub fn post(&self, id: i64) -> Option<PhpValue> {
+        if self.deleted.borrow().contains(&id) {
+            return None;
+        }
+        let post = run_posts().into_iter().find(|p| p.id == id)?;
+        let mut object = run_wp_post(&post);
+        if let PhpValue::Object { properties, .. } = &mut object {
+            for (changed, name, value) in self.changed.borrow().iter() {
+                if *changed == id
+                    && let Some(slot) = properties.iter_mut().find(|(k, _)| *k == php_key(name))
+                {
+                    slot.1 = value.clone();
+                }
+            }
+        }
+        Some(object)
+    }
+
+    /// `new WP_Post( sanitize_post( $object, 'raw' ) )` of an object that is not a `WP_Post`: its properties over
+    /// `WP_Post`'s defaults, `ID` and `post_parent` cast to int, as `sanitize_post_field()` casts them.
+    fn from_object(properties: &[(PhpKey, PhpValue)]) -> PhpValue {
+        let default = |name: &str| match name {
+            "ID" | "post_parent" => PhpValue::Int(0),
+            "post_author" => s("0"),
+            "post_date" => s("0000-00-00 00:00:00"),
+            "post_status" => s("publish"),
+            "post_type" => s("post"),
+            _ => s(""),
+        };
+        let fields = POST_FIELDS
+            .iter()
+            .map(|name| {
+                let value = properties
+                    .iter()
+                    .find(|(k, _)| *k == php_key(name))
+                    .map_or_else(|| default(name), |(_, v)| v.clone());
+                let value = match *name {
+                    "ID" | "post_parent" => PhpValue::Int(to_php_int(&value)),
+                    _ => value,
+                };
+                (*name, value)
+            })
+            .collect();
+        object("WP_Post", fields)
+    }
+
+    fn note(&self, call: PortCall) {
+        if let Some(log) = &self.log {
+            let name = match &call {
+                PortCall::Prime(..) => "_prime_post_caches",
+                PortCall::Update(..) => "update_post_caches",
+                PortCall::PrimeParents(..) => "_prime_post_parent_id_caches",
+                PortCall::Lazy(..) => "wp_queue_posts_for_term_meta_lazyload",
+            };
+            log.borrow_mut().push(super::run::HookEntry::Port(name));
+        }
+        self.calls.borrow_mut().push(call);
+    }
+}
 
 impl PostObjects for RunPosts {
     /// `get_page_by_path( $path, OBJECT, $post_type )` (post.php L6050): among the posts of that type or
@@ -145,12 +249,117 @@ impl PostObjects for RunPosts {
         Ok(found.map_or(PhpValue::Null, |p| run_wp_post(p)))
     }
 
+    /// `get_post( $post )`: a `WP_Post` as it is, any other object as a new `WP_Post` of its properties, and
+    /// anything else `(int)`-cast to the seeded post (null for 0, an unseeded or a deleted one).
     fn get_post(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
-        let id = to_php_int(post);
-        Ok(run_posts()
-            .iter()
-            .find(|p| p.id == id)
-            .map_or(PhpValue::Null, run_wp_post))
+        Ok(match post {
+            PhpValue::Object { class, .. } if class == "WP_Post" => post.clone(),
+            PhpValue::Object { properties, .. } => Self::from_object(properties),
+            other => self.post(to_php_int(other)).unwrap_or(PhpValue::Null),
+        })
+    }
+
+    /// `get_post_status( $post )` (post.php L1298): false for no post; an attachment's `inherit` is its parent's
+    /// status (`publish` when unattached, the parent missing, or itself), and an attachment's other status but
+    /// `private`, `trash` and `auto-draft` is `publish`.
+    fn post_status(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        let post = self.get_post(post)?;
+        let PhpValue::Object { properties, .. } = &post else {
+            return Ok(PhpValue::Bool(false));
+        };
+        let get = |name: &str| {
+            properties
+                .iter()
+                .find(|(k, _)| *k == php_key(name))
+                .map_or(PhpValue::Null, |(_, v)| v.clone())
+        };
+        let status = get("post_status");
+        if get("post_type") != s("attachment") {
+            return Ok(status);
+        }
+        if status == s("inherit") {
+            let parent = get("post_parent");
+            if parent == PhpValue::Int(0)
+                || self.get_post(&parent)? == PhpValue::Null
+                || get("ID") == parent
+            {
+                return Ok(s("publish"));
+            }
+            let parent_status = self.post_status(&parent)?;
+            assert!(
+                parent_status != s("trash"),
+                "a trashed attachment parent reads _wp_trash_meta_status, which the seed lacks"
+            );
+            return Ok(parent_status);
+        }
+        if ![s("private"), s("trash"), s("auto-draft")].contains(&status) {
+            return Ok(s("publish"));
+        }
+        Ok(status)
+    }
+
+    fn prime_post_caches(
+        &self,
+        ids: &[PhpValue],
+        terms: bool,
+        meta: bool,
+    ) -> Result<(), QueryError> {
+        self.note(PortCall::Prime(ids.to_vec(), terms, meta));
+        Ok(())
+    }
+
+    /// `_prime_post_parent_id_caches( $ids )` (post.php L8769): the `post_parent:N` keys the cache lacks, for the
+    /// posts the site has, added to the `posts` group as ints.
+    fn prime_parent_id_caches(&self, ids: &[PhpValue]) -> Result<(), QueryError> {
+        self.note(PortCall::PrimeParents(ids.to_vec()));
+        let Some(cache) = &self.cache else {
+            return Ok(());
+        };
+        let group = HookValue::Str("posts".into());
+        let mut data = Vec::new();
+        for id in ids {
+            let id = to_php_int(id);
+            let key = format!("post_parent:{id}");
+            if cache
+                .get(&HookValue::Str(key.clone()), &group, false)
+                .unwrap()
+                .is_some()
+            {
+                continue;
+            }
+            if let Some(PhpValue::Object { properties, .. }) = self.post(id) {
+                let parent = properties
+                    .iter()
+                    .find(|(k, _)| *k == php_key("post_parent"))
+                    .map_or(0, |(_, v)| to_php_int(v));
+                data.push((Key::Str(key), HookValue::Int(parent)));
+            }
+        }
+        if !data.is_empty() {
+            cache.add_multiple(data, &group, 0).unwrap();
+        }
+        Ok(())
+    }
+
+    fn update_post_caches(
+        &self,
+        posts: &PhpValue,
+        post_type: &PhpValue,
+        terms: bool,
+        meta: bool,
+    ) -> Result<(), QueryError> {
+        self.note(PortCall::Update(
+            posts.clone(),
+            post_type.clone(),
+            terms,
+            meta,
+        ));
+        Ok(())
+    }
+
+    fn queue_term_meta_lazyload(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        self.note(PortCall::Lazy(posts.clone()));
+        Ok(())
     }
 
     /// `get_post_type_object( $post_type )`: null for anything but a registered type's name.
@@ -231,10 +440,97 @@ const RUN_USERS: [(i64, &str, &str); 5] = [
     (5, "contrib", "contributor"),
 ];
 
-/// The user functions over the run seed, with the step's current user.
+/// The user functions over the run seed, with the step's current user; `edit_post` and `read_post` (and their page
+/// forms) are mapped to primitive capabilities as `map_meta_cap()` maps them (capabilities.php, 7.2-RC2), over the
+/// posts seam.
 #[derive(Default)]
 pub struct RunUsers {
     pub current: Cell<i64>,
+    pub posts: Option<Rc<RunPosts>>,
+}
+
+impl RunUsers {
+    /// Whether the current user's role has the primitive `capability`.
+    fn has(&self, capability: &str) -> bool {
+        RUN_USERS
+            .iter()
+            .find(|(id, _, _)| *id == self.current.get())
+            .is_some_and(|(_, _, role)| run_role_caps(role).contains(&capability))
+    }
+
+    /// `map_meta_cap( $cap, $user_id, $post_id )` for `edit_post` and `read_post` (`map_meta_cap` is on for every
+    /// post type the seed registers; a page's capabilities are `*_pages`, every other type's `*_posts`).
+    fn post_caps(&self, cap: &str, post: &PhpValue) -> Vec<String> {
+        let Some(posts) = &self.posts else {
+            return vec!["do_not_allow".into()];
+        };
+        let Ok(PhpValue::Object { properties, .. }) = posts.get_post(post) else {
+            return vec!["do_not_allow".into()];
+        };
+        let get = |name: &str| {
+            properties
+                .iter()
+                .find(|(k, _)| *k == php_key(name))
+                .map_or(PhpValue::Null, |(_, v)| v.clone())
+        };
+        let text = |v: PhpValue| {
+            String::from_utf8_lossy(&speedyspec_php_serialize::semantics::to_php_string(&v))
+                .into_owned()
+        };
+        let post_type = text(get("post_type"));
+        if post_type_named(&post_type).is_none() {
+            return vec!["edit_others_posts".into()];
+        }
+        let plural = if post_type == "page" {
+            "pages"
+        } else {
+            "posts"
+        };
+        let status = text(get("post_status"));
+        let author = to_php_int(&get("post_author"));
+        let own = author != 0 && author == self.current.get();
+        if cap == "read" {
+            let status_name = text(posts.post_status(post).unwrap_or(PhpValue::Bool(false)));
+            let Some(status_obj) = super::site::run_post_statuses()
+                .into_iter()
+                .find(|s| s.name().as_str() == status_name)
+            else {
+                return vec!["edit_others_posts".into()];
+            };
+            let flag = |name: &str| {
+                status_obj
+                    .get(name)
+                    .is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(v))
+            };
+            if flag("public") || own {
+                return vec!["read".into()];
+            }
+            if flag("private") {
+                return vec![format!("read_private_{plural}")];
+            }
+            return self.post_caps("edit", post);
+        }
+        let published = matches!(status.as_str(), "publish" | "future");
+        if own {
+            assert!(
+                status != "trash",
+                "a trashed post's edit_post reads _wp_trash_meta_status"
+            );
+            if published {
+                vec![format!("edit_published_{plural}")]
+            } else {
+                vec![format!("edit_{plural}")]
+            }
+        } else {
+            let mut caps = vec![format!("edit_others_{plural}")];
+            if published {
+                caps.push(format!("edit_published_{plural}"));
+            } else if status == "private" {
+                caps.push(format!("edit_private_{plural}"));
+            }
+            caps
+        }
+    }
 }
 
 impl Users for RunUsers {
@@ -249,17 +545,21 @@ impl Users for RunUsers {
     fn current_user_can(
         &self,
         capability: &PhpValue,
-        _args: &[PhpValue],
+        args: &[PhpValue],
     ) -> Result<bool, QueryError> {
-        let capability = speedyspec_php_serialize::semantics::to_php_string(capability);
-        Ok(RUN_USERS
-            .iter()
-            .find(|(id, _, _)| *id == self.current.get())
-            .is_some_and(|(_, _, role)| {
-                run_role_caps(role)
-                    .iter()
-                    .any(|c| c.as_bytes() == capability.as_slice())
-            }))
+        let capability = String::from_utf8_lossy(
+            &speedyspec_php_serialize::semantics::to_php_string(capability),
+        )
+        .into_owned();
+        let caps = match (capability.as_str(), args.first()) {
+            ("edit_post" | "edit_page", Some(post)) => self.post_caps("edit", post),
+            ("read_post" | "read_page", Some(post)) => self.post_caps("read", post),
+            ("edit_post" | "edit_page" | "read_post" | "read_page", None) => {
+                vec!["do_not_allow".into()]
+            }
+            (other, _) => vec![other.to_owned()],
+        };
+        Ok(caps.iter().all(|c| self.has(c)))
     }
 
     fn get_user_by(&self, field: &[u8], value: &PhpValue) -> Result<PhpValue, QueryError> {

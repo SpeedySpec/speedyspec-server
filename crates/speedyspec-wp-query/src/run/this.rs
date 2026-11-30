@@ -220,21 +220,14 @@ impl QueryRunnerApi {
         interpolate(&*self.ports.parser.strings, &sql)
     }
 
-    /// `$this->tax_query->get_sql( $wpdb->posts, 'ID' )` (L2318), through the [`TaxQuery`] port; PHP's `Error` where
-    /// `tax_query` holds no object.
+    /// `$this->tax_query->get_sql( $wpdb->posts, 'ID' )` (L2318), through the [`TaxQuery`] port, which also answers
+    /// for a `tax_query` that holds no object: that is the contracts' neutral world, where `WP_Tax_Query` is not
+    /// declared, `new WP_Tax_Query()` built nothing and `get_sql()` answers the empty pieces (the PHP adapter answers
+    /// the same for a non-object).
     ///
     /// [`TaxQuery`]: speedyspec_wp_query_contracts::TaxQuery
     pub(crate) fn tax_sql_of(&self, state: &QueryState) -> Result<PhpValue, QueryError> {
         let held = state.tax_query.clone().unwrap_or(PhpValue::Null);
-        if !matches!(held, PhpValue::Object { .. } | PhpValue::Custom { .. }) {
-            return Err(QueryError::Thrown {
-                class: "Error".into(),
-                message: format!(
-                    "Call to a member function get_sql() on {}",
-                    value_name(&held)
-                ),
-            });
-        }
         let posts = self.ports.parser.wpdb.table_name("posts").into_bytes();
         self.ports.parser.tax_query.get_sql(&held, &posts, b"ID")
     }

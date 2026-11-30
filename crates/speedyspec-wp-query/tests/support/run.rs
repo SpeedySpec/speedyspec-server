@@ -198,6 +198,23 @@ fn id_numbers(ids: &str) -> Vec<i64> {
         .collect()
 }
 
+/// Whether a recorded statement is one `get_posts()` runs itself through `$wpdb` (its own query, or the stickies'
+/// nested one): a posts request (`FROM wp_posts` and `WHERE 1=1`: the single request, the split ID request, the
+/// `id=>parent` request), the found rows (`SELECT FOUND_ROWS()`, or a `found_posts_query` answer such as `SELECT 7`),
+/// or a comment feed's IDs. Every other statement is a port's (the cache priming, the options, users and terms the
+/// parse reads, `get_page_by_path()`, `get_post()`), which the doubles stand for without SQL.
+pub fn own_statement(sql: &[u8]) -> bool {
+    let has = |needle: &[u8]| sql.windows(needle.len()).any(|w| w == needle);
+    let numeric_select = sql
+        .strip_prefix(b"SELECT ")
+        .map(|rest| rest.strip_prefix(b"-").unwrap_or(rest))
+        .is_some_and(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit));
+    (has(b"FROM wp_posts") && has(b"WHERE 1=1"))
+        || sql == b"SELECT FOUND_ROWS()"
+        || numeric_select
+        || (sql.starts_with(b"SELECT ") && has(b".comment_ID FROM "))
+}
+
 /// A statement the step ran, with the answer it got.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
@@ -289,6 +306,205 @@ pub fn statements(report: &PhpValue) -> Vec<Statement> {
         .collect()
 }
 
+/// `json_encode( $row )` of a list of strings, as PHP encodes it by default: `/` as `\/`, and every byte outside
+/// printable ASCII as `\uXXXX` of its character.
+fn php_json_list(values: &[String]) -> String {
+    let mut out = String::from("[");
+    for (i, value) in values.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        for c in value.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '/' => out.push_str("\\/"),
+                '\n' => out.push_str("\\n"),
+                '\t' => out.push_str("\\t"),
+                '\r' => out.push_str("\\r"),
+                c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+                    let mut units = [0u16; 2];
+                    for unit in c.encode_utf16(&mut units) {
+                        out.push_str(&format!("\\u{unit:04x}"));
+                    }
+                }
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+    }
+    out.push(']');
+    out
+}
+
+/// `compat_run_rows_md5()`: each row's JSON, sorted by bytes, joined by `\n`, then md5.
+fn rows_md5(rows: &[Vec<String>]) -> String {
+    use md5::{Digest, Md5};
+    let mut encoded: Vec<String> = rows.iter().map(|r| php_json_list(r)).collect();
+    encoded.sort();
+    Md5::digest(encoded.join("\n").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The ids of the posts a step's report holds (`WP_Post:<ids>`, a list of ids, or of `stdClass` rows with an `ID`).
+fn reported_ids(posts: &PhpValue) -> Vec<i64> {
+    match posts {
+        PhpValue::Str(_) => text_of(posts)
+            .and_then(objects_of)
+            .map(|(_, ids)| ids)
+            .unwrap_or_default(),
+        PhpValue::Array(items) => items
+            .iter()
+            .filter_map(|(_, v)| match v {
+                PhpValue::Int(id) => Some(*id),
+                PhpValue::Str(_) => text_of(v).and_then(|t| t.parse().ok()),
+                PhpValue::Array(_) => field(v, "props")
+                    .and_then(|p| field(p, "ID"))
+                    .map(speedyspec_php_serialize::semantics::to_php_int),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `get_posts()`'s own statements whose rows the recorder digested (a filtered `fields` adds columns beyond the
+/// posts' own, such as `1 AS test_post_fields`): the rows rebuilt from the posts the step reports, each column the
+/// seed's (`ID`, a `wp_posts` column) or the statement's literal (`<n> AS <name>`), kept only where their digest is
+/// the recorder's. The other statements are as recorded.
+pub fn resolve_digests(statements: Vec<Statement>, recorded: &Recorded) -> Vec<Statement> {
+    let ids = recorded.prop("posts").map(reported_ids).unwrap_or_default();
+    statements
+        .into_iter()
+        .map(|statement| {
+            let Answer::Digest {
+                columns,
+                count,
+                md5,
+            } = &statement.answer
+            else {
+                return statement;
+            };
+            if !own_statement(&statement.sql) || *count as usize != ids.len() {
+                return statement;
+            }
+            let sql = String::from_utf8_lossy(&statement.sql).into_owned();
+            let literal = |name: &str| {
+                let marker = format!(" AS {name}");
+                let at = sql.find(&marker)?;
+                let digits: String = sql[..at]
+                    .chars()
+                    .rev()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                (!digits.is_empty()).then(|| digits.chars().rev().collect::<String>())
+            };
+            let rows: Option<Vec<Vec<String>>> = ids
+                .iter()
+                .map(|id| {
+                    let seeded = run_post_row(&run_post_by_id(*id));
+                    columns
+                        .iter()
+                        .map(|c| {
+                            seeded
+                                .fields
+                                .iter()
+                                .find(|(name, _)| name == c)
+                                .and_then(|(_, v)| v.clone())
+                                .map(|v| String::from_utf8(v).unwrap())
+                                .or_else(|| literal(c))
+                        })
+                        .collect()
+                })
+                .collect();
+            match rows {
+                Some(rows) if rows_md5(&rows) == *md5 => Statement {
+                    answer: Answer::Rows(columns.clone(), rows),
+                    ..statement
+                },
+                _ => statement,
+            }
+        })
+        .collect()
+}
+
+/// `mine` matches `recorded` where `mine` holds the tax query's markers (`TAX_JOIN`, `TAX_WHERE`) for the SQL the
+/// taxonomy port owns: the literal bytes between the markers match in order, and each marker's span in the recording
+/// is `WP_Tax_Query`'s: its `where` never empty, starting ` AND ( ` (or ` AND 0 = 1` for a query with no matching
+/// term); its `join` empty (a `NOT IN`, `AND` or `EXISTS` clause is a subquery in the `where`) or starting as a join.
+pub fn matches_with_markers(mine: &[u8], recorded: &[u8]) -> bool {
+    let markers = [
+        super::run_site::TAX_JOIN.as_bytes(),
+        super::run_site::TAX_WHERE.as_bytes(),
+    ];
+    let next_marker = |from: usize| -> Option<(usize, usize)> {
+        markers
+            .iter()
+            .enumerate()
+            .filter_map(|(m, token)| {
+                mine[from..]
+                    .windows(token.len())
+                    .position(|w| w == *token)
+                    .map(|at| (from + at, m))
+            })
+            .min()
+    };
+    let Some((first, _)) = next_marker(0) else {
+        return mine == recorded;
+    };
+    if !recorded.starts_with(&mine[..first]) {
+        return false;
+    }
+    let (mut at_mine, mut at_recorded) = (first, first);
+    while let Some((marker_at, m)) = next_marker(at_mine) {
+        let after = marker_at + markers[m].len();
+        let literal_end = next_marker(after).map_or(mine.len(), |(next, _)| next);
+        let literal = &mine[after..literal_end];
+        let rest = &recorded[at_recorded..];
+        let last = literal_end == mine.len();
+        let found = if last {
+            rest.ends_with(literal).then(|| rest.len() - literal.len())
+        } else {
+            (0..=rest.len().saturating_sub(literal.len()))
+                .find(|&i| rest[i..].starts_with(literal) && span_is(m, &rest[..i]))
+        };
+        let Some(span_end) = found else {
+            return false;
+        };
+        if !span_is(m, &rest[..span_end]) {
+            return false;
+        }
+        at_recorded += span_end + literal.len();
+        at_mine = literal_end;
+        if last {
+            return at_recorded == recorded.len();
+        }
+    }
+    unreachable!("the last literal ends the walk")
+}
+
+/// Whether `span` is what `WP_Tax_Query` gives for marker `m` (0 the join, 1 the where).
+fn span_is(m: usize, span: &[u8]) -> bool {
+    if m == 1 {
+        [b" AND ( \n".as_slice(), b" AND 0 = 1"]
+            .iter()
+            .any(|s| span.starts_with(s))
+    } else {
+        span.is_empty()
+            || [
+                b"\n\t\t\tLEFT JOIN ".as_slice(),
+                b" LEFT JOIN ",
+                b" INNER JOIN ",
+                b"\n\t\t\tINNER JOIN ",
+            ]
+            .iter()
+            .any(|s| span.starts_with(s))
+    }
+}
+
 // ---- the doubles ----
 
 /// A row of named text columns.
@@ -314,6 +530,8 @@ pub struct ScriptedWpdb {
     /// Where set, a statement the script lacks or whose bytes differ is kept here (answered with no rows) rather
     /// than failing at once, so a replay can report it with its step.
     pub mismatched: RefCell<Option<Vec<Mismatch>>>,
+    /// The scripted statements that were the ports' ([`own_statement`] false), passed over rather than run.
+    pub ports: Cell<usize>,
 }
 
 /// A statement the script lacked, or whose bytes differ: what ran, and what the script held there.
@@ -331,9 +549,29 @@ impl ScriptedWpdb {
         *self.script.borrow_mut() = statements.into();
     }
 
-    /// The scripted statements that have not run yet.
+    /// The scripted statements of `get_posts()`'s own that have not run yet; the ports' left are counted in
+    /// [`ports`](Self::ports).
     pub fn left(&self) -> Vec<Vec<u8>> {
-        self.script.borrow().iter().map(|s| s.sql.clone()).collect()
+        let script = self.script.borrow();
+        let ports = script.iter().filter(|s| !own_statement(&s.sql)).count();
+        self.ports.set(self.ports.get() + ports);
+        script
+            .iter()
+            .filter(|s| own_statement(&s.sql))
+            .map(|s| s.sql.clone())
+            .collect()
+    }
+
+    /// The next scripted statement of `get_posts()`'s own, the ports' before it passed over and counted.
+    fn next_own(&self) -> Option<Statement> {
+        let mut script = self.script.borrow_mut();
+        while let Some(next) = script.pop_front() {
+            if own_statement(&next.sql) {
+                return Some(next);
+            }
+            self.ports.set(self.ports.get() + 1);
+        }
+        None
     }
 
     /// Every scripted statement ran.
@@ -418,9 +656,9 @@ impl Wpdb for ScriptedWpdb {
             .expect("the escape removed");
         self.ran.borrow_mut().push(sql.to_vec());
         if let Some(mismatched) = self.mismatched.borrow_mut().as_mut() {
-            let next = self.script.borrow_mut().pop_front();
+            let next = self.next_own();
             match next {
-                Some(next) if next.sql == *sql => {
+                Some(next) if next.sql == *sql || matches_with_markers(sql, &next.sql) => {
                     return Ok(QueryOutcome::Rows(Rc::new(Self::rows(&next))));
                 }
                 other => {
@@ -816,11 +1054,38 @@ impl LocaleStrings for UntranslatedStrings {
     }
 }
 
-/// The nested `get_posts()` double: each call's arguments noted, answered from what the test sets.
+/// `$this` of the sticky posts' nested query, as the hooks it fires receive it (setup.php's recorders report it as
+/// `"query": "other"`).
+pub fn other_owner() -> HookValue {
+    HookValue::Str("WP_Query#other".into())
+}
+
+/// The nested `get_posts()` (post.php L2678), run in Rust: post.php's defaults merged under the arguments
+/// (`wp_parse_args( $args, $defaults )`, `array_merge()`), `post_status` and `posts_per_page` defaulted, then
+/// `ignore_sticky_posts` and `no_found_rows` on, and `( new WP_Query() )->query( $parsed_args )` through the world's
+/// own runner, on a fresh query exposed through its own object. Each call's arguments are noted.
 #[derive(Default)]
 pub struct NestedQueries {
     pub calls: RefCell<Vec<PhpValue>>,
-    pub answers: RefCell<std::collections::VecDeque<PhpValue>>,
+    /// The run side the nested query runs on (the world's own).
+    pub runner: RefCell<std::rc::Weak<QueryRunnerApi>>,
+    /// A fresh `WP_Query`'s state (the recording's baselines), set by the replay.
+    pub fresh: RefCell<Option<speedyspec_wp_query_contracts::QueryState>>,
+    /// The object the nested query is exposed through.
+    pub object: Rc<super::parse::TestObject>,
+}
+
+/// `$array[ $name ]` of a string key, where present.
+fn entry_of<'a>(items: &'a [(PhpKey, PhpValue)], name: &str) -> Option<&'a PhpValue> {
+    items
+        .iter()
+        .find(|(k, _)| *k == PhpKey::Str(name.as_bytes().to_vec()))
+        .map(|(_, v)| v)
+}
+
+/// `$array[ $name ] = $value`.
+fn put_entry(items: &mut Vec<(PhpKey, PhpValue)>, name: &str, value: PhpValue) {
+    speedyspec_php_serialize::semantics::set(items, name, value);
 }
 
 impl PostQuery for NestedQueries {
@@ -829,12 +1094,83 @@ impl PostQuery for NestedQueries {
     }
 
     fn get_posts(&self, args: PhpValue) -> Result<PhpValue, PostError> {
-        self.calls.borrow_mut().push(args);
-        Ok(self
-            .answers
-            .borrow_mut()
-            .pop_front()
-            .unwrap_or(PhpValue::Array(Vec::new())))
+        use speedyspec_php_serialize::semantics::is_empty;
+        self.calls.borrow_mut().push(args.clone());
+        let PhpValue::Array(given) = args else {
+            panic!("the stickies' get_posts() is given an array");
+        };
+        let mut parsed: Vec<(PhpKey, PhpValue)> = vec![
+            (PhpKey::Str(b"numberposts".to_vec()), PhpValue::Int(5)),
+            (PhpKey::Str(b"category".to_vec()), PhpValue::Int(0)),
+            (
+                PhpKey::Str(b"orderby".to_vec()),
+                PhpValue::Str(b"date".to_vec()),
+            ),
+            (
+                PhpKey::Str(b"order".to_vec()),
+                PhpValue::Str(b"DESC".to_vec()),
+            ),
+            (
+                PhpKey::Str(b"include".to_vec()),
+                PhpValue::Array(Vec::new()),
+            ),
+            (
+                PhpKey::Str(b"exclude".to_vec()),
+                PhpValue::Array(Vec::new()),
+            ),
+            (PhpKey::Str(b"meta_key".to_vec()), PhpValue::Str(Vec::new())),
+            (
+                PhpKey::Str(b"meta_value".to_vec()),
+                PhpValue::Str(Vec::new()),
+            ),
+            (
+                PhpKey::Str(b"post_type".to_vec()),
+                PhpValue::Str(b"post".to_vec()),
+            ),
+            (
+                PhpKey::Str(b"suppress_filters".to_vec()),
+                PhpValue::Bool(true),
+            ),
+        ];
+        for (k, v) in given {
+            match parsed.iter_mut().find(|(pk, _)| *pk == k) {
+                Some(slot) => slot.1 = v,
+                None => parsed.push((k, v)),
+            }
+        }
+        if entry_of(&parsed, "post_status").is_none_or(is_empty) {
+            let status =
+                if entry_of(&parsed, "post_type") == Some(&PhpValue::Str(b"attachment".to_vec())) {
+                    "inherit"
+                } else {
+                    "publish"
+                };
+            put_entry(
+                &mut parsed,
+                "post_status",
+                PhpValue::Str(status.as_bytes().to_vec()),
+            );
+        }
+        if !entry_of(&parsed, "numberposts").is_none_or(is_empty)
+            && entry_of(&parsed, "posts_per_page").is_none_or(is_empty)
+        {
+            let number = entry_of(&parsed, "numberposts").cloned().unwrap();
+            put_entry(&mut parsed, "posts_per_page", number);
+        }
+        assert!(
+            entry_of(&parsed, "category").is_none_or(is_empty)
+                && entry_of(&parsed, "include").is_none_or(is_empty)
+                && entry_of(&parsed, "exclude").is_none_or(is_empty),
+            "the stickies' get_posts() passes no category, include or exclude"
+        );
+        put_entry(&mut parsed, "ignore_sticky_posts", PhpValue::Bool(true));
+        put_entry(&mut parsed, "no_found_rows", PhpValue::Bool(true));
+        let runner = self.runner.borrow().upgrade().expect("the world's runner");
+        let mut state = self.fresh.borrow().clone().expect("a fresh query's state");
+        let this = runner.native(other_owner()).exposed(&*self.object);
+        runner
+            .query_with(&this, &mut state, &PhpValue::Array(parsed))
+            .map_err(|e| PostError::Db(e.to_string()))
     }
 }
 
@@ -923,6 +1259,8 @@ pub struct RunWorld {
     pub parse: World,
     /// The run seed's users, where the world is [`seeded`](RunWorld::seeded) with the run's site.
     pub users: Rc<RunUsers>,
+    /// The run seed's posts seam, where the world is seeded.
+    pub posts: Rc<RunPosts>,
     pub wpdb: Rc<ScriptedWpdb>,
     pub cache: Rc<RecordingCache>,
     pub registry: Rc<SiteRegistry>,
@@ -932,7 +1270,7 @@ pub struct RunWorld {
     /// What the `hooks-*` recorders and the helpers that report (`compat_global_mark`, `compat_hook_all`) kept for
     /// the running step, in order ([`HookEntry`]).
     pub hook_log: Rc<RefCell<Vec<HookEntry>>>,
-    pub runner: QueryRunnerApi,
+    pub runner: Rc<QueryRunnerApi>,
 }
 
 impl RunWorld {
@@ -949,18 +1287,30 @@ impl RunWorld {
 
     fn build(seeded: bool) -> RunWorld {
         let parse = World::new();
-        let users = Rc::new(RunUsers::default());
-        let wpdb = Rc::new(ScriptedWpdb::default());
         let cache = Rc::new(RecordingCache::default());
+        let hook_log: Rc<RefCell<Vec<HookEntry>>> = Rc::default();
+        let posts = Rc::new(RunPosts {
+            cache: Some(cache.clone()),
+            log: Some(hook_log.clone()),
+            ..RunPosts::default()
+        });
+        let users = Rc::new(RunUsers {
+            posts: Some(posts.clone()),
+            ..RunUsers::default()
+        });
+        let wpdb = Rc::new(ScriptedWpdb::default());
         let registry = Rc::new(SiteRegistry::default());
         let clock = Rc::new(FrozenClock::default());
         let nested = Rc::new(NestedQueries::default());
         let notices = Rc::new(RunNotices::default());
-        let hook_log = Rc::default();
         let mut ports = parse.api.ports().clone();
         ports.wpdb = wpdb.clone();
         if seeded {
-            ports.posts = Rc::new(RunPosts);
+            ports.posts = posts.clone();
+            ports.options = Rc::new(HookedOptions {
+                options: parse.options.clone(),
+                hooks: parse.hooks.clone(),
+            });
             ports.users = users.clone();
             ports.terms = Rc::new(RunTerms::default());
             ports.tax_query = Rc::new(RunTaxQuery::default());
@@ -972,6 +1322,14 @@ impl RunWorld {
             ] {
                 parse.options.force(name, HookValue::Str(value.into()));
             }
+            parse.options.force(
+                "sticky_posts",
+                speedyspec_php_serialize::to_hook_value(&super::list(vec![
+                    PhpValue::Int(3),
+                    PhpValue::Int(11),
+                    PhpValue::Int(74),
+                ])),
+            );
         }
         let parser = Rc::new(QueryParserApi::new(ports.clone()));
         let meta = Rc::new(MetaQueryApi::new(
@@ -999,7 +1357,7 @@ impl RunWorld {
                 )
             }) as Rc<dyn Fn() -> DateQueryApi>
         };
-        let runner = QueryRunnerApi::new(
+        let runner = Rc::new(QueryRunnerApi::new(
             parser,
             RunnerPorts {
                 parser: ports,
@@ -1018,15 +1376,23 @@ impl RunWorld {
                 sql: Rc::new(RecorderSqlText),
                 microtime: clock.clone(),
                 menus: Rc::new(NoMenuItems),
-                registry_hooks: Rc::new(NoHookRegistry),
+                registry_hooks: if seeded {
+                    Rc::new(RunHookRegistry {
+                        hooks: parse.hooks.clone(),
+                    })
+                } else {
+                    Rc::new(NoHookRegistry)
+                },
                 notices: notices.clone(),
                 meta,
                 date,
             },
-        );
+        ));
+        *nested.runner.borrow_mut() = Rc::downgrade(&runner);
         RunWorld {
             parse,
             users,
+            posts,
             wpdb,
             cache,
             registry,
@@ -1036,6 +1402,104 @@ impl RunWorld {
             hook_log,
             runner,
         }
+    }
+}
+
+/// `remove_all_filters( $hook )` (plugin.php) on the world's hooks: every callback at every priority, the replay's
+/// recorders included, as WordPress removes them.
+pub struct RunHookRegistry {
+    pub hooks: Rc<speedyspec_wp_hooks::WpHookApi>,
+}
+
+impl speedyspec_wp_query_contracts::HookRegistry for RunHookRegistry {
+    fn remove_all_filters(&self, hook: &[u8]) -> Result<(), QueryError> {
+        let name =
+            speedyspec_wp_hooks_contracts::HookName::from(String::from_utf8_lossy(hook).as_ref());
+        self.hooks
+            .remove_all_filters(&name, None)
+            .map(|_| ())
+            .map_err(|e| QueryError::Hook(e.message))
+    }
+}
+
+/// `get_option( $name, $default )` as option.php fires its filters around the stored value: `pre_option_{name}` and
+/// `pre_option` (a value other than `false` answers), the stored value or `default_option_{name}`, then
+/// `option_{name}`; each skipped when nothing is hooked.
+pub struct HookedOptions {
+    pub options: Rc<super::date::TestOptions>,
+    pub hooks: Rc<speedyspec_wp_hooks::WpHookApi>,
+}
+
+impl HookedOptions {
+    fn filter(
+        &self,
+        hook: &str,
+        value: HookValue,
+        args: Vec<HookValue>,
+    ) -> Result<HookValue, speedyspec_wp_options_contracts::OptionsError> {
+        use speedyspec_wp_hooks_contracts::{Count, HookName};
+        let name = HookName::from(hook);
+        if self.hooks.skip_if_empty(&name, Count::Filters).unwrap() {
+            return Ok(value);
+        }
+        Ok(self.hooks.apply_filters(&name, value, args).unwrap())
+    }
+}
+
+impl speedyspec_wp_options_contracts::Options for HookedOptions {
+    fn get_option(
+        &self,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, speedyspec_wp_options_contracts::OptionsError> {
+        let named = HookValue::Str(name.to_owned());
+        let passed = default.clone().unwrap_or(HookValue::Bool(false));
+        let pre = self.filter(
+            &format!("pre_option_{name}"),
+            HookValue::Bool(false),
+            vec![named.clone(), passed.clone()],
+        )?;
+        let pre = self.filter("pre_option", pre, vec![named.clone(), passed.clone()])?;
+        if pre != HookValue::Bool(false) {
+            return Ok(pre);
+        }
+        let stored = self.options.get_option(name, Some(HookValue::Null))?;
+        let value = if stored == HookValue::Null {
+            self.filter(
+                &format!("default_option_{name}"),
+                passed.clone(),
+                vec![named.clone(), HookValue::Bool(default.is_some())],
+            )?
+        } else {
+            stored
+        };
+        self.filter(&format!("option_{name}"), value, vec![named])
+    }
+
+    fn add_option(
+        &self,
+        name: &str,
+        value: HookValue,
+        deprecated: HookValue,
+        autoload: HookValue,
+    ) -> Result<bool, speedyspec_wp_options_contracts::OptionsError> {
+        self.options.add_option(name, value, deprecated, autoload)
+    }
+
+    fn update_option(
+        &self,
+        name: &str,
+        value: HookValue,
+        autoload: HookValue,
+    ) -> Result<bool, speedyspec_wp_options_contracts::OptionsError> {
+        self.options.update_option(name, value, autoload)
+    }
+
+    fn delete_option(
+        &self,
+        name: &str,
+    ) -> Result<bool, speedyspec_wp_options_contracts::OptionsError> {
+        self.options.delete_option(name)
     }
 }
 
@@ -1105,6 +1569,11 @@ pub enum HookEntry {
     },
     /// `compat_hook_all()`: a hook `all` saw.
     All(String),
+    /// `compat_hook_in()` of a hook given another query (the stickies' nested one): its name only.
+    Other(String),
+    /// Where a port call began (the posts seam's cache priming, `get_post_status()`, the lazy loader): the hooks
+    /// the port's own code fires (the term query's, the meta cache's) are the recording's, not `get_posts()`'s.
+    Port(&'static str),
 }
 
 /// The hooks `compat_hook_all()` leaves out: the options API's and `query`.
@@ -1177,89 +1646,11 @@ pub fn run_arg(value: &serde_json::Value) -> PhpValue {
 /// An array's entries.
 type Pairs = Vec<(PhpKey, PhpValue)>;
 
-/// When a hook a run scenario's filter is on fires, against what the replay runs ([`early_hook`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Firing {
-    /// At or before the `WHERE`, on the path Task 4 ports: the replay hooks the helper's Rust twin.
-    Early,
-    /// From `posts_where` through `posts_request` (Task 5): the comment feed's filters and its
-    /// `wp_cache_set_last_changed`, the clause filters, `posts_selection` and `posts_request`; the replay hooks the
-    /// helper's Rust twin.
-    Request,
-    /// After `posts_request` (Task 6): the callback cannot change what the replay compares.
-    Late,
-}
-
-/// When `hook` fires, in RC2's order (L1928-L3236): `parse_query` (and the parse filters it runs), `pre_get_posts`,
-/// `wp_allow_query_attachment_by_filename`, the meta query's `get_meta_sql`, the search's `post_search_columns`,
-/// `wp_search_stopwords`, `wp_query_search_exclusion_prefix` and `posts_search`, `sanitize_title` (every slug),
-/// `posts_search_orderby`, the options read before the request, and `all`; then the request's hooks from
-/// `posts_where` to `posts_request`. Everything else (`posts_pre_query`, `the_preview`, `split_the_query`,
-/// `posts_request_ids`, `posts_results`, `the_posts`, `found_posts*`, `option_sticky_posts`, …) fires after.
-pub fn early_hook(hook: &str) -> Firing {
-    const OPTIONS: [&str; 6] = [
-        "posts_per_page",
-        "posts_per_rss",
-        "comments_per_page",
-        "show_on_front",
-        "page_on_front",
-        "page_for_posts",
-    ];
-    let option = ["pre_option_", "option_", "default_option_"]
-        .iter()
-        .find_map(|prefix| hook.strip_prefix(prefix));
-    match hook {
-        "all"
-        | "parse_query"
-        | "parse_tax_query"
-        | "pre_get_posts"
-        | "sanitize_key"
-        | "wp_parse_str"
-        | "wp_allow_query_attachment_by_filename"
-        | "get_meta_sql"
-        | "post_search_columns"
-        | "wp_search_stopwords"
-        | "wp_query_search_exclusion_prefix"
-        | "posts_search"
-        | "sanitize_title"
-        | "posts_search_orderby"
-        | "gettext"
-        | "gettext_with_context" => Firing::Early,
-        "posts_where"
-        | "posts_join"
-        | "comment_feed_join"
-        | "comment_feed_where"
-        | "comment_feed_groupby"
-        | "comment_feed_orderby"
-        | "comment_feed_limits"
-        | "wp_cache_set_last_changed"
-        | "posts_where_paged"
-        | "posts_groupby"
-        | "posts_join_paged"
-        | "posts_orderby"
-        | "posts_distinct"
-        | "post_limits"
-        | "posts_fields"
-        | "posts_clauses"
-        | "posts_selection"
-        | "posts_where_request"
-        | "posts_groupby_request"
-        | "posts_join_request"
-        | "posts_orderby_request"
-        | "posts_distinct_request"
-        | "posts_fields_request"
-        | "post_limits_request"
-        | "posts_clauses_request"
-        | "posts_request" => Firing::Request,
-        _ if option.is_some_and(|name| OPTIONS.contains(&name)) => Firing::Early,
-        _ => Firing::Late,
-    }
-}
-
-/// The Rust twin of a run scenario's helper on a hook the replay runs, added to `world`'s hooks at `priority`
-/// (removed again by [`remove_helper`](super::parse::remove_helper)). The twins of the helpers that change the query
-/// change the state `world.parse.object` holds while the hook runs; `global` is whether `$GLOBALS['wp_query']` is
-/// the step's query (`compat_global_mark` reports it to [`RunWorld::hook_log`] and writes `compat_mark` there).
+/// The Rust twin of a run scenario's helper, added to `world`'s hooks at `priority` (removed again by
+/// [`remove_helper`](super::parse::remove_helper)). The twins of the helpers that change the query they are given
+/// change the state its object holds while the hook runs (`world.parse.object` for the step's query,
+/// `world.nested.object` for the stickies' nested one); `global` is whether `$GLOBALS['wp_query']` is the step's
+/// query (`compat_global_mark` reports it to [`RunWorld::hook_log`] and writes `compat_mark` there).
 /// Answers false for a helper without a twin, or one whose hook the port does not yet hand the state across
 /// (`sanitize_title`, behind the formatting port, is a decision-4 boundary only once Task 7's `Boundary` wraps the
 /// PHP adapter).
@@ -1274,6 +1665,8 @@ pub fn add_run_helper(
     use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName};
     type Twin = dyn Fn(&[HookValue]) -> Result<HookValue, HookError>;
     let object = world.parse.object.clone();
+    let nested = world.nested.object.clone();
+    let post_objects = world.posts.clone();
     let posts = world.wpdb.table_name("posts");
     let postmeta = world.wpdb.table_name("postmeta");
     let comments = world.wpdb.table_name("comments");
@@ -1297,11 +1690,42 @@ pub fn add_run_helper(
             Ok::<HookValue, HookError>(speedyspec_php_serialize::to_hook_value(&change(given)))
         }
     };
-    let with_vars = move |change: &dyn Fn(&mut Pairs)| {
+    // The object of the query a hook is given: the nested one's where it is among the arguments.
+    let held_by = move |args: &[HookValue]| {
+        if args.contains(&other_owner()) {
+            nested.clone()
+        } else {
+            object.clone()
+        }
+    };
+    let held = held_by.clone();
+    let with_vars = move |args: &[HookValue], change: &dyn Fn(&mut Pairs)| {
+        let object = held(args);
         let mut held = object.state.borrow_mut();
         if let Some(PhpValue::Array(vars)) = held.as_mut().and_then(|s| s.query_vars.as_mut()) {
             change(vars);
         }
+    };
+    let get_post = move |id: i64| {
+        use speedyspec_wp_query_contracts::PostObjects;
+        post_objects.get_post(&PhpValue::Int(id)).unwrap()
+    };
+    let hook_value = speedyspec_php_serialize::to_hook_value;
+    // `array_reverse( $posts )` / `array_slice( $posts, 0, 1 )` of an array (int keys renumbered), else unchanged.
+    let renumbered = |items: Vec<(PhpKey, PhpValue)>| {
+        let mut next = 0;
+        PhpValue::Array(
+            items
+                .into_iter()
+                .map(|(k, v)| match k {
+                    PhpKey::Int(_) => {
+                        next += 1;
+                        (PhpKey::Int(next - 1), v)
+                    }
+                    other => (other, v),
+                })
+                .collect(),
+        )
     };
     let put = |vars: &mut Pairs, name: &str, value: PhpValue| {
         speedyspec_php_serialize::semantics::set(vars, name, value);
@@ -1424,12 +1848,13 @@ pub fn add_run_helper(
         "compat_filter_groupby_id" => Box::new(move |_| text(format!("{posts}.ID"))),
         "compat_filter_orderby_title" => Box::new(move |_| text(format!("{posts}.post_title ASC"))),
         "compat_action_pre_get_posts_empty_s" => Box::new(move |args| {
-            with_vars(&|vars| put(vars, "s", PhpValue::Str(Vec::new())));
+            with_vars(args, &|vars| put(vars, "s", PhpValue::Str(Vec::new())));
             first(args)
         }),
         "compat_action_pre_get_posts_change" => {
-            let object = world.parse.object.clone();
+            let held_by = held_by.clone();
             Box::new(move |args| {
+                let object = held_by(args);
                 let mut held = object.state.borrow_mut();
                 if let Some(state) = held.as_mut() {
                     if let Some(PhpValue::Array(vars)) = state.query_vars.as_mut() {
@@ -1450,19 +1875,23 @@ pub fn add_run_helper(
             })
         }
         "compat_action_ignore_sticky" => Box::new(move |args| {
-            with_vars(&|vars| put(vars, "ignore_sticky_posts", PhpValue::Bool(true)));
+            with_vars(args, &|vars| {
+                put(vars, "ignore_sticky_posts", PhpValue::Bool(true))
+            });
             first(args)
         }),
         "compat_action_not_in_sticky" => Box::new(move |args| {
-            with_vars(&|vars| put(vars, "post__not_in", super::list(vec![PhpValue::Int(11)])));
+            with_vars(args, &|vars| {
+                put(vars, "post__not_in", super::list(vec![PhpValue::Int(11)]))
+            });
             first(args)
         }),
         "compat_filter_where_set_ppp" => Box::new(move |args| {
-            with_vars(&|vars| put(vars, "posts_per_page", PhpValue::Int(2)));
+            with_vars(args, &|vars| put(vars, "posts_per_page", PhpValue::Int(2)));
             first(args)
         }),
         "compat_filter_search_columns_alias" => Box::new(move |args| {
-            with_vars(&|vars| put(vars, "posts_per_page", PhpValue::Int(1)));
+            with_vars(args, &|vars| put(vars, "posts_per_page", PhpValue::Int(1)));
             first(args)
         }),
         "compat_filter_search_columns_content"
@@ -1482,6 +1911,83 @@ pub fn add_run_helper(
                 )))
             })
         }
+        "compat_filter_pre_query_null" => Box::new(|_| Ok(HookValue::Null)),
+        "compat_filter_pre_query_empty" => Box::new(move |_| Ok(hook_value(&super::list(vec![])))),
+        "compat_filter_pre_query_ids" => Box::new(move |_| {
+            Ok(hook_value(&super::list(vec![
+                PhpValue::Int(3),
+                PhpValue::Int(1),
+                PhpValue::Int(2),
+            ])))
+        }),
+        "compat_filter_pre_query_objects" => {
+            Box::new(move |_| Ok(hook_value(&super::list(vec![get_post(2), get_post(1)]))))
+        }
+        "compat_filter_pre_query_rows" => Box::new(move |_| {
+            let row = |id: &str, parent: &str| PhpValue::Object {
+                class: "stdClass".into(),
+                properties: vec![
+                    (
+                        PhpKey::Str(b"ID".to_vec()),
+                        PhpValue::Str(id.as_bytes().to_vec()),
+                    ),
+                    (
+                        PhpKey::Str(b"post_parent".to_vec()),
+                        PhpValue::Str(parent.as_bytes().to_vec()),
+                    ),
+                ],
+            };
+            Ok(hook_value(&super::list(vec![
+                row("31", "30"),
+                row("30", "0"),
+            ])))
+        }),
+        "compat_filter_pre_query_x" => Box::new(move |_| text("x".into())),
+        "compat_filter_pre_query_found" => {
+            let held_by = held_by.clone();
+            Box::new(move |args| {
+                let object = held_by(args);
+                if let Some(state) = object.state.borrow_mut().as_mut() {
+                    state.found_posts = Some(PhpValue::Int(9));
+                    state.max_num_pages = Some(PhpValue::Int(4));
+                }
+                Ok(hook_value(&super::list(vec![
+                    PhpValue::Int(1),
+                    PhpValue::Int(2),
+                ])))
+            })
+        }
+        "compat_filter_split_true" => Box::new(|_| Ok(HookValue::Bool(true))),
+        "compat_filter_split_false" => Box::new(|_| Ok(HookValue::Bool(false))),
+        "compat_filter_found_posts_query" => Box::new(move |_| text("SELECT 7".into())),
+        "compat_filter_found_posts_query_negative" => Box::new(move |_| text("SELECT -5".into())),
+        "compat_filter_found_posts_negative" => Box::new(|_| Ok(HookValue::Int(-3))),
+        "compat_filter_found_posts_string" => Box::new(move |_| text("4".into())),
+        "compat_filter_found_posts_float" => Box::new(|_| Ok(HookValue::Float(2.7))),
+        "compat_filter_posts_reverse" => Box::new(move |args| match php(&args[0]) {
+            PhpValue::Array(mut items) => {
+                items.reverse();
+                Ok(hook_value(&renumbered(items)))
+            }
+            _ => first(args),
+        }),
+        "compat_filter_posts_first" => Box::new(move |args| match php(&args[0]) {
+            PhpValue::Array(items) => {
+                Ok(hook_value(&renumbered(items.into_iter().take(1).collect())))
+            }
+            _ => first(args),
+        }),
+        "compat_filter_posts_replace" => {
+            Box::new(move |_| Ok(hook_value(&super::list(vec![get_post(1)]))))
+        }
+        "compat_filter_the_preview" => Box::new(|_| Ok(HookValue::Int(1))),
+        "compat_filter_request_ids_space" => Box::new(append(" ".into())),
+        "compat_filter_sticky_string" => Box::new(move |_| {
+            Ok(hook_value(&super::list(vec![PhpValue::Str(
+                b"11".to_vec(),
+            )])))
+        }),
+        "compat_filter_sticky_scalar" => Box::new(move |_| text("3".into())),
         "compat_global_mark" if hook != "sanitize_title" => {
             let name = hook.to_owned();
             let (object, log) = (world.parse.object.clone(), log.clone());
@@ -1494,7 +2000,7 @@ pub fn add_run_helper(
                     global: seen,
                 });
                 if global {
-                    with_vars(&|vars| {
+                    with_vars(&[super::parse::owner()], &|vars| {
                         put(
                             vars,
                             "compat_mark",
@@ -1518,4 +2024,228 @@ pub fn add_run_helper(
         )
         .unwrap();
     true
+}
+
+// ---- the runner conformance suite's factory ----
+
+/// The `wpdb` double `query_runner_suite` asks for: WordPress's own `prepare()` (the `wp_` prefix, an empty
+/// placeholder escape), and each statement answered from the suite's script in order, its bytes asserted; every
+/// statement must have run when the runner is dropped.
+pub struct ReplyWpdb {
+    pub prepared: TestWpdb,
+    script: RefCell<
+        std::collections::VecDeque<(String, speedyspec_wp_query_contracts::conformance::Reply)>,
+    >,
+}
+
+impl ReplyWpdb {
+    pub fn new(statements: &[(&str, speedyspec_wp_query_contracts::conformance::Reply)]) -> Self {
+        ReplyWpdb {
+            prepared: TestWpdb::new(),
+            script: RefCell::new(
+                statements
+                    .iter()
+                    .map(|(sql, reply)| ((*sql).to_owned(), reply.clone()))
+                    .collect(),
+            ),
+        }
+    }
+}
+
+impl Drop for ReplyWpdb {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let left = self.script.borrow();
+            assert!(
+                left.is_empty(),
+                "statements never run: {:?}",
+                left.iter().map(|(s, _)| s).collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+impl Wpdb for ReplyWpdb {
+    fn table_name(&self, logical: &str) -> String {
+        self.prepared.table_name(logical)
+    }
+
+    fn query_statement(&self, _stmt: DataStatement) -> Result<QueryOutcome, WpDbError> {
+        unimplemented!("get_posts() runs its SQL as text")
+    }
+
+    fn query_bytes(&self, sql: &[u8]) -> Result<QueryOutcome, WpDbError> {
+        use speedyspec_wp_query_contracts::conformance::Reply;
+        let (expected, reply) =
+            self.script.borrow_mut().pop_front().unwrap_or_else(|| {
+                panic!("an unscripted statement: {}", String::from_utf8_lossy(sql))
+            });
+        assert_eq!(
+            String::from_utf8_lossy(sql),
+            expected,
+            "the statement's bytes"
+        );
+        let text = |v: &PhpValue| match v {
+            PhpValue::Null => None,
+            other => Some(speedyspec_php_serialize::semantics::to_php_string(other)),
+        };
+        let rows = match reply {
+            Reply::Col(values) => values
+                .iter()
+                .map(|v| WpRow {
+                    fields: vec![("col".into(), text(v))],
+                })
+                .collect(),
+            Reply::Var(value) => vec![WpRow {
+                fields: vec![("var".into(), text(&value))],
+            }],
+            Reply::Rows(rows) => rows
+                .iter()
+                .map(|row| match row {
+                    PhpValue::Object { properties, .. } => WpRow {
+                        fields: properties
+                            .iter()
+                            .map(|(k, v)| (super::run::key_name(k), text(v)))
+                            .collect(),
+                    },
+                    other => panic!("a row is an object, not {other:?}"),
+                })
+                .collect(),
+        };
+        Ok(QueryOutcome::Rows(Rc::new(rows)))
+    }
+
+    fn prepare(&self, query: Option<&[u8]>, args: &[WpValue]) -> Option<Vec<u8>> {
+        self.prepared.prepare(query, args)
+    }
+
+    fn process_fields(
+        &self,
+        _table: &str,
+        _data: &[(String, WpValue)],
+        _format: Option<&[String]>,
+    ) -> Result<Vec<Field>, WpDbError> {
+        unimplemented!("get_posts() writes nothing")
+    }
+
+    fn insert(
+        &self,
+        _table: &str,
+        _data: &[(String, WpValue)],
+        _format: Option<&[String]>,
+    ) -> Result<u64, WpDbError> {
+        unimplemented!("get_posts() writes nothing")
+    }
+
+    fn update(
+        &self,
+        _table: &str,
+        _data: &[(String, WpValue)],
+        _conditions: &[(String, WpValue)],
+        _format: Option<&[String]>,
+        _where_format: Option<&[String]>,
+    ) -> Result<u64, WpDbError> {
+        unimplemented!("get_posts() writes nothing")
+    }
+
+    fn delete(
+        &self,
+        _table: &str,
+        _conditions: &[(String, WpValue)],
+        _where_format: Option<&[String]>,
+    ) -> Result<u64, WpDbError> {
+        unimplemented!("get_posts() writes nothing")
+    }
+
+    fn insert_id(&self) -> u64 {
+        0
+    }
+
+    fn suppress_errors(&self, _suppress: bool) -> bool {
+        false
+    }
+
+    fn charset(&self) -> String {
+        "utf8mb4".into()
+    }
+}
+
+/// A runner over every port's neutral answer (nothing hooked, no options, no post types or statuses, no taxonomy,
+/// nobody logged in, the empty placeholder escape, a cache kept for the runner's life), `wp_parse_args()` parsing a
+/// query string as `wp_parse_str()` does, and `wpdb` scripted with `statements`: what `query_runner_suite` asks of
+/// its factory.
+pub fn neutral_runner(
+    statements: &[(&str, speedyspec_wp_query_contracts::conformance::Reply)],
+) -> Box<dyn speedyspec_wp_query_contracts::QueryRunner> {
+    use speedyspec_wp_query::{
+        NoMenuItems, NoPostObjects, NoPostStatuses, NoPostTypes, NoRequest, NoStickies,
+        NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn, ParserPorts, PlainObjects,
+        PlainSqlText, SystemMicrotime, UtcClock,
+    };
+    let hooks = super::hooks();
+    let wpdb = Rc::new(ReplyWpdb::new(statements));
+    let options = Rc::new(super::date::TestOptions::default());
+    let notices = Rc::new(RunNotices::default());
+    let ports = ParserPorts {
+        hooks: hooks.clone(),
+        wpdb: wpdb.clone(),
+        options: options.clone(),
+        tax_query: Rc::new(NoTaxonomies),
+        terms: Rc::new(NoTerms),
+        users: Rc::new(NobodyLoggedIn),
+        posts: Rc::new(NoPostObjects),
+        request: Rc::new(NoRequest),
+        formatting: Rc::new(super::site::SiteFormatting {
+            hooks: hooks.clone(),
+        }),
+        translator: Rc::new(NoTranslations),
+        objects: Rc::new(PlainObjects),
+        strings: Rc::new(speedyspec_wp_query::NoObjectStrings),
+    };
+    let meta = Rc::new(MetaQueryApi::new(
+        hooks.clone(),
+        wpdb.clone(),
+        Rc::new(WpdbMetaTables::new(wpdb.clone(), false)),
+    ));
+    let date = {
+        let (hooks, wpdb, options, notices) = (
+            hooks.clone(),
+            wpdb.clone(),
+            options.clone(),
+            notices.clone(),
+        );
+        Rc::new(move || {
+            DateQueryApi::new(
+                hooks.clone(),
+                wpdb.clone(),
+                options.clone(),
+                Rc::new(TestDates::new(Rc::new(Default::default()))),
+                Rc::new(TestEscaper::default()),
+                notices.clone(),
+                false,
+            )
+        }) as Rc<dyn Fn() -> DateQueryApi>
+    };
+    let parser = Rc::new(QueryParserApi::new(ports.clone()));
+    Box::new(QueryRunnerApi::new(
+        parser,
+        RunnerPorts {
+            parser: ports,
+            cache: Rc::new(RecordingCache::default()),
+            comments: Rc::new(NoComments),
+            post_types: Rc::new(NoPostTypes),
+            post_statuses: Rc::new(NoPostStatuses),
+            clock: Rc::new(UtcClock),
+            stickies: Rc::new(NoStickies),
+            l10n: Rc::new(UntranslatedStrings),
+            mime_types: Rc::new(NoMimeTypes),
+            sql: Rc::new(PlainSqlText),
+            microtime: Rc::new(SystemMicrotime),
+            menus: Rc::new(NoMenuItems),
+            registry_hooks: Rc::new(NoHookRegistry),
+            notices,
+            meta,
+            date,
+        },
+    ))
 }

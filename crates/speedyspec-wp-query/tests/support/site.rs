@@ -811,6 +811,8 @@ pub struct SiteRequest {
     pub main: Cell<bool>,
     pub admin: Cell<bool>,
     pub rest: Cell<bool>,
+    /// `wp_using_ext_object_cache()`.
+    pub ext_object_cache: Cell<bool>,
     pub get: RefCell<Vec<(Vec<u8>, PhpValue)>>,
 }
 
@@ -831,9 +833,14 @@ impl Request for SiteRequest {
             .is_none_or(|(_, v)| speedyspec_php_serialize::semantics::is_empty(v))
     }
 
-    /// The replay has one query, so `$GLOBALS['wp_the_query'] === $query` is whether the step made it the main one.
-    fn is_main_query(&self, _query: &HookValue) -> bool {
-        self.main.get()
+    /// The replay's query is the step's, so `$GLOBALS['wp_the_query'] === $query` is whether the step made it the
+    /// main one; the stickies' nested query never is.
+    fn is_main_query(&self, query: &HookValue) -> bool {
+        self.main.get() && *query != HookValue::Str("WP_Query#other".into())
+    }
+
+    fn using_ext_object_cache(&self) -> Result<bool, QueryError> {
+        Ok(self.ext_object_cache.get())
     }
 }
 

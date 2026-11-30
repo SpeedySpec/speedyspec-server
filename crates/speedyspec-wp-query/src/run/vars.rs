@@ -176,6 +176,22 @@ impl QueryRunnerApi {
         value: &PhpValue,
         args: &[PhpValue],
     ) -> Result<PhpValue, QueryError> {
+        let mut hook_args: Vec<_> = args.iter().map(to_hook_value).collect();
+        hook_args.push(this.owner());
+        self.filter_given(this, state, hook, value, hook_args)
+    }
+
+    /// `apply_filters( $hook, $value, ...$args )` where `args` holds `$this` where WordPress puts it (`split_the_query`
+    /// passes it second, L3428): as [`filter_this`](Self::filter_this), skipped when nothing is hooked, with the
+    /// state written to the object first and read back after.
+    pub(super) fn filter_given(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        hook: &str,
+        value: &PhpValue,
+        args: Vec<speedyspec_wp_hooks_contracts::HookValue>,
+    ) -> Result<PhpValue, QueryError> {
         let name = HookName::from(hook);
         let hooks = &*self.ports.parser.hooks;
         if hooks
@@ -185,15 +201,45 @@ impl QueryRunnerApi {
             return Ok(value.clone());
         }
         this.before_hook(state, None)?;
-        let mut hook_args: Vec<_> = args.iter().map(to_hook_value).collect();
-        hook_args.push(this.owner());
         let filtered = hooks
-            .apply_filters(&name, to_hook_value(value), hook_args)
+            .apply_filters(&name, to_hook_value(value), args)
             .map_err(hook_error);
         let read = this.after_hook(state, None);
         let filtered = filtered?;
         read?;
         from_filter(hook, &filtered)
+    }
+
+    /// `get_option( $name )` as a decision-4 boundary: where `pre_option_{name}`, `option_{name}` or
+    /// `default_option_{name}` is hooked (`all` included), a callback may read `$GLOBALS['wp_query']`, so `this`
+    /// writes the state to the object first and reads it back after.
+    pub(super) fn option_this(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        name: &str,
+    ) -> Result<PhpValue, QueryError> {
+        let hooks = &*self.ports.parser.hooks;
+        let mut hooked = false;
+        for prefix in ["pre_option_", "option_", "default_option_"] {
+            let hook = HookName::from(format!("{prefix}{name}").as_str());
+            if !hooks
+                .skip_if_empty(&hook, Count::Filters)
+                .map_err(hook_error)?
+            {
+                hooked = true;
+                break;
+            }
+        }
+        if !hooked {
+            return self.option(name);
+        }
+        this.before_hook(state, None)?;
+        let value = self.option(name);
+        let read = this.after_hook(state, None);
+        let value = value?;
+        read?;
+        Ok(value)
     }
 
     /// `apply_filters( $hook, $value )` of a filter not given `$this` (decision 4): where it is hooked, a callback

@@ -87,7 +87,6 @@ impl QueryRunnerApi {
     }
 
     /// `current_time( 'mysql' )` (L3531), its option filters included.
-    #[allow(dead_code)] // get_posts()'s preview date (Task 6).
     pub(crate) fn current_time_mysql(&self) -> Result<Vec<u8>, QueryError> {
         self.ports
             .clock

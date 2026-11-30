@@ -195,40 +195,11 @@ impl QueryRunnerApi {
         ]
         .concat();
 
-        let key = md5_hex(&comments_request);
         let last_changed = list(vec![
             self.last_changed(this, state, "comment")?,
             self.last_changed(this, state, "posts")?,
         ]);
-        let cache_key = [b"comment_feed:".as_slice(), &key].concat();
-        let cache = self.query_cache();
-        let comment_ids = match cache.get_salted(&cache_key, "comment-queries", &last_changed)? {
-            Some(ids) if !identical(&ids, &PhpValue::Bool(false)) => ids,
-            _ => {
-                let ids = list(self.get_col(&comments_request)?);
-                cache.set_salted(&cache_key, ids.clone(), "comment-queries", &last_changed)?;
-                ids
-            }
-        };
-        // `_prime_comment_caches( $comment_ids )` first reads them with `array_filter()`.
-        let PhpValue::Array(entries) = comment_ids else {
-            return Err(type_error(
-                "array_filter",
-                1,
-                "array",
-                "array",
-                &comment_ids,
-            ));
-        };
-        let ids: Vec<PhpValue> = entries.iter().map(|(_, v)| v.clone()).collect();
-        let objects = self.ports.comments.feed_comments(&ids)?;
-        // `array_map()` of one array keeps its keys.
-        let kept: Vec<(PhpKey, PhpValue)> =
-            entries.into_iter().map(|(k, _)| k).zip(objects).collect();
-        let count = kept.len();
-        state.comments = Some(PhpValue::Array(kept));
-        this.replaced("comments");
-        state.comment_count = Some(PhpValue::Int(count as i64));
+        self.feed_comments_of(this, state, &comments_request, &last_changed)?;
 
         let mut post_ids = Vec::new();
         if let Some(PhpValue::Array(held)) = &state.comments {
@@ -245,5 +216,125 @@ impl QueryRunnerApi {
             string("AND 0")
         };
         Ok(())
+    }
+    /// L2917-L2928 and L3583-L3599: the comment IDs from the salted `comment-queries` cache (`comment_feed:<md5>`)
+    /// or `$wpdb->get_col()`, stored on a miss; then the comments through [`Comments::feed_comments`] as
+    /// `$this->comments` (keys kept, as `array_map()` of one array keeps them) and `comment_count`.
+    ///
+    /// [`Comments::feed_comments`]: speedyspec_wp_query_contracts::Comments::feed_comments
+    fn feed_comments_of(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        comments_request: &[u8],
+        last_changed: &PhpValue,
+    ) -> Result<(), QueryError> {
+        let key = md5_hex(comments_request);
+        let cache_key = [b"comment_feed:".as_slice(), &key].concat();
+        let cache = self.query_cache();
+        let comment_ids = match cache.get_salted(&cache_key, "comment-queries", last_changed)? {
+            Some(ids) if !identical(&ids, &PhpValue::Bool(false)) => ids,
+            _ => {
+                let ids = list(self.get_col(comments_request)?);
+                cache.set_salted(&cache_key, ids.clone(), "comment-queries", last_changed)?;
+                ids
+            }
+        };
+        // `_prime_comment_caches( $comment_ids )` first reads them with `array_filter()`.
+        let PhpValue::Array(entries) = comment_ids else {
+            return Err(type_error(
+                "array_filter",
+                1,
+                "array",
+                "array",
+                &comment_ids,
+            ));
+        };
+        let ids: Vec<PhpValue> = entries.iter().map(|(_, v)| v.clone()).collect();
+        let objects = self.ports.comments.feed_comments(&ids)?;
+        let kept: Vec<(PhpKey, PhpValue)> =
+            entries.into_iter().map(|(k, _)| k).zip(objects).collect();
+        let count = kept.len();
+        state.comments = Some(PhpValue::Array(kept));
+        this.replaced("comments");
+        state.comment_count = Some(PhpValue::Int(count as i64));
+        Ok(())
+    }
+
+    /// L3555-L3600: the comment feed of a singular query with posts. Its five `comment_feed_*` filters run under
+    /// `suppress_filters` too (RC2 does not guard them here); the `WHERE` is the first post's comments, and the salt
+    /// is the `comment` `last_changed` alone.
+    pub(super) fn singular_comment_feed(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<(), QueryError> {
+        let flags = &state.flags;
+        if !truthy(state.posts.as_ref().unwrap_or(&PhpValue::Null))
+            || !on(&flags.is_comment_feed)
+            || !on(&flags.is_singular)
+        {
+            return Ok(());
+        }
+        let comments = self.comments_table();
+        let cjoin = self.filter_this(this, state, "comment_feed_join", &string(""), &[])?;
+        let first = crate::parse::vars::read(
+            state.posts.as_ref().unwrap_or(&PhpValue::Null),
+            &PhpValue::Int(0),
+        )?;
+        let id = self.parser.property_of(&first, b"ID")?;
+        let where_sql = [
+            b"WHERE comment_post_ID = '%d' AND comment_approved = '1' AND ".as_slice(),
+            &comments,
+            NOT_INTERNAL,
+        ]
+        .concat();
+        let prepared = self
+            .ports
+            .parser
+            .wpdb
+            .prepare(Some(&where_sql), &[to_hook_value(&id)])
+            .map_or(PhpValue::Null, PhpValue::Str);
+        let cwhere = self.filter_this(this, state, "comment_feed_where", &prepared, &[])?;
+        let cgroupby = self.filter_this(this, state, "comment_feed_groupby", &string(""), &[])?;
+        let cgroupby = if is_empty(&cgroupby) {
+            Vec::new()
+        } else {
+            [b"GROUP BY ".as_slice(), &self.text(&cgroupby)?].concat()
+        };
+        let corderby = self.filter_this(
+            this,
+            state,
+            "comment_feed_orderby",
+            &string("comment_date_gmt DESC"),
+            &[],
+        )?;
+        let corderby = if is_empty(&corderby) {
+            Vec::new()
+        } else {
+            [b"ORDER BY ".as_slice(), &self.text(&corderby)?].concat()
+        };
+        let per_rss = self.option_this(this, state, "posts_per_rss")?;
+        let climits = self.prepare_value(b"LIMIT %d", per_rss);
+        let climits = self.filter_this(this, state, "comment_feed_limits", &climits, &[])?;
+        let comments_request = [
+            b"SELECT ".as_slice(),
+            &comments,
+            b".comment_ID FROM ",
+            &comments,
+            b" ",
+            &self.text(&cjoin)?,
+            b" ",
+            &self.text(&cwhere)?,
+            b" ",
+            &cgroupby,
+            b" ",
+            &corderby,
+            b" ",
+            &self.text(&climits)?,
+        ]
+        .concat();
+        let last_changed = self.last_changed(this, state, "comment")?;
+        self.feed_comments_of(this, state, &comments_request, &last_changed)
     }
 }

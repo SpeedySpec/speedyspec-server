@@ -184,7 +184,6 @@ pub(crate) fn wp_slash(value: &PhpValue) -> PhpValue {
 /// entry's `$value->$field` (through `objects`; null where it is unset) or `$value[ $field ]` (null where missing),
 /// keys kept; an entry that is neither an object nor an array raises `_doing_it_wrong()` and is skipped. Anything
 /// but an array gives `array()`.
-#[allow(dead_code)] // get_posts()'s post ids (Task 6).
 pub(crate) fn wp_list_pluck(
     objects: &dyn ObjectValues,
     notices: &dyn Notices,

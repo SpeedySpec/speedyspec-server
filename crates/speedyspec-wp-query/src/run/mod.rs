@@ -15,13 +15,21 @@
 //! `key` is `generate_cache_key()`, `this` the meta, date and tax query steps on the objects the query holds, and
 //! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`. From the `WHERE` on, `clauses` is
 //! the Builder over [`Clauses`](speedyspec_wp_query_contracts::Clauses) (the filters, paging and `posts_clauses`),
-//! `feed` the comment feed, and `request` `$old_request` and `posts_request`.
+//! `feed` the comment feeds, and `request` `$old_request` and `posts_request`. From `posts_pre_query` on, `execute`
+//! runs the query (the cacheability, the salt, the cache read, the split or single request), `fields` holds the
+//! `fields` Strategies (the cache hits, `ids` and `id=>parent`), `found` is `set_found_posts()`, `checks` the
+//! singular status checks and `the_preview`, `stickies` the sticky posts, and `finish` the rest to the answer.
 
 mod author;
 mod build;
 pub(crate) mod cache;
+mod checks;
 pub(crate) mod clauses;
+mod execute;
 mod feed;
+mod fields;
+mod finish;
+mod found;
 mod key;
 mod matching;
 pub(crate) mod neutral;
@@ -30,6 +38,7 @@ mod ports;
 mod request;
 mod singular;
 mod status;
+mod stickies;
 mod this;
 mod vars;
 
@@ -125,27 +134,40 @@ impl QueryRunnerApi {
         )
     }
 
-    /// `query( $query )` (L4003): `$this->init()`, the arguments parsed into `query` and copied to `query_vars`,
-    /// then `$this->get_posts()`'s answer.
+    /// `query( $query )` (L4003): `$this->init()`, `$this->query = wp_parse_args( $query )` (the formatting port's
+    /// `wp_parse_args()`; an array it hands on as it is, or an object, kept by `this` with its references where it
+    /// can), `$this->query_vars = $this->query` (a copy sharing those references), then `$this->get_posts()`'s answer.
     pub fn query_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _query: &PhpValue,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        unimplemented!("Task 6")
+        this.init(state)?;
+        let parsed = self.ports.parser.formatting.parse_args(query)?;
+        let as_it_is = match query {
+            PhpValue::Array(_) => parsed == *query,
+            PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. } => true,
+            _ => false,
+        };
+        if !(as_it_is && this.kept_argument(state)?) {
+            state.query = Some(parsed);
+            this.replaced("query");
+            this.copied(state, "query_vars", "query")?;
+            state.query_vars = state.query.clone();
+        }
+        this.get_posts(state)
     }
 
-    /// `get_posts()` (L1928-L3700).
+    /// `get_posts()` (L1928-L3700): its steps through the `posts_request` filter, then the run from `posts_pre_query`
+    /// to the answer.
     pub fn get_posts_with(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
-        let build = self.get_posts_to_request(this, state)?;
-        // Task 6: `posts_pre_query`, the query cache, the split or single request, the posts and the counts.
-        let _ = build;
-        Ok(PhpValue::Null)
+        let mut build = self.get_posts_to_request(this, state)?;
+        self.execute(this, state, &mut build)
     }
 
     /// `get_posts()` from its start through the `posts_request` filter (L1928-L3236): [`get_posts_to_where`]'s
@@ -205,12 +227,12 @@ impl QueryRunnerApi {
     /// `set_found_posts( $query_vars, $limits )` (L3713), private, so it always runs WP_Query's own body.
     pub fn set_found_posts_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
-        _query_vars: &PhpValue,
-        _limits: &PhpValue,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &PhpValue,
+        limits: &PhpValue,
     ) -> Result<(), QueryError> {
-        unimplemented!("Task 6")
+        self.set_found_posts_body(this, state, query_vars, limits)
     }
 
     /// `generate_cache_key( $args, $sql )` (L5055): writes `state.query_cache_key` and answers it. It calls nothing
@@ -225,24 +247,35 @@ impl QueryRunnerApi {
         self.generate_cache_key_body(this, state, args, sql)
     }
 
-    /// `lazyload_term_meta( $check, $term_id )` (L5172).
+    /// `lazyload_term_meta( $check, $term_id )` (L5172): `_deprecated_function( __METHOD__, '4.5.0' )`, then `check`.
     pub fn lazyload_term_meta_with(
         &self,
         _this: &dyn QueryThis,
-        _check: PhpValue,
+        check: PhpValue,
         _term_id: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        unimplemented!("Task 6")
+        self.ports.notices.query_deprecated_function(
+            "WP_Query::lazyload_term_meta",
+            "4.5.0",
+            b"",
+        )?;
+        Ok(check)
     }
 
-    /// `lazyload_comment_meta( $check, $comment_id )` (L5187).
+    /// `lazyload_comment_meta( $check, $comment_id )` (L5187): `_deprecated_function( __METHOD__, '4.5.0' )`, then
+    /// `check`.
     pub fn lazyload_comment_meta_with(
         &self,
         _this: &dyn QueryThis,
-        _check: PhpValue,
+        check: PhpValue,
         _comment_id: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        unimplemented!("Task 6")
+        self.ports.notices.query_deprecated_function(
+            "WP_Query::lazyload_comment_meta",
+            "4.5.0",
+            b"",
+        )?;
+        Ok(check)
     }
 }
 
