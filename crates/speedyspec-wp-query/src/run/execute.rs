@@ -443,7 +443,7 @@ impl QueryRunnerApi {
         ))
     }
 
-    /// `wp_list_pluck( $this->posts, 'ID' )` (L3480, L3679). A post `get_post()` could not find is null, and
+    /// `wp_list_pluck( $this->posts, 'ID' )` (L3482, L3679). A post `get_post()` could not find is null, and
     /// `WP_List_Util::pluck()` skips it after `_doing_it_wrong( __METHOD__, __( … ), '6.2.0' )`
     /// (class-wp-list-util.php L174-L178): the `__()` (its `gettext` filters) and the notice (its
     /// `doing_it_wrong_run` action) are one decision-4 boundary.
@@ -499,7 +499,9 @@ impl QueryRunnerApi {
             ),
         ]);
         // `$cache_key` is assigned only where the read's condition held; a callback that turned `cache_results` on
-        // later leaves it undefined, and the object cache refuses a null key.
+        // later leaves it undefined. RC2 then hands the cache null, which stock `WP_Object_Cache::set()` refuses with
+        // its own `_doing_it_wrong()`; the `ObjectCache` key cannot be null, so nothing is written and nothing raised
+        // (compat/query-run/breaks.json, `query-run:null-cache-key`).
         let Some(key) = &run.cache_key else {
             return Ok(());
         };

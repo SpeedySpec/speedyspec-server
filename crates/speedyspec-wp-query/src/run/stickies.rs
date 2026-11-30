@@ -39,6 +39,8 @@ impl QueryRunnerApi {
         if sticky_posts.is_empty() || truthy(&self.qv(state, "ignore_sticky_posts")?) {
             return Ok(());
         }
+        // An array's count: a live `Countable` is `count()`'s `TypeError` here, as the offset reads after it have no
+        // port (compat/query-run/breaks.json, `query-run:array-access-posts`).
         let num_posts = count(&Self::posts_of(state))?;
         let mut sticky_offset: i64 = 0;
         for i in 0..num_posts {

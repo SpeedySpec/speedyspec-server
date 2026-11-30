@@ -130,6 +130,8 @@ impl QueryRunnerApi {
             let rows = self.get_results_of(this, state, &request)?;
             Self::set_posts(this, state, rows);
         }
+        // An array's count: a live `Countable` is `count()`'s `TypeError` here, as the offset writes after it have
+        // no port (compat/query-run/breaks.json, `query-run:array-access-posts`).
         state.post_count = Some(PhpValue::Int(count(&Self::posts_of(state))? as i64));
         self.found_posts_now(this, state, build)?;
 
