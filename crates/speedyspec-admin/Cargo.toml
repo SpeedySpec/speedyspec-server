@@ -1,0 +1,22 @@
+[package]
+name = "speedyspec-admin"
+version = "0.1.0"
+publish = false
+description = "The admin route API: the page registry, the menu builder and the admin router behind ss-admin-api/v1."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+regex = "1"
+speedyspec-admin-contracts.workspace = true
+speedyspec-container.workspace = true
+speedyspec-operation-contracts.workspace = true
+speedyspec-rest-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-operation = { path = "../speedyspec-operation" }

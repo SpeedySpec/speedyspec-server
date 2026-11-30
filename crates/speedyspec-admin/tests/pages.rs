@@ -1,0 +1,95 @@
+//! The page registry: registering replaces by path, help tabs sort by priority and replace by id.
+
+use speedyspec_admin::MemoryPageRegistry;
+use speedyspec_admin_contracts::{
+    AdminPage, AdminPath, ContractId, HelpContext, HelpTab, PageData, PageRegistry,
+};
+
+fn path(p: &str) -> AdminPath {
+    AdminPath::new(p).unwrap()
+}
+
+fn page(p: &str, title: &str) -> AdminPage {
+    AdminPage {
+        path: path(p),
+        title: title.into(),
+        capability: "read".into(),
+        capability_check: None,
+        component: ContractId::new("core/upload").unwrap(),
+        module: None,
+        menu: None,
+        text_domains: vec![],
+        script_translations: vec![],
+        parts: vec![],
+        data: PageData::None,
+        writes: vec![],
+        legacy_queries: vec![],
+    }
+}
+
+fn tab(id: &str, priority: i64) -> HelpTab {
+    HelpTab {
+        id: id.into(),
+        title: id.into(),
+        content: String::new(),
+        priority,
+        context: HelpContext::Site,
+    }
+}
+
+#[test]
+fn register_replaces_same_path() {
+    let r = MemoryPageRegistry::new();
+    r.register(page("upload.php", "A")).unwrap();
+    r.register(page("upload.php", "B")).unwrap();
+    assert_eq!(r.get(&path("upload.php")).unwrap().title, "B");
+    assert_eq!(r.pages().len(), 1);
+}
+
+#[test]
+fn pages_keep_registration_order() {
+    let r = MemoryPageRegistry::new();
+    r.register(page("b.php", "B")).unwrap();
+    r.register(page("a.php", "A")).unwrap();
+    let titles: Vec<String> = r.pages().into_iter().map(|p| p.title).collect();
+    assert_eq!(titles, ["B", "A"]);
+}
+
+#[test]
+fn unregister_returns_presence() {
+    let r = MemoryPageRegistry::new();
+    r.register(page("upload.php", "A")).unwrap();
+    assert!(r.unregister(&path("upload.php")));
+    assert!(!r.unregister(&path("upload.php")));
+    assert!(r.get(&path("upload.php")).is_none());
+}
+
+#[test]
+fn help_tabs_sorted_and_replaced() {
+    let r = MemoryPageRegistry::new();
+    let p = path("upload.php");
+    r.add_help_tab(&p, tab("late", 20));
+    r.add_help_tab(&p, tab("early", 10));
+    r.add_help_tab(&p, tab("late", 5));
+    let ids: Vec<String> = r
+        .help_tabs(&p, HelpContext::Site)
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(ids, ["late", "early"]);
+    assert!(r.help_tabs(&p, HelpContext::Network).is_empty());
+    assert!(r.remove_help_tab(&p, "late", HelpContext::Site));
+    assert!(!r.remove_help_tab(&p, "late", HelpContext::Site));
+}
+
+#[test]
+fn help_sidebar_per_context() {
+    let r = MemoryPageRegistry::new();
+    let p = path("upload.php");
+    r.set_help_sidebar(&p, "site".into(), HelpContext::Site);
+    assert_eq!(
+        r.help_sidebar(&p, HelpContext::Site).as_deref(),
+        Some("site")
+    );
+    assert_eq!(r.help_sidebar(&p, HelpContext::User), None);
+}

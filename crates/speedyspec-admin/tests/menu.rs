@@ -1,0 +1,226 @@
+//! The menu builder: registered pages and classic sources merge by path (later wins), entries the user lacks the
+//! capability for are pruned, and each level sorts by position.
+
+use std::rc::Rc;
+
+use speedyspec_admin::{MemoryPageRegistry, MenuBuilder, PagesMenuSource};
+use speedyspec_admin_contracts::{
+    AdminError, AdminPage, AdminPath, ContractId, MenuEntry, MenuPlacement, MenuSource, PageData,
+    PageRegistry,
+};
+use speedyspec_operation::identity::MemoryIdentity;
+
+fn path(p: &str) -> AdminPath {
+    AdminPath::new(p).unwrap()
+}
+
+fn identity() -> Rc<MemoryIdentity> {
+    Rc::new(
+        MemoryIdentity::new()
+            .grant(1, "read")
+            .grant(1, "manage_options"),
+    )
+}
+
+fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> AdminPage {
+    AdminPage {
+        path: path(p),
+        title: p.into(),
+        capability: cap.into(),
+        capability_check: None,
+        component: ContractId::new("core/x").unwrap(),
+        module: None,
+        menu: Some(MenuPlacement {
+            parent: parent.map(path),
+            label: p.into(),
+            icon: None,
+            position,
+            current: None,
+        }),
+        text_domains: vec![],
+        script_translations: vec![],
+        parts: vec![],
+        data: PageData::None,
+        writes: vec![],
+        legacy_queries: vec![],
+    }
+}
+
+fn entry(
+    p: &str,
+    label: &str,
+    cap: &str,
+    position: Option<f64>,
+    children: Vec<MenuEntry>,
+) -> MenuEntry {
+    MenuEntry {
+        path: path(p),
+        label: label.into(),
+        icon: None,
+        count: None,
+        capability: cap.into(),
+        position,
+        children,
+    }
+}
+
+struct Fixed(Vec<MenuEntry>);
+impl MenuSource for Fixed {
+    fn entries(&self, _: Option<u64>) -> Result<Vec<MenuEntry>, AdminError> {
+        Ok(self.0.clone())
+    }
+}
+
+fn paths(entries: &[MenuEntry]) -> Vec<&str> {
+    entries.iter().map(|e| e.path.as_str()).collect()
+}
+
+#[test]
+fn pages_become_menu() {
+    let pages = Rc::new(MemoryPageRegistry::new());
+    pages
+        .register(page("index.php", "read", None, Some(2.0)))
+        .unwrap();
+    pages
+        .register(page(
+            "options-general.php",
+            "manage_options",
+            None,
+            Some(80.0),
+        ))
+        .unwrap();
+    pages
+        .register(page(
+            "options-writing.php",
+            "manage_options",
+            Some("options-general.php"),
+            None,
+        ))
+        .unwrap();
+    pages
+        .register({
+            let mut p = page("hidden.php", "read", None, None);
+            p.menu = None;
+            p
+        })
+        .unwrap();
+    let menu = MenuBuilder::new(vec![Rc::new(PagesMenuSource::new(pages))], identity())
+        .build(Some(1))
+        .unwrap();
+    assert_eq!(paths(&menu.0), ["index.php", "options-general.php"]);
+    assert_eq!(paths(&menu.0[1].children), ["options-writing.php"]);
+}
+
+#[test]
+fn later_source_wins() {
+    let classic = Fixed(vec![entry(
+        "upload.php",
+        "Media (classic)",
+        "read",
+        Some(10.0),
+        vec![],
+    )]);
+    let native = Fixed(vec![entry(
+        "upload.php",
+        "Media",
+        "read",
+        Some(10.0),
+        vec![],
+    )]);
+    let menu = MenuBuilder::new(vec![Rc::new(classic), Rc::new(native)], identity())
+        .build(Some(1))
+        .unwrap();
+    assert_eq!(menu.0.len(), 1);
+    assert_eq!(menu.0[0].label, "Media");
+}
+
+#[test]
+fn children_merge_by_path() {
+    let classic = Fixed(vec![entry(
+        "tools.php",
+        "Tools",
+        "read",
+        None,
+        vec![
+            entry("import.php", "Import", "read", None, vec![]),
+            entry("admin.php?page=acme", "Acme", "read", None, vec![]),
+        ],
+    )]);
+    let native = Fixed(vec![entry(
+        "tools.php",
+        "Tools",
+        "read",
+        None,
+        vec![entry("import.php", "Import (native)", "read", None, vec![])],
+    )]);
+    let menu = MenuBuilder::new(vec![Rc::new(classic), Rc::new(native)], identity())
+        .build(Some(1))
+        .unwrap();
+    let children = &menu.0[0].children;
+    assert_eq!(paths(children), ["import.php", "admin.php?page=acme"]);
+    assert_eq!(children[0].label, "Import (native)");
+}
+
+#[test]
+fn prunes_without_capability() {
+    let source = Fixed(vec![
+        entry("index.php", "Dashboard", "read", None, vec![]),
+        entry(
+            "users.php",
+            "Users",
+            "edit_users",
+            None,
+            vec![
+                entry("user-new.php", "Add New", "create_users", None, vec![]),
+                entry("profile.php", "Profile", "read", None, vec![]),
+            ],
+        ),
+    ]);
+    let menu = MenuBuilder::new(vec![Rc::new(source)], identity())
+        .build(Some(1))
+        .unwrap();
+    assert_eq!(paths(&menu.0), ["index.php", "profile.php"]);
+}
+
+#[test]
+fn parent_without_capability_takes_child_path() {
+    let source = Fixed(vec![entry(
+        "edit.php",
+        "Posts",
+        "edit_posts",
+        None,
+        vec![
+            entry("post-new.php", "Add New", "edit_posts", None, vec![]),
+            entry("edit.php?post_type=page", "Pages", "read", None, vec![]),
+        ],
+    )]);
+    let menu = MenuBuilder::new(vec![Rc::new(source)], identity())
+        .build(Some(1))
+        .unwrap();
+    assert_eq!(paths(&menu.0), ["edit.php?post_type=page"]);
+    assert_eq!(menu.0[0].label, "Posts");
+    assert_eq!(paths(&menu.0[0].children), ["edit.php?post_type=page"]);
+}
+
+#[test]
+fn positions_sort() {
+    let source = Fixed(vec![
+        entry("a.php", "A", "read", Some(80.0), vec![]),
+        entry("b.php", "B", "read", Some(2.0), vec![]),
+        entry("c.php", "C", "read", None, vec![]),
+        entry("d.php", "D", "read", Some(20.0), vec![]),
+    ]);
+    let menu = MenuBuilder::new(vec![Rc::new(source)], identity())
+        .build(Some(1))
+        .unwrap();
+    assert_eq!(paths(&menu.0), ["b.php", "d.php", "a.php", "c.php"]);
+}
+
+#[test]
+fn signed_out_sees_nothing() {
+    let source = Fixed(vec![entry("index.php", "Dashboard", "read", None, vec![])]);
+    let menu = MenuBuilder::new(vec![Rc::new(source)], identity())
+        .build(None)
+        .unwrap();
+    assert!(menu.0.is_empty());
+}
