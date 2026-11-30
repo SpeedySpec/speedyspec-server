@@ -1316,30 +1316,61 @@ fn utf8_uri_encode(text: &str) -> Vec<u8> {
     out
 }
 
-/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the titles the scenarios
-/// pass, hooked on `sanitize_title` at 10 as setup.php hooks it: the escaped octets kept and any other `%` removed;
-/// UTF-8 text `mb_strtolower()`ed and `utf8_uri_encode()`d; lowercased; entities and every byte but `[%a-z0-9 _-]`
-/// removed, `.` and white space made `-`, runs of `-` made one, and `-` trimmed. (The `save` context's extra
-/// replacements are not ported: no scenario reaches them.)
-pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookError> {
-    let raw = text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null));
-    // Preserve escaped octets, and remove every other percent sign.
-    let hex = |b: u8| b.is_ascii_hexdigit();
-    let mut octets = Vec::with_capacity(raw.len());
+/// `strip_tags( $text )` for the titles the scenarios pass: each `<…>` removed, and an unclosed `<` with the rest.
+fn strip_tags(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
-    while i < raw.len() {
-        if raw[i] == b'%' {
-            if i + 2 < raw.len() && hex(raw[i + 1]) && hex(raw[i + 2]) {
-                octets.extend_from_slice(&raw[i..i + 3]);
-                i += 3;
-            } else {
-                i += 1;
+    while i < text.len() {
+        if text[i] == b'<' {
+            match text[i..].iter().position(|b| *b == b'>') {
+                Some(end) => i += end + 1,
+                None => break,
             }
             continue;
         }
-        octets.push(raw[i]);
+        out.push(text[i]);
         i += 1;
     }
+    out
+}
+
+/// `preg_replace( '|<open>([a-fA-F0-9][a-fA-F0-9])<close>|', '<to>$1<after>', $text )`, left to right.
+fn replace_octets(text: &[u8], open: &[u8], close: &[u8], to: &[u8], after: &[u8]) -> Vec<u8> {
+    let hex = |b: u8| b.is_ascii_hexdigit();
+    let width = open.len() + 2 + close.len();
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if text[i..].starts_with(open)
+            && i + width <= text.len()
+            && hex(text[i + open.len()])
+            && hex(text[i + open.len() + 1])
+            && text[i + open.len() + 2..].starts_with(close)
+        {
+            out.extend_from_slice(to);
+            out.extend_from_slice(&text[i + open.len()..i + open.len() + 2]);
+            out.extend_from_slice(after);
+            i += width;
+            continue;
+        }
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the titles the scenarios
+/// pass, hooked on `sanitize_title` at 10 as setup.php hooks it, step by step: `strip_tags()` (tags only: PHP's
+/// comment and NUL handling is not ported); the escaped octets kept through `---XX---` (so a literal `---ab---` also
+/// becomes `%ab`, as in RC2) and every other `%` removed; UTF-8 text `mb_strtolower()`ed (Rust's Unicode lowercase)
+/// and `utf8_uri_encode()`d at 200; lowercased; entities removed by `/&.+?;/` (at least one byte before the `;`,
+/// none of them a newline); `.` made `-`; every byte but `[%a-z0-9 _-]` removed; white space made `-`, runs of `-`
+/// made one, and `-` trimmed. The `save` context's extra replacements are not ported: no scenario reaches them.
+pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookError> {
+    let raw = strip_tags(&text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null)));
+    let marked = replace_octets(&raw, b"%", b"", b"---", b"---");
+    let unpercented: Vec<u8> = marked.into_iter().filter(|b| *b != b'%').collect();
+    let octets = replace_octets(&unpercented, b"---", b"---", b"%", b"");
     let title = match std::str::from_utf8(&octets) {
         Ok(text) => utf8_uri_encode(&text.to_lowercase()),
         Err(_) => octets,
@@ -1348,12 +1379,21 @@ pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookE
     let mut no_entities = Vec::new();
     let mut i = 0;
     while i < title.len() {
-        if title[i] == b'&'
-            && let Some(end) = title[i + 1..].iter().position(|b| *b == b';')
-            && end > 0
-        {
-            i += end + 2;
-            continue;
+        if title[i] == b'&' {
+            // `.+?;`: the first `;` after at least one byte, no newline on the way.
+            let rest = &title[i + 1..];
+            let semicolon = rest
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, b)| **b == b';')
+                .map(|(at, _)| at);
+            if let Some(at) = semicolon
+                && !rest[..at].contains(&b'\n')
+            {
+                i += at + 2;
+                continue;
+            }
         }
         no_entities.push(title[i]);
         i += 1;

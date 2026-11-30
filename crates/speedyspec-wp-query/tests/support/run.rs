@@ -1049,3 +1049,209 @@ pub fn run_arg(value: &serde_json::Value) -> PhpValue {
         other => super::parse::arg(other),
     }
 }
+
+/// An array's entries.
+type Pairs = Vec<(PhpKey, PhpValue)>;
+
+/// When a hook a run scenario's filter is on fires, against the snapshots `get_posts()` to the `WHERE` is compared
+/// with ([`early_hook`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Firing {
+    /// At or before `posts_where`, on the path Task 4 ports: the replay hooks the helper's Rust twin.
+    Early,
+    /// The filter of a compared piece that Task 5 fires (`posts_where`, `posts_join`, `posts_groupby`,
+    /// `posts_orderby`): the recorder at `PHP_INT_MAX` saw the callback's answer.
+    ComparedPiece,
+    /// After every snapshot the replay compares: the callback cannot change them.
+    Late,
+}
+
+/// When `hook` fires relative to the snapshots, in RC2's order (L1928-L2996): `parse_query` (and the parse filters
+/// it runs), `pre_get_posts`, `wp_allow_query_attachment_by_filename`, the meta query's `get_meta_sql`, the
+/// search's `post_search_columns`, `wp_search_stopwords`, `wp_query_search_exclusion_prefix` and `posts_search`,
+/// `sanitize_title` (every slug), `posts_search_orderby`, the options read before the `WHERE`, and `all`; then the
+/// compared pieces' own filters. Everything else (`posts_clauses`, `posts_fields`, `posts_pre_query`, `comment_feed_*`,
+/// `the_preview`, `split_the_query`, `found_posts*`, the `*_request` and `*_paged` filters, `option_sticky_posts`,
+/// …) fires after.
+pub fn early_hook(hook: &str) -> Firing {
+    const OPTIONS: [&str; 6] = [
+        "posts_per_page",
+        "posts_per_rss",
+        "comments_per_page",
+        "show_on_front",
+        "page_on_front",
+        "page_for_posts",
+    ];
+    let option = ["pre_option_", "option_", "default_option_"]
+        .iter()
+        .find_map(|prefix| hook.strip_prefix(prefix));
+    match hook {
+        "all"
+        | "parse_query"
+        | "parse_tax_query"
+        | "pre_get_posts"
+        | "sanitize_key"
+        | "wp_parse_str"
+        | "wp_allow_query_attachment_by_filename"
+        | "get_meta_sql"
+        | "post_search_columns"
+        | "wp_search_stopwords"
+        | "wp_query_search_exclusion_prefix"
+        | "posts_search"
+        | "sanitize_title"
+        | "posts_search_orderby"
+        | "gettext"
+        | "gettext_with_context" => Firing::Early,
+        "posts_where" | "posts_join" | "posts_groupby" | "posts_orderby" => Firing::ComparedPiece,
+        _ if option.is_some_and(|name| OPTIONS.contains(&name)) => Firing::Early,
+        _ => Firing::Late,
+    }
+}
+
+/// The Rust twin of a run scenario's helper on an early hook, added to `world`'s hooks at `priority` (removed again
+/// by [`remove_helper`](super::parse::remove_helper)). The twins of the helpers that change the query change the
+/// state `world.parse.object` holds while the hook runs; `global` is whether `$GLOBALS['wp_query']` is the step's
+/// query (`compat_global_mark` writes `compat_mark` there). Answers false for a helper without a twin, or one
+/// whose hook the port does not yet hand the state across (`sanitize_title`, behind the formatting port, is a
+/// decision-4 boundary only once Task 7's `Boundary` wraps the PHP adapter).
+pub fn add_run_helper(
+    world: &RunWorld,
+    hook: &str,
+    helper: &str,
+    priority: i64,
+    accepted_args: i64,
+    global: bool,
+) -> bool {
+    use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName};
+    type Twin = dyn Fn(&[HookValue]) -> Result<HookValue, HookError>;
+    let object = world.parse.object.clone();
+    let posts = world.wpdb.table_name("posts");
+    let postmeta = world.wpdb.table_name("postmeta");
+    let with_vars = move |change: &dyn Fn(&mut Pairs)| {
+        let mut held = object.state.borrow_mut();
+        if let Some(PhpValue::Array(vars)) = held.as_mut().and_then(|s| s.query_vars.as_mut()) {
+            change(vars);
+        }
+    };
+    let put = |vars: &mut Pairs, name: &str, value: PhpValue| {
+        speedyspec_php_serialize::semantics::set(vars, name, value);
+    };
+    let first = |args: &[HookValue]| Ok(args.first().cloned().unwrap_or(HookValue::Null));
+    let text = |t: String| Ok::<HookValue, HookError>(HookValue::Str(t));
+    let run: Box<Twin> = match helper {
+        "__return_true" => Box::new(|_| Ok(HookValue::Bool(true))),
+        "__return_false" => Box::new(|_| Ok(HookValue::Bool(false))),
+        "__return_empty_array" => Box::new(|_| {
+            Ok(speedyspec_php_serialize::to_hook_value(&PhpValue::Array(
+                Vec::new(),
+            )))
+        }),
+        "compat_hook_all" | "compat_hook_noop" => Box::new(first),
+        "compat_filter_search_fixed" => Box::new(move |_| text(" AND 1=1".into())),
+        "compat_filter_search_orderby" => {
+            Box::new(move |_| text(format!("{posts}.post_title DESC")))
+        }
+        "compat_filter_exclusion_prefix_hash" => Box::new(move |_| text("#".into())),
+        "compat_filter_join_meta" => Box::new(move |args| {
+            let join = speedyspec_php_serialize::semantics::to_php_string(&php(&args[0]));
+            Ok(HookValue::Bytes(
+                [
+                    join.as_slice(),
+                    format!(
+                        " LEFT JOIN {postmeta} AS compat_pm ON ( {posts}.ID = compat_pm.post_id AND compat_pm.meta_key = 'color' )"
+                    )
+                    .as_bytes(),
+                ]
+                .concat(),
+            ))
+        }),
+        "compat_filter_groupby_id" => Box::new(move |_| text(format!("{posts}.ID"))),
+        "compat_filter_orderby_title" => Box::new(move |_| text(format!("{posts}.post_title ASC"))),
+        "compat_action_pre_get_posts_empty_s" => Box::new(move |args| {
+            with_vars(&|vars| put(vars, "s", PhpValue::Str(Vec::new())));
+            first(args)
+        }),
+        "compat_action_pre_get_posts_change" => {
+            let object = world.parse.object.clone();
+            Box::new(move |args| {
+                let mut held = object.state.borrow_mut();
+                if let Some(state) = held.as_mut() {
+                    if let Some(PhpValue::Array(vars)) = state.query_vars.as_mut() {
+                        vars.retain(|(k, _)| {
+                            ![b"posts_per_page".as_slice(), b"fields", b"m"]
+                                .iter()
+                                .any(|n| *k == PhpKey::Str(n.to_vec()))
+                        });
+                        speedyspec_php_serialize::semantics::set(
+                            vars,
+                            "post_type",
+                            PhpValue::Str(b"page".to_vec()),
+                        );
+                    }
+                    state.query_vars_changed = Some(PhpValue::Bool(false));
+                }
+                first(args)
+            })
+        }
+        "compat_action_ignore_sticky" => Box::new(move |args| {
+            with_vars(&|vars| put(vars, "ignore_sticky_posts", PhpValue::Bool(true)));
+            first(args)
+        }),
+        "compat_action_not_in_sticky" => Box::new(move |args| {
+            with_vars(&|vars| put(vars, "post__not_in", super::list(vec![PhpValue::Int(11)])));
+            first(args)
+        }),
+        "compat_filter_where_set_ppp" => Box::new(move |args| {
+            with_vars(&|vars| put(vars, "posts_per_page", PhpValue::Int(2)));
+            first(args)
+        }),
+        "compat_filter_search_columns_alias" => Box::new(move |args| {
+            with_vars(&|vars| put(vars, "posts_per_page", PhpValue::Int(1)));
+            first(args)
+        }),
+        "compat_filter_search_columns_content"
+        | "compat_filter_search_columns_bogus"
+        | "compat_filter_search_columns_only_bogus" => {
+            let columns: &'static [&'static str] = match helper {
+                "compat_filter_search_columns_content" => &["post_content"],
+                "compat_filter_search_columns_bogus" => &["post_title", "post_bogus"],
+                _ => &["post_bogus"],
+            };
+            Box::new(move |_| {
+                Ok(speedyspec_php_serialize::to_hook_value(&super::list(
+                    columns
+                        .iter()
+                        .map(|c| PhpValue::Str(c.as_bytes().to_vec()))
+                        .collect(),
+                )))
+            })
+        }
+        "compat_global_mark" if hook != "sanitize_title" => {
+            let name = hook.to_owned();
+            Box::new(move |args| {
+                if global {
+                    with_vars(&|vars| {
+                        put(
+                            vars,
+                            "compat_mark",
+                            PhpValue::Str(name.clone().into_bytes()),
+                        )
+                    });
+                }
+                first(args)
+            })
+        }
+        _ => return false,
+    };
+    world
+        .parse
+        .hooks
+        .add_filter(
+            &HookName::from(hook),
+            Callback::rust(helper, move |args: &[HookValue]| run(args)),
+            &HookValue::Int(priority),
+            accepted_args,
+        )
+        .unwrap();
+    true
+}

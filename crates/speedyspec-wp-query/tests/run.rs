@@ -777,20 +777,45 @@ fn refill_after_pre_get_posts() {
     assert!(before.is_some() && state.query_vars_hash != before);
 }
 
-/// `mine` matches `recorded` where `marker`, if `mine` holds it, stands for any bytes (the tax query's SQL, which the
-/// taxonomy port owns): the bytes before and after it must match the recording's ends.
+/// `mine` matches `recorded` where `marker`, if `mine` holds it, stands for the tax query's SQL (which the taxonomy
+/// port owns): the bytes before and after it match the recording's ends, and the recording's span between them is
+/// `WP_Tax_Query`'s: its `where` never empty, starting ` AND ( ` (or ` AND 0 = 1` for a query with no matching term);
+/// its `join` empty (a `NOT IN`, `AND` or `EXISTS` clause is a subquery in the `where`) or starting as a join.
 fn matches_around(marker: &str, mine: &[u8], recorded: &[u8]) -> bool {
-    let marker = marker.as_bytes();
-    match mine.windows(marker.len()).position(|w| w == marker) {
+    let token = marker.as_bytes();
+    match mine.windows(token.len()).position(|w| w == token) {
         None => mine == recorded,
         Some(at) => {
-            let (before, after) = (&mine[..at], &mine[at + marker.len()..]);
-            recorded.len() >= before.len() + after.len()
-                && recorded.starts_with(before)
-                && recorded.ends_with(after)
+            let (before, after) = (&mine[..at], &mine[at + token.len()..]);
+            if recorded.len() < before.len() + after.len()
+                || !recorded.starts_with(before)
+                || !recorded.ends_with(after)
+            {
+                return false;
+            }
+            let span = &recorded[before.len()..recorded.len() - after.len()];
+            if marker == TAX_WHERE_MARKER {
+                [b" AND ( \n".as_slice(), b" AND 0 = 1"]
+                    .iter()
+                    .any(|s| span.starts_with(s))
+            } else {
+                // A `NOT IN`, `AND` or `EXISTS` clause is a subquery in the `where`, with no join.
+                span.is_empty()
+                    || [
+                        b"\n\t\t\tLEFT JOIN ".as_slice(),
+                        b" LEFT JOIN ",
+                        b" INNER JOIN ",
+                        b"\n\t\t\tINNER JOIN ",
+                    ]
+                    .iter()
+                    .any(|s| span.starts_with(s))
+            }
         }
     }
 }
+
+/// The tax query's `where` marker (`support::run_site::TAX_WHERE`).
+const TAX_WHERE_MARKER: &str = support::run_site::TAX_WHERE;
 
 /// A value, compactly, for a failure message.
 fn show(value: &PhpValue) -> String {
@@ -816,22 +841,42 @@ fn bytes_of(value: Option<PhpValue>) -> Option<Vec<u8>> {
     }
 }
 
-/// Why a recorded step is not replayed here, `None` for one that is: a step reusing the previous step's query, an
-/// override (Task 7 replays `Compat_Query_Override`), scenario filters (their PHP callbacks have no Rust twins here),
-/// a step after a `compat_mutate` (the database changed under it), a MIME type query (`wp_post_mime_type_where()` is
-/// not ported), and a step that never reached `posts_where` (it threw, or filters were suppressed).
-fn not_replayed(opts: &serde_json::Value, args: &PhpValue, mutated: bool) -> Option<&'static str> {
+/// The methods a `Compat_Query_Override` may answer on the path to the `WHERE`; an override of one with a value
+/// changes what RC2 computes there. A null entry only records the call and runs the parent, as does every override of
+/// a later method (`generate_cache_key`, `set_found_posts`, `get_posts`'s null).
+const EARLY_METHODS: [&str; 9] = [
+    "init",
+    "parse_query",
+    "fill_query_vars",
+    "parse_tax_query",
+    "parse_search",
+    "parse_search_order",
+    "parse_orderby",
+    "parse_order",
+    "set",
+];
+
+/// Why a recorded step is not replayed here, `None` for one that is: a step reusing the previous step's query (its
+/// state is the previous run's, Task 6), an override answering an early method (Task 7 replays the subclass), a
+/// filter on a compared piece's own hook (Task 5 fires it), and a MIME type query (`wp_post_mime_type_where()` has
+/// only its neutral double). Early filters are hooked through their twins by the caller; later ones are ignored.
+fn not_replayed(opts: &serde_json::Value, args: &PhpValue) -> Option<&'static str> {
     if opts.get("reuse").is_some_and(|r| r.as_bool() == Some(true)) {
         return Some("reuse");
     }
-    if opts.get("override").is_some() {
-        return Some("override");
+    if let Some(serde_json::Value::Object(overrides)) = opts.get("override")
+        && overrides
+            .iter()
+            .any(|(method, entry)| EARLY_METHODS.contains(&method.as_str()) && !entry.is_null())
+    {
+        return Some("override answering an early method");
     }
-    if opts.get("filters").is_some() {
-        return Some("filters");
-    }
-    if mutated {
-        return Some("after a mutation");
+    if let Some(serde_json::Value::Array(filters)) = opts.get("filters")
+        && filters.iter().any(|f| {
+            support::run::early_hook(f[0].as_str().unwrap()) == support::run::Firing::ComparedPiece
+        })
+    {
+        return Some("filter on a compared piece's own hook (Task 5)");
     }
     let text = speedyspec_php_serialize::semantics::to_php_string(args);
     if field(args, "post_mime_type").is_some() || text.windows(14).any(|w| w == b"post_mime_type") {
@@ -842,10 +887,12 @@ fn not_replayed(opts: &serde_json::Value, args: &PhpValue, mutated: bool) -> Opt
 
 /// Every compat/query-run step that can be replayed without Task 5's request: `get_posts()` from its start to just
 /// before `posts_where`, on the run seed's doubles, against what the always-hooked snapshot recorder kept at
-/// `PHP_INT_MAX` (so after every callback, of which these steps add none): `posts_search`'s `$search`, the `$where`
-/// and `$join` `posts_where` and `posts_join` are given (the tax query's own SQL a wildcard), `$groupby` and
-/// `$orderby` (unchanged until `posts_groupby` and `posts_orderby`), and `query_vars` at `posts_where`, every key,
-/// value and position.
+/// `PHP_INT_MAX` (so after every callback; a scenario filter on an early hook runs as its Rust twin, and one on a
+/// later hook is left out, since it cannot reach the snapshots): `posts_search`'s `$search`, the `$where` and `$join`
+/// `posts_where` and `posts_join` are given (the tax query's own SQL a checked wildcard), `$groupby` and `$orderby`
+/// (unchanged until `posts_groupby` and `posts_orderby`), `query_vars` at `posts_where`, every key, value and
+/// position, and, where nothing later can change them, the flags and `query_vars_changed`/`query_vars_hash` against
+/// the step's final state.
 #[test]
 fn queries_to_the_where_match_recording() {
     use speedyspec_wp_options_contracts::Options;
@@ -860,15 +907,9 @@ fn queries_to_the_where_match_recording() {
     for scenario in &scenarios {
         let world = RunWorld::seeded();
         let seeded = world.registry.post_types.borrow().clone();
-        let mut mutated = false;
         for (i, step) in scenario.steps.iter().enumerate() {
-            match step["call"].as_str().unwrap() {
-                "compat_query_run" => {}
-                "compat_mutate" => {
-                    mutated = true;
-                    continue;
-                }
-                _ => continue,
+            if step["call"].as_str() != Some("compat_query_run") {
+                continue;
             }
             let context = format!("{} step {i}", scenario.name);
             let none = serde_json::json!({});
@@ -895,7 +936,7 @@ fn queries_to_the_where_match_recording() {
             }
             let args = support::run::run_arg(&step["args"][0]);
             let recorded = Recorded::new(&baselines, record(&scenario.recorded[i]["returned"]));
-            if let Some(reason) = not_replayed(opts, &args, mutated) {
+            if let Some(reason) = not_replayed(opts, &args) {
                 *tally.entry(reason).or_default() += 1;
                 continue;
             }
@@ -937,11 +978,49 @@ fn queries_to_the_where_match_recording() {
                 .unwrap();
             state.query = Some(parsed.clone());
             state.query_vars = Some(parsed);
-            let build = match get_posts_to_where(
-                &world.runner,
-                &world.runner.native(owner()),
-                &mut state,
-            ) {
+            // The scenario's filters on early hooks, through their Rust twins; a later hook's cannot reach the
+            // snapshots.
+            let mut hooked: Vec<(String, String, i64)> = Vec::new();
+            let mut untwinned = false;
+            for filter in opts
+                .get("filters")
+                .and_then(|f| f.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let (hook, helper) = (filter[0].as_str().unwrap(), filter[1].as_str().unwrap());
+                let (priority, accepted) =
+                    (filter[2].as_i64().unwrap(), filter[3].as_i64().unwrap_or(1));
+                if support::run::early_hook(hook) != support::run::Firing::Early {
+                    continue;
+                }
+                if support::run::add_run_helper(
+                    &world,
+                    hook,
+                    helper,
+                    priority,
+                    accepted,
+                    truth("global"),
+                ) {
+                    hooked.push((hook.to_owned(), helper.to_owned(), priority));
+                } else {
+                    untwinned = true;
+                }
+            }
+            let unhook = |hooked: &[(String, String, i64)]| {
+                for (hook, helper, priority) in hooked {
+                    support::parse::remove_helper(&world.parse.hooks, hook, helper, *priority);
+                }
+            };
+            if untwinned {
+                unhook(&hooked);
+                *tally.entry("early filter without a Rust twin").or_default() += 1;
+                continue;
+            }
+            let this = world.runner.native(owner()).exposed(&*world.parse.object);
+            let outcome = get_posts_to_where(&world.runner, &this, &mut state);
+            unhook(&hooked);
+            let build = match outcome {
                 Ok(build) => build,
                 Err(e) => {
                     failed.push(format!("{context}: {e}"));
@@ -1020,6 +1099,41 @@ fn queries_to_the_where_match_recording() {
                     }
                 ));
             }
+            // The properties this phase writes, against the step's final state, where nothing after the WHERE can
+            // have changed them: no filter, override or `then` call, and outside the two flag changes RC2 makes
+            // later (an attachment with parent 0 becomes `is_single`/`is_attachment`, a previewed draft
+            // `is_preview`, L3509-L3529). `allow_query_attachment_by_filename` and `date_query` are not in the
+            // recorded state; `$groupby`, `$join` and `$where` above cover them.
+            let quiet = ["filters", "override", "then"]
+                .iter()
+                .all(|k| opts.get(*k).is_none());
+            if quiet {
+                // The recorded flags are exactly what L3510-L3512 leave.
+                let flipped = [
+                    ("is_page", false),
+                    ("is_single", true),
+                    ("is_attachment", true),
+                ]
+                .iter()
+                .all(|(n, v)| recorded.prop(n) == Some(&PhpValue::Bool(*v)));
+                let mine = support::parse::reported(&state);
+                for (name, value) in &mine {
+                    let compared = name.starts_with("is_")
+                        || matches!(name.as_str(), "query_vars_changed" | "query_vars_hash");
+                    let later = (flipped
+                        && matches!(name.as_str(), "is_page" | "is_single" | "is_attachment"))
+                        || (name == "is_preview"
+                            && recorded.prop(name) == Some(&PhpValue::Bool(true)));
+                    if compared && !later && recorded.prop(name) != Some(value) {
+                        differ.push(format!(
+                            "{name}\n    mine     {}\n    recorded {:?}",
+                            show(value),
+                            recorded.prop(name).map(show)
+                        ));
+                    }
+                }
+                *tally.entry("state compared").or_default() += 1;
+            }
             if differ.is_empty() {
                 *tally.entry("replayed").or_default() += 1;
             } else {
@@ -1039,13 +1153,14 @@ fn queries_to_the_where_match_recording() {
     );
     // Pinned, so a step that drops out of the replay (or out of the recording) fails here.
     let expected: std::collections::BTreeMap<&str, usize> = [
-        ("replayed", 624),
-        ("filters", 123),
+        ("replayed", 776),
+        ("state compared", 652),
         ("reuse", 37),
-        ("after a mutation", 28),
-        ("override", 16),
+        ("override answering an early method", 7),
+        ("never reached posts_where", 6),
+        ("filter on a compared piece's own hook (Task 5)", 4),
         ("post_mime_type", 4),
-        ("never reached posts_where", 3),
+        ("early filter without a Rust twin", 1),
     ]
     .into_iter()
     .collect();
