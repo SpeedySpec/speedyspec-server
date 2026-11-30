@@ -38,6 +38,9 @@ pub enum FnGroup {
     /// The 13 random-content functions (Task 5): their direct calls, the `do_action` steps that run the flush
     /// function, and the random-content part of each request `WP::handle_random()` hooked them onto.
     Random,
+    /// post.php's `get_posts()`, `get_children()`, `get_pages()` and `wp_get_recent_posts()` (Task 6), each query run
+    /// through the native `WP_Query` behind posts-contracts' `PostQuery`.
+    Family,
 }
 
 /// One recorded call, replayed or not.
@@ -70,6 +73,7 @@ fn group_of(name: &str) -> Option<FnGroup> {
         | "wp_random_content_posts_pre_query"
         | "wp_random_content_redirect"
         | "wp_random_content_flush_rewrite_rules_for_post" => Some(FnGroup::Random),
+        "get_posts" | "get_children" | "get_pages" | "wp_get_recent_posts" => Some(FnGroup::Family),
         _ => None,
     }
 }
@@ -309,6 +313,48 @@ impl<'a> Replayer<'a> {
                 self.posts_changed();
             }
             "mutate" if args[1][0] == "posts_last_changed" => self.posts_changed(),
+            "mutate"
+                if matches!(
+                    args[1][0].as_str(),
+                    Some(
+                        "add_post_meta"
+                            | "update_post_meta"
+                            | "delete_post_meta"
+                            | "compat_delete_meta_by_key"
+                    )
+                ) =>
+            {
+                self.posts_changed();
+            }
+            "mutate" if args[1][0] == "compat_users" => {
+                for user in args[1][1].as_array().into_iter().flatten() {
+                    self.world.users.added.borrow_mut().push((
+                        user[0].as_i64().unwrap(),
+                        user[1].as_str().unwrap().to_owned(),
+                    ));
+                }
+            }
+            "mutate" if args[1][0] == "compat_register_status" => {
+                let name = args[1][1][0].as_str().unwrap();
+                self.world.registry.statuses.borrow_mut().push(
+                    speedyspec_wp_posts_contracts::PostStatusObject::new(
+                        speedyspec_wp_posts_contracts::PostStatusName::new(name),
+                        vec![
+                            (super::php_key("name"), s(name)),
+                            (super::php_key("public"), PhpValue::Bool(true)),
+                            (super::php_key("exclude_from_search"), PhpValue::Bool(false)),
+                            (super::php_key("internal"), PhpValue::Bool(false)),
+                            (super::php_key("protected"), PhpValue::Bool(false)),
+                            (super::php_key("private"), PhpValue::Bool(false)),
+                            (
+                                super::php_key("show_in_admin_all_list"),
+                                PhpValue::Bool(true),
+                            ),
+                            (super::php_key("_builtin"), PhpValue::Bool(false)),
+                        ],
+                    ),
+                );
+            }
             "mutate" if args[1][0] == "compat_unpublish_quotes" => {
                 for id in 90..=93 {
                     let fields = vec![(super::php_key("post_status"), s("draft"))];
@@ -497,6 +543,10 @@ fn agree(a: &Answer, b: &Answer) -> bool {
                 message: m2,
             }),
         ) => c1 == c2 && m1 == m2,
+        // A `TypeError` the rules raise is `QueryError::Type`; the recorder names the class.
+        (Err(QueryError::Type(m1)), Err(QueryError::Thrown { class, message })) => {
+            class == "TypeError" && m1 == message
+        }
         _ => false,
     }
 }
@@ -1384,6 +1434,237 @@ fn replay_random_request(
     Ok(differences)
 }
 
+/// The family's filter twins: `compat_fn_record` (the hook and its arguments, as setup.php keeps them),
+/// `compat_fn_get_pages_reverse` and `compat_fn_get_pages_query_args`.
+fn family_filters(
+    replayer: &Replayer<'_>,
+    filters: &[serde_json::Value],
+) -> Result<Vec<(String, String, i64)>, &'static str> {
+    let mut added = Vec::new();
+    let mut rest = Vec::new();
+    for filter in filters {
+        let hook = filter[0].as_str().unwrap().to_owned();
+        let callback = filter[1].as_str().unwrap().to_owned();
+        let twin: Box<Twin> = match callback.as_str() {
+            "compat_fn_record" => {
+                let (seen, name) = (replayer.seen.clone(), hook.clone());
+                Box::new(move |args: &[HookValue]| {
+                    let kept: Vec<PhpValue> =
+                        args.iter().map(|a| from_hook_value(a).unwrap()).collect();
+                    seen.borrow_mut().push(assoc(vec![
+                        ("hook", s(&name)),
+                        ("args", base_plain(&super::list(kept))),
+                    ]));
+                    Ok(args.first().cloned().unwrap_or(HookValue::Null))
+                })
+            }
+            "compat_fn_get_pages_reverse" => Box::new(|args: &[HookValue]| {
+                Ok(match from_hook_value(&args[0]).unwrap() {
+                    PhpValue::Array(items) => {
+                        let mut next = 0;
+                        let reversed: Vec<(PhpKey, PhpValue)> = items
+                            .into_iter()
+                            .rev()
+                            .map(|(k, v)| match k {
+                                PhpKey::Int(_) => {
+                                    next += 1;
+                                    (PhpKey::Int(next - 1), v)
+                                }
+                                other => (other, v),
+                            })
+                            .collect();
+                        to_hook_value(&PhpValue::Array(reversed))
+                    }
+                    _ => args[0].clone(),
+                })
+            }),
+            "compat_fn_get_pages_query_args" => Box::new(|args: &[HookValue]| {
+                let PhpValue::Array(mut items) = from_hook_value(&args[0]).unwrap() else {
+                    return Ok(args[0].clone());
+                };
+                let post_in = super::list(vec![PhpValue::Int(30)]);
+                match items
+                    .iter_mut()
+                    .find(|(k, _)| *k == super::php_key("post__in"))
+                {
+                    Some(slot) => slot.1 = post_in,
+                    None => items.push((super::php_key("post__in"), post_in)),
+                }
+                Ok(to_hook_value(&PhpValue::Array(items)))
+            }),
+            "compat_filter_gettext_global" | "compat_fn_pre_get_posts_is_main_query" => {
+                return Err("a PHP global reader (Task 8)");
+            }
+            _ => {
+                rest.push(filter.clone());
+                continue;
+            }
+        };
+        let priority = filter.get(2).and_then(|p| p.as_i64()).unwrap_or(10);
+        replayer
+            .world
+            .hooks
+            .add_filter(
+                &HookName::from(hook.as_str()),
+                Callback::rust(&callback, twin),
+                &HookValue::Int(priority),
+                4,
+            )
+            .unwrap();
+        added.push((hook, callback, priority));
+    }
+    added.extend(replayer.filters(&rest)?);
+    Ok(added)
+}
+
+/// The options a replayed family step may give.
+const FAMILY_OPTIONS: [&str; 4] = ["filters", "record", "wp_query", "override"];
+
+/// One `get_posts()`-family step: the function on its arguments, its query run through the native `WP_Query`,
+/// compared on the answer (or what it threw), `WP_Query`'s own statements in order, the hooks the recorders saw and
+/// the notices.
+fn replay_family(
+    replayer: &mut Replayer<'_>,
+    name: &str,
+    args: &[serde_json::Value],
+    opts: &serde_json::Value,
+    report: &PhpValue,
+) -> Result<Vec<String>, &'static str> {
+    if opts["wp_query"] == "subclass" {
+        return Err("a subclass's override (Task 8)");
+    }
+    if let Some(map) = opts.as_object()
+        && map.keys().any(|k| !FAMILY_OPTIONS.contains(&k.as_str()))
+    {
+        return Err("a set-up option the replay does not make");
+    }
+    let filters = opts["filters"].as_array().cloned().unwrap_or_default();
+    let mut added = family_filters(replayer, &filters)?;
+    let hooks: Vec<String> = opts["record"]
+        .as_array()
+        .map(|r| r.iter().map(|h| h.as_str().unwrap().to_owned()).collect())
+        .unwrap_or_default();
+    added.extend(replayer.record(&hooks));
+    let values: Vec<PhpValue> = args
+        .iter()
+        .map(|a| super::loop_replay::base_value(&replayer.world.posts, a))
+        .collect::<Option<Vec<_>>>()
+        .ok_or("an argument only WordPress makes")?;
+    let fresh = replayer.state(&PhpValue::Array(Vec::new()));
+    let world = &replayer.world;
+    *world.post_query.fresh.borrow_mut() = Some(fresh);
+    world.wpdb.expect(statements(report));
+    world.wpdb.own.set(super::run::own_statement);
+    world.notices.kept.borrow_mut().clear();
+    replayer.seen.borrow_mut().clear();
+    let arg = |i: usize, or: &str| values.get(i).cloned().unwrap_or(s(or));
+    let output = |i: usize, or: &str| match arg(i, or) {
+        PhpValue::Str(bytes) => bytes,
+        other => speedyspec_php_serialize::semantics::to_php_string(&other),
+    };
+    let family = &world.family;
+    let answer = match name {
+        "get_posts" => family.get_posts(&values.first().cloned().unwrap_or(PhpValue::Null)),
+        "get_children" => family.get_children(&arg(0, ""), &output(1, "OBJECT")),
+        "get_pages" => family.get_pages(
+            &values
+                .first()
+                .cloned()
+                .unwrap_or(PhpValue::Array(Vec::new())),
+        ),
+        "wp_get_recent_posts" => family.recent_posts(
+            &values
+                .first()
+                .cloned()
+                .unwrap_or(PhpValue::Array(Vec::new())),
+            &output(1, "ARRAY_A"),
+        ),
+        other => unreachable!("{other} is not of the family"),
+    };
+    replayer.remove(&added);
+    let world = &replayer.world;
+    let answer = answer.map(|v| base_plain(&v));
+    let mut differences = Vec::new();
+    let expected = recorded_answer(report);
+    if !agree(&answer, &expected) {
+        differences.push(format!(
+            "answer: {} (recorded {})",
+            show(&answer),
+            show(&expected)
+        ));
+    }
+    let own: Vec<Vec<u8>> = statements(report)
+        .into_iter()
+        .filter(|st| super::run::own_statement(&st.sql))
+        .map(|st| st.sql)
+        .collect();
+    let ran = world.wpdb.ran.borrow().clone();
+    let same = ran.len() == own.len()
+        && ran.iter().zip(&own).all(|(mine, recorded)| {
+            mine == recorded || super::run::matches_with_markers(mine, recorded)
+        });
+    if !same {
+        let text = |list: &[Vec<u8>]| {
+            list.iter()
+                .map(|q| String::from_utf8_lossy(q).into_owned())
+                .collect::<Vec<_>>()
+        };
+        differences.push(format!(
+            "statements: {:?} (recorded {:?})",
+            text(&ran),
+            text(&own)
+        ));
+    }
+    // A hook given the family's own query reports it as `compat_base_hook()` does (its cursor and state): compared
+    // by which query it is, the query-run replay comparing its state at each hook.
+    let seen = queries_named(&super::list(replayer.seen.borrow().clone()));
+    let recorded_hooks = queries_named(
+        &field(report, "hooks")
+            .cloned()
+            .unwrap_or(super::list(vec![])),
+    );
+    if seen != recorded_hooks {
+        differences.push(format!(
+            "hooks: {} (recorded {})",
+            super::loop_replay::show(&seen),
+            super::loop_replay::show(&recorded_hooks)
+        ));
+    }
+    let notices = super::list(world.notices.kept.borrow().clone());
+    let recorded_notices = field(report, "notices")
+        .cloned()
+        .unwrap_or(super::list(vec![]));
+    if notices != recorded_notices {
+        differences.push(format!(
+            "notices: {} (recorded {})",
+            super::loop_replay::show(&notices),
+            super::loop_replay::show(&recorded_notices)
+        ));
+    }
+    Ok(differences)
+}
+
+/// A hook log with each query argument as `{query}`: the recorder's `{query, cursor, state}` and the Rust side's
+/// owner alike.
+fn queries_named(value: &PhpValue) -> PhpValue {
+    match value {
+        PhpValue::Str(owner) if owner.starts_with(b"WP_Query#") => s("{query}"),
+        PhpValue::Array(items)
+            if field(value, "query").is_some() && field(value, "cursor").is_some() =>
+        {
+            let _ = items;
+            s("{query}")
+        }
+        PhpValue::Array(items) => PhpValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| (k.clone(), queries_named(v)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 /// Replays every `compat_fn` step of `group`'s functions.
 pub fn replay_functions(group: FnGroup) -> Vec<FnCheck> {
     let baselines = run_baselines(&run_scenarios());
@@ -1464,6 +1745,14 @@ pub fn replay_functions(group: FnGroup) -> Vec<FnCheck> {
                 }
                 *world.request.method.borrow_mut() = method_of(&go);
             }
+            if name == "compat_fn_set_global_post" {
+                let post = replayer
+                    .world
+                    .posts
+                    .post(call_args[0].as_i64().unwrap_or(0));
+                use speedyspec_wp_query_contracts::Globals;
+                replayer.world.globals.write_global("post", post).unwrap();
+            }
             if name == "compat_permalinks" {
                 *replayer.world.links.structure.borrow_mut() =
                     call_args[0].as_str().unwrap_or_default().to_owned();
@@ -1496,7 +1785,15 @@ pub fn replay_functions(group: FnGroup) -> Vec<FnCheck> {
                 other => group_of(other),
             };
             if in_slice == Some(group) {
-                let (_, ports) = own_statements(&report);
+                let own: fn(&[u8]) -> bool = match group {
+                    FnGroup::OldSlug => |sql| !port_statement(sql),
+                    FnGroup::Random => random_statement,
+                    FnGroup::Family => super::run::own_statement,
+                };
+                let ports = statements(&report)
+                    .iter()
+                    .filter(|st| !own(&st.sql))
+                    .count();
                 let outcome = match (group, name) {
                     (FnGroup::OldSlug, _) => {
                         replay_old_slug(&mut replayer, name, &call_args, &opts, &report, wp_query)
@@ -1510,6 +1807,9 @@ pub fn replay_functions(group: FnGroup) -> Vec<FnCheck> {
                     }
                     (FnGroup::Random, _) => {
                         replay_random_call(&mut replayer, name, &call_args, &opts, &report, main)
+                    }
+                    (FnGroup::Family, _) => {
+                        replay_family(&mut replayer, name, &call_args, &opts, &report)
                     }
                 };
                 checks.push(FnCheck {

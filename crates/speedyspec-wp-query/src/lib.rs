@@ -33,6 +33,9 @@
 //! the redirect and the rewrite flush, each `$query->…()` through the query's [`QueryThis`], `wp_rand()` and
 //! `shuffle()` through the [`Random`](speedyspec_wp_query_contracts::Random) port. `php_builtins::Mt19937` is PHP 8.5's
 //! MT19937 with its `shuffle()` and `mt_rand()`, for a Rust world that must draw as PHP's seeded state draws.
+//! [`PostFamilyApi`] is post.php's four `WP_Query` callers (`get_posts()`, `get_children()`, `get_pages()` and
+//! `wp_get_recent_posts()`): their arguments shaped as RC2 shapes them, and each query run through posts-contracts'
+//! `PostQuery`, which the worker binds to the native `WP_Query` (decision 1).
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -98,6 +101,11 @@
 //!   over the same query cache.
 //! - **Composed Method** (phase 4): [`RandomContentApi::posts_pre_query`] as the lookup, the cached pool (fresh,
 //!   stale or empty), the three sampled attempts and the new pool under its lock, in RC2's order.
+//! - **Composed Method** (phase 4): [`PostFamilyApi`]'s functions as the defaults under the arguments
+//!   (`wp_parse_args()`), then each of RC2's rules in order, then the query; `get_pages()` as the checks, the
+//!   arguments (`include`, `authors`, `parent`, the sort columns), the filter, the query and the page tree.
+//! - **Ports and Adapters** (phase 4): the family reaches `new WP_Query()` only through posts-contracts' `PostQuery`
+//!   port, so the worker (the Composition Root) decides which `WP_Query` runs.
 //! - **Null Object** (phase 4): [`MemoryGlobals`], [`NoLinks`], [`NoRewriteRules`], [`NoResponses`] and
 //!   [`SeededRandom`] answer each [`SurfacePorts`] port as its contract documents.
 //!
@@ -110,6 +118,7 @@
 mod conditionals;
 mod cursor;
 mod date;
+mod family;
 mod hooks;
 mod meta;
 mod parse;
@@ -121,6 +130,7 @@ mod walk;
 
 pub use cursor::QueryLoopApi;
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
+pub use family::PostFamilyApi;
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
 pub use parse::neutral::{
     NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,

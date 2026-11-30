@@ -38,6 +38,8 @@ pub struct LoopPost {
     pub content: String,
     pub excerpt: String,
     pub date: String,
+    /// `post_modified`: the row's own date (`compat_run_date()` of its minute), which a later `post_date` leaves.
+    pub modified: String,
     pub menu_order: i64,
     pub comment_count: i64,
     pub password: String,
@@ -45,6 +47,7 @@ pub struct LoopPost {
 
 impl From<RunPost> for LoopPost {
     fn from(post: RunPost) -> Self {
+        let modified = row(post.id, "post", "publish", 1).modified;
         LoopPost {
             id: post.id,
             post_type: post.post_type.into(),
@@ -56,6 +59,7 @@ impl From<RunPost> for LoopPost {
             content: post.content,
             excerpt: post.excerpt,
             date: post.date,
+            modified,
             menu_order: post.menu_order,
             comment_count: post.comment_count,
             password: post.password.into(),
@@ -82,6 +86,7 @@ pub fn row(id: i64, post_type: &str, status: &str, author: i64) -> LoopPost {
         content: format!("Content {id}"),
         excerpt: String::new(),
         date: gmdate(RUN_BASE + 60 * minute),
+        modified: gmdate(RUN_BASE + 60 * minute),
         menu_order: 0,
         comment_count: 0,
         password: String::new(),
@@ -223,8 +228,8 @@ pub fn wp_post(post: &LoopPost) -> PhpValue {
             ("post_name", s(&post.name)),
             ("to_ping", s("")),
             ("pinged", s("")),
-            ("post_modified", s(&post.date)),
-            ("post_modified_gmt", s(&post.date)),
+            ("post_modified", s(&post.modified)),
+            ("post_modified_gmt", s(&post.modified)),
             ("post_content_filtered", s("")),
             ("post_parent", PhpValue::Int(post.parent)),
             ("guid", s(&format!("http://example.org/?p={id}"))),
@@ -305,6 +310,8 @@ impl LoopPosts {
             get("post_author").map_or(1, |a| to_php_int(&a)),
         );
         post.date = get("post_date").map_or("2016-12-04 00:00:00".into(), text);
+        // compat_base_post_fields() dates the row's modification as its creation.
+        post.modified = post.date.clone();
         if let Some(v) = get("post_name") {
             post.name = text(v);
         }
@@ -628,6 +635,20 @@ impl Notices for LoopNotices {
             ("message", PhpValue::Str(message.to_vec())),
             ("version", s(version)),
         ]));
+    }
+
+    fn query_deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &[u8],
+    ) -> Result<(), QueryError> {
+        self.kept.borrow_mut().push(assoc(vec![
+            ("deprecated_argument", s(function)),
+            ("message", PhpValue::Str(message.to_vec())),
+            ("version", s(version)),
+        ]));
+        Ok(())
     }
 
     fn query_deprecated_function(

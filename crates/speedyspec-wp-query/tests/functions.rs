@@ -507,3 +507,217 @@ fn pool_states() {
         vec![("random-content".to_owned(), "max_post_id".to_owned(), 600)]
     );
 }
+
+// ---- Task 6: the get_posts() family ----
+
+#[test]
+fn family_matches_recording() {
+    assert_group(FnGroup::Family, 137);
+}
+
+/// `get_posts()`'s argument shaping (post.php L2678-L2729): `include` sets `post__in` and `posts_per_page` to its
+/// count (and wins over `exclude`), `exclude` sets `post__not_in`, an attachment's empty status is `inherit`,
+/// `numberposts` 0 leaves `posts_per_page` unset, `category` becomes `cat`, a string is parsed, and the defaults come
+/// first in RC2's order with `ignore_sticky_posts` and `no_found_rows` last.
+#[test]
+fn get_posts_args_defaults() {
+    use support::list;
+    let world = FnWorld::new();
+    let args = |given: PhpValue| world.family.get_posts_args(&given).unwrap();
+    let get = |value: &PhpValue, name: &str| support::parse::field(value, name).cloned();
+    let keys = |value: &PhpValue| -> Vec<String> {
+        support::parse::entries(value)
+            .iter()
+            .map(|(k, _)| match k {
+                speedyspec_php_serialize::PhpKey::Str(s) => String::from_utf8_lossy(s).into_owned(),
+                speedyspec_php_serialize::PhpKey::Int(i) => i.to_string(),
+            })
+            .collect()
+    };
+    let ints = |v: &[i64]| list(v.iter().map(|i| PhpValue::Int(*i)).collect());
+
+    let plain = args(PhpValue::Null);
+    assert_eq!(
+        keys(&plain),
+        [
+            "numberposts",
+            "category",
+            "orderby",
+            "order",
+            "include",
+            "exclude",
+            "meta_key",
+            "meta_value",
+            "post_type",
+            "suppress_filters",
+            "post_status",
+            "posts_per_page",
+            "ignore_sticky_posts",
+            "no_found_rows",
+        ]
+    );
+    assert_eq!(get(&plain, "post_status"), Some(s("publish")));
+    assert_eq!(get(&plain, "posts_per_page"), Some(PhpValue::Int(5)));
+    assert_eq!(
+        get(&plain, "ignore_sticky_posts"),
+        Some(PhpValue::Bool(true))
+    );
+    assert_eq!(get(&plain, "no_found_rows"), Some(PhpValue::Bool(true)));
+
+    let included = args(assoc(vec![
+        ("include", s("3, 1,3")),
+        ("exclude", ints(&[9])),
+        ("posts_per_page", PhpValue::Int(50)),
+    ]));
+    assert_eq!(get(&included, "post__in"), Some(ints(&[3, 1])));
+    assert_eq!(get(&included, "posts_per_page"), Some(PhpValue::Int(2)));
+    assert_eq!(get(&included, "post__not_in"), None);
+
+    let excluded = args(assoc(vec![("exclude", s("1,2"))]));
+    assert_eq!(get(&excluded, "post__not_in"), Some(ints(&[1, 2])));
+    assert_eq!(get(&excluded, "post__in"), None);
+
+    let attachment = args(assoc(vec![("post_type", s("attachment"))]));
+    assert_eq!(get(&attachment, "post_status"), Some(s("inherit")));
+    let kept = args(assoc(vec![
+        ("post_type", s("attachment")),
+        ("post_status", s("any")),
+    ]));
+    assert_eq!(get(&kept, "post_status"), Some(s("any")));
+
+    let none = args(assoc(vec![("numberposts", PhpValue::Int(0))]));
+    assert_eq!(get(&none, "posts_per_page"), None);
+    let own = args(assoc(vec![
+        ("numberposts", PhpValue::Int(3)),
+        ("posts_per_page", PhpValue::Int(7)),
+    ]));
+    assert_eq!(get(&own, "posts_per_page"), Some(PhpValue::Int(7)));
+
+    let category = args(assoc(vec![("category", PhpValue::Int(5))]));
+    assert_eq!(get(&category, "cat"), Some(PhpValue::Int(5)));
+    assert_eq!(get(&plain, "cat"), None);
+
+    // `array_merge()` renumbers an int key after the defaults' string keys.
+    let numbered = args(PhpValue::Array(vec![(
+        speedyspec_php_serialize::PhpKey::Int(7),
+        s("x"),
+    )]));
+    let numbered_keys = support::parse::entries(&numbered);
+    assert!(numbered_keys.contains(&(speedyspec_php_serialize::PhpKey::Int(0), s("x"))));
+    assert!(
+        !numbered_keys
+            .iter()
+            .any(|(k, _)| *k == speedyspec_php_serialize::PhpKey::Int(7))
+    );
+
+    let parsed = args(s("numberposts=2&post_type=page"));
+    assert_eq!(get(&parsed, "posts_per_page"), Some(s("2")));
+    assert_eq!(get(&parsed, "post_type"), Some(s("page")));
+}
+
+/// `wp_parse_list()` against PHP 8.5 on 600 seeded inputs: separator runs at either end and between, ints, floats,
+/// bools and null as their text, arrays filtered to their scalars with their keys, a `Stringable` its text and any
+/// other object the `preg_split()` subject's `TypeError`.
+#[test]
+fn wp_parse_list_matches_php_cli() {
+    let cases = fixture("wp_parse_list");
+    assert!(cases.len() >= 500, "{} cases", cases.len());
+    let mut errors = 0;
+    for case in &cases {
+        let x = support::parse::arg(&case["x"]);
+        let parsed = call(&SiteStrings, "wp_parse_list", std::slice::from_ref(&x));
+        match case.get("error") {
+            Some(_) => {
+                errors += 1;
+                let message = case["message"].as_str().unwrap();
+                assert!(
+                    matches!(&parsed, Err(speedyspec_wp_query_contracts::QueryError::Type(m)) if m == message),
+                    "{case}: {parsed:?}"
+                );
+            }
+            None => assert_eq!(
+                parsed.unwrap(),
+                support::parse::arg(&case["list"]),
+                "{case}"
+            ),
+        }
+    }
+    assert!(errors > 0 && errors < cases.len());
+}
+
+/// `get_pages()`'s `WP_Query` arguments as the `get_pages_query_args` filter sees them (post.php L6811-L6905):
+/// `include` drops `post__not_in` and the meta arguments and sets `post__in`; `authors` are IDs, or logins looked
+/// up (an unknown one skipped); an array `parent` is `post_parent__in` by `absint`, a `parent` of 0 or more
+/// `post_parent`; the sort columns are `orderby` keys of `sort_order`, `_gmt` dropped; `number` is `posts_per_page`.
+#[test]
+fn get_pages_query_args() {
+    use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
+    use support::list;
+    let world = FnWorld::new();
+    world
+        .users
+        .added
+        .borrow_mut()
+        .push((9, "author1".to_owned()));
+    let seen: std::rc::Rc<std::cell::RefCell<Vec<PhpValue>>> = Default::default();
+    let kept = seen.clone();
+    world
+        .hooks
+        .add_filter(
+            &HookName::from("get_pages_query_args"),
+            Callback::rust("capture", move |args: &[HookValue]| {
+                kept.borrow_mut()
+                    .push(speedyspec_php_serialize::from_hook_value(&args[0]).unwrap());
+                Ok(args[0].clone())
+            }),
+            &HookValue::Int(10),
+            2,
+        )
+        .unwrap();
+    let query_args = |given: Vec<(&str, PhpValue)>| {
+        world.wpdb.expect(Vec::new());
+        world.family.get_pages(&assoc(given)).unwrap();
+        seen.borrow_mut().pop().expect("the filter ran")
+    };
+    let get = |value: &PhpValue, name: &str| support::parse::field(value, name).cloned();
+    let ints = |v: &[i64]| list(v.iter().map(|i| PhpValue::Int(*i)).collect());
+
+    let included = query_args(vec![
+        ("include", s("31,30")),
+        ("exclude", s("5")),
+        ("meta_key", s("k")),
+    ]);
+    assert_eq!(get(&included, "post__in"), Some(ints(&[31, 30])));
+    for gone in ["post__not_in", "meta_key", "meta_value"] {
+        assert_eq!(get(&included, gone), None, "{gone}");
+    }
+    let excluded = query_args(vec![("exclude", s("5")), ("meta_key", s("k"))]);
+    assert_eq!(get(&excluded, "post__not_in"), Some(ints(&[5])));
+    assert_eq!(get(&excluded, "meta_key"), Some(s("k")));
+
+    let authors = query_args(vec![("authors", s("author1, 3, nobody"))]);
+    assert_eq!(get(&authors, "author__in"), Some(ints(&[9, 3])));
+
+    let parents = query_args(vec![("parent", list(vec![s("4"), PhpValue::Int(-2)]))]);
+    assert_eq!(get(&parents, "post_parent__in"), Some(ints(&[4, 2])));
+    assert_eq!(get(&parents, "post_parent"), None);
+    let top = query_args(vec![("parent", PhpValue::Int(0))]);
+    assert_eq!(get(&top, "post_parent"), Some(PhpValue::Int(0)));
+    let any = query_args(vec![]);
+    assert_eq!(get(&any, "post_parent"), None);
+
+    let sorted = query_args(vec![
+        ("sort_column", s("menu_order, post_modified_gmt")),
+        ("sort_order", s("DESC")),
+        ("number", s("3")),
+    ]);
+    assert_eq!(
+        get(&sorted, "orderby"),
+        Some(assoc(vec![
+            ("menu_order", s("DESC")),
+            ("post_modified", s("DESC"))
+        ]))
+    );
+    assert_eq!(get(&sorted, "order"), Some(s("DESC")));
+    assert_eq!(get(&sorted, "posts_per_page"), Some(PhpValue::Int(3)));
+}

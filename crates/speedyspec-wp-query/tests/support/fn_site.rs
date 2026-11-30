@@ -14,17 +14,17 @@ use speedyspec_wp_db_contracts::{Field, QueryOutcome, WpDbError, WpRow, WpValue,
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_posts_contracts::{
-    PostStatusObject, PostStatuses, PostType, PostTypeName, PostTypes,
+    PostError, PostQuery, PostStatusObject, PostStatuses, PostType, PostTypeName, PostTypes,
 };
 use speedyspec_wp_query::php_builtins::Mt19937;
 use speedyspec_wp_query::{
     DateQueryApi, MemoryGlobals, MetaQueryApi, NoComments, NoMenuItems, NoMimeTypes, NoStickies,
-    ParserPorts, PlainObjects, QueryLoopApi, QueryParserApi, QueryRunnerApi, RandomContentApi,
-    RedirectApi, RunnerPorts, SurfacePorts, WpdbMetaTables,
+    ParserPorts, PlainObjects, PostFamilyApi, QueryLoopApi, QueryParserApi, QueryRunnerApi,
+    RandomContentApi, RedirectApi, RunnerPorts, SurfacePorts, WpdbMetaTables,
 };
 use speedyspec_wp_query_contracts::{
     HookRegistry, Links, PostObjects, QueryError, Random, Request, Responses, RewriteRules,
-    SqlText, Terms,
+    SqlText, Terms, Users,
 };
 
 use super::date::{TestDates, TestEscaper, TestOptions};
@@ -90,6 +90,7 @@ pub fn fn_posts() -> Vec<LoopPost> {
         post.name = name.into();
         post.title = title.into();
         post.date = date.into();
+        post.modified = date.into();
         posts.push(post);
     }
     posts.sort_by_key(|p| p.id);
@@ -175,14 +176,14 @@ pub fn fn_post_types() -> Vec<PostType> {
 /// The registries: post types and statuses in registration order.
 pub struct FnRegistry {
     pub post_types: RefCell<Vec<PostType>>,
-    pub statuses: Vec<PostStatusObject>,
+    pub statuses: RefCell<Vec<PostStatusObject>>,
 }
 
 impl Default for FnRegistry {
     fn default() -> Self {
         FnRegistry {
             post_types: RefCell::new(fn_post_types()),
-            statuses: run_post_statuses(),
+            statuses: RefCell::new(run_post_statuses()),
         }
     }
 }
@@ -204,13 +205,14 @@ impl PostTypes for FnRegistry {
 impl PostStatuses for FnRegistry {
     fn status(&self, name: &str) -> Option<PostStatusObject> {
         self.statuses
+            .borrow()
             .iter()
             .find(|s| s.name().as_str() == name)
             .cloned()
     }
 
     fn statuses(&self) -> Vec<PostStatusObject> {
-        self.statuses.clone()
+        self.statuses.borrow().clone()
     }
 }
 
@@ -265,7 +267,9 @@ impl FnWpdb {
             fields: vec![("ID".into(), Some(value.into_bytes()))],
         };
         match &statement.answer {
-            Answer::Ids(ids) => ids.iter().map(|id| one(id.to_string())).collect(),
+            Answer::Ids(ids) | Answer::Posts(ids) => {
+                ids.iter().map(|id| one(id.to_string())).collect()
+            }
             Answer::Col(values) => values
                 .iter()
                 .map(|v| WpRow {
@@ -315,7 +319,10 @@ impl Wpdb for FnWpdb {
             self.ran.borrow_mut().push(sql.clone());
         }
         let mut script = self.script.borrow_mut();
-        match script.iter().position(|st| st.sql == sql) {
+        match script
+            .iter()
+            .position(|st| st.sql == sql || super::run::matches_with_markers(&sql, &st.sql))
+        {
             Some(at) => {
                 let statement = script.remove(at);
                 Ok(QueryOutcome::Rows(Rc::new(Self::rows(&statement))))
@@ -629,6 +636,87 @@ impl Terms for FnTerms {
     }
 }
 
+// ---- the users ----
+
+/// The users: the loop's, plus the ones a scenario adds (`compat_users`), found by login.
+pub struct FnUsers {
+    pub inner: LoopUsers,
+    pub added: RefCell<Vec<(i64, String)>>,
+}
+
+impl Users for FnUsers {
+    fn is_user_logged_in(&self) -> Result<bool, QueryError> {
+        self.inner.is_user_logged_in()
+    }
+
+    fn get_current_user_id(&self) -> Result<u64, QueryError> {
+        self.inner.get_current_user_id()
+    }
+
+    fn current_user_can(
+        &self,
+        capability: &PhpValue,
+        args: &[PhpValue],
+    ) -> Result<bool, QueryError> {
+        self.inner.current_user_can(capability, args)
+    }
+
+    fn get_user_by(&self, field: &[u8], value: &PhpValue) -> Result<PhpValue, QueryError> {
+        if field == b"login" {
+            let wanted = to_php_string(value);
+            if let Some((id, login)) = self
+                .added
+                .borrow()
+                .iter()
+                .find(|(_, login)| login.as_bytes() == wanted.as_slice())
+            {
+                return Ok(PhpValue::Object {
+                    class: "WP_User".into(),
+                    properties: vec![
+                        (php_key("ID"), PhpValue::Int(*id)),
+                        (php_key("user_login"), s(login)),
+                    ],
+                });
+            }
+        }
+        self.inner.get_user_by(field, value)
+    }
+
+    fn get_userdata(&self, user_id: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.inner.get_userdata(user_id)
+    }
+}
+
+// ---- the native WP_Query ----
+
+/// posts-contracts' `PostQuery` as the worker binds it: `( new WP_Query() )->query( $args )` on a fresh query through
+/// the world's own run side, each call's arguments kept.
+#[derive(Default)]
+pub struct FnPostQuery {
+    pub runner: RefCell<std::rc::Weak<QueryRunnerApi>>,
+    /// A fresh `WP_Query`'s state (the recording's baselines), set by the replay.
+    pub fresh: RefCell<Option<speedyspec_wp_query_contracts::QueryState>>,
+    pub calls: RefCell<Vec<PhpValue>>,
+}
+
+impl PostQuery for FnPostQuery {
+    fn query(&self, args: PhpValue) -> Result<PhpValue, PostError> {
+        self.calls.borrow_mut().push(args.clone());
+        let runner = self.runner.borrow().upgrade().expect("the world's runner");
+        let mut state = self.fresh.borrow().clone().unwrap_or_default();
+        let this = runner.native(HookValue::Str("WP_Query#family".into()));
+        runner
+            .query_with(&this, &mut state, &args)
+            .map_err(|e| PostError::Db(format!("{e:?}")))
+    }
+
+    fn get_posts(&self, _args: PhpValue) -> Result<PhpValue, PostError> {
+        Err(PostError::Db(
+            "the family calls query(), not get_posts()".into(),
+        ))
+    }
+}
+
 // ---- the random numbers ----
 
 /// setup.php's `wp_rand()` (an LCG over `$GLOBALS['compat_rand_state']`) and PHP's `shuffle()` over the MT19937
@@ -717,6 +805,8 @@ impl Request for FnRequest {
 pub struct FnPosts {
     pub inner: Rc<LoopPosts>,
     pub registry: Rc<FnRegistry>,
+    /// The object cache `_prime_post_parent_id_caches()` fills.
+    pub cache: Rc<RecordingCache>,
 }
 
 impl PostObjects for FnPosts {
@@ -724,12 +814,68 @@ impl PostObjects for FnPosts {
         self.inner.page_by_path(path, post_type)
     }
 
+    /// `get_post( $post )`: a row object (`$wpdb->get_results()`'s `stdClass`) is the site's post of its ID, as
+    /// `sanitize_post( $post, 'raw' )` and `new WP_Post()` leave it; anything else the loop's answer.
     fn get_post(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        if let PhpValue::Object { class, properties } = post
+            && class == "stdClass"
+            && let Some((_, id)) = properties.iter().find(|(k, _)| *k == php_key("ID"))
+            && let Some(row) = self.inner.row_of(to_php_int(id))
+        {
+            return Ok(super::loop_site::wp_post(&row));
+        }
         self.inner.get_post(post)
+    }
+
+    /// `get_page_children( $page_id, $pages )` (post.php L6608): the pages hashed by parent, then the tree under
+    /// `page_id` walked depth first in `$pages`' order.
+    fn page_children(&self, page_id: &PhpValue, pages: &PhpValue) -> Result<PhpValue, QueryError> {
+        let read = |page: &PhpValue, name: &str| super::loop_site::prop(page, name);
+        let pages: Vec<PhpValue> = match pages {
+            PhpValue::Array(items) => items.iter().map(|(_, v)| v.clone()).collect(),
+            _ => Vec::new(),
+        };
+        let children = |parent: i64| -> Vec<PhpValue> {
+            pages
+                .iter()
+                .filter(|p| to_php_int(&read(p, "post_parent")) == parent)
+                .cloned()
+                .collect()
+        };
+        let mut list = Vec::new();
+        let mut to_look: Vec<PhpValue> = children(to_php_int(page_id)).into_iter().rev().collect();
+        while let Some(p) = to_look.pop() {
+            let id = to_php_int(&read(&p, "ID"));
+            list.push(p);
+            for child in children(id).into_iter().rev() {
+                to_look.push(child);
+            }
+        }
+        Ok(super::list(list))
     }
 
     fn update_post_author_caches(&self, posts: &PhpValue) -> Result<(), QueryError> {
         self.inner.update_post_author_caches(posts)
+    }
+
+    /// `_prime_post_parent_id_caches( $ids )` (post.php L8114): each post's parent at `post_parent:<id>` in the
+    /// `posts` group.
+    fn prime_parent_id_caches(&self, ids: &[PhpValue]) -> Result<(), QueryError> {
+        use speedyspec_wp_object_cache_contracts::ObjectCache;
+        for id in ids {
+            let id = to_php_int(id);
+            if let Some(row) = self.inner.row_of(id) {
+                self.cache
+                    .add(
+                        &HookValue::Str(format!("post_parent:{id}")),
+                        HookValue::Int(row.parent),
+                        &HookValue::Str("posts".into()),
+                        0,
+                    )
+                    .unwrap();
+            }
+        }
+        Ok(())
     }
 
     fn post_type_object(&self, post_type: &PhpValue) -> Result<PhpValue, QueryError> {
@@ -849,10 +995,13 @@ pub struct FnWorld {
     pub rewrite: Rc<FnRewrite>,
     pub responses: Rc<FnResponses>,
     pub registry_hooks: Rc<FnHookRegistry>,
+    pub users: Rc<FnUsers>,
+    pub post_query: Rc<FnPostQuery>,
     pub runner: Rc<QueryRunnerApi>,
     pub loop_api: Rc<QueryLoopApi>,
     pub redirect: RedirectApi,
     pub random_content: RandomContentApi,
+    pub family: PostFamilyApi,
 }
 
 impl FnWorld {
@@ -894,11 +1043,16 @@ impl FnWorld {
             method: RefCell::new(None),
             main: RefCell::new(HookValue::Null),
         });
+        let cache = Rc::new(RecordingCache::default());
         let terms = Rc::new(FnTerms {
             inner: LoopTerms {
                 run: RunTerms::default(),
             },
             registered: RefCell::new(Vec::new()),
+        });
+        let users = Rc::new(FnUsers {
+            inner: LoopUsers,
+            added: RefCell::new(Vec::new()),
         });
         let ports = ParserPorts {
             hooks: hooks.clone(),
@@ -906,10 +1060,11 @@ impl FnWorld {
             options: options.clone(),
             tax_query: Rc::new(RunTaxQuery::default()),
             terms: terms.clone(),
-            users: Rc::new(LoopUsers),
+            users: users.clone(),
             posts: Rc::new(FnPosts {
                 inner: posts.clone(),
                 registry: registry.clone(),
+                cache: cache.clone(),
             }),
             request: request.clone(),
             formatting: Rc::new(SiteFormatting {
@@ -921,7 +1076,6 @@ impl FnWorld {
             objects: Rc::new(PlainObjects),
             strings: Rc::new(SiteStrings),
         };
-        let cache = Rc::new(RecordingCache::default());
         let clock = Rc::new(FrozenClock::default());
         let registry_hooks = Rc::new(FnHookRegistry::default());
         let meta = Rc::new(MetaQueryApi::new(
@@ -998,6 +1152,9 @@ impl FnWorld {
         let loop_api = Rc::new(QueryLoopApi::new(runner.clone(), surface()));
         let redirect = RedirectApi::new(runner.clone(), surface());
         let random_content = RandomContentApi::new(runner.clone(), surface());
+        let post_query = Rc::new(FnPostQuery::default());
+        *post_query.runner.borrow_mut() = Rc::downgrade(&runner);
+        let family = PostFamilyApi::new(runner.clone(), surface(), post_query.clone());
         FnWorld {
             hooks,
             options,
@@ -1016,10 +1173,13 @@ impl FnWorld {
             rewrite,
             responses,
             registry_hooks,
+            users,
+            post_query,
             runner,
             loop_api,
             redirect,
             random_content,
+            family,
         }
     }
 }

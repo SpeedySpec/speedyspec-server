@@ -13,6 +13,7 @@ pub(crate) mod array;
 pub(crate) mod cast;
 pub(crate) mod ids;
 pub(crate) mod ksort;
+pub(crate) mod list;
 pub(crate) mod mt;
 pub(crate) mod patterns;
 pub(crate) mod sort;
@@ -102,7 +103,7 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
 /// length or replacement passing none), `in_array_strict`, `array_search_strict` (the key, or `false`),
 /// `wp_parse_id_list`, `sorted_unique_absints` (`sort( array_map( 'absint', array_unique( (array) $v ) ) )`),
 /// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`); phase
-/// 4's `strval_map` (`array_map( 'strval', (array) $v )`, the conditionals' argument), `md5` (lowercase hex); and `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
+/// 4's `strval_map` (`array_map( 'strval', (array) $v )`, the conditionals' argument), `md5` (lowercase hex), `wp_parse_list`; and `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
 /// object converts through `strings`, as PHP runs its `__toString()`. Not an API: the crate's tests call it.
 pub fn call_builtin(
     strings: &dyn ObjectStrings,
@@ -183,6 +184,7 @@ pub fn call_builtin(
             &arg(1),
         )?),
         "md5" => PhpValue::Str(md5_hex(&crate::walk::interpolate(strings, &arg(0))?)),
+        "wp_parse_list" => PhpValue::Array(list::wp_parse_list(strings, &arg(0))?),
         other => panic!("no port of the PHP built-in {other}"),
     })
 }
@@ -297,7 +299,7 @@ pub(crate) fn implode(
 
 /// Whether a property name, as `serialize()` writes it, is a public property: a private (`"\0Class\0name"`) or
 /// protected (`"\0*\0name"`) one starts with a NUL byte.
-fn is_public(name: &PhpKey) -> bool {
+pub(crate) fn is_public(name: &PhpKey) -> bool {
     !matches!(name, PhpKey::Str(s) if s.first() == Some(&0))
 }
 
@@ -323,6 +325,32 @@ pub(crate) fn foreach_values(
             .public_properties(value)?
             .into_iter()
             .map(|(_, v)| v)
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+/// The `( $key, $value )` pairs `foreach ( $value as $key => $entry )` visits, as [`foreach_values`] visits the
+/// values: an array's entries, an object's public properties, nothing for anything else.
+pub(crate) fn foreach_pairs(
+    objects: &dyn ObjectValues,
+    value: &PhpValue,
+) -> Result<Vec<(PhpKey, PhpValue)>, QueryError> {
+    Ok(match value {
+        PhpValue::Array(items) => items.clone(),
+        PhpValue::Object { properties, .. } => properties
+            .iter()
+            .filter(|(k, _)| is_public(k))
+            .cloned()
+            .collect(),
+        PhpValue::Custom { .. } => objects
+            .public_properties(value)?
+            .into_iter()
+            .map(|(k, v)| {
+                let key = speedyspec_php_serialize::semantics::to_array_key(&k)
+                    .unwrap_or_else(|| PhpKey::Str(Vec::new()));
+                (key, v)
+            })
             .collect(),
         _ => Vec::new(),
     })
