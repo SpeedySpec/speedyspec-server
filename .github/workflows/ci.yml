@@ -6,6 +6,17 @@ on:
   pull_request:
 
 jobs:
+  # Every crate in the workspace is formatted with rustfmt's defaults (there is no rustfmt.toml).
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99"
+          components: rustfmt
+      - run: cargo fmt --all --check
+
   test:
     strategy:
       fail-fast: false
