@@ -10,8 +10,8 @@ declare(strict_types=1);
  *  loaded. Both sides load stock `class-wp-query.php`, `query.php`, `post.php`, `class-wp-post*.php`, the taxonomy
  *  files, `user.php`, `pluggable.php`, `capabilities.php`, `class-wp-user.php`, `class-wp-roles.php`,
  *  `formatting.php` and `functions.php`; the port's side skips the hooks, the object cache and `wpdb` (they are
- *  native). Each step reaches `WP_Query`'s methods through {@link compat_query_call()}: the stock method when
- *  recording, the native `SpeedySpec\WpQuery\Native\query_<method>` when replaying.
+ *  native). Each step reaches `WP_Query`'s methods through {@link compat_query_call()}, a plain method call on
+ *  both sides: stock WordPress's class when recording, the class the port declares when replaying.
  *
  *  Both need MySQL, through `SPEEDYSPEC_TEST_MYSQL_URL`, on a database of the area's own
  *  (`<database>_query_parse`): the seed empties every table it creates.
@@ -794,41 +794,19 @@ function compat_query_by_reference(): array
 }
 
 /**
- * Calls one of WP_Query's methods on `$q`, the protected ones included.
+ * Calls one of WP_Query's methods on `$q`, the protected ones included, as a plain method call on both sides.
  *
- *  Under `SPEEDYSPEC_COMPAT_PORT` it calls the native `SpeedySpec\WpQuery\Native\query_<method>` with `$q` first;
- *  for a method that takes the query variables by reference it passes them, then their accessor (it assigns them
- *  when given a value and returns them by reference when given none). Otherwise it calls the stock method through a closure bound to WP_Query, passing a local
- *  by reference. Either way a by-reference method answers `[ result, query_vars ]`, and any other its result.
- *
- *  A method a {@link Compat_Query_Override} overrides for the step is called on the object under the port too, as
- *  PHP dispatches `$q->method()`: the override runs, and its `parent::` call reaches WordPress's own body.
+ *  It calls the method through a closure bound to WP_Query, passing a local by reference to a method that takes
+ *  the query variables by reference. A by-reference method answers `[ result, query_vars ]`, and any other its
+ *  result. Under `SPEEDYSPEC_COMPAT_PORT` the class is the one the port declares, so the call reaches its native
+ *  bodies; a method a {@link Compat_Query_Override} overrides runs the override, and its `parent::` call reaches the
+ *  declared class's body, as PHP dispatches `$q->method()`.
  *
  * @return mixed
  */
 function compat_query_call(WP_Query $q, string $method, array $args)
 {
     $by_reference = in_array($method, compat_query_by_reference(), true);
-    $overridden = $q instanceof Compat_Query_Override && array_key_exists($method, $q->compat_overrides);
-    if (SPEEDYSPEC_COMPAT_PORT && !$overridden)
-    {
-        $native = 'SpeedySpec\\WpQuery\\Native\\query_' . $method;
-        if ($by_reference)
-        {
-            $query_vars = $args[0] ?? null;
-            $set = static function &(...$value) use (&$query_vars)
-            {
-                if ($value)
-                {
-                    $query_vars = $value[0];
-                }
-                return $query_vars;
-            };
-            $result = $native($q, $query_vars, $set);
-            return [$result, $query_vars];
-        }
-        return $native($q, ...$args);
-    }
     $call = Closure::bind(
         static function (WP_Query $q, string $method, array $args, bool $by_reference)
         {

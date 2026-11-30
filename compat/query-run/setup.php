@@ -14,14 +14,19 @@ declare(strict_types=1);
  *  `class-wp-role.php`, `formatting.php`, `functions.php`, `meta.php`, `class-wp-date-query.php` and `media.php`
  *  (get_taxonomies_for_attachments()); the port's side skips the hooks, the object cache and `wpdb` (they are
  *  native), as the query-parse area's setup does. Each step reaches `WP_Query`'s methods through
- *  {@link compat_query_call()}: the stock method when recording, the native `SpeedySpec\WpQuery\Native\query_<method>`
- *  when replaying.
+ *  {@link compat_query_call()}, a plain method call on both sides: stock WordPress's class when recording, the class
+ *  the port declares when replaying.
  *
  *  The file is self-contained rather than requiring `compat/query-parse/setup.php`: that file seeds, registers and
  *  declares `speedyspec_compat_area_setup()` at load, so it cannot be required beside another area's setup. The
  *  helpers both areas share (compat_plain(), compat_query_fresh(), compat_query_fill_defaults(),
  *  compat_query_vars_diff(), compat_query_flags(), compat_value() and the notice recorders) are the query-parse
  *  area's, unchanged, so a replay can share its readers.
+ *
+ *  This file is in turn the base of the query-loop and query-functions areas' setups: they define
+ *  `SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED` and require it, so it leaves speedyspec_compat_area_setup() to them (they call
+ *  compat_run_prepare()). `class-wp-query.php` and `query.php` are loaded only when `WP_Query` and `have_posts()` are
+ *  not declared yet, so a port that declares them keeps its own.
  *
  *  Both need MySQL, through `SPEEDYSPEC_TEST_MYSQL_URL`, on a database of the area's own (`<database>_query_run`):
  *  the seed empties every table it creates.
@@ -333,8 +338,15 @@ require_once ABSPATH . WPINC . '/class-wp-user.php';
 require_once ABSPATH . WPINC . '/capabilities.php';
 require_once ABSPATH . WPINC . '/user.php';
 require_once ABSPATH . WPINC . '/pluggable.php';
-require_once ABSPATH . WPINC . '/class-wp-query.php';
-require_once ABSPATH . WPINC . '/query.php';
+// A port that declares WP_Query and query.php's functions itself is not given WordPress's.
+if (!class_exists('WP_Query', false))
+{
+    require_once ABSPATH . WPINC . '/class-wp-query.php';
+}
+if (!function_exists('have_posts'))
+{
+    require_once ABSPATH . WPINC . '/query.php';
+}
 require_once ABSPATH . WPINC . '/deprecated.php';
 if (!SPEEDYSPEC_COMPAT_PORT)
 {
@@ -1198,36 +1210,16 @@ function compat_query_by_reference(): array
 }
 
 /**
- * Calls one of WP_Query's methods on `$q`, as the query-parse area's does: the native
- *  `SpeedySpec\WpQuery\Native\query_<method>` with `$q` first under `SPEEDYSPEC_COMPAT_PORT`, the stock method
- *  (through a closure bound to WP_Query, so protected ones too) otherwise. A method a {@link Compat_Query_Override}
- *  overrides is called on the object on both sides, as PHP dispatches `$q->method()`.
+ * Calls one of WP_Query's methods on `$q`, as the query-parse area's does: a plain method call on both sides,
+ *  through a closure bound to WP_Query (so protected ones too). Under `SPEEDYSPEC_COMPAT_PORT` the class is the one
+ *  the port declares; a method a {@link Compat_Query_Override} overrides runs the override, as PHP dispatches
+ *  `$q->method()`.
  *
  * @return mixed
  */
 function compat_query_call(WP_Query $q, string $method, array $args)
 {
     $by_reference = in_array($method, compat_query_by_reference(), true);
-    $overridden = $q instanceof Compat_Query_Override && array_key_exists($method, $q->compat_overrides);
-    if (SPEEDYSPEC_COMPAT_PORT && !$overridden)
-    {
-        $native = 'SpeedySpec\\WpQuery\\Native\\query_' . $method;
-        if ($by_reference)
-        {
-            $query_vars = $args[0] ?? null;
-            $set = static function &(...$value) use (&$query_vars)
-            {
-                if ($value)
-                {
-                    $query_vars = $value[0];
-                }
-                return $query_vars;
-            };
-            $result = $native($q, $query_vars, $set);
-            return [$result, $query_vars];
-        }
-        return $native($q, ...$args);
-    }
     $call = Closure::bind(
         static function (WP_Query $q, string $method, array $args, bool $by_reference)
         {
@@ -2943,9 +2935,11 @@ function compat_hook_all(...$args)
 
 /**
  * Prepares each scenario once the driver is loaded: one scenario's state never reaches the next (a fresh request
- *  reseeds; the object cache is flushed), and the snapshot recorder is hooked.
+ *  reseeds; the object cache is flushed), and the snapshot recorder is hooked. The query-loop and query-functions
+ *  areas, which load this file as their base (they define `SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED` first), call it from
+ *  their own speedyspec_compat_area_setup().
  */
-function speedyspec_compat_area_setup(): void
+function compat_run_prepare(): void
 {
     global $wpdb;
     if (($GLOBALS['speedyspec_compat_clock'] ?? null) !== compat_run_clock())
@@ -2970,4 +2964,15 @@ function speedyspec_compat_area_setup(): void
         add_filter($hook, $callback, $priority, 2);
     }
     compat_reset_notices();
+}
+
+if (!defined('SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED'))
+{
+    /**
+     * Prepares each query-run scenario: {@link compat_run_prepare()}.
+     */
+    function speedyspec_compat_area_setup(): void
+    {
+        compat_run_prepare();
+    }
 }
