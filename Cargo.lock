@@ -4882,7 +4882,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-abilities-php"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -4908,7 +4908,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "speedyspec-admin-contracts",
@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-php"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "speedyspec-admin",
@@ -4958,7 +4958,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-rest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "speedyspec-admin",
@@ -5489,7 +5489,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php-runtime"
-version = "1.6.4"
+version = "1.7.0"
 dependencies = [
  "bytes",
  "clap",
@@ -5581,7 +5581,7 @@ checksum = "bbf7ddbd924fbf7e8583cbd52bcfd92bb16fd84df5b2ce38d6895e25be22c821"
 
 [[package]]
 name = "speedyspec-rest"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "indexmap",
  "regex",
@@ -5609,7 +5609,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-rest-php"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -5919,7 +5919,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-transport"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "speedyspec-container",
  "speedyspec-operation",
@@ -7447,7 +7447,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-xmlrpc"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -7475,7 +7475,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-xmlrpc-php"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

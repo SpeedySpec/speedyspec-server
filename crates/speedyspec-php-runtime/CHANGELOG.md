@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.6.4...speedyspec-php-runtime-v1.7.0) (2026-11-30)
+
+
+### Features
+
+* the admin API foundation: ss-admin-api/v1 in the PHP runtime ([#169](https://github.com/SpeedySpec/speedyspec-server/issues/169)) ([d95d5d1](https://github.com/SpeedySpec/speedyspec-server/commit/d95d5d134781e84e6a849a69130221f107b1780d))
+
 ## [1.6.4](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.6.3...speedyspec-php-runtime-v1.6.4) (2026-11-30)
 
 
