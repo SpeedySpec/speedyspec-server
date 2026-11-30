@@ -14,7 +14,7 @@ use super::build::Build;
 use super::execute::Execution;
 use crate::parse::QueryThis;
 use crate::php::array::wp_list_pluck;
-use crate::php::{count, foreach_values, identical, reset, truthy};
+use crate::php::{count_value, foreach_values, identical, reset, truthy};
 
 impl QueryRunnerApi {
     /// L3651-L3700.
@@ -33,7 +33,7 @@ impl QueryRunnerApi {
         let objects = &*self.ports.parser.objects;
         let post_objects = &*self.ports.parser.posts;
         if truthy(&Self::posts_of(state)) {
-            state.post_count = Some(PhpValue::Int(count(&Self::posts_of(state))? as i64));
+            state.post_count = Some(PhpValue::Int(count_value(objects, &Self::posts_of(state))?));
             let posts = self.posts_from(&Self::posts_of(state))?;
             Self::set_posts(this, state, posts);
             if self.cache_results(state)? {

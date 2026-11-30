@@ -16,7 +16,7 @@ use super::build::Build;
 use crate::date::get_option;
 use crate::hooks::hook_error;
 use crate::parse::vars::{empty, isset, read, write};
-use crate::parse::{QueryThis, query_vars_hash};
+use crate::parse::{QueryThis, hooked_call, option_hooks, query_vars_hash};
 use crate::php::cast::{absint, int_cast, is_scalar};
 use crate::php::sprintf::sprintf;
 use crate::php::strings::{stripslashes, trim_chars};
@@ -210,36 +210,21 @@ impl QueryRunnerApi {
         from_filter(hook, &filtered)
     }
 
-    /// `get_option( $name )` as a decision-4 boundary: where `pre_option_{name}`, `option_{name}` or
-    /// `default_option_{name}` is hooked (`all` included), a callback may read `$GLOBALS['wp_query']`, so `this`
-    /// writes the state to the object first and reads it back after.
+    /// `get_option( $name )` as a decision-4 boundary: where `pre_option_{name}`, the generic `pre_option`,
+    /// `default_option_{name}` or `option_{name}` is hooked (`all` included), a callback may read
+    /// `$GLOBALS['wp_query']`, so `this` writes the state to the object first and reads it back after. The options
+    /// port fires them, as WordPress's `get_option()` does.
     pub(super) fn option_this(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
         name: &str,
     ) -> Result<PhpValue, QueryError> {
-        let hooks = &*self.ports.parser.hooks;
-        let mut hooked = false;
-        for prefix in ["pre_option_", "option_", "default_option_"] {
-            let hook = HookName::from(format!("{prefix}{name}").as_str());
-            if !hooks
-                .skip_if_empty(&hook, Count::Filters)
-                .map_err(hook_error)?
-            {
-                hooked = true;
-                break;
-            }
-        }
-        if !hooked {
-            return self.option(name);
-        }
-        this.before_hook(state, None)?;
-        let value = self.option(name);
-        let read = this.after_hook(state, None);
-        let value = value?;
-        read?;
-        Ok(value)
+        let hooks = option_hooks(name);
+        let names: Vec<&str> = hooks.iter().map(String::as_str).collect();
+        hooked_call(this, state, &*self.ports.parser.hooks, &names, || {
+            self.option(name)
+        })
     }
 
     /// `apply_filters( $hook, $value )` of a filter not given `$this` (decision 4): where it is hooked, a callback

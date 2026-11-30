@@ -220,6 +220,22 @@ pub(crate) fn count(value: &PhpValue) -> Result<usize, QueryError> {
     }
 }
 
+/// `count( $value )` of what a filter may answer: an array's length, or a live `Countable` object's `count()`
+/// through [`ObjectValues::count_of`]; anything else is PHP 8's `TypeError`.
+pub(crate) fn count_value(
+    objects: &dyn speedyspec_wp_query_contracts::ObjectValues,
+    value: &PhpValue,
+) -> Result<i64, QueryError> {
+    match value {
+        PhpValue::Array(items) => Ok(items.len() as i64),
+        PhpValue::Custom { .. } => match objects.count_of(value)? {
+            Some(n) => Ok(n),
+            None => Err(type_error("count", 1, "value", "Countable|array", value)),
+        },
+        other => Err(type_error("count", 1, "value", "Countable|array", other)),
+    }
+}
+
 /// `$list[] = $value`: an unset (null) list becomes an array, an array gains the next int key; a string is PHP's
 /// `[] operator not supported for strings` and any other scalar `Cannot use a scalar value as an array`.
 pub(crate) fn append(list: &mut PhpValue, value: PhpValue) -> Result<(), QueryError> {

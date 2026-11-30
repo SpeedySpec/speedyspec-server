@@ -2,7 +2,7 @@
 //! method in Rust.
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_hooks_contracts::{HasFilterResult, HookApi, HookName, HookValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::QueryParserApi;
@@ -290,6 +290,51 @@ pub trait QueryThis {
         let _ = state;
         Err(not_bound("tax_query->get_sql"))
     }
+}
+
+/// Whether any of `names` (or `all`) has a callback, as `has_filter()` answers it: nothing is counted as fired.
+pub(crate) fn any_hooked(hooks: &dyn HookApi, names: &[&str]) -> Result<bool, QueryError> {
+    for name in names.iter().copied().chain(["all"]) {
+        let hooked = hooks
+            .has_filter(&HookName::from(name), None, None)
+            .map_err(crate::hooks::hook_error)?;
+        if !matches!(hooked, HasFilterResult::No) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// A call that fires `names` without `$this` (decision 4's boundary for a hook): where any of them has a callback
+/// (`all` included), a callback may read `$GLOBALS['wp_query']`, so `this` writes the state to the object first
+/// and reads it back after, also when the call fails.
+pub(crate) fn hooked_call<T>(
+    this: &dyn QueryThis,
+    state: &mut QueryState,
+    hooks: &dyn HookApi,
+    names: &[&str],
+    call: impl FnOnce() -> Result<T, QueryError>,
+) -> Result<T, QueryError> {
+    if !any_hooked(hooks, names)? {
+        return call();
+    }
+    this.before_hook(state, None)?;
+    let out = call();
+    let read = this.after_hook(state, None);
+    let out = out?;
+    read?;
+    Ok(out)
+}
+
+/// The hooks `get_option( $name )` fires for a callback to see (option.php): `pre_option_{$name}`, the generic
+/// `pre_option`, `default_option_{$name}` and `option_{$name}`.
+pub(crate) fn option_hooks(name: &str) -> [String; 4] {
+    [
+        format!("pre_option_{name}"),
+        "pre_option".to_owned(),
+        format!("default_option_{name}"),
+        format!("option_{name}"),
+    ]
 }
 
 /// What hands a query's state to its PHP object around a hook given `$this` ([`NativeQuery::exposed`]).

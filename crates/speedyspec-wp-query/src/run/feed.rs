@@ -10,14 +10,12 @@ use md5::{Digest, Md5};
 use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError};
-use speedyspec_wp_hooks_contracts::{Count, HookName};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::QueryRunnerApi;
 use super::build::Build;
 use super::vars::on;
-use crate::hooks::hook_error;
-use crate::parse::QueryThis;
+use crate::parse::{QueryThis, hooked_call};
 use crate::php::cast::int_cast;
 use crate::php::{identical, list, string, truthy, type_error};
 
@@ -65,21 +63,13 @@ impl QueryRunnerApi {
         state: &mut QueryState,
         group: &str,
     ) -> Result<PhpValue, QueryError> {
-        let hooked = !self
-            .ports
-            .parser
-            .hooks
-            .skip_if_empty(&HookName::from("wp_cache_set_last_changed"), Count::Actions)
-            .map_err(hook_error)?;
-        if !hooked {
-            return self.query_cache().get_last_changed(group);
-        }
-        this.before_hook(state, None)?;
-        let changed = self.query_cache().get_last_changed(group);
-        let read = this.after_hook(state, None);
-        let changed = changed?;
-        read?;
-        Ok(changed)
+        hooked_call(
+            this,
+            state,
+            &*self.ports.parser.hooks,
+            &["wp_cache_set_last_changed"],
+            || self.query_cache().get_last_changed(group),
+        )
     }
 
     /// `$wpdb->prepare( $query, array( $value ) )`, null where wpdb answers null (as `prepare()` returns it).

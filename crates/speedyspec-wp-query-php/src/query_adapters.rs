@@ -475,6 +475,18 @@ impl ObjectValues for PhpObjectValues {
         let given = arg(value)?;
         ran(|| helper("query_array_cast", &[given]))
     }
+
+    /// `count( $value )` of a live object: its `count()` where it is `Countable`.
+    fn count_of(&self, value: &PhpValue) -> Result<Option<i64>, QueryError> {
+        if !matches!(value, PhpValue::Custom { .. }) {
+            return Ok(None);
+        }
+        let given = arg(value)?;
+        Ok(match ran(|| helper("query_count", &[given]))? {
+            PhpValue::Int(n) => Some(n),
+            _ => None,
+        })
+    }
 }
 
 impl TaxQuery for Resolved<dyn TaxQuery> {
@@ -640,6 +652,10 @@ impl ObjectValues for Resolved<dyn ObjectValues> {
 
     fn array_cast(&self, value: &PhpValue) -> Result<PhpValue, QueryError> {
         self.port()?.array_cast(value)
+    }
+
+    fn count_of(&self, value: &PhpValue) -> Result<Option<i64>, QueryError> {
+        self.port()?.count_of(value)
     }
 }
 

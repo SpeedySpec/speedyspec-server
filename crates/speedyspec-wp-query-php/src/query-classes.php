@@ -872,4 +872,12 @@ namespace SpeedySpec\WpQuery\Php
         \_make_cat_compat($term);
         return $term;
     }
+
+    /**
+     * `count( $value )` of a `Countable` object; null for any other object.
+     */
+    function query_count(object $value): ?int
+    {
+        return $value instanceof \Countable ? \count($value) : null;
+    }
 }
