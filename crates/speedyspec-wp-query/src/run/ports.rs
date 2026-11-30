@@ -6,15 +6,36 @@
 //! A [`PostError`]'s database failure is [`QueryError::Database`]; its hook and cache failures, and every
 //! [`PortError`] (a PHP callback that threw behind `__()`), are [`QueryError::Hook`] with their text.
 
+use std::rc::Rc;
+
 use speedyspec_php_serialize::semantics::to_array_key;
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
 use speedyspec_wp_i18n_contracts::PortError;
 use speedyspec_wp_object_cache_contracts::ObjectCacheError;
 use speedyspec_wp_posts_contracts::PostError;
-use speedyspec_wp_query_contracts::QueryError;
+use speedyspec_wp_query_contracts::{Globals, Links, QueryError, Random, Responses, RewriteRules};
 
 use super::QueryRunnerApi;
 use crate::php::array::{Listed, wp_filter_object_list};
+
+/// The ports phase 4's surface adds beside the run side's (Parameter Object): the PHP globals the loop and query.php
+/// write, the link templates and `wp_redirect()`, `$wp_rewrite`, the response headers and the random numbers.
+///
+/// The run side's own ports are the runner's ([`QueryRunnerApi::ports`]), which the surface reaches through the
+/// runner it is given, so they are not held twice.
+pub struct SurfacePorts {
+    /// `$GLOBALS`: `$post`, `$id`, `$authordata`, the other postdata globals, `$comment`, `$wp_query` and
+    /// `$wp_the_query`.
+    pub globals: Rc<dyn Globals>,
+    /// `get_permalink()`, `user_trailingslashit()`, `trailingslashit()` and `wp_redirect()`.
+    pub links: Rc<dyn Links>,
+    /// `$wp_rewrite`'s methods and `flush_rewrite_rules()`.
+    pub rewrite: Rc<dyn RewriteRules>,
+    /// `nocache_headers()`, `headers_sent()` and `header()`.
+    pub responses: Rc<dyn Responses>,
+    /// `wp_rand()` and `shuffle()`.
+    pub random: Rc<dyn Random>,
+}
 
 /// A posts-contracts failure as the query contracts report it.
 pub(crate) fn post_error(e: PostError) -> QueryError {

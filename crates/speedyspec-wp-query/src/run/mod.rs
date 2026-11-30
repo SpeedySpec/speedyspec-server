@@ -57,6 +57,7 @@ use speedyspec_wp_query_contracts::{
 
 pub use build::Build;
 pub use cache::QueryCache;
+pub use ports::SurfacePorts;
 
 use crate::date::DateQueryApi;
 use crate::meta::MetaQueryApi;

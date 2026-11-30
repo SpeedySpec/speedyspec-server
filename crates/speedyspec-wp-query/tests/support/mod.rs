@@ -6,7 +6,10 @@
 
 #![allow(dead_code)]
 
+pub mod cursor;
 pub mod date;
+pub mod loop_replay;
+pub mod loop_site;
 pub mod parse;
 pub mod replay;
 pub mod run;

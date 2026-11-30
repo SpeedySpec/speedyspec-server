@@ -19,7 +19,7 @@ const FRONT_PAGE_KEYS: [&str; 4] = ["preview", "page", "paged", "cpage"];
 
 impl QueryParserApi {
     /// `get_option( $name )`, a decision-4 boundary where its filters are hooked.
-    pub(super) fn option(
+    pub(crate) fn option(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,

@@ -13,6 +13,16 @@
 //! the same state, reaching everything around it through [`RunnerPorts`]; [`NativeQuery::with_runner`] is the `$this`
 //! that runs both sides in Rust. Its query cache is a Gateway over the object-cache contract, and its post types,
 //! statuses, clock, nested query and `__()` come from posts-contracts and i18n-contracts.
+//! [`QueryLoopApi`] is its loop, comment loop, postdata and the `is_*()` methods that take arguments or read options
+//! (L3774-L3983, L4204-L4864, L4901-L5160) as the [`QueryLoop`](speedyspec_wp_query_contracts::QueryLoop) and
+//! [`QueryConditionals`](speedyspec_wp_query_contracts::QueryConditionals) operations over the same state, reaching
+//! the PHP globals, links, rewrite rules, response headers and random numbers through [`SurfacePorts`]; its
+//! [`native`](QueryLoopApi::native) `$this` ([`NativeQuery::with_loop`]) runs every step in Rust. The 18
+//! conditionals that only read a flag (`is_archive()`, `is_date()`, `is_day()`, `is_comment_feed()`, `is_home()`,
+//! `is_month()`, `is_paged()`, `is_preview()`, `is_robots()`, `is_favicon()`, `is_sitemap()`, `is_random()`,
+//! `is_search()`, `is_time()`, `is_trackback()`, `is_year()`, `is_404()`, `is_embed()`) keep WordPress's one-line
+//! bodies in the declared class (decision 2): a native would map the object to read one property, and themes call
+//! them many times a page. `$this`'s `conditional()` answers them in Rust for query.php's functions.
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -64,8 +74,15 @@
 //!   [`SystemMicrotime`], [`NoHookRegistry`], [`NoPostTypes`], [`NoPostStatuses`], [`NoStickies`], [`UtcClock`] and
 //!   [`PlainStrings`] each run-side port. `PlainFormatting`'s `sanitize_title_for_query()` fails closed
 //!   ([`sanitize_title_for_query_neutral`]).
-//! - **Parameter Object**: [`ParserPorts`] and [`RunnerPorts`].
+//! - **Parameter Object**: [`ParserPorts`], [`RunnerPorts`] and [`SurfacePorts`].
 //! - **Gateway**: the query cache over the object-cache contract.
+//! - **Iterator**: [`QueryLoopApi`]'s loop and comment loop over the posts and comments the query holds, the cursor
+//!   (`current_post`, `current_comment`) being the object's own properties.
+//! - **Proxy**: `generate_postdata()` reaches the global `get_queried_object_id()` through a crate-private
+//!   `GlobalQuery` over `$GLOBALS['wp_query']`: `$this` where the global holds it, else a dispatch on that object
+//!   ([`QueryThis::global_queried_object_id`]).
+//! - **Null Object** (phase 4): [`MemoryGlobals`], [`NoLinks`], [`NoRewriteRules`], [`NoResponses`] and
+//!   [`SeededRandom`] answer each [`SurfacePorts`] port as its contract documents.
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
 //! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
@@ -73,6 +90,8 @@
 //! out through (Ports and Adapters: the clock and PHP's date parser stay behind `DateParser`, `esc_html()` behind
 //! `Escaper`).
 
+mod conditionals;
+mod cursor;
 mod date;
 mod hooks;
 mod meta;
@@ -81,6 +100,7 @@ mod php;
 mod run;
 mod walk;
 
+pub use cursor::QueryLoopApi;
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
 pub use parse::neutral::{
@@ -91,10 +111,11 @@ pub use parse::{
     NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
 };
 pub use run::neutral::{
-    NoComments, NoHookRegistry, NoMenuItems, NoMimeTypes, NoPostStatuses, NoPostTypes, NoStickies,
-    PlainSqlText, PlainStrings, SystemMicrotime, UtcClock,
+    MemoryGlobals, NoComments, NoHookRegistry, NoLinks, NoMenuItems, NoMimeTypes, NoPostStatuses,
+    NoPostTypes, NoResponses, NoRewriteRules, NoStickies, PlainSqlText, PlainStrings, SeededRandom,
+    SystemMicrotime, UtcClock,
 };
-pub use run::{QueryRunnerApi, RunnerPorts};
+pub use run::{QueryRunnerApi, RunnerPorts, SurfacePorts};
 pub use walk::NoObjectStrings;
 
 /// The crate's ports of PHP's built-ins and the query cache, for its own tests against PHP's recorded answers. Not

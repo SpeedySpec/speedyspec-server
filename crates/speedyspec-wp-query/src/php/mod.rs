@@ -100,8 +100,8 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
 /// `array_intersect`, `array_splice` (`[ $array, $removed ]` of `( $array, $offset, $length, $replacement )`, a null
 /// length or replacement passing none), `in_array_strict`, `array_search_strict` (the key, or `false`),
 /// `wp_parse_id_list`, `sorted_unique_absints` (`sort( array_map( 'absint', array_unique( (array) $v ) ) )`),
-/// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`); and
-/// `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
+/// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`); phase
+/// 4's `strval_map` (`array_map( 'strval', (array) $v )`, the conditionals' argument); and `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
 /// object converts through `strings`, as PHP runs its `__toString()`. Not an API: the crate's tests call it.
 pub fn call_builtin(
     strings: &dyn ObjectStrings,
@@ -171,6 +171,11 @@ pub fn call_builtin(
             to_php_int(&arg(0)),
             to_php_int(&arg(1)),
         )?)),
+        "strval_map" => PhpValue::Array(crate::conditionals::objects::strvals(
+            strings,
+            &crate::PlainObjects,
+            &arg(0),
+        )?),
         "paged_limits" => PhpValue::Str(crate::run::clauses::paged_limits(
             strings,
             to_php_int(&arg(0)),
@@ -580,6 +585,89 @@ pub(crate) fn multiply_int(a: i64, b: &PhpValue) -> Result<PhpValue, QueryError>
     })
 }
 
+/// `$value + 1`, as PHP 8.5 computes it (`have_posts()`'s `$this->current_post + 1`, L3872): an int that overflows is
+/// a float; null and the booleans are 0 and 1; a numeric string is its number, and a string that only starts with one
+/// its leading number (PHP warns); a string with no leading number, an array or an object is PHP's `TypeError`,
+/// `Unsupported operand types: string + int`.
+pub(crate) fn plus_one(value: &PhpValue) -> Result<PhpValue, QueryError> {
+    let unsupported = || {
+        QueryError::Type(format!(
+            "Unsupported operand types: {} + int",
+            value_name(value)
+        ))
+    };
+    let n = match value {
+        PhpValue::Null => Number::Int(0),
+        PhpValue::Bool(x) => Number::Int(i64::from(*x)),
+        PhpValue::Int(i) => Number::Int(*i),
+        PhpValue::Float(f) => Number::Float(*f),
+        PhpValue::Str(s) => numeric_string(s)
+            .or_else(|| leading_number(s))
+            .ok_or_else(unsupported)?,
+        _ => return Err(unsupported()),
+    };
+    Ok(match n {
+        Number::Int(i) => i
+            .checked_add(1)
+            .map_or(PhpValue::Float(i as f64 + 1.0), PhpValue::Int),
+        Number::Float(f) => PhpValue::Float(f + 1.0),
+    })
+}
+
+/// `++$value`, as PHP 8.5 increments it (`next_post()`'s `++$this->current_post`, L3776): an int that overflows is a
+/// float, a float gains 1, null becomes 1, and a boolean stays as it is; a numeric string (white space allowed) is its
+/// number plus 1; any other string is incremented as Perl does (`'a'` to `'b'`, `'Az'` to `'Ba'`, `'zz'` to `'aaa'`,
+/// `''` to `'1'`; PHP deprecates it); an array or object is PHP's `TypeError`, `Cannot increment array`.
+pub(crate) fn increment(value: &PhpValue) -> Result<PhpValue, QueryError> {
+    match value {
+        PhpValue::Null => Ok(PhpValue::Int(1)),
+        PhpValue::Bool(_) => Ok(value.clone()),
+        PhpValue::Int(_) | PhpValue::Float(_) => plus_one(value),
+        PhpValue::Str(s) => match numeric_string(s) {
+            Some(_) => plus_one(value),
+            None => Ok(PhpValue::Str(string_increment(s))),
+        },
+        other => Err(QueryError::Type(format!(
+            "Cannot increment {}",
+            value_name(other)
+        ))),
+    }
+}
+
+/// `str_increment()`'s rules as `++` applies them to a string that is not numeric: from the last byte, `z`, `Z` and
+/// `9` wrap and carry; a byte that is not alphanumeric stops the carry; a carry past the first byte prepends `a`, `A`
+/// or `1`. An empty string becomes `'1'`.
+fn string_increment(bytes: &[u8]) -> Vec<u8> {
+    if bytes.is_empty() {
+        return b"1".to_vec();
+    }
+    let mut out = bytes.to_vec();
+    let mut i = out.len();
+    while i > 0 {
+        i -= 1;
+        let (next, carry) = match out[i] {
+            b'z' => (b'a', true),
+            b'Z' => (b'A', true),
+            b'9' => (b'0', true),
+            c if c.is_ascii_alphanumeric() => (c + 1, false),
+            _ => return out,
+        };
+        out[i] = next;
+        if !carry {
+            return out;
+        }
+        if i == 0 {
+            let lead = match next {
+                b'a' => b'a',
+                b'A' => b'A',
+                _ => b'1',
+            };
+            out.insert(0, lead);
+        }
+    }
+    out
+}
+
 /// `(float) $value`: a string reads its leading number after white space (`"5.5abc"` is 5.5, `"abc"` 0), null and
 /// false 0, true 1, an array 0 when empty and 1 otherwise, an object 1.
 pub(crate) fn to_float(value: &PhpValue) -> f64 {
@@ -635,6 +723,79 @@ pub(crate) fn two_digits(value: &PhpValue) -> String {
 mod tests {
     use super::*;
     use crate::parse::neutral::PlainObjects;
+
+    #[test]
+    fn plus_one_and_increment_follow_php_8_5() {
+        let s = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
+        for (value, plus, incremented) in [
+            (PhpValue::Null, Ok(PhpValue::Int(1)), Ok(PhpValue::Int(1))),
+            (
+                PhpValue::Bool(true),
+                Ok(PhpValue::Int(2)),
+                Ok(PhpValue::Bool(true)),
+            ),
+            (s("2"), Ok(PhpValue::Int(3)), Ok(PhpValue::Int(3))),
+            (s(" 3"), Ok(PhpValue::Int(4)), Ok(PhpValue::Int(4))),
+            (s("3abc"), Ok(PhpValue::Int(4)), Ok(s("3abd"))),
+            (
+                s("1e2"),
+                Ok(PhpValue::Float(101.0)),
+                Ok(PhpValue::Float(101.0)),
+            ),
+            (
+                s("abc"),
+                Err("Unsupported operand types: string + int"),
+                Ok(s("abd")),
+            ),
+            (
+                s(""),
+                Err("Unsupported operand types: string + int"),
+                Ok(s("1")),
+            ),
+            (
+                PhpValue::Int(i64::MAX),
+                Ok(PhpValue::Float(9.223_372_036_854_776e18)),
+                Ok(PhpValue::Float(9.223_372_036_854_776e18)),
+            ),
+            (
+                PhpValue::Array(vec![]),
+                Err("Unsupported operand types: array + int"),
+                Err("Cannot increment array"),
+            ),
+        ] {
+            let message = |r: Result<PhpValue, QueryError>| {
+                r.map_err(|e| match e {
+                    QueryError::Type(m) => m,
+                    other => panic!("{other:?}"),
+                })
+            };
+            assert_eq!(
+                message(plus_one(&value)),
+                plus.map_err(str::to_owned),
+                "{value:?} + 1"
+            );
+            assert_eq!(
+                message(increment(&value)),
+                incremented.map_err(str::to_owned),
+                "++{value:?}"
+            );
+        }
+        for (from, to) in [
+            ("Az", "Ba"),
+            ("zz", "aaa"),
+            ("Zz", "AAa"),
+            ("a9", "b0"),
+            ("9z", "10a"),
+            ("-", "-"),
+            ("a-z", "a-a"),
+        ] {
+            assert_eq!(
+                string_increment(from.as_bytes()),
+                to.as_bytes(),
+                "++'{from}'"
+            );
+        }
+    }
 
     #[test]
     fn numeric_strings_read_as_php_8_reads_them() {

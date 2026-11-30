@@ -1,11 +1,12 @@
 //! `$this` as `WP_Query`'s parse methods call it ([`QueryThis`]), and [`NativeQuery`], the `$this` that runs every
 //! method in Rust.
 
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{HasFilterResult, HookApi, HookName, HookValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::QueryParserApi;
+use crate::cursor::QueryLoopApi;
 use crate::run::QueryRunnerApi;
 
 /// The error a run-side step answers on a `$this` that does not implement it: phase 2's implementors (the PHP
@@ -304,6 +305,156 @@ pub trait QueryThis {
         let _ = state;
         Err(not_bound("tax_query->get_sql"))
     }
+
+    // The loop, postdata and conditionals' steps (phase 4). Each is provided, failing as not bound, so a `$this`
+    // written before them still compiles; [`NativeQuery::with_loop`] answers each with WordPress's body in Rust, and
+    // the PHP binding with the PHP object's method.
+
+    /// `$this->next_post()`, as `the_post()` calls it (L3838), its answer as given.
+    fn next_post(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        let _ = state;
+        Err(not_bound("next_post"))
+    }
+
+    /// `$this->next_comment()`, as `the_comment()` calls it (L3940), its answer as given.
+    fn next_comment(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        let _ = state;
+        Err(not_bound("next_comment"))
+    }
+
+    /// `$this->rewind_posts()`, as `have_posts()` calls it at the end of the loop (L3885).
+    fn rewind_posts(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        let _ = state;
+        Err(not_bound("rewind_posts"))
+    }
+
+    /// `$this->rewind_comments()`, as `have_comments()` calls it at the end of the comment loop (L3967).
+    fn rewind_comments(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        let _ = state;
+        Err(not_bound("rewind_comments"))
+    }
+
+    /// `$this->setup_postdata( $post )`, as `the_post()` (L3857) and `reset_postdata()` (L5158) call it, its answer
+    /// read as a bool (neither caller reads it otherwise).
+    fn setup_postdata(&self, state: &mut QueryState, post: &PhpValue) -> Result<bool, QueryError> {
+        let _ = (state, post);
+        Err(not_bound("setup_postdata"))
+    }
+
+    /// `$this->generate_postdata( $post )`, as `setup_postdata()` calls it (L4912): its answer as given, `false` or
+    /// the `compact()` array, or whatever an override answers.
+    fn generate_postdata(
+        &self,
+        state: &mut QueryState,
+        post: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        let _ = (state, post);
+        Err(not_bound("generate_postdata"))
+    }
+
+    /// `$this->query( $query )`, as `__construct()` calls it for a query that is not empty (L4137), its answer as
+    /// given.
+    fn query(&self, state: &mut QueryState, query: &PhpValue) -> Result<PhpValue, QueryError> {
+        let _ = (state, query);
+        Err(not_bound("query"))
+    }
+
+    /// `$this->{$name}( ...$args )` of one of the 31 `is_*()` methods or `is_main_query()`, as query.php's
+    /// conditional functions call it on `$wp_query`: its answer as given (an override may answer a value that is not
+    /// a bool, and the function returns it as it is).
+    fn conditional(
+        &self,
+        state: &mut QueryState,
+        name: &str,
+        args: &[PhpValue],
+    ) -> Result<PhpValue, QueryError> {
+        let _ = (state, args);
+        Err(not_bound(name))
+    }
+
+    /// `$this->is_home()`, as `is_front_page()` calls it (L4530), its answer read as a bool.
+    fn is_home(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Err(not_bound("is_home"))
+    }
+
+    /// `$this->is_page( $page )`, as `is_front_page()` (L4533) and `is_privacy_policy()` (L4576) call it, or
+    /// `$this->is_page()` (`page` `None`, so an override's own default applies), as `generate_postdata()` does
+    /// (L4987): its answer read as a bool.
+    fn is_page(&self, state: &mut QueryState, page: Option<&PhpValue>) -> Result<bool, QueryError> {
+        let _ = (state, page);
+        Err(not_bound("is_page"))
+    }
+
+    /// `$this->is_single( $post )`, or `$this->is_single()` (`post` `None`) as `generate_postdata()` calls it
+    /// (L4987): its answer read as a bool.
+    fn is_single(
+        &self,
+        state: &mut QueryState,
+        post: Option<&PhpValue>,
+    ) -> Result<bool, QueryError> {
+        let _ = (state, post);
+        Err(not_bound("is_single"))
+    }
+
+    /// `$this->is_feed( $feeds )`, or `$this->is_feed()` (`feeds` `None`) as `generate_postdata()` calls it
+    /// (L4989): its answer read as a bool.
+    fn is_feed(
+        &self,
+        state: &mut QueryState,
+        feeds: Option<&PhpValue>,
+    ) -> Result<bool, QueryError> {
+        let _ = (state, feeds);
+        Err(not_bound("is_feed"))
+    }
+
+    /// `$this->is_random()`, as the random-content functions call it, its answer as a bool (the method is typed
+    /// `: bool`).
+    fn is_random(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Err(not_bound("is_random"))
+    }
+
+    /// `$this->is_tax( ...$args )`, as the random-content functions call it (`args` as they pass them, so an
+    /// override's own defaults apply to the rest): its answer read as a bool.
+    fn is_tax(&self, state: &mut QueryState, args: &[PhpValue]) -> Result<bool, QueryError> {
+        let _ = (state, args);
+        Err(not_bound("is_tax"))
+    }
+
+    /// `$this->is_search()`, as the random-content functions call it, its answer read as a bool.
+    fn is_search(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Err(not_bound("is_search"))
+    }
+
+    /// `$this->is_404()`, as `wp_old_slug_redirect()` calls it on `$wp_query`, its answer read as a bool.
+    fn is_404(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Err(not_bound("is_404"))
+    }
+
+    /// `$this->is_embed()`, as `wp_old_slug_redirect()` calls it, its answer read as a bool.
+    fn is_embed(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        let _ = state;
+        Err(not_bound("is_embed"))
+    }
+
+    /// `$GLOBALS['wp_query']->get_queried_object_id()` (query.php L105) where the global holds a query that is not
+    /// this one (`generate_postdata()` calls the global function, L4987): its answer as given. A `$this` whose objects
+    /// live in PHP runs the method on that object; [`NativeQuery`] holds no other query, and answers for a plain
+    /// value as [`NativeQuery`]'s documentation says.
+    fn global_queried_object_id(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
+        let _ = query;
+        Err(not_bound("get_queried_object_id"))
+    }
+
+    /// Whether `value`, as a PHP global holds it, is this query's own object (`$GLOBALS['wp_query'] === $this`). By
+    /// default, whether it is the [`owner`](QueryThis::owner) read back as a PHP value (a Rust-only world has no
+    /// object identity but the value's): a `$this` whose object lives in PHP answers by the object's identity.
+    fn is_this(&self, value: &PhpValue) -> bool {
+        from_hook_value(&self.owner()).is_ok_and(|owner| owner == *value)
+    }
 }
 
 /// A port call that may run PHP, as a decision-4 boundary: `this` holds `state` for the call
@@ -398,11 +549,18 @@ pub trait QueryExposure {
 
 /// The `$this` of a `WP_Query` no subclass changes: each step is WordPress's own body, in Rust, and a hook given
 /// `$this` reads nothing back (unless [`exposed`](NativeQuery::exposed)).
+///
+/// It holds no query but its own. Where the global `$wp_query` holds another one
+/// ([`global_queried_object_id`](QueryThis::global_queried_object_id)), a plain `WP_Query` object (a
+/// [`PhpValue::Object`] of that class, which is how a Rust-only world, the [`Globals`](speedyspec_wp_query_contracts::Globals)
+/// port's in-memory neutral, holds `new WP_Query()`) carries no state it could run, so it stands for a fresh query:
+/// `get_queried_object_id()` runs on the declared defaults. A live object is the PHP binding's to dispatch on.
 pub struct NativeQuery<'a> {
     api: &'a QueryParserApi,
     owner: HookValue,
     exposure: Option<&'a dyn QueryExposure>,
     runner: Option<&'a QueryRunnerApi>,
+    surface: Option<&'a QueryLoopApi>,
 }
 
 impl<'a> NativeQuery<'a> {
@@ -413,7 +571,29 @@ impl<'a> NativeQuery<'a> {
             owner,
             exposure: None,
             runner: None,
+            surface: None,
         }
+    }
+
+    /// The same `$this`, also able to run the loop, postdata and conditionals' bodies: [`with_runner`] holds only
+    /// the parse and run sides.
+    ///
+    /// [`with_runner`]: NativeQuery::with_runner
+    pub fn with_loop(mut self, surface: &'a QueryLoopApi) -> Self {
+        self.surface = Some(surface);
+        self
+    }
+
+    /// The loop, or the error a step answers without it.
+    fn surface(&self, method: &str) -> Result<&'a QueryLoopApi, QueryError> {
+        self.surface.ok_or_else(|| not_bound(method))
+    }
+
+    /// A property conditional's answer read as a bool.
+    fn flag(&self, state: &QueryState, name: &str) -> Result<bool, QueryError> {
+        crate::conditionals::property_conditional(state, name)
+            .unwrap_or_else(|| Err(not_bound(name)))
+            .map(|answer| crate::php::truthy(&answer))
     }
 
     /// The same `$this`, also able to run the run side's bodies (`get_posts()`, `generate_cache_key()`, the meta,
@@ -614,5 +794,121 @@ impl QueryThis for NativeQuery<'_> {
 
     fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
         self.runner("tax_query->get_sql")?.tax_sql_of(state)
+    }
+
+    fn next_post(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.surface("next_post")?.next_post_with(self, state)
+    }
+
+    fn next_comment(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.surface("next_comment")?.next_comment_with(self, state)
+    }
+
+    fn rewind_posts(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.surface("rewind_posts")?.rewind_posts_with(self, state)
+    }
+
+    fn rewind_comments(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.surface("rewind_comments")?
+            .rewind_comments_with(self, state)
+    }
+
+    fn setup_postdata(&self, state: &mut QueryState, post: &PhpValue) -> Result<bool, QueryError> {
+        self.surface("setup_postdata")?
+            .setup_postdata_with(self, state, post)
+    }
+
+    fn generate_postdata(
+        &self,
+        state: &mut QueryState,
+        post: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        Ok(self
+            .surface("generate_postdata")?
+            .generate_postdata_with(self, state, post)?
+            .map_or(PhpValue::Bool(false), |elements| elements.compact()))
+    }
+
+    fn query(&self, state: &mut QueryState, query: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.runner("query")?.query_with(self, state, query)
+    }
+
+    fn conditional(
+        &self,
+        state: &mut QueryState,
+        name: &str,
+        args: &[PhpValue],
+    ) -> Result<PhpValue, QueryError> {
+        self.surface(name)?
+            .conditional_with(self, state, name, args)
+    }
+
+    fn is_home(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.flag(state, "is_home")
+    }
+
+    fn is_page(&self, state: &mut QueryState, page: Option<&PhpValue>) -> Result<bool, QueryError> {
+        let blank = PhpValue::Str(Vec::new());
+        self.surface("is_page")?
+            .is_page_with(self, state, page.unwrap_or(&blank))
+    }
+
+    fn is_single(
+        &self,
+        state: &mut QueryState,
+        post: Option<&PhpValue>,
+    ) -> Result<bool, QueryError> {
+        let blank = PhpValue::Str(Vec::new());
+        self.surface("is_single")?
+            .is_single_with(self, state, post.unwrap_or(&blank))
+    }
+
+    fn is_feed(
+        &self,
+        state: &mut QueryState,
+        feeds: Option<&PhpValue>,
+    ) -> Result<bool, QueryError> {
+        let blank = PhpValue::Str(Vec::new());
+        self.surface("is_feed")?
+            .is_feed_with(self, state, feeds.unwrap_or(&blank))
+    }
+
+    fn is_random(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.flag(state, "is_random")
+    }
+
+    fn is_tax(&self, state: &mut QueryState, args: &[PhpValue]) -> Result<bool, QueryError> {
+        let blank = PhpValue::Str(Vec::new());
+        self.surface("is_tax")?.is_tax_with(
+            self,
+            state,
+            args.first().unwrap_or(&blank),
+            args.get(1).unwrap_or(&blank),
+        )
+    }
+
+    fn is_search(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.flag(state, "is_search")
+    }
+
+    fn is_404(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.flag(state, "is_404")
+    }
+
+    fn is_embed(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.flag(state, "is_embed")
+    }
+
+    fn global_queried_object_id(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
+        if !matches!(query, PhpValue::Object { .. })
+            || !self.api.ports().objects.instance_of(query, "WP_Query")
+        {
+            return Err(QueryError::Type(
+                "get_queried_object_id() on a query only PHP holds runs in the PHP binding".into(),
+            ));
+        }
+        let fresh = NativeQuery::new(self.api, to_hook_value(query));
+        self.api
+            .get_queried_object_id_with(&fresh, &mut QueryState::default())
     }
 }
