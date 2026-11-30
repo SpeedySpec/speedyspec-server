@@ -72,6 +72,10 @@ const CASES: &[(&str, Case)] = &[
     ("classic_and_pages_merge", case_classic_and_pages_merge),
     ("count_bubble", case_count_bubble),
     ("separators_skipped", case_separators_skipped),
+    (
+        "orphan_submenu_under_registered_parent",
+        case_orphan_submenu,
+    ),
 ];
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -712,6 +716,27 @@ fn case_separators_skipped(php: &Php, area: &AdminArea) -> Result<(), String> {
     check(
         entries.len() == 1 && entries[0].path.as_str() == "acme",
         || format!("{entries:?}"),
+    )
+}
+
+fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    // Core's wp-admin/menu.php never runs, so options-general.php is in $submenu's keys but not in $menu.
+    run(
+        php,
+        "add_options_page('Acme', 'Acme', 'manage_options', 'acme', 'phpinfo'); register_admin_page('options-general.php', ['title' => 'Settings', 'capability' => 'manage_options', 'component' => 'core/settings', 'menu' => ['label' => 'Settings']]);",
+    )?;
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    let settings = menu
+        .0
+        .iter()
+        .find(|e| e.path.as_str() == "options-general.php")
+        .ok_or_else(|| format!("{menu:?}"))?;
+    check(
+        settings.label == "Settings"
+            && settings.children.len() == 1
+            && settings.children[0].label == "Acme",
+        || format!("{settings:?}"),
     )
 }
 

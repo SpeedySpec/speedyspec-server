@@ -219,25 +219,15 @@ impl MenuSource for ClassicMenuSource {
         php_array::ksort(&mut menu);
         let submenu = php_array::items(speedyspec_php::global("submenu"));
         let mut out = Vec::new();
+        let mut listed: Vec<String> = Vec::new();
         for (key, item) in menu {
             let Value::Array(item) = item else { continue };
             let slug = field(&item, 2);
             if slug.is_empty() || field(&item, 4).contains("wp-menu-separator") {
                 continue;
             }
-            let subs: Vec<Vec<(Key, Value)>> = match get(&submenu, &php_array::key_of_str(&slug)) {
-                Some(Value::Array(subs)) => subs
-                    .iter()
-                    .filter_map(|(_, s)| {
-                        if let Value::Array(s) = s {
-                            Some(s.clone())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            };
+            listed.push(slug.clone());
+            let subs = sub_items(get(&submenu, &php_array::key_of_str(&slug)));
             let (path, admin_is_parent, capability) = match subs.first() {
                 Some(first) => {
                     let first_slug = field(first, 2);
@@ -265,18 +255,7 @@ impl MenuSource for ClassicMenuSource {
                     )
                 }
             };
-            let mut children = Vec::new();
-            for sub in &subs {
-                let child_path = sub_item_path(&field(sub, 2), &slug, admin_is_parent)?;
-                children.extend(entry(
-                    &child_path,
-                    &field(sub, 0),
-                    "",
-                    &field(sub, 1),
-                    None,
-                    Vec::new(),
-                ));
-            }
+            let children = children(&subs, &slug, admin_is_parent)?;
             let position = crate::wp::numeric(&Value::Str(key_text(&key)));
             out.extend(entry(
                 &path,
@@ -287,6 +266,64 @@ impl MenuSource for ClassicMenuSource {
                 children,
             ));
         }
+        // Submenus whose parent is not in $menu (core's wp-admin/menu.php never runs, so options-general.php,
+        // themes.php and tools.php are only $submenu keys): an unlabeled parent stub, so the builder merges the
+        // items under the registered page at that path, or drops them when there is none, as WordPress does.
+        for (key, subs) in &submenu {
+            let parent = key_text(key);
+            if parent.is_empty() || listed.contains(&parent) {
+                continue;
+            }
+            let subs = sub_items(Some(subs));
+            let Some(first) = subs.first() else { continue };
+            let Ok(path) = AdminPath::new(&parent) else {
+                continue;
+            };
+            out.push(MenuEntry {
+                path,
+                label: String::new(),
+                icon: None,
+                count: None,
+                capability: field(first, 1),
+                position: None,
+                children: children(&subs, &parent, false)?,
+            });
+        }
         Ok(out)
     }
+}
+
+/// The items of one `$submenu[$parent]`.
+fn sub_items(subs: Option<&Value>) -> Vec<Vec<(Key, Value)>> {
+    match subs {
+        Some(Value::Array(subs)) => subs
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Value::Array(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The menu entries of `parent`'s submenu items.
+fn children(
+    subs: &[Vec<(Key, Value)>],
+    parent: &str,
+    admin_is_parent: bool,
+) -> Result<Vec<MenuEntry>, AdminError> {
+    let mut children = Vec::new();
+    for sub in subs {
+        let child_path = sub_item_path(&field(sub, 2), parent, admin_is_parent)?;
+        children.extend(entry(
+            &child_path,
+            &field(sub, 0),
+            "",
+            &field(sub, 1),
+            None,
+            Vec::new(),
+        ));
+    }
+    Ok(children)
 }
