@@ -429,6 +429,21 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin": {
+      "component": "speedyspec-admin",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-php": {
+      "component": "speedyspec-admin-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-rest": {
+      "component": "speedyspec-admin-rest",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-http-message": {
       "component": "speedyspec-http-message",
       "skip-github-release": true,
