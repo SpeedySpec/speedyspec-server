@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.4](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.3...speedyspec-server-v0.4.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **build:** restore the dependencies release PR [#154](https://github.com/SpeedySpec/speedyspec-server/issues/154) reverted ([#161](https://github.com/SpeedySpec/speedyspec-server/issues/161)) ([c7b72ba](https://github.com/SpeedySpec/speedyspec-server/commit/c7b72bac0cdfa4cdfa89ef0b52d67be7334023d9))
+
 ## [0.4.3](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.2...speedyspec-server-v0.4.3) (2026-11-29)
 
 ## [0.4.2](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.1...speedyspec-server-v0.4.2) (2026-11-29)
