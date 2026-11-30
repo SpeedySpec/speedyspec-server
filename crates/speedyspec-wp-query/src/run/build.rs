@@ -5,9 +5,10 @@
 //! search `ORDER BY` from `posts_search_orderby`) is the value the filter gave, converted where WordPress
 //! concatenates it, not before.
 //!
-//! From the `posts_where` filter on (L2800), the seven pieces are [`Build::clauses`] (the Builder's product): each
-//! is the value its filters left, which may be any PHP value, until the request interpolates it. The byte fields
-//! `where_`, `join`, `groupby`, `distinct`, `fields` and `limits` stay what the steps to the `WHERE` built.
+//! From the `posts_where` filter on (L2800), the seven pieces are [`Build::clauses`] (what [`super::clauses`]
+//! builds): each is the value its filters left, which may be any PHP value, until the request interpolates it. The
+//! byte fields `where_`, `join`, `groupby`, `distinct`, `fields` and `limits` stay what the steps to the `WHERE`
+//! built.
 
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_query_contracts::Clauses;

@@ -13,8 +13,8 @@
 //! - [`PhpFormatting`]: `wp_parse_args()`, `sanitize_title_for_query()`, `wp_basename()`, and the search terms'
 //!   lowercasing, which is PHP's own `mb_strtolower()` always;
 //! - [`PhpTranslator`]: WordPress's `_x()`;
-//! - [`PhpObjectValues`]: property reads, `instanceof`, `serialize()`, and `foreach`, `reset()` and `(array)` of a live object,
-//!   in `WP_Query`'s scope as its methods read and walk them.
+//! - [`PhpObjectValues`]: property reads, `instanceof`, `serialize()`, and `foreach`, `reset()` and `(array)` of a
+//!   live object, in `WP_Query`'s scope as its methods read and walk them.
 //!
 //! Each is bound in the container as its port's default ([`Resolved`]), so another implementation may replace it:
 //! the taxonomy port rebinds [`TAX_QUERY`], [`TERMS`] and [`USERS`] when it lands, and PHP binds a twin there

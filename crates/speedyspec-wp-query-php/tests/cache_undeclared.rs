@@ -93,7 +93,7 @@ fn main() {
         (
             "add_global_groups",
             {
-                cache.add_global_groups(&[group.clone()]);
+                cache.add_global_groups(std::slice::from_ref(&group));
                 true
             },
             String::new(),

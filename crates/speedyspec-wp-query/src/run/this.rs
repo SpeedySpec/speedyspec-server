@@ -227,8 +227,15 @@ impl QueryRunnerApi {
     ///
     /// [`TaxQuery`]: speedyspec_wp_query_contracts::TaxQuery
     pub(crate) fn tax_sql_of(&self, state: &QueryState) -> Result<PhpValue, QueryError> {
-        let held = state.tax_query.clone().unwrap_or(PhpValue::Null);
+        self.tax_sql_over(state.tax_query.as_ref().unwrap_or(&PhpValue::Null))
+    }
+
+    /// The same, of `tax_query` as the query holds it.
+    pub(crate) fn tax_sql_over(&self, tax_query: &PhpValue) -> Result<PhpValue, QueryError> {
         let posts = self.ports.parser.wpdb.table_name("posts").into_bytes();
-        self.ports.parser.tax_query.get_sql(&held, &posts, b"ID")
+        self.ports
+            .parser
+            .tax_query
+            .get_sql(tax_query, &posts, b"ID")
     }
 }

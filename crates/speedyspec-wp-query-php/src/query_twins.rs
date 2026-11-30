@@ -4,8 +4,8 @@
 //! `#[php_port]` declares each interface at the start of every request. A PHP object implementing one, bound in the
 //! container at the port's key ([`TAX_QUERY`](speedyspec_wp_query_contracts::TAX_QUERY),
 //! [`TERMS`](speedyspec_wp_query_contracts::TERMS), [`USERS`](speedyspec_wp_query_contracts::USERS),
-//! [`COMMENTS`](speedyspec_wp_query_contracts::COMMENTS)), replaces the PHP adapter for the request. Values cross as PHP holds them, each method answering what the WordPress function it
-//! stands for answers:
+//! [`COMMENTS`](speedyspec_wp_query_contracts::COMMENTS)), replaces the PHP adapter for the request. Values cross as
+//! PHP holds them, each method answering what the WordPress function it stands for answers:
 //!
 //! - `query_var_taxonomies()` answers `get_taxonomies( array(), 'objects' )`'s array, `build()` a tax query object
 //!   (its `queries`, `relation` and `queried_terms` are read from it) or `null`, and `get_sql()` its `get_sql()`;

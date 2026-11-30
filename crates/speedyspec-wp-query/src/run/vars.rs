@@ -486,7 +486,7 @@ impl QueryRunnerApi {
         self.set_qv(state, "page_id", page_on_front)
     }
 
-    /// L2086-L2104: `$fields` by `fields` (a loose `switch`), `''` becoming `all` (Strategy: ids, `id=>parent`, all).
+    /// L2086-L2104: `$fields` by `fields` (a loose `switch`), `''` becoming `all` (`ids`, `id=>parent` or all).
     pub(super) fn fields(
         &self,
         state: &mut QueryState,

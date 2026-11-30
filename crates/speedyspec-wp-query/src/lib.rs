@@ -115,6 +115,20 @@ pub mod php_builtins {
         }
     }
 
+    /// The query cache over `runner`'s object cache, hooks and clock.
+    pub fn query_cache(runner: &crate::QueryRunnerApi) -> QueryCache<'_> {
+        runner.query_cache()
+    }
+
+    /// `$this->tax_query->get_sql( $wpdb->posts, 'ID' )` (L2318) of `tax_query` as the query holds it, through
+    /// `runner`'s taxonomy port.
+    pub fn tax_sql(
+        runner: &crate::QueryRunnerApi,
+        tax_query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        runner.tax_sql_over(tax_query)
+    }
+
     /// `get_post_types( $args )` over `runner`'s registry, as `get_posts()` and `generate_cache_key()` call it.
     pub fn get_post_types(
         runner: &crate::QueryRunnerApi,

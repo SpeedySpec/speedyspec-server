@@ -73,6 +73,7 @@ thread_local! {
 }
 
 /// How many `$this->method()` calls have been dispatched to a `WP_Query` object in PHP so far in this thread.
+#[cfg(feature = "test-hooks")]
 pub(crate) fn dispatches() -> u64 {
     DISPATCHES.with(Cell::get)
 }
@@ -485,10 +486,9 @@ impl Held<'_> {
     /// for the call (its PHP adapter is a boundary).
     fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
         let held = state.tax_query.clone().unwrap_or(PhpValue::Null);
-        let parser = &self.runner.ports().parser;
-        let posts = parser.wpdb.table_name("posts").into_bytes();
-        self.sync
-            .across(state, || parser.tax_query.get_sql(&held, &posts, b"ID"))
+        self.sync.across(state, || {
+            speedyspec_wp_query::php_builtins::tax_sql(self.runner, &held)
+        })
     }
 }
 

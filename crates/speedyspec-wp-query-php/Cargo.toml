@@ -11,6 +11,10 @@ license.workspace = true
 seam = "query"
 role = "php"
 
+[features]
+# Hooks for tests only: the counters run_this reads (state reads and writes, $this dispatches, crossings).
+test-hooks = []
+
 [dependencies]
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
@@ -94,6 +98,7 @@ harness = false
 [[test]]
 name = "run_this"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "cache_undeclared"

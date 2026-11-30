@@ -207,13 +207,12 @@ pub fn runner(
     })
 }
 
+/// A step's `php_errors` lists, each under the path of the object that held it.
+pub type PhpErrors = Vec<(String, Vec<serde_json::Value>)>;
+
 /// `json` with every `php_errors` entry taken out, at any depth (a step's state carries its own): each list
 /// taken, its entries in order, kept under the path of the object that held it.
-fn take_php_errors(
-    json: &mut serde_json::Value,
-    path: &str,
-    taken: &mut Vec<(String, Vec<serde_json::Value>)>,
-) {
+fn take_php_errors(json: &mut serde_json::Value, path: &str, taken: &mut PhpErrors) {
     use serde_json::Value as J;
     match json {
         J::Object(map) => {
@@ -249,10 +248,7 @@ fn take_php_errors(
 /// `query-run:engine-warnings-and-deprecations`): each list the native step holds is at a place the recording
 /// holds one, and its entries are entries of that list, level and message, in the same order. A native may omit
 /// PHP's engine diagnostics; it may not add or change any.
-pub fn php_errors_within(
-    native: &[(String, Vec<serde_json::Value>)],
-    recorded: &[(String, Vec<serde_json::Value>)],
-) -> bool {
+pub fn php_errors_within(native: &PhpErrors, recorded: &PhpErrors) -> bool {
     native.iter().all(|(path, entries)| {
         let Some((_, listed)) = recorded.iter().find(|(p, _)| p == path) else {
             return entries.is_empty();

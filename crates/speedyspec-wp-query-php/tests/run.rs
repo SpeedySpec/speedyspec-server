@@ -100,7 +100,7 @@ fn php_errors_mask_is_narrow() {
             warning("Undefined array key \"join\""),
         ],
     )];
-    let cases: [(&str, Vec<(String, Vec<serde_json::Value>)>, bool); 6] = [
+    let cases: [(&str, support::PhpErrors, bool); 6] = [
         ("none", vec![], true),
         ("all", recorded.clone(), true),
         (

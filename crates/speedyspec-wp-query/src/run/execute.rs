@@ -4,7 +4,7 @@
 //! - whether the ID query is cacheable (no ` RAND(` in `$orderby`, `$fields` one of the three cacheable selects);
 //! - the salt: the `posts` `last_changed`, and `terms` where the tax query has clauses, each read as a decision-4
 //!   boundary;
-//! - the query cache read and its three hit Strategies ([`super::fields`]);
+//! - the query cache read and its three hit branches ([`super::fields`]);
 //! - the `ids` and `id=>parent` modes ([`super::fields`]);
 //! - `$is_unfiltered_query`, then the split ID request (`split_the_query`, `posts_request_ids`) or the single
 //!   request, each with `set_found_posts()` ([`super::found`]);
@@ -21,15 +21,13 @@ use speedyspec_wp_query_contracts::{Clauses, QueryError, QueryState};
 
 use super::QueryRunnerApi;
 use super::build::Build;
+use super::request::LINE;
 use crate::parse::{QueryThis, across};
 use crate::php::array::in_array_strict;
 use crate::php::sort::spaceship;
 use crate::php::strings::str_replace;
 use crate::php::{identical, list, string, string_arg, strtoupper, to_array, truthy};
 use crate::walk::interpolate;
-
-/// The break between the request's lines (L3441-L3446).
-const LINE: &[u8] = b"\n\t\t\t\t\t ";
 
 /// `WP_List_Util::pluck()`'s `_doing_it_wrong()` message (class-wp-list-util.php L176), before `__()`.
 const PLUCK_NOT_LISTABLE: &str = "Values for the input array must be either objects or arrays.";
@@ -289,7 +287,7 @@ impl QueryRunnerApi {
     }
 
     /// L3285-L3346: the cache key (through `$this`), and the cache read where `posts_pre_query` answered null; a hit
-    /// answers through its `fields` Strategy, and only `ids` and `id=>parent` return from here.
+    /// answers through its `fields` branch, and only `ids` and `id=>parent` return from here.
     fn cache_read(
         &self,
         this: &dyn QueryThis,

@@ -13,8 +13,8 @@ use super::build::Build;
 use crate::parse::QueryThis;
 use crate::php::truthy;
 
-/// The break between the request's lines (L3218-L3223).
-const LINE: &[u8] = b"\n\t\t\t\t\t ";
+/// The break between the request's lines (L3218-L3223, and the split ID request's, L3441-L3446).
+pub(super) const LINE: &[u8] = b"\n\t\t\t\t\t ";
 
 impl QueryRunnerApi {
     /// `"$prefix$piece"` where the piece is not `empty()` (L3195-L3200).

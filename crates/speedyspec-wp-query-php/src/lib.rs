@@ -82,7 +82,9 @@
 //! `has_filter()` skips a boundary only where it covers every hook the call can reach; otherwise the call always
 //! crosses: each PHP adapter whose calls can run a callback (`get_post()` included, which reads through wpdb) is
 //! decorated by [`Boundary`], and the held meta and date query objects' calls cross too, over the state the running
-//! native lends. A natively bound port and an unhooked hook are no boundary.
+//! native lends. A natively bound port and an unhooked hook are no boundary. [`PhpObjectStrings`],
+//! [`PhpObjectValues`] (a live object's own `__toString()`, `count()` or `__get()`) and [`PhpValueCache`] (an object
+//! cache drop-in's own filters) are deliberately not decorated; see [`Boundary`].
 //!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
 //! method bodies and their `$this->` steps), Data Mapper (the object's properties and the Rust state), Decorator
@@ -152,22 +154,22 @@ pub use run_adapters::{
 };
 
 /// How many times this thread has read and written a `WP_Query` object's state, `(reads, writes)`: for the tests
-/// that count them. Not an API: hidden from the docs, and no other crate may depend on it.
-#[doc(hidden)]
+/// that count them. Under the `test-hooks` feature only; not an API.
+#[cfg(feature = "test-hooks")]
 pub fn sync_counts() -> (u64, u64) {
     query_state::counts()
 }
 
-/// How many `$this->method()` calls this thread has dispatched to a `WP_Query` object in PHP: for the tests. Not
-/// an API: hidden from the docs, and no other crate may depend on it.
-#[doc(hidden)]
+/// How many `$this->method()` calls this thread has dispatched to a `WP_Query` object in PHP: for the tests. Under
+/// the `test-hooks` feature only; not an API.
+#[cfg(feature = "test-hooks")]
 pub fn dispatch_count() -> u64 {
     query_this::dispatches()
 }
 
-/// How many decision-4 boundaries this thread has crossed with a state lent: for the tests. Not an API: hidden
-/// from the docs, and no other crate may depend on it.
-#[doc(hidden)]
+/// How many decision-4 boundaries this thread has crossed with a state lent: for the tests. Under the `test-hooks`
+/// feature only; not an API.
+#[cfg(feature = "test-hooks")]
 pub fn crossing_count() -> u64 {
     boundary::crossings()
 }

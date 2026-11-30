@@ -1,4 +1,5 @@
-//! `get_posts()`'s `fields` Strategies (class-wp-query.php L3292-L3398): what a query cache hit gives for `ids`
+//! `get_posts()`'s `fields` branches (class-wp-query.php L3292-L3398), Composed Method steps in RC2's order: what a
+//! query cache hit gives for `ids`
 //! (the cached ints), `id=>parent` (the parents from the `posts` group's `post_parent:N` keys, as `stdClass` rows
 //! and the `ID => parent` map) and every other `fields` (the posts primed and built); then the `ids` and `id=>parent`
 //! modes of a query that missed: the column or the rows (unless `posts_pre_query` answered), the count,
@@ -45,7 +46,7 @@ fn parent_key(id: i64) -> Vec<u8> {
 }
 
 impl QueryRunnerApi {
-    /// L3292-L3343: a query cache hit, through its `fields` Strategy. `ids` and `id=>parent` return their answer;
+    /// L3292-L3343: a query cache hit, through its `fields` branch. `ids` and `id=>parent` return their answer;
     /// every other `fields` leaves the posts built and goes on (`None`).
     pub(super) fn cache_hit(
         &self,

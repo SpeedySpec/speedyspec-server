@@ -13,12 +13,13 @@
 //! holds the Rust Null Objects for each port that has no adapter here.
 //!
 //! `key` is `generate_cache_key()`, `this` the meta, date and tax query steps on the objects the query holds, and
-//! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`. From the `WHERE` on, `clauses` is
-//! the Builder over [`Clauses`](speedyspec_wp_query_contracts::Clauses) (the filters, paging and `posts_clauses`),
+//! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`. From the `WHERE` on, `clauses`
+//! builds [`Clauses`](speedyspec_wp_query_contracts::Clauses) (the filters, paging and `posts_clauses`),
 //! `feed` the comment feeds, and `request` `$old_request` and `posts_request`. From `posts_pre_query` on, `execute`
 //! runs the query (the cacheability, the salt, the cache read, the split or single request), `fields` holds the
-//! `fields` Strategies (the cache hits, `ids` and `id=>parent`), `found` is `set_found_posts()`, `checks` the
-//! singular status checks and `the_preview`, `stickies` the sticky posts, and `finish` the rest to the answer.
+//! `fields` branches (the cache hits, `ids` and `id=>parent`; `if`/`else` in RC2's order, not Strategies), `found`
+//! is `set_found_posts()`, `checks` the singular status checks and `the_preview`, `stickies` the sticky posts, and
+//! `finish` the rest to the answer. The whole is one Composed Method over [`Build`], `get_posts()`'s locals.
 
 mod author;
 mod build;
@@ -126,7 +127,7 @@ impl QueryRunnerApi {
     }
 
     /// The query cache over the object cache, the hooks and the clock.
-    pub fn query_cache(&self) -> QueryCache<'_> {
+    pub(crate) fn query_cache(&self) -> QueryCache<'_> {
         QueryCache::new(
             &*self.ports.cache,
             &*self.ports.parser.hooks,

@@ -431,7 +431,9 @@ fn mutate(world: &RunWorld, op: &str, args: &PhpValue, returned: &PhpValue) {
         other => panic!("compat_mutate does not know {other}"),
     };
     for group in moved {
-        world.runner.query_cache().set_last_changed(group).unwrap();
+        speedyspec_wp_query::php_builtins::query_cache(&world.runner)
+            .set_last_changed(group)
+            .unwrap();
     }
 }
 

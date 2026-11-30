@@ -9,8 +9,19 @@
 //! after ([`crossing`]). A port bound natively (a Rust implementation at the port's key) is not decorated, so its
 //! calls are no boundary. A call made with nothing lent by its own caller (a Rust caller, a native that lends
 //! nothing) crosses the state lent last, if any: an outer native's, whose object already holds it, so the cost is
-//! one read. Only the adapter methods that can reach no hook at all (`get_post_type_object()`, `wp_basename()`,
-//! the search lowercasing, the attachment and object taxonomies, the taxonomy registry) pass straight through.
+//! one read. The decorated adapters' methods that can reach no hook at all (`get_post_type_object()`,
+//! `wp_basename()`, the search lowercasing, the attachment and object taxonomies, the taxonomy registry) pass
+//! straight through.
+//!
+//! Two adapters are deliberately not decorated, though PHP code can run behind them:
+//! - [`PhpObjectStrings`](crate::PhpObjectStrings) and [`PhpObjectValues`](crate::PhpObjectValues), whose reads of
+//!   a live object may run its class's own `__toString()`, `count()` or `__get()`. Those are the object's methods,
+//!   not WordPress hooks, and decorating them would cost a write and a read of the state per property read.
+//! - [`PhpValueCache`](crate::PhpValueCache) over the `wp_cache_*()` functions, where an object cache drop-in may
+//!   fire filters of its own. The stock and native caches fire none; a drop-in's are its own contract, not
+//!   WP_Query's.
+//!
+//! A callback in either place that reads `$GLOBALS['wp_query']` sees the state as the object last held it.
 //!
 //! The stack is taken and given back strictly in order; no borrow of it is held while PHP runs, so a native PHP
 //! calls meanwhile lends and reclaims above it.
@@ -83,6 +94,7 @@ pub(crate) fn clear() {
 }
 
 /// How many boundaries have been crossed with a state lent (for the tests).
+#[cfg(feature = "test-hooks")]
 pub(crate) fn crossings() -> u64 {
     CROSSINGS.with(Cell::get)
 }
@@ -190,7 +202,13 @@ fn crossing_port<T>(call: impl FnOnce() -> Result<T, PortError>) -> Result<T, Po
     }
 }
 
-/// A PHP adapter whose calls are decision-4 boundaries (Decorator).
+/// A PHP adapter whose calls are decision-4 boundaries (Decorator): around a call that may run a callback, the
+/// state lent by the running native is written to its object, and the object read back after.
+///
+/// Not every PHP adapter is decorated. [`PhpObjectStrings`](crate::PhpObjectStrings) and
+/// [`PhpObjectValues`](crate::PhpObjectValues) may run a live object's own `__toString()`, `count()` or `__get()`,
+/// and [`PhpValueCache`](crate::PhpValueCache) an object cache drop-in's own filters; these are deliberate
+/// exemptions, so a callback there that reads `$GLOBALS['wp_query']` sees the state as the object last held it.
 pub struct Boundary<P: ?Sized> {
     inner: Rc<P>,
 }

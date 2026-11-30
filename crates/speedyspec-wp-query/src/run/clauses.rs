@@ -1,5 +1,5 @@
-//! `get_posts()`'s clauses from the `WHERE` to the request (class-wp-query.php L2796-L3192), as the Builder over
-//! [`Clauses`]: the `posts_where` and `posts_join` filters, paging (`LIMIT` from `offset` or `paged`), the post-paging
+//! `get_posts()`'s clauses from the `WHERE` to the request (class-wp-query.php L2796-L3192), the Composed Method
+//! steps that build [`Clauses`]: the `posts_where` and `posts_join` filters, paging (`LIMIT` from `offset` or `paged`), the post-paging
 //! filters and `posts_clauses`, the `posts_selection` action, and the caching plugins' `*_request` filters and
 //! `posts_clauses_request`. The comment feed between paging and the post-paging filters is [`super::feed`].
 //!

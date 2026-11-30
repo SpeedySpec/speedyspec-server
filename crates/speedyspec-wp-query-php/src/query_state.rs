@@ -27,6 +27,7 @@ thread_local! {
 }
 
 /// The reads and writes of a `WP_Query`'s state so far in this thread: `(reads, writes)`.
+#[cfg(feature = "test-hooks")]
 pub(crate) fn counts() -> (u64, u64) {
     COUNTS.with(std::cell::Cell::get)
 }

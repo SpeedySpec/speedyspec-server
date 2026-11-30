@@ -4,8 +4,8 @@
 //! `GROUP BY` the ID, `wp_post_mime_type_where()`, the search, author and MIME conditions appended, the attachment
 //! filename join, and the meta query's SQL.
 //!
-//! Every `$this->tax_query->…` and `$this->meta_query->…` goes through [`QueryThis`], since a hook given `$this` may
-//! have replaced the object; a piece of a clause array is read as PHP reads an offset of whatever it holds.
+//! Every `$this->tax_query->…` and `$this->meta_query->…` goes through [`QueryThis`], since a hook given `$this`
+//! may have replaced the object; a piece of a clause array is read as PHP reads an offset of whatever it holds.
 
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
