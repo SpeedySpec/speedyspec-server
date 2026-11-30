@@ -508,6 +508,243 @@ fn pool_states() {
     );
 }
 
+/// `$this` as a subclass whose `get()` override changes `$this->request` when it is asked for `random_sample_ids`,
+/// the `get()` just after `posts_pre_query()` escapes the request (L1646): every other step is WordPress's, in Rust.
+struct ChangesRequest<'a> {
+    inner: speedyspec_wp_query::NativeQuery<'a>,
+    changed: PhpValue,
+}
+
+mod changes_request {
+    use speedyspec_php_serialize::PhpValue;
+    use speedyspec_wp_hooks_contracts::HookValue;
+    use speedyspec_wp_query::{QueryThis, VarsRef};
+    use speedyspec_wp_query_contracts::{QueryError, QueryState};
+
+    use super::ChangesRequest;
+
+    impl QueryThis for ChangesRequest<'_> {
+        fn owner(&self) -> HookValue {
+            self.inner.owner()
+        }
+        fn before_hook(
+            &self,
+            state: &QueryState,
+            given: Option<&PhpValue>,
+        ) -> Result<(), QueryError> {
+            self.inner.before_hook(state, given)
+        }
+        fn after_hook(
+            &self,
+            state: &mut QueryState,
+            given: Option<&mut PhpValue>,
+        ) -> Result<(), QueryError> {
+            self.inner.after_hook(state, given)
+        }
+        fn lend_state(&self, state: &mut QueryState) {
+            self.inner.lend_state(state);
+        }
+        fn reclaim_state(&self, state: &mut QueryState) {
+            self.inner.reclaim_state(state);
+        }
+        fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
+            self.inner.init(state)
+        }
+        fn fill_query_vars(
+            &self,
+            state: &mut QueryState,
+            query_vars: &PhpValue,
+        ) -> Result<PhpValue, QueryError> {
+            self.inner.fill_query_vars(state, query_vars)
+        }
+        fn parse_tax_query(
+            &self,
+            state: &mut QueryState,
+            vars: VarsRef<'_>,
+        ) -> Result<(), QueryError> {
+            self.inner.parse_tax_query(state, vars)
+        }
+        fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+            self.inner.is_main_query(state)
+        }
+        fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
+            self.inner.set_404(state)
+        }
+        fn get(
+            &self,
+            state: &mut QueryState,
+            query_var: &PhpValue,
+            default_value: Option<&PhpValue>,
+        ) -> Result<PhpValue, QueryError> {
+            if *query_var == PhpValue::Str(b"random_sample_ids".to_vec()) {
+                state.request = Some(self.changed.clone());
+            }
+            self.inner.get(state, query_var, default_value)
+        }
+        fn parse_search_terms(
+            &self,
+            state: &mut QueryState,
+            terms: &PhpValue,
+        ) -> Result<PhpValue, QueryError> {
+            self.inner.parse_search_terms(state, terms)
+        }
+        fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+            self.inner.get_search_stopwords(state)
+        }
+        fn parse_query(
+            &self,
+            state: &mut QueryState,
+            query: Option<&PhpValue>,
+        ) -> Result<(), QueryError> {
+            self.inner.parse_query(state, query)
+        }
+        fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+            self.inner.get_queried_object(state)
+        }
+        fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+            self.inner.meta_clauses(state)
+        }
+        fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+            self.inner.tax_queries(state)
+        }
+        fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+            self.inner.tax_queried_terms(state)
+        }
+        fn conditional(
+            &self,
+            state: &mut QueryState,
+            name: &str,
+            args: &[PhpValue],
+        ) -> Result<PhpValue, QueryError> {
+            self.inner.conditional(state, name, args)
+        }
+        fn is_random(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+            self.inner.is_random(state)
+        }
+        fn is_tax(&self, state: &mut QueryState, args: &[PhpValue]) -> Result<bool, QueryError> {
+            self.inner.is_tax(state, args)
+        }
+        fn is_search(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+            self.inner.is_search(state)
+        }
+        fn is_this(&self, value: &PhpValue) -> bool {
+            self.inner.is_this(value)
+        }
+    }
+}
+
+/// The first lookup runs the request `posts_pre_query()` escaped at its top (L1645), even where a `get()` after it
+/// changed `$this->request`; the second and third, and the new pool, read `$this->request` again (L1713, L1748), and
+/// the pool's key stays the first request's.
+#[test]
+fn pool_first_lookup_uses_the_escaped_request() {
+    use speedyspec_php_serialize::from_hook_value;
+    use speedyspec_wp_hooks_contracts::HookValue;
+    use speedyspec_wp_object_cache_contracts::ObjectCache;
+    use support::list;
+
+    const REQUEST: &str = "SELECT   wp_posts.ID FROM wp_posts WHERE 1=1  AND wp_posts.post_password = '' AND wp_posts.post_type = 'post' AND wp_posts.ID IN (3,5) ";
+    let changed = format!("{REQUEST}AND 2=2 ");
+    let resample = changed.replace(
+        "IN (3,5)",
+        &format!(
+            "IN ({})",
+            (1..=20)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+    );
+    let pool_sql = format!(
+        "{} ORDER BY RAND() LIMIT 1000",
+        changed
+            .replace("wp_posts.ID IN (3,5)", "1=1")
+            .replace(" AND wp_posts.post_password = ''", "")
+    );
+    let key = {
+        let md5 = call(
+            &SiteStrings,
+            "md5",
+            &[s(&REQUEST.replace("wp_posts.ID IN (3,5)", ""))],
+        )
+        .unwrap();
+        let PhpValue::Str(md5) = md5 else {
+            unreachable!()
+        };
+        format!("pool:{}", String::from_utf8(md5).unwrap())
+    };
+    let world = FnWorld::new();
+    let now = world.clock.now.get();
+    let group = HookValue::Str("random-content".into());
+    world.cache.flush();
+    world
+        .cache
+        .set(
+            &HookValue::Str("max_post_id".into()),
+            HookValue::Int(20),
+            &group,
+            0,
+        )
+        .unwrap();
+    world.wpdb.expect(vec![support::run::Statement {
+        sql: pool_sql.as_bytes().to_vec(),
+        answer: support::run::Answer::Ids(vec![94, 3]),
+        unstable: false,
+    }]);
+    world.random.reset(20_261_201);
+    *world.request.method.borrow_mut() = Some(b"GET".to_vec());
+    *world.request.main.borrow_mut() = HookValue::Str("main".into());
+    let this = ChangesRequest {
+        inner: world.loop_api.native(HookValue::Str("main".into())),
+        changed: s(&changed),
+    };
+    let mut state = QueryState {
+        query_vars: Some(assoc(vec![
+            ("post_type", list(vec![s("post")])),
+            (
+                "random_sample_ids",
+                list(vec![PhpValue::Int(3), PhpValue::Int(5)]),
+            ),
+        ])),
+        request: Some(s(REQUEST)),
+        ..QueryState::default()
+    };
+    state.flags.is_random = Some(true);
+    let answer = world
+        .random_content
+        .posts_pre_query(PhpValue::Null, &this, &mut state)
+        .unwrap();
+    assert_eq!(
+        support::loop_replay::base_plain(&answer),
+        s("WP_Post:3"),
+        "the answer"
+    );
+    let ran: Vec<String> = world
+        .wpdb
+        .ran
+        .borrow()
+        .iter()
+        .map(|q| String::from_utf8_lossy(q).into_owned())
+        .collect();
+    assert_eq!(
+        ran,
+        vec![REQUEST.to_owned(), resample.clone(), resample, pool_sql],
+        "the first lookup runs the request escaped at the top; the rest read it again"
+    );
+    let held = world
+        .cache
+        .peek(&HookValue::Str(key), &group)
+        .map(|v| from_hook_value(&v).unwrap());
+    assert_eq!(
+        held,
+        Some(assoc(vec![
+            ("post_ids", list(vec![PhpValue::Int(94), PhpValue::Int(3)])),
+            ("expires", PhpValue::Int(now + 600)),
+        ])),
+        "the pool, at the first request's key"
+    );
+}
+
 // ---- Task 6: the get_posts() family ----
 
 #[test]

@@ -23,6 +23,9 @@ const POOL: usize = 1000;
 
 /// What the pool lookup goes on with (L1659-L1665).
 struct Lookup {
+    /// `$request`: `$query->request` without the placeholder escape, as it was at the top (L1645), which the first
+    /// lookup runs whatever a `get()` after it did to `$this->request`.
+    request: Vec<u8>,
     /// `$sample_clause`.
     sample_clause: Vec<u8>,
     /// `$can_resample`.
@@ -108,6 +111,7 @@ impl RandomContentApi {
         let objects = &*self.runner.parser().ports().objects;
         let post_types = to_array(objects, this.get(state, &string("post_type"), None)?)?;
         Ok(Lookup {
+            request,
             sample_clause,
             can_resample,
             cache_key,
@@ -126,10 +130,15 @@ impl RandomContentApi {
         self.runner.ports().sql.remove_placeholder_escape(&request)
     }
 
-    /// `time()`: `Clock::timestamp( now_gmt() )`.
-    fn time(&self) -> i64 {
+    /// `time()`: `Clock::timestamp( now_gmt() )`. A clock whose time cannot be read is an error (the contracts' port
+    /// failure, [`QueryError::Hook`]), not 0: a 0 would make every cached pool fresh and keep a new one with `expires`
+    /// 600.
+    fn time(&self) -> Result<i64, QueryError> {
         let clock = &*self.runner.ports().clock;
-        clock.timestamp(clock.now_gmt().as_bytes()).unwrap_or(0)
+        let now = clock.now_gmt();
+        clock.timestamp(now.as_bytes()).ok_or_else(|| {
+            QueryError::Hook(format!("time(): the clock's time {now:?} cannot be read"))
+        })
     }
 
     /// L1689-L1706: the pool an earlier request kept, while it is fresh (`expires` after `time()`, PHP's loose `>`):
@@ -150,7 +159,7 @@ impl RandomContentApi {
         else {
             return Ok(Cached::None);
         };
-        let now = PhpValue::Int(self.time());
+        let now = PhpValue::Int(self.time()?);
         if spaceship(self.runner.strings(), expires, &now)? != Ordering::Greater {
             return Ok(Cached::Stale(post_ids.clone()));
         }
@@ -173,7 +182,7 @@ impl RandomContentApi {
         state: &mut QueryState,
         lookup: &Lookup,
     ) -> Result<Option<PhpValue>, QueryError> {
-        let mut request = self.request(state)?;
+        let mut request = lookup.request.clone();
         for attempt in 1..=3 {
             if attempt > 1 {
                 let ids = self.sample_ids_over(&mut Some((this, &mut *state)))?;
@@ -241,7 +250,7 @@ impl RandomContentApi {
         }
         let entry = PhpValue::Array(vec![
             (key("post_ids"), pool),
-            (key("expires"), PhpValue::Int(self.time() + 10 * MINUTE)),
+            (key("expires"), PhpValue::Int(self.time()? + 10 * MINUTE)),
         ]);
         across(this, state, || {
             cache.write(&lookup.cache_key, &entry, GROUP, HOUR)
