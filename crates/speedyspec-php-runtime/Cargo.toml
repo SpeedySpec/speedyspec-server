@@ -78,6 +78,10 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-operation-php = { path = "../speedyspec-operation-php" }
 speedyspec-transport = { path = "../speedyspec-transport" }
+speedyspec-transport-contracts.workspace = true
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-php = { path = "../speedyspec-admin-php" }
+speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }

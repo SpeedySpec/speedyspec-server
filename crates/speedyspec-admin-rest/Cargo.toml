@@ -1,0 +1,24 @@
+[package]
+name = "speedyspec-admin-rest"
+version = "0.1.0"
+publish = false
+description = "The admin API over REST: ss-admin-api/v1's plain routes as native REST routes, its operation routes as REST bindings."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "adapter"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-operation-contracts.workspace = true
+speedyspec-rest = { path = "../speedyspec-rest" }
+speedyspec-rest-contracts.workspace = true
+speedyspec-transport-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-transport = { path = "../speedyspec-transport" }

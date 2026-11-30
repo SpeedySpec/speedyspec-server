@@ -15,12 +15,15 @@
 use std::rc::Rc;
 
 use speedyspec_abilities_php::{AbilitiesArea, AbilitiesService};
+use speedyspec_admin_contracts::RouteRegistry;
+use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
 use speedyspec_container::Container;
 use speedyspec_operation_contracts::Identity;
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
 use speedyspec_php::NativeArea;
 use speedyspec_rest_php::{RestArea, RestService};
 use speedyspec_transport::MemoryBindingStore;
+use speedyspec_transport_contracts::BindingStore;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_i18n_php::I18nArea;
 use speedyspec_wp_kses_php::KsesArea;
@@ -59,8 +62,13 @@ fn rest_base_url() -> String {
     }
 }
 
-/// Operations, and abilities, REST and XML-RPC over them.
-pub fn transport_areas(container: &Rc<Container>) -> Vec<Rc<dyn NativeArea>> {
+/// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) when
+/// `serves_admin`: only the admin API app does.
+pub fn transport_areas(
+    container: &Rc<Container>,
+    admin_routes: Rc<dyn RouteRegistry>,
+    serves_admin: bool,
+) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> = Rc::new(PhpIdentity::new());
     let bindings = Rc::new(MemoryBindingStore::new());
     let operations = Rc::new(OperationArea::new(
@@ -80,7 +88,14 @@ pub fn transport_areas(container: &Rc<Container>) -> Vec<Rc<dyn NativeArea>> {
         bindings.clone(),
         identity.clone(),
         Rc::new(rest_base_url),
-    );
+    )
+    .with_native_routes(Rc::new(AdminRestRoutes::new(
+        admin_routes.clone(),
+        serves_admin,
+    )))
+    .with_preparer(Rc::new(move |bindings: &dyn BindingStore| {
+        bind_operation_routes(admin_routes.as_ref(), bindings, serves_admin)
+    }));
     let xmlrpc = XmlRpcService::new(
         container.clone(),
         operations.clone(),

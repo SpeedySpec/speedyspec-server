@@ -23,4 +23,4 @@ mod service;
 pub use area::RestArea;
 pub use auth::PhpRestAuthenticator;
 pub use hooks::PhpRestHooks;
-pub use service::RestService;
+pub use service::{BindingPreparer, RestService};
