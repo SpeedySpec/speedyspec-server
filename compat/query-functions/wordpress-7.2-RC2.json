@@ -20098,6 +20098,91 @@
               0
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "year"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "monthnum"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "day"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -20726,6 +20811,117 @@
             [
               "answer",
               0
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "name"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "year"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "monthnum"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "day"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -21509,6 +21705,93 @@
               }
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "generate_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "page"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -22146,6 +22429,30 @@
               "WP_Post:1"
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -22734,6 +23041,30 @@
             [
               "answer",
               1
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -23326,6 +23657,39 @@
               1
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "p"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -23910,6 +24274,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -24498,6 +24868,12 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -25082,6 +25458,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -25690,6 +26072,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -26294,6 +26682,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -26902,6 +27296,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -27506,6 +27906,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -28114,6 +28520,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -28718,6 +29130,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -29326,6 +29744,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -29930,6 +30354,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -30538,6 +30968,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -31142,6 +31578,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -31750,6 +32192,35 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_feed"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "rss2"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -32354,6 +32825,30 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_home"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -32962,6 +33457,30 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_home"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -33566,6 +34085,30 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -35533,6 +36076,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -36137,6 +36686,35 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                30
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -36745,6 +37323,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -37349,6 +37933,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -37957,6 +38547,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -38561,6 +39157,35 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "32"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -39169,6 +39794,30 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -39773,6 +40422,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -40381,6 +41036,30 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -40985,6 +41664,52 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_single"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                1
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -41593,6 +42318,30 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -42197,6 +42946,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -42805,6 +43560,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -43409,6 +44170,39 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "testtax"
+                              ],
+                              [
+                                1,
+                                "tax-slug2"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -44017,6 +44811,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -44623,6 +45423,12 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -45227,6 +46033,12 @@
             [
               "answer",
               false
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -49599,6 +50411,30 @@
               null
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "rewind_posts"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -50198,6 +51034,39 @@
             [
               "answer",
               null
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "compat_var"
+                              ],
+                              [
+                                1,
+                                5
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -50860,6 +51729,108 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "setup_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "generate_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "page"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -51096,6 +52067,30 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_home"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -51255,6 +52250,30 @@
               false
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_home"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               "=previous"
             ],
@@ -51345,6 +52364,35 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "30"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -51876,6 +52924,12 @@
             [
               "answer",
               null
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -52527,6 +53581,125 @@
               null
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "next_post"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "setup_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "generate_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "page"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    5,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -53169,6 +54342,82 @@
                   [
                     0,
                     "post"
+                  ]
+                ]
+              }
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
                   ]
                 ]
               }
@@ -54394,6 +55643,12 @@
               }
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -54989,6 +56244,116 @@
               true
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -55566,6 +56931,12 @@
             [
               "answer",
               true
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -56172,6 +57543,12 @@
             [
               "answer",
               null
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -56785,6 +58162,12 @@
               null
             ],
             [
+              "calls",
+              {
+                "array": []
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -57380,6 +58763,116 @@
               ""
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -57957,6 +59450,116 @@
             [
               "answer",
               "wp_posts.ID"
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -58538,6 +60141,116 @@
               ""
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -59116,6 +60829,168 @@
               "answer",
               {
                 "array": []
+              }
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    5,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "random_sample_ids"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    6,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
               }
             ],
             [
@@ -59714,6 +61589,142 @@
               " AND 1=1"
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "random_sample_ids"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    5,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -60291,6 +62302,629 @@
             [
               "answer",
               null
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    5,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    6,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    7,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    8,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "post"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    9,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_status"
+                              ],
+                              [
+                                1,
+                                "publish"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    10,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "has_password"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    11,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "random_sample_ids"
+                              ],
+                              [
+                                1,
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      59
+                                    ],
+                                    [
+                                      1,
+                                      22
+                                    ],
+                                    [
+                                      2,
+                                      48
+                                    ],
+                                    [
+                                      3,
+                                      46
+                                    ],
+                                    [
+                                      4,
+                                      23
+                                    ],
+                                    [
+                                      5,
+                                      31
+                                    ],
+                                    [
+                                      6,
+                                      74
+                                    ],
+                                    [
+                                      7,
+                                      35
+                                    ],
+                                    [
+                                      8,
+                                      61
+                                    ],
+                                    [
+                                      9,
+                                      34
+                                    ],
+                                    [
+                                      10,
+                                      32
+                                    ],
+                                    [
+                                      11,
+                                      95
+                                    ],
+                                    [
+                                      12,
+                                      16
+                                    ],
+                                    [
+                                      13,
+                                      86
+                                    ],
+                                    [
+                                      14,
+                                      75
+                                    ],
+                                    [
+                                      15,
+                                      29
+                                    ],
+                                    [
+                                      16,
+                                      10
+                                    ],
+                                    [
+                                      17,
+                                      87
+                                    ],
+                                    [
+                                      18,
+                                      3
+                                    ],
+                                    [
+                                      19,
+                                      71
+                                    ],
+                                    [
+                                      20,
+                                      8
+                                    ],
+                                    [
+                                      21,
+                                      1
+                                    ],
+                                    [
+                                      22,
+                                      33
+                                    ],
+                                    [
+                                      23,
+                                      40
+                                    ],
+                                    [
+                                      24,
+                                      15
+                                    ],
+                                    [
+                                      25,
+                                      81
+                                    ],
+                                    [
+                                      26,
+                                      17
+                                    ],
+                                    [
+                                      27,
+                                      55
+                                    ],
+                                    [
+                                      28,
+                                      2
+                                    ],
+                                    [
+                                      29,
+                                      97
+                                    ],
+                                    [
+                                      30,
+                                      66
+                                    ],
+                                    [
+                                      31,
+                                      26
+                                    ],
+                                    [
+                                      32,
+                                      84
+                                    ],
+                                    [
+                                      33,
+                                      58
+                                    ],
+                                    [
+                                      34,
+                                      88
+                                    ],
+                                    [
+                                      35,
+                                      93
+                                    ],
+                                    [
+                                      36,
+                                      54
+                                    ],
+                                    [
+                                      37,
+                                      70
+                                    ],
+                                    [
+                                      38,
+                                      45
+                                    ],
+                                    [
+                                      39,
+                                      94
+                                    ],
+                                    [
+                                      40,
+                                      9
+                                    ],
+                                    [
+                                      41,
+                                      73
+                                    ],
+                                    [
+                                      42,
+                                      77
+                                    ],
+                                    [
+                                      43,
+                                      92
+                                    ],
+                                    [
+                                      44,
+                                      39
+                                    ],
+                                    [
+                                      45,
+                                      96
+                                    ],
+                                    [
+                                      46,
+                                      41
+                                    ],
+                                    [
+                                      47,
+                                      67
+                                    ],
+                                    [
+                                      48,
+                                      99
+                                    ],
+                                    [
+                                      49,
+                                      27
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    12,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "ignore_sticky_posts"
+                              ],
+                              [
+                                1,
+                                true
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    13,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "no_found_rows"
+                              ],
+                              [
+                                1,
+                                true
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    14,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "update_post_meta_cache"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    15,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "update_post_term_cache"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    16,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "suppress_filters"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -60934,6 +63568,116 @@
               "{redirected}"
             ],
             [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_random"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_main_query"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "post_type"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_tax"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_search"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
               "wp_query",
               {
                 "array": [
@@ -61535,6 +64279,12 @@
             [
               "answer",
               "wp_posts.ID IN (3,1,2)"
+            ],
+            [
+              "calls",
+              {
+                "array": []
+              }
             ],
             [
               "wp_query",
@@ -62168,6 +64918,108 @@
             [
               "answer",
               null
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "setup_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "generate_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "page"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -62841,6 +65693,108 @@
             [
               "answer",
               null
+            ],
+            [
+              "calls",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "setup_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "generate_postdata"
+                        ],
+                        [
+                          "args",
+                          "WP_Post:1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "page"
+                              ],
+                              [
+                                1,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "get_queried_object"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "method",
+                          "is_page"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
             ],
             [
               "wp_query",
@@ -80190,6 +83144,109 @@
                                     [
                                       "cursor",
                                       "current_post=-1 in_the_loop=false before_loop=true post=\"{unset}\" post_count=0 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_home\""
+                                    ],
+                                    [
+                                      "state",
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "WP_Query"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "query_vars_changed",
+                                                  false
+                                                ],
+                                                [
+                                                  "query_vars_hash",
+                                                  "2e111f94ce4cad8ec7dd04c978291616"
+                                                ],
+                                                [
+                                                  "is_home",
+                                                  true
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars",
+                                            {
+                                              "array": [
+                                                [
+                                                  "leading",
+                                                  "numberposts,category,orderby,order,include,exclude,meta_key,meta_value,post_type,suppress_filters,post_status,posts_per_page,ignore_sticky_posts,no_found_rows"
+                                                ],
+                                                [
+                                                  "changed",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "post_type",
+                                                        "post"
+                                                      ],
+                                                      [
+                                                        "posts_per_page",
+                                                        1
+                                                      ],
+                                                      [
+                                                        "ignore_sticky_posts",
+                                                        true
+                                                      ],
+                                                      [
+                                                        "no_found_rows",
+                                                        true
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "added",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "numberposts",
+                                                        1
+                                                      ],
+                                                      [
+                                                        "category",
+                                                        0
+                                                      ],
+                                                      [
+                                                        "orderby",
+                                                        "date"
+                                                      ],
+                                                      [
+                                                        "include",
+                                                        {
+                                                          "array": []
+                                                        }
+                                                      ],
+                                                      [
+                                                        "exclude",
+                                                        {
+                                                          "array": []
+                                                        }
+                                                      ],
+                                                      [
+                                                        "post_status",
+                                                        "publish"
+                                                      ]
+                                                    ]
+                                                  }
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "unset",
+                                            "posts,post,comments,request"
+                                          ]
+                                        ]
+                                      }
                                     ]
                                   ]
                                 }
@@ -84360,6 +87417,127 @@
                                     [
                                       "cursor",
                                       "current_post=-1 in_the_loop=false before_loop=true post=\"{unset}\" post_count=0 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_home\""
+                                    ],
+                                    [
+                                      "state",
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "WP_Query"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "query_vars_changed",
+                                                  false
+                                                ],
+                                                [
+                                                  "query_vars_hash",
+                                                  "5a1174398a1e863c185a92087028b0c3"
+                                                ],
+                                                [
+                                                  "is_home",
+                                                  true
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars",
+                                            {
+                                              "array": [
+                                                [
+                                                  "leading",
+                                                  "orderby,order,post__not_in,meta_key,meta_value,posts_per_page,offset,post_type,post_status,update_post_term_cache,update_post_meta_cache,ignore_sticky_posts,no_found_rows"
+                                                ],
+                                                [
+                                                  "changed",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "order",
+                                                        "ASC"
+                                                      ],
+                                                      [
+                                                        "posts_per_page",
+                                                        1
+                                                      ],
+                                                      [
+                                                        "post_type",
+                                                        "page"
+                                                      ],
+                                                      [
+                                                        "update_post_term_cache",
+                                                        false
+                                                      ],
+                                                      [
+                                                        "update_post_meta_cache",
+                                                        false
+                                                      ],
+                                                      [
+                                                        "ignore_sticky_posts",
+                                                        true
+                                                      ],
+                                                      [
+                                                        "no_found_rows",
+                                                        true
+                                                      ],
+                                                      [
+                                                        "fields",
+                                                        ""
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "added",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "orderby",
+                                                        {
+                                                          "array": [
+                                                            [
+                                                              "post_title",
+                                                              "ASC"
+                                                            ]
+                                                          ]
+                                                        }
+                                                      ],
+                                                      [
+                                                        "offset",
+                                                        0
+                                                      ],
+                                                      [
+                                                        "post_status",
+                                                        {
+                                                          "array": [
+                                                            [
+                                                              0,
+                                                              "publish"
+                                                            ]
+                                                          ]
+                                                        }
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "removed",
+                                                  "suppress_filters,cache_results,update_menu_item_cache,lazy_load_term_meta,nopaging,comments_per_page"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "unset",
+                                            "posts,post,comments,request"
+                                          ]
+                                        ]
+                                      }
                                     ]
                                   ]
                                 }
@@ -87146,6 +90324,113 @@
                                     [
                                       "cursor",
                                       "current_post=-1 in_the_loop=false before_loop=true post=\"{unset}\" post_count=0 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_home\""
+                                    ],
+                                    [
+                                      "state",
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "WP_Query"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "query_vars_changed",
+                                                  false
+                                                ],
+                                                [
+                                                  "query_vars_hash",
+                                                  "b42be91a39e2ccdef611a9135356c7ad"
+                                                ],
+                                                [
+                                                  "is_home",
+                                                  true
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars",
+                                            {
+                                              "array": [
+                                                [
+                                                  "leading",
+                                                  "numberposts,category,orderby,order,include,exclude,meta_key,meta_value,post_type,suppress_filters,post_status,posts_per_page,ignore_sticky_posts,no_found_rows"
+                                                ],
+                                                [
+                                                  "changed",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "post_type",
+                                                        "post"
+                                                      ],
+                                                      [
+                                                        "ignore_sticky_posts",
+                                                        true
+                                                      ],
+                                                      [
+                                                        "no_found_rows",
+                                                        true
+                                                      ],
+                                                      [
+                                                        "fields",
+                                                        ""
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "added",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "numberposts",
+                                                        5
+                                                      ],
+                                                      [
+                                                        "category",
+                                                        0
+                                                      ],
+                                                      [
+                                                        "orderby",
+                                                        "date"
+                                                      ],
+                                                      [
+                                                        "include",
+                                                        {
+                                                          "array": []
+                                                        }
+                                                      ],
+                                                      [
+                                                        "exclude",
+                                                        {
+                                                          "array": []
+                                                        }
+                                                      ],
+                                                      [
+                                                        "post_status",
+                                                        "publish"
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "removed",
+                                                  "cache_results,update_post_term_cache,update_menu_item_cache,lazy_load_term_meta,update_post_meta_cache,nopaging,comments_per_page"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "unset",
+                                            "posts,post,comments,request"
+                                          ]
+                                        ]
+                                      }
                                     ]
                                   ]
                                 }
@@ -120674,6 +123959,81 @@
                                     [
                                       "cursor",
                                       "current_post=-1 in_the_loop=false before_loop=true post=\"{unset}\" post_count=0 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_home,is_random\""
+                                    ],
+                                    [
+                                      "state",
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "WP_Query"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "query_vars_changed",
+                                                  false
+                                                ],
+                                                [
+                                                  "query_vars_hash",
+                                                  "bd656318d0a3807ed8c3556d68b8f01a"
+                                                ],
+                                                [
+                                                  "is_home",
+                                                  true
+                                                ],
+                                                [
+                                                  "is_random",
+                                                  true
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars",
+                                            {
+                                              "array": [
+                                                [
+                                                  "leading",
+                                                  "random"
+                                                ],
+                                                [
+                                                  "changed",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "fields",
+                                                        ""
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "added",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "random",
+                                                        "1"
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "removed",
+                                                  "ignore_sticky_posts,suppress_filters,cache_results,update_post_term_cache,update_menu_item_cache,lazy_load_term_meta,update_post_meta_cache,post_type,posts_per_page,nopaging,comments_per_page,no_found_rows,order"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "unset",
+                                            "posts,post,comments,request"
+                                          ]
+                                        ]
+                                      }
                                     ]
                                   ]
                                 }
@@ -121081,6 +124441,89 @@
                                     [
                                       "cursor",
                                       "current_post=-1 in_the_loop=false before_loop=true post=\"{unset}\" post_count=0 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_archive,is_category,is_random\""
+                                    ],
+                                    [
+                                      "state",
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "WP_Query"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "query_vars_changed",
+                                                  false
+                                                ],
+                                                [
+                                                  "query_vars_hash",
+                                                  "a2f6353d5f8a5828b219a7f7e7971332"
+                                                ],
+                                                [
+                                                  "is_archive",
+                                                  true
+                                                ],
+                                                [
+                                                  "is_category",
+                                                  true
+                                                ],
+                                                [
+                                                  "is_random",
+                                                  true
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars",
+                                            {
+                                              "array": [
+                                                [
+                                                  "leading",
+                                                  "category_name,random"
+                                                ],
+                                                [
+                                                  "changed",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "category_name",
+                                                        "empty"
+                                                      ],
+                                                      [
+                                                        "fields",
+                                                        ""
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "added",
+                                                  {
+                                                    "array": [
+                                                      [
+                                                        "random",
+                                                        "1"
+                                                      ]
+                                                    ]
+                                                  }
+                                                ],
+                                                [
+                                                  "removed",
+                                                  "ignore_sticky_posts,suppress_filters,cache_results,update_post_term_cache,update_menu_item_cache,lazy_load_term_meta,update_post_meta_cache,post_type,posts_per_page,nopaging,comments_per_page,no_found_rows,order"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "unset",
+                                            "posts,post,comments,request"
+                                          ]
+                                        ]
+                                      }
                                     ]
                                   ]
                                 }
@@ -153954,6 +157397,688 @@
                 "array": [
                   [
                     "max_post_id",
+                    false
+                  ]
+                ]
+              }
+            ],
+            [
+              "post_queries",
+              {
+                "array": []
+              }
+            ],
+            [
+              "redirect",
+              null
+            ],
+            [
+              "headers",
+              {
+                "array": []
+              }
+            ],
+            [
+              "status",
+              200
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "randomContentRedirect-random-empty_site": [
+      {
+        "returned": {
+          "array": [
+            [
+              "structure",
+              "/%postname%/"
+            ],
+            [
+              "rules",
+              132
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "ended",
+                    "redirect"
+                  ]
+                ]
+              }
+            ],
+            [
+              "wp",
+              {
+                "array": [
+                  [
+                    "request",
+                    "random"
+                  ],
+                  [
+                    "matched_rule",
+                    "random/?$"
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "random",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "redirect_hooked",
+                    100
+                  ]
+                ]
+              }
+            ],
+            [
+              "wp_query",
+              {
+                "array": [
+                  [
+                    "which",
+                    "main"
+                  ],
+                  [
+                    "state",
+                    {
+                      "array": [
+                        [
+                          "class",
+                          "WP_Query"
+                        ],
+                        [
+                          "props",
+                          {
+                            "array": [
+                              [
+                                "posts",
+                                "WP_Post:1"
+                              ],
+                              [
+                                "post",
+                                "WP_Post:1"
+                              ],
+                              [
+                                "post_count",
+                                1
+                              ],
+                              [
+                                "request",
+                                "SELECT   wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND wp_posts.post_password = '' AND wp_posts.post_type = 'post' AND ((wp_posts.post_status = 'publish')) AND wp_posts.ID IN (1)\n\t\t\t\t\t \n\t\t\t\t\t \n\t\t\t\t\t "
+                              ],
+                              [
+                                "query_cache_key",
+                                "wp_query:1d0301063f2c083a5c45a32108af6d2e"
+                              ],
+                              [
+                                "query_vars_hash",
+                                "a6594ac378890db527ccf3885b7e4af8"
+                              ],
+                              [
+                                "is_home",
+                                true
+                              ],
+                              [
+                                "is_random",
+                                true
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars",
+                          {
+                            "array": [
+                              [
+                                "leading",
+                                "md5:51c9393766794366f69f53881dd412eb:61"
+                              ],
+                              [
+                                "changed",
+                                {
+                                  "array": [
+                                    [
+                                      "post_type",
+                                      {
+                                        "array": [
+                                          [
+                                            0,
+                                            "post"
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      "ignore_sticky_posts",
+                                      true
+                                    ],
+                                    [
+                                      "no_found_rows",
+                                      true
+                                    ],
+                                    [
+                                      "update_post_meta_cache",
+                                      false
+                                    ],
+                                    [
+                                      "update_post_term_cache",
+                                      false
+                                    ],
+                                    [
+                                      "lazy_load_term_meta",
+                                      false
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "added",
+                                {
+                                  "array": [
+                                    [
+                                      "random",
+                                      "1"
+                                    ],
+                                    [
+                                      "post_status",
+                                      "publish"
+                                    ],
+                                    [
+                                      "has_password",
+                                      false
+                                    ],
+                                    [
+                                      "random_sample_ids",
+                                      {
+                                        "array": [
+                                          [
+                                            0,
+                                            1
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "unset",
+                          "comments"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "cursor",
+                    "current_post=-1 in_the_loop=false before_loop=true post=\"WP_Post:1\" post_count=1 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_home,is_random\""
+                  ]
+                ]
+              }
+            ],
+            [
+              "wp_the_query",
+              "=wp_query"
+            ],
+            [
+              "identical",
+              true
+            ],
+            [
+              "globals",
+              "post=\"WP_Post:1\" id=\"{unset}\" authordata=\"{unset}\" currentday=\"{unset}\" currentmonth=\"{unset}\" page=\"{unset}\" pages=\"{unset}\" multipage=\"{unset}\" more=\"{unset}\" numpages=\"{unset}\" comment=\"{unset}\" wp_query=\"main\" wp_the_query=\"main\""
+            ],
+            [
+              "hooks",
+              {
+                "array": []
+              }
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT option_name, option_value FROM wp_options WHERE autoload IN ( 'yes', 'on', 'auto-on', 'auto' )"
+                        ],
+                        [
+                          "columns",
+                          "option_name,option_value"
+                        ],
+                        [
+                          "count",
+                          18
+                        ],
+                        [
+                          "md5",
+                          "7074f0de0e05a58f96975fd6652fddaf"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT MAX(ID) FROM wp_posts WHERE 1 = 0"
+                        ],
+                        [
+                          "col",
+                          {
+                            "array": [
+                              [
+                                0,
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT   wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND wp_posts.post_password = '' AND wp_posts.post_type = 'post' AND ((wp_posts.post_status = 'publish')) AND wp_posts.ID IN (1)\n\t\t\t\t\t \n\t\t\t\t\t \n\t\t\t\t\t "
+                        ],
+                        [
+                          "ids",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT * FROM wp_posts WHERE ID = 1 LIMIT 1"
+                        ],
+                        [
+                          "posts",
+                          "1"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "num_queries",
+              4
+            ],
+            [
+              "random_content",
+              {
+                "array": [
+                  [
+                    "max_post_id",
+                    0
+                  ],
+                  [
+                    "pool",
+                    false
+                  ],
+                  [
+                    "lock",
+                    false
+                  ]
+                ]
+              }
+            ],
+            [
+              "post_queries",
+              {
+                "array": []
+              }
+            ],
+            [
+              "redirect",
+              {
+                "array": [
+                  [
+                    "location",
+                    "http://example.org/post-1/"
+                  ],
+                  [
+                    "status",
+                    302
+                  ]
+                ]
+              }
+            ],
+            [
+              "headers",
+              {
+                "array": [
+                  [
+                    0,
+                    "Content-Type: text/html; charset=UTF-8"
+                  ],
+                  [
+                    1,
+                    "Expires: Wed, 11 Jan 1984 05:00:00 GMT"
+                  ],
+                  [
+                    2,
+                    "Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private"
+                  ],
+                  [
+                    3,
+                    "X-Robots-Tag: noindex, follow"
+                  ]
+                ]
+              }
+            ],
+            [
+              "status",
+              200
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    1
+                  ]
+                ]
+              }
+            ],
+            [
+              "wp_query",
+              {
+                "array": [
+                  [
+                    "which",
+                    "q"
+                  ],
+                  [
+                    "state",
+                    {
+                      "array": [
+                        [
+                          "class",
+                          "WP_Query"
+                        ],
+                        [
+                          "props",
+                          {
+                            "array": [
+                              [
+                                "posts",
+                                "WP_Post:1"
+                              ],
+                              [
+                                "post",
+                                "WP_Post:1"
+                              ],
+                              [
+                                "post_count",
+                                1
+                              ],
+                              [
+                                "request",
+                                "SELECT   wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND wp_posts.post_password = '' AND wp_posts.post_type = 'post' AND ((wp_posts.post_status = 'publish')) AND wp_posts.ID IN (1)\n\t\t\t\t\t \n\t\t\t\t\t \n\t\t\t\t\t "
+                              ],
+                              [
+                                "query_cache_key",
+                                "wp_query:1d0301063f2c083a5c45a32108af6d2e"
+                              ],
+                              [
+                                "query_vars_hash",
+                                "a6594ac378890db527ccf3885b7e4af8"
+                              ],
+                              [
+                                "is_home",
+                                true
+                              ],
+                              [
+                                "is_random",
+                                true
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars",
+                          {
+                            "array": [
+                              [
+                                "leading",
+                                "md5:51c9393766794366f69f53881dd412eb:61"
+                              ],
+                              [
+                                "changed",
+                                {
+                                  "array": [
+                                    [
+                                      "post_type",
+                                      {
+                                        "array": [
+                                          [
+                                            0,
+                                            "post"
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      "ignore_sticky_posts",
+                                      true
+                                    ],
+                                    [
+                                      "no_found_rows",
+                                      true
+                                    ],
+                                    [
+                                      "update_post_meta_cache",
+                                      false
+                                    ],
+                                    [
+                                      "update_post_term_cache",
+                                      false
+                                    ],
+                                    [
+                                      "lazy_load_term_meta",
+                                      false
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "added",
+                                {
+                                  "array": [
+                                    [
+                                      "random",
+                                      "1"
+                                    ],
+                                    [
+                                      "post_status",
+                                      "publish"
+                                    ],
+                                    [
+                                      "has_password",
+                                      false
+                                    ],
+                                    [
+                                      "random_sample_ids",
+                                      {
+                                        "array": [
+                                          [
+                                            0,
+                                            1
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "unset",
+                          "comments"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "cursor",
+                    "current_post=-1 in_the_loop=false before_loop=true post=\"WP_Post:1\" post_count=1 current_comment=-1 comment=\"{unset}\" comment_count=0 flags=\"is_home,is_random\""
+                  ]
+                ]
+              }
+            ],
+            [
+              "wp_the_query",
+              "=wp_query"
+            ],
+            [
+              "identical",
+              true
+            ],
+            [
+              "globals",
+              "post=\"WP_Post:1\" id=\"{unset}\" authordata=\"{unset}\" currentday=\"{unset}\" currentmonth=\"{unset}\" page=\"{unset}\" pages=\"{unset}\" multipage=\"{unset}\" more=\"{unset}\" numpages=\"{unset}\" comment=\"{unset}\" wp_query=\"q\" wp_the_query=\"q\""
+            ],
+            [
+              "hooks",
+              {
+                "array": []
+              }
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT MAX(ID) FROM wp_posts WHERE 1 = 0"
+                        ],
+                        [
+                          "col",
+                          {
+                            "array": [
+                              [
+                                0,
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "num_queries",
+              1
+            ],
+            [
+              "random_content",
+              {
+                "array": [
+                  [
+                    "max_post_id",
+                    0
+                  ],
+                  [
+                    "pool",
+                    false
+                  ],
+                  [
+                    "lock",
                     false
                   ]
                 ]

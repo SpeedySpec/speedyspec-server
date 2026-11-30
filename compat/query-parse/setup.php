@@ -7,10 +7,11 @@ declare(strict_types=1);
  *  parsing calls, the same tables and seed, and the state each step reports.
  *
  *  `SPEEDYSPEC_COMPAT_WP_ROOT` is the release to load from and `SPEEDYSPEC_COMPAT_PORT` whether the native port is
- *  loaded. Both sides load stock `class-wp-query.php`, `query.php`, `post.php`, `class-wp-post*.php`, the taxonomy
- *  files, `user.php`, `pluggable.php`, `capabilities.php`, `class-wp-user.php`, `class-wp-roles.php`,
- *  `formatting.php` and `functions.php`; the port's side skips the hooks, the object cache and `wpdb` (they are
- *  native). Each step reaches `WP_Query`'s methods through {@link compat_query_call()}, a plain method call on
+ *  loaded. Both sides load stock `post.php`, `class-wp-post*.php`, the taxonomy files, `user.php`, `pluggable.php`,
+ *  `capabilities.php`, `class-wp-user.php`, `class-wp-roles.php`, `formatting.php` and `functions.php`, and stock
+ *  `class-wp-query.php` and `query.php` unless the port has declared `WP_Query` and `have_posts()` (then its own
+ *  are used); `post.php` must not still declare `get_posts()` when the port does (the prepared release strips it).
+ *  The port's side skips the hooks, the object cache and `wpdb` (they are native). Each step reaches `WP_Query`'s methods through {@link compat_query_call()}, a plain method call on
  *  both sides: stock WordPress's class when recording, the class the port declares when replaying.
  *
  *  Both need MySQL, through `SPEEDYSPEC_TEST_MYSQL_URL`, on a database of the area's own
@@ -190,6 +191,13 @@ require_once ABSPATH . WPINC . '/class-wp-meta-query.php';
 require_once ABSPATH . WPINC . '/meta.php';
 require_once ABSPATH . WPINC . '/class-wp-post.php';
 require_once ABSPATH . WPINC . '/class-wp-post-type.php';
+// post.php: a port that declares get_posts(), get_children(), get_pages() and wp_get_recent_posts() must be given the
+// release its prepare_release() stripped of them; WordPress's own file would redeclare them.
+if (function_exists('get_posts')
+    && preg_match('/^function get_posts\(/m', (string) file_get_contents(ABSPATH . WPINC . '/post.php')))
+{
+    throw new LogicException('post.php still declares get_posts(), which the port declares: load the prepared release');
+}
 require_once ABSPATH . WPINC . '/post.php';
 require_once ABSPATH . WPINC . '/class-wp-term.php';
 require_once ABSPATH . WPINC . '/class-wp-taxonomy.php';
@@ -203,8 +211,15 @@ require_once ABSPATH . WPINC . '/class-wp-user.php';
 require_once ABSPATH . WPINC . '/capabilities.php';
 require_once ABSPATH . WPINC . '/user.php';
 require_once ABSPATH . WPINC . '/pluggable.php';
-require_once ABSPATH . WPINC . '/class-wp-query.php';
-require_once ABSPATH . WPINC . '/query.php';
+// A port that declares WP_Query and query.php's functions itself is not given WordPress's.
+if (!class_exists('WP_Query', false))
+{
+    require_once ABSPATH . WPINC . '/class-wp-query.php';
+}
+if (!function_exists('have_posts'))
+{
+    require_once ABSPATH . WPINC . '/query.php';
+}
 // is_comments_popup(), which the conditionals test calls with the other conditional tags.
 require_once ABSPATH . WPINC . '/deprecated.php';
 if (!SPEEDYSPEC_COMPAT_PORT)

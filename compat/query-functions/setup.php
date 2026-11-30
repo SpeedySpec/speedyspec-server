@@ -398,6 +398,13 @@ function compat_fn($name, $args = array(), $opts = array()): array
             'redirect_hooked' => has_action('template_redirect', 'wp_random_content_redirect'),
         ];
     }
+    $override = $GLOBALS['wp_query'] ?? null;
+    if ($override instanceof Compat_Loop_Override)
+    {
+        // The overridden calls the step made on the subclass, as compat_loop() reports them.
+        $report['calls'] = $override->compat_calls;
+        $override->compat_calls = [];
+    }
     $report += [
         'wp_query' => $wp_query,
         'wp_the_query' => $identical ? '=wp_query' : compat_fn_query_global('wp_the_query'),
@@ -523,6 +530,12 @@ function compat_fn_pre_get_posts_is_main_query($q)
 function compat_fn_pre_get_posts_odd_types($q)
 {
     $q->set('post_type', [5, 'post', null]);
+}
+
+/** On `query`: answers the highest post ID as on a site without posts (`SELECT MAX(ID)` of no rows: null). */
+function compat_fn_no_posts_max_id($query)
+{
+    return is_string($query) && str_contains($query, 'SELECT MAX(ID)') ? 'SELECT MAX(ID) FROM wp_posts WHERE 1 = 0' : $query;
 }
 
 /** On `posts_orderby`, `post_limits`, `posts_where` at priority 30: a theme's SQL customisations. */

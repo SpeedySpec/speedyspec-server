@@ -9592,7 +9592,7 @@
       ]
     },
     {
-      "name": "override-next_post",
+      "name": "override-the_post-next_post",
       "clock": 1767312000,
       "steps": [
         {
@@ -9661,7 +9661,7 @@
       ]
     },
     {
-      "name": "override-setup_postdata",
+      "name": "override-the_post-setup_postdata",
       "clock": 1767312000,
       "steps": [
         {
@@ -9675,10 +9675,6 @@
             [
               [
                 "the_post",
-                []
-              ],
-              [
-                "reset_postdata",
                 []
               ]
             ],
@@ -9695,7 +9691,900 @@
       ]
     },
     {
-      "name": "override-generate_postdata",
+      "name": "override-have_posts-rewind_posts",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "post__in": [
+                1
+              ]
+            },
+            [
+              [
+                "the_post",
+                []
+              ],
+              [
+                "have_posts",
+                []
+              ],
+              [
+                "get:current_post",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "rewind_posts": [
+                  "answer",
+                  null
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-the_comment-next_comment",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "page_id": 30,
+              "feed": "rss2",
+              "withcomments": 1
+            },
+            [
+              [
+                "the_comment",
+                []
+              ],
+              [
+                "the_comment",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "next_comment": [
+                  "answer",
+                  "x"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-have_comments-rewind_comments",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "page_id": 30,
+              "feed": "rss2",
+              "withcomments": 1
+            },
+            [
+              [
+                "the_comment",
+                []
+              ],
+              [
+                "the_comment",
+                []
+              ],
+              [
+                "the_comment",
+                []
+              ],
+              [
+                "have_comments",
+                []
+              ],
+              [
+                "get:current_comment",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "rewind_comments": [
+                  "answer",
+                  null
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object-get_category",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "cat": 5
+            },
+            [
+              [
+                "unset:queried_object",
+                []
+              ],
+              [
+                "get_queried_object",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get": "parent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object-get_category_name",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "category_name": "cat-a"
+            },
+            [
+              [
+                "unset:queried_object",
+                []
+              ],
+              [
+                "get_queried_object",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get": "parent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object-get_tag",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "tag": "tag-a"
+            },
+            [
+              [
+                "unset:queried_object",
+                []
+              ],
+              [
+                "get_queried_object",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get": "parent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object-get_post_type",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "post_type": "book"
+            },
+            [
+              [
+                "unset:queried_object",
+                []
+              ],
+              [
+                "get_queried_object",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get": "parent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object-get_author",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "author": 3
+            },
+            [
+              [
+                "unset:queried_object",
+                []
+              ],
+              [
+                "get_queried_object",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get": "parent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object-get_answered",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "cat": 5
+            },
+            [
+              [
+                "unset:queried_object",
+                []
+              ],
+              [
+                "get_queried_object",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get": [
+                  "answer",
+                  6
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-get_queried_object_id-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "get_queried_object_id",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_post": 2
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-construct-query",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "get:posts",
+                []
+              ],
+              [
+                "have_posts",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "query": [
+                  "answer",
+                  []
+                ]
+              },
+              "construct": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-construct-query_parent",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "get:posts",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "query": "parent"
+              },
+              "construct": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_post_type_archive-get",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "post_type": "book"
+            },
+            [
+              [
+                "is_post_type_archive",
+                [
+                  "book"
+                ]
+              ],
+              [
+                "is_post_type_archive",
+                [
+                  "quote"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get": [
+                  "answer",
+                  "quote"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_attachment-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "attachment_id": 40
+            },
+            [
+              [
+                "is_attachment",
+                [
+                  41
+                ]
+              ],
+              [
+                "is_attachment",
+                [
+                  40
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_post": 41
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_author-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "author": 3
+            },
+            [
+              [
+                "is_author",
+                [
+                  2
+                ]
+              ],
+              [
+                "is_author",
+                [
+                  3
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_user": 2
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_category-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "cat": 5
+            },
+            [
+              [
+                "is_category",
+                [
+                  1
+                ]
+              ],
+              [
+                "is_category",
+                [
+                  5
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_term": 1
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_tag-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "tag": "tag-a"
+            },
+            [
+              [
+                "is_tag",
+                [
+                  "cat-a"
+                ]
+              ],
+              [
+                "is_tag",
+                [
+                  "tag-a"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_term": 5
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_tax-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "testtax": "tax-slug2"
+            },
+            [
+              [
+                "is_tax",
+                [
+                  "wptests_tax",
+                  "child"
+                ]
+              ],
+              [
+                "is_tax",
+                [
+                  "testtax"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_term": 9
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_feed-get",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "feed": "rss2"
+            },
+            [
+              [
+                "is_feed",
+                [
+                  "atom"
+                ]
+              ],
+              [
+                "is_feed",
+                [
+                  "rss2"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get": [
+                  "answer",
+                  "atom"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_feed-get_default",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "feed": "rss2"
+            },
+            [
+              [
+                "is_feed",
+                [
+                  "rss2"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get": [
+                  "answer",
+                  "feed"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_front_page-is_home",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "is_front_page",
+                []
+              ],
+              [
+                "fn:is_front_page",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "is_home": [
+                  "answer",
+                  true
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_front_page-is_page",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "is_front_page",
+                []
+              ],
+              [
+                "fn:is_front_page",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "is_page": [
+                  "answer",
+                  true
+                ]
+              },
+              "options": {
+                "show_on_front": "page",
+                "page_on_front": "30"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_privacy_policy-is_page",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "is_privacy_policy",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "is_page": [
+                  "answer",
+                  true
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_page-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "page_id": 30
+            },
+            [
+              [
+                "is_page",
+                [
+                  31
+                ]
+              ],
+              [
+                "is_page",
+                [
+                  "about/team"
+                ]
+              ],
+              [
+                "is_page",
+                [
+                  30
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_post": 31
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_single-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "is_single",
+                [
+                  2
+                ]
+              ],
+              [
+                "is_single",
+                [
+                  1
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_post": 2
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-is_singular-get_queried_object",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "is_singular",
+                [
+                  "page"
+                ]
+              ],
+              [
+                "is_singular",
+                [
+                  "post"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  {
+                    "compat_post": 30
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-setup_postdata-generate_postdata",
       "clock": 1767312000,
       "steps": [
         {
@@ -9775,7 +10664,7 @@
       ]
     },
     {
-      "name": "override-get",
+      "name": "override-generate_postdata-get",
       "clock": 1767312000,
       "steps": [
         {
@@ -9783,14 +10672,10 @@
           "args": [
             {
               "post__in": [
-                1
+                80
               ]
             },
             [
-              [
-                "the_post",
-                []
-              ],
               [
                 "generate_postdata",
                 [
@@ -9800,10 +10685,8 @@
                 ]
               ],
               [
-                "is_feed",
-                [
-                  "rss2"
-                ]
+                "the_post",
+                []
               ]
             ],
             {
@@ -9819,7 +10702,7 @@
       ]
     },
     {
-      "name": "override-get_parent",
+      "name": "override-generate_postdata-get_parent",
       "clock": 1767312000,
       "steps": [
         {
@@ -9847,7 +10730,7 @@
       ]
     },
     {
-      "name": "override-get_queried_object",
+      "name": "override-generate_postdata-is_page",
       "clock": 1767312000,
       "steps": [
         {
@@ -9858,102 +10741,13 @@
             },
             [
               [
-                "is_page",
-                [
-                  31
-                ]
-              ],
-              [
-                "is_page",
-                [
-                  30
-                ]
-              ],
-              [
-                "is_single",
-                [
-                  31
-                ]
-              ],
-              [
-                "is_singular",
-                [
-                  "page"
-                ]
+                "the_post",
+                []
               ]
             ],
             {
               "override": {
-                "get_queried_object": [
-                  "answer",
-                  {
-                    "compat_post": 31
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "override-get_queried_object_false",
-      "clock": 1767312000,
-      "steps": [
-        {
-          "call": "compat_loop",
-          "args": [
-            {
-              "p": 1
-            },
-            [
-              [
-                "is_single",
-                [
-                  1
-                ]
-              ],
-              [
-                "is_attachment",
-                [
-                  1
-                ]
-              ],
-              [
-                "is_author",
-                [
-                  1
-                ]
-              ],
-              [
-                "is_category",
-                [
-                  1
-                ]
-              ],
-              [
-                "is_tag",
-                [
-                  1
-                ]
-              ],
-              [
-                "is_tax",
-                [
-                  "category",
-                  1
-                ]
-              ],
-              [
-                "is_singular",
-                [
-                  "post"
-                ]
-              ]
-            ],
-            {
-              "override": {
-                "get_queried_object": [
+                "is_page": [
                   "answer",
                   false
                 ]
@@ -9964,7 +10758,7 @@
       ]
     },
     {
-      "name": "override-is_page",
+      "name": "override-generate_postdata-is_single",
       "clock": 1767312000,
       "steps": [
         {
@@ -9972,42 +10766,6 @@
           "args": [
             {
               "p": 1
-            },
-            [
-              [
-                "the_post",
-                []
-              ],
-              [
-                "is_front_page",
-                []
-              ],
-              [
-                "is_privacy_policy",
-                []
-              ]
-            ],
-            {
-              "override": {
-                "is_page": [
-                  "answer",
-                  true
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "override-is_single",
-      "clock": 1767312000,
-      "steps": [
-        {
-          "call": "compat_loop",
-          "args": [
-            {
-              "page_id": 30
             },
             [
               [
@@ -10019,7 +10777,7 @@
               "override": {
                 "is_single": [
                   "answer",
-                  true
+                  false
                 ]
               }
             }
@@ -10028,7 +10786,7 @@
       ]
     },
     {
-      "name": "override-is_feed",
+      "name": "override-generate_postdata-is_feed",
       "clock": 1767312000,
       "steps": [
         {
@@ -10060,39 +10818,7 @@
       ]
     },
     {
-      "name": "override-is_home",
-      "clock": 1767312000,
-      "steps": [
-        {
-          "call": "compat_loop",
-          "args": [
-            {
-              "p": 1
-            },
-            [
-              [
-                "is_front_page",
-                []
-              ],
-              [
-                "fn:is_front_page",
-                []
-              ]
-            ],
-            {
-              "override": {
-                "is_home": [
-                  "answer",
-                  true
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "override-rewind_posts",
+      "name": "override-reset_postdata-setup_postdata",
       "clock": 1767312000,
       "steps": [
         {
@@ -10100,29 +10826,18 @@
           "args": [
             {
               "post__in": [
-                1
+                2
               ]
             },
             [
               [
-                "the_post",
-                []
-              ],
-              [
-                "have_posts",
-                []
-              ],
-              [
-                "get:current_post",
+                "reset_postdata",
                 []
               ]
             ],
             {
               "override": {
-                "rewind_posts": [
-                  "answer",
-                  null
-                ]
+                "setup_postdata": "parent"
               }
             }
           ]
@@ -10130,79 +10845,7 @@
       ]
     },
     {
-      "name": "override-rewind_comments",
-      "clock": 1767312000,
-      "steps": [
-        {
-          "call": "compat_loop",
-          "args": [
-            {
-              "page_id": 30,
-              "feed": "rss2",
-              "withcomments": 1
-            },
-            [
-              [
-                "comment_loop",
-                []
-              ],
-              [
-                "have_comments",
-                []
-              ],
-              [
-                "get:current_comment",
-                []
-              ]
-            ],
-            {
-              "override": {
-                "rewind_comments": [
-                  "answer",
-                  null
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "override-next_comment",
-      "clock": 1767312000,
-      "steps": [
-        {
-          "call": "compat_loop",
-          "args": [
-            {
-              "page_id": 30,
-              "feed": "rss2",
-              "withcomments": 1
-            },
-            [
-              [
-                "the_comment",
-                []
-              ],
-              [
-                "the_comment",
-                []
-              ]
-            ],
-            {
-              "override": {
-                "next_comment": [
-                  "answer",
-                  "x"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "override-query_from_construct",
+      "name": "override-get_queried_object_false",
       "clock": 1767312000,
       "steps": [
         {
@@ -10213,24 +10856,220 @@
             },
             [
               [
-                "get:posts",
-                []
-              ],
+                "is_single",
+                [
+                  1
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "attachment_id": 40
+            },
+            [
               [
-                "have_posts",
+                "is_attachment",
+                [
+                  40
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312060
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "author": 3
+            },
+            [
+              [
+                "is_author",
+                [
+                  3
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312120
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "cat": 5
+            },
+            [
+              [
+                "is_category",
+                [
+                  5
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312180
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "tag": "tag-a"
+            },
+            [
+              [
+                "is_tag",
+                [
+                  "tag-a"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312240
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "testtax": "tax-slug2"
+            },
+            [
+              [
+                "is_tax",
+                [
+                  "testtax",
+                  "tax-slug2"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312300
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "page_id": 30
+            },
+            [
+              [
+                "is_page",
+                [
+                  30
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312360
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "is_singular",
+                [
+                  "post"
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object": [
+                  "answer",
+                  false
+                ]
+              }
+            }
+          ],
+          "clock": 1767312420
+        },
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "get_queried_object_id",
                 []
               ]
             ],
             {
               "override": {
-                "query": [
+                "get_queried_object": [
                   "answer",
-                  []
+                  false
                 ]
-              },
-              "construct": true
+              }
             }
-          ]
+          ],
+          "clock": 1767312480
         }
       ]
     },

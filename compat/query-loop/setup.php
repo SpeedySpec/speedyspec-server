@@ -23,7 +23,11 @@ declare(strict_types=1);
  *  congruential generator, `state = (state * 1103515245 + 12345) mod 2^31`, answering `min + state mod (max - min + 1)`,
  *  with WordPress's defaults 0 and 4294967295); the port binds the same sequence at its `Random` port. Each step starts
  *  it again at seed 20261201 (a step's `seed` gives another) and seeds `mt_srand()` with the same number, so PHP's
- *  shuffle() agrees on both sides. MySQL's unseeded `ORDER BY RAND()` (the random-content pool's
+ *  shuffle() agrees on both sides. The protocol a native `Random` binding follows: the state is
+ *  `$GLOBALS['compat_rand_state']`, set by compat_rand_reset() at three points (each scenario's
+ *  speedyspec_compat_area_setup(), the start of each compat_loop() step and of each compat_fn() step, with the step's
+ *  `seed`); each wp_rand() call advances it once. `shuffle()` stays PHP's (its MT19937 under `mt_srand()`), unless the
+ *  binding reproduces `php_mt_rand_range()` exactly. MySQL's unseeded `ORDER BY RAND()` (the random-content pool's
  *  `ORDER BY RAND() LIMIT 1000`, an `orderby` `rand` query) is run as `ORDER BY RAND(20261201)` by a `query` filter
  *  after the statement log, so the log keeps RC2's bytes and the order is MySQL's seeded one.
  *
@@ -508,7 +512,8 @@ function compat_base_which($value)
 }
 
 /**
- * A value as compact plain data: a `WP_Post`, `WP_User`, `WP_Comment` or `WP_Term` as `"<class>:<id>"`, a query as
+ * A value as compact plain data: a `WP_Post`, `WP_User`, `WP_Comment` or `WP_Term` as `"<class>:<id>"`, a
+ *  `WP_Post_Type` as `"WP_Post_Type:<name>"`, a query as
  *  {@link compat_base_which()}, a list of posts as compat_run_posts() reports it, arrays item by item; anything else
  *  as compat_plain().
  *
@@ -531,6 +536,10 @@ function compat_base_plain($value, int $depth = 0)
     if ($value instanceof WP_Term)
     {
         return 'WP_Term:' . $value->term_id;
+    }
+    if ($value instanceof WP_Post_Type)
+    {
+        return 'WP_Post_Type:' . $value->name;
     }
     if ($value instanceof WP_Query)
     {
@@ -627,8 +636,25 @@ function compat_base_cursor(WP_Query $q): string
 }
 
 /**
+ * A query's state as a diff from a fresh query (compat_run_state(), query-run's), or `"=previous"` when it is what
+ *  the scenario last reported for the same query (compat_base_which() names it): a hook given `$this` and every
+ *  call report carry it, so a property written outside the cursor is seen too.
+ *
+ * @return mixed
+ */
+function compat_base_state(WP_Query $q)
+{
+    $which = compat_base_which($q);
+    $state = compat_run_state($q);
+    $previous = $GLOBALS['compat_base_last_state'][$which] ?? null;
+    $GLOBALS['compat_base_last_state'][$which] = $state;
+    return $previous === $state ? '=previous' : $state;
+}
+
+/**
  * The hook recorder of the loop's hooks (priority `PHP_INT_MIN`): the hook and its arguments, a query as
- *  {@link compat_base_which()} with its cursor. It answers its first argument unchanged.
+ *  {@link compat_base_which()} with its cursor and its state (compat_base_state()). It answers its first argument
+ *  unchanged.
  */
 function compat_base_hook(...$args)
 {
@@ -636,7 +662,7 @@ function compat_base_hook(...$args)
     foreach ($args as $arg)
     {
         $entry['args'][] = $arg instanceof WP_Query
-            ? ['query' => compat_base_which($arg), 'cursor' => compat_base_cursor($arg)]
+            ? ['query' => compat_base_which($arg), 'cursor' => compat_base_cursor($arg), 'state' => compat_base_state($arg)]
             : compat_base_plain($arg);
     }
     $GLOBALS['compat_hooks'][] = $entry;
@@ -1081,8 +1107,8 @@ function compat_base_call(string $op, array $args)
 }
 
 /**
- * What a call did, as the docblock lists: the answer (or what it threw), the cursor of the step's query and, when
- *  it is another, of `$wp_the_query`, the globals, the hooks, the statements and `num_queries`, the overridden calls,
+ * What a call did, as the docblock lists: the answer (or what it threw), the cursor and state (compat_base_state())
+ *  of the step's query and, when it is another, of `$wp_the_query`, the globals, the hooks, the statements and `num_queries`, the overridden calls,
  *  the notices.
  *
  * @return array<string, mixed>
@@ -1092,10 +1118,12 @@ function compat_loop_report(string $op, array $attempt, int $queries): array
     $q = SpeedySpecCompat::$vars['q'] ?? null;
     $report = ['call' => $op] + $attempt;
     $report['cursor'] = $q instanceof WP_Query ? compat_base_cursor($q) : null;
+    $report['state'] = $q instanceof WP_Query ? compat_base_state($q) : null;
     $main = $GLOBALS['wp_the_query'] ?? null;
     if ($main instanceof WP_Query && $main !== $q)
     {
         $report['main_cursor'] = compat_base_cursor($main);
+        $report['main_state'] = compat_base_state($main);
     }
     $report['globals'] = compat_base_globals();
     $report['hooks'] = $GLOBALS['compat_hooks'];
@@ -1563,8 +1591,10 @@ function compat_loop_global_reader($value = null, $query = null)
 function speedyspec_compat_area_setup(): void
 {
     compat_run_prepare();
+    // The loop's globals and the recorders' memory: a scenario is a fresh request, but nothing here relies on it.
     foreach (['post', 'id', 'authordata', 'currentday', 'currentmonth', 'page', 'pages', 'multipage', 'more',
-        'numpages', 'comment', 'compat_redirect'] as $name)
+        'numpages', 'comment', 'compat_redirect', 'compat_last_redirect', 'compat_fn_old_sql',
+        'compat_fn_previous_wp_query', 'compat_base_last_state'] as $name)
     {
         unset($GLOBALS[$name]);
     }

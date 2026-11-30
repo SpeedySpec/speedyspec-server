@@ -26,7 +26,8 @@ declare(strict_types=1);
  *  This file is in turn the base of the query-loop and query-functions areas' setups: they define
  *  `SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED` and require it, so it leaves speedyspec_compat_area_setup() to them (they call
  *  compat_run_prepare()). `class-wp-query.php` and `query.php` are loaded only when `WP_Query` and `have_posts()` are
- *  not declared yet, so a port that declares them keeps its own.
+ *  not declared yet, so a port that declares them keeps its own; `post.php` must not still declare `get_posts()`
+ *  when the port does (the prepared release strips the four `get_posts()`-family functions).
  *
  *  Both need MySQL, through `SPEEDYSPEC_TEST_MYSQL_URL`, on a database of the area's own (`<database>_query_run`):
  *  the seed empties every table it creates.
@@ -315,6 +316,13 @@ require_once ABSPATH . WPINC . '/meta.php';
 require_once ABSPATH . WPINC . '/class-wp-date-query.php';
 require_once ABSPATH . WPINC . '/class-wp-post.php';
 require_once ABSPATH . WPINC . '/class-wp-post-type.php';
+// post.php: a port that declares get_posts(), get_children(), get_pages() and wp_get_recent_posts() must be given the
+// release its prepare_release() stripped of them; WordPress's own file would redeclare them.
+if (function_exists('get_posts')
+    && preg_match('/^function get_posts\(/m', (string) file_get_contents(ABSPATH . WPINC . '/post.php')))
+{
+    throw new LogicException('post.php still declares get_posts(), which the port declares: load the prepared release');
+}
 require_once ABSPATH . WPINC . '/post.php';
 require_once ABSPATH . WPINC . '/post-formats.php';
 // wp_is_post_revision(), which the post meta functions ask.
