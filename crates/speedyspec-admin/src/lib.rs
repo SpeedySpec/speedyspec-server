@@ -8,8 +8,14 @@
 //!
 //! [`MenuSource`]: speedyspec_admin_contracts::MenuSource
 
+mod areas;
 mod menu;
 mod pages;
+mod router;
+mod routes;
 
+pub use areas::optional_port;
 pub use menu::{MenuBuilder, PagesMenuSource};
 pub use pages::MemoryPageRegistry;
+pub use router::{AdminRouter, RouteMatch};
+pub use routes::MemoryRouteRegistry;
