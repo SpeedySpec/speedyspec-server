@@ -119,7 +119,7 @@ fn cache_key_matches_recording() {
     // Pinned, so a scenario that drops out of the replay (or out of the recording) fails here.
     assert_eq!(
         (checked, no_key, answered),
-        (801, NO_KEY_STEPS, 1),
+        (803, NO_KEY_STEPS, 1),
         "the recorded keys checked, the steps without one, and the answering overrides"
     );
 }
@@ -992,7 +992,7 @@ fn where_matches_recording() {
     );
     // Pinned, so a step that drops out of the replay (or out of the recording) fails here.
     let expected: Tally = [
-        ("replayed", 817),
+        ("replayed", 819),
         ("state compared", 689),
         ("override answering an early method", 7),
         ("never reached posts_where", 6),
@@ -1102,7 +1102,7 @@ fn request_bytes_match_recording() {
         failed.join("\n")
     );
     let expected: Tally = [
-        ("replayed", 823),
+        ("replayed", 825),
         ("override answering an early method", 7),
         ("post_mime_type", 4),
         ("filter without a Rust twin", 1),
@@ -2028,12 +2028,12 @@ fn results_match_recording() {
         failed.join("\n")
     );
     let expected: Tally = [
-        ("replayed", 823),
+        ("replayed", 825),
         ("replayed, reusing the previous query", 37),
         ("replayed, threw", 3),
         ("replayed, unstable order", 5),
         ("statements run", 1052),
-        ("statements the ports ran", 1403),
+        ("statements the ports ran", 1407),
         ("override answering an early method", 7),
         ("post_mime_type", 4),
         ("filter without a Rust twin", 1),
@@ -2310,10 +2310,10 @@ fn query_cache_matches_recording() {
         failed.join("\n")
     );
     let expected: Tally = [
-        ("hit", 220),
-        ("miss", 570),
+        ("hit", 221),
+        ("miss", 571),
         ("skip", 33),
-        ("salt posts", 700),
+        ("salt posts", 702),
         ("salt posts:terms", 90),
         ("with comment-queries entries", 39),
         ("with post_parent keys", 46),
@@ -2389,7 +2389,7 @@ fn split_request_bytes() {
     });
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     let expected: Tally = [
-        ("single request", 523),
+        ("single request", 525),
         ("split", 297),
         ("split, ext object cache", 1),
         ("split, posts_request_ids filtered", 1),
@@ -2605,6 +2605,7 @@ fn odd_posts_pre_query_answers() {
                 "rows" => "rows",
                 "x" => "x",
                 "found" => "found",
+                "missing" => "missing",
                 _ => "other",
             };
             *tally.entry(name).or_default() += 1;
@@ -2621,10 +2622,61 @@ fn odd_posts_pre_query_answers() {
         ("rows", 2),
         ("x", 2),
         ("found", 2),
+        ("missing", 2),
     ]
     .into_iter()
     .collect();
     assert_eq!(tally, expected, "the posts_pre_query answers");
+}
+
+/// `wp_list_pluck( $this->posts, 'ID' )` over the nulls `get_post()` gives for ids no post has (L3480, L3679):
+/// `WP_List_Util::pluck()`'s `_doing_it_wrong()` for each (class-wp-list-util.php L174-L178), its message through
+/// `__()`'s `gettext` filter, and that filter's reader of `$GLOBALS['wp_query']` seeing the state as it stood, as
+/// `cacheResults-posts_pre_query_missing_ids` recorded both.
+#[test]
+fn list_pluck_notice_is_translated_and_lent() {
+    let mut steps = 0;
+    replay_corpus(|baselines, scenario, world, replay| {
+        if scenario.name != "cacheResults-posts_pre_query_missing_ids" {
+            return;
+        }
+        let Replay::Ran(ran) = replay else {
+            panic!("{}: not replayed", scenario.name);
+        };
+        let notices = support::list_values(field(&ran.recorded.report, "notices").unwrap());
+        let raised = world.notices.raised.borrow().clone();
+        assert_eq!(raised.len(), notices.len(), "{}", ran.context);
+        assert_eq!(
+            raised.len(),
+            4,
+            "{}: two at the cache write, two before the priming",
+            ran.context
+        );
+        for (mine, theirs) in raised.iter().zip(&notices) {
+            assert_eq!(mine.0, "doing_it_wrong");
+            assert_eq!(Some(&s(&mine.1)), field(theirs, "function"));
+            assert_eq!(
+                Some(&PhpValue::Str(mine.2.clone())),
+                field(theirs, "message")
+            );
+            assert_eq!(Some(&s(&mine.3)), field(theirs, "version"));
+        }
+        let hooks = support::list_values(field(&ran.recorded.report, "hooks").unwrap());
+        // Where a port call began is ours alone: the recording has no such entry.
+        let mine: Vec<&HookEntry> = ran
+            .hooks
+            .iter()
+            .filter(|e| !matches!(e, HookEntry::Port(_)))
+            .collect();
+        assert_eq!(mine.len(), hooks.len(), "{}", ran.context);
+        let mut previous = None;
+        for (mine, theirs) in mine.into_iter().zip(&hooks) {
+            same_entry(baselines, theirs, mine, &mut previous)
+                .unwrap_or_else(|e| panic!("{}: {e}", ran.context));
+        }
+        steps += 1;
+    });
+    assert_eq!(steps, 2, "both runs of the query");
 }
 
 /// `wp_queue_posts_for_term_meta_lazyload( $this->posts )` (L3695-L3697): where the step records `lazy`, the posts
@@ -2684,7 +2736,7 @@ fn lazy_load_matches_recording() {
         }
     });
     assert!(failed.is_empty(), "{}", failed.join("\n"));
-    let expected: Tally = [("given the posts", 547), ("not called", 276)]
+    let expected: Tally = [("given the posts", 549), ("not called", 276)]
         .into_iter()
         .collect();
     assert_eq!(tally, expected, "the term meta lazy loader");
@@ -3246,8 +3298,8 @@ fn port_calls_match_recording() {
         failed.join("\n")
     );
     let expected: Tally = [
-        ("steps", 823),
-        ("priming calls", 1020),
+        ("steps", 825),
+        ("priming calls", 1022),
         ("priming statements tied to a call", 760),
         ("split prime", 290),
         ("cache hit prime", 166),

@@ -123,11 +123,13 @@ foreach ([
 date_default_timezone_set('UTC');
 
 /**
- * Translates nothing: l10n.php is not loaded.
+ * Translates nothing (l10n.php is not loaded), but runs the filters `translate()` runs, so a scenario can see a
+ *  notice's text pass through `gettext` (compat_filter_gettext_global()).
  */
 function __($text, $domain = 'default')
 {
-    return $text;
+    $translation = apply_filters('gettext', $text, $text, $domain);
+    return apply_filters("gettext_{$domain}", $translation, $text, $domain);
 }
 
 /**
@@ -2687,6 +2689,12 @@ function compat_filter_pre_query_rows($posts)
     return [$one, $two];
 }
 
+/** On `posts_pre_query`: answers ids no post has, so `get_post()` gives null for each. */
+function compat_filter_pre_query_missing($posts)
+{
+    return [999, 998];
+}
+
 /** On `posts_pre_query`: answers the string `x`. */
 function compat_filter_pre_query_x($posts)
 {
@@ -2907,6 +2915,15 @@ function compat_global_mark($value = null)
         $query->query_vars['compat_mark'] = $hook;
     }
     return $value;
+}
+
+/**
+ * On `gettext`: reads the global query as compat_global_mark() does, and marks the translation, so the notice it
+ *  reaches shows that it passed through `__()`.
+ */
+function compat_filter_gettext_global($translation)
+{
+    return 'translated: ' . compat_global_mark($translation);
 }
 
 /**

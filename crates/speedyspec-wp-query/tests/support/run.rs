@@ -1045,7 +1045,37 @@ impl QueryClock for FrozenClock {
     }
 }
 
-/// `__()` of the recorder's setup.php: the text untranslated.
+/// `__()` of the recorder's setup.php: the text untranslated, through the `gettext` and `gettext_default` filters
+/// `translate()` runs.
+pub struct SetupStrings {
+    pub hooks: Rc<speedyspec_wp_hooks::WpHookApi>,
+}
+
+impl LocaleStrings for SetupStrings {
+    fn translate(&self, text: &str) -> Result<HookValue, PortError> {
+        let mut translation = HookValue::Str(text.to_owned());
+        for hook in ["gettext", "gettext_default"] {
+            translation = self
+                .hooks
+                .apply_filters(
+                    &speedyspec_wp_hooks_contracts::HookName::from(hook),
+                    translation,
+                    vec![
+                        HookValue::Str(text.to_owned()),
+                        HookValue::Str("default".into()),
+                    ],
+                )
+                .map_err(|e| PortError::message(e.message))?;
+        }
+        Ok(translation)
+    }
+
+    fn translate_with_context(&self, text: &str, _context: &str) -> Result<HookValue, PortError> {
+        Ok(HookValue::Str(text.to_owned()))
+    }
+}
+
+/// `__()` with no filters: the text untranslated.
 pub struct UntranslatedStrings;
 
 impl LocaleStrings for UntranslatedStrings {
@@ -1380,7 +1410,9 @@ impl RunWorld {
                 post_statuses: registry.clone(),
                 clock: clock.clone(),
                 stickies: nested.clone(),
-                l10n: Rc::new(UntranslatedStrings),
+                l10n: Rc::new(SetupStrings {
+                    hooks: parse.hooks.clone(),
+                }),
                 mime_types: Rc::new(NoMimeTypes),
                 sql: Rc::new(RecorderSqlText),
                 microtime: clock.clone(),
@@ -1951,6 +1983,12 @@ pub fn add_run_helper(
                 row("30", "0"),
             ])))
         }),
+        "compat_filter_pre_query_missing" => Box::new(move |_| {
+            Ok(hook_value(&super::list(vec![
+                PhpValue::Int(999),
+                PhpValue::Int(998),
+            ])))
+        }),
         "compat_filter_pre_query_x" => Box::new(move |_| text("x".into())),
         "compat_filter_pre_query_found" => {
             let held_by = held_by.clone();
@@ -1997,8 +2035,9 @@ pub fn add_run_helper(
             )])))
         }),
         "compat_filter_sticky_scalar" => Box::new(move |_| text("3".into())),
-        "compat_global_mark" if hook != "sanitize_title" => {
+        "compat_global_mark" | "compat_filter_gettext_global" if hook != "sanitize_title" => {
             let name = hook.to_owned();
+            let marked = helper == "compat_filter_gettext_global";
             let (object, log) = (world.parse.object.clone(), log.clone());
             Box::new(move |args| {
                 let seen = global
@@ -2017,7 +2056,13 @@ pub fn add_run_helper(
                         )
                     });
                 }
-                first(args)
+                match args.first() {
+                    // `'translated: ' . $translation`.
+                    Some(HookValue::Str(translation)) if marked => {
+                        text(format!("translated: {translation}"))
+                    }
+                    _ => first(args),
+                }
             })
         }
         _ => return false,

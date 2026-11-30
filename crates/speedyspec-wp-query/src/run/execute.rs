@@ -31,6 +31,9 @@ use crate::walk::interpolate;
 /// The break between the request's lines (L3441-L3446).
 const LINE: &[u8] = b"\n\t\t\t\t\t ";
 
+/// `WP_List_Util::pluck()`'s `_doing_it_wrong()` message (class-wp-list-util.php L176), before `__()`.
+const PLUCK_NOT_LISTABLE: &str = "Values for the input array must be either objects or arrays.";
+
 /// The locals `get_posts()` goes on with from `posts_pre_query` (L3255-L3480).
 pub(super) struct Execution {
     /// `$id_query_is_cacheable`.
@@ -193,7 +196,7 @@ impl QueryRunnerApi {
         }
         run.unfiltered_posts = Self::posts_of(state);
         if self.cache_results(state)? && run.cacheable && !run.cache_found {
-            self.cache_write(state, &run)?;
+            self.cache_write(this, state, &run)?;
         }
         if self.filtering(state)? {
             let posts = Self::posts_of(state);
@@ -440,15 +443,39 @@ impl QueryRunnerApi {
         ))
     }
 
+    /// `wp_list_pluck( $this->posts, 'ID' )` (L3480, L3679). A post `get_post()` could not find is null, and
+    /// `WP_List_Util::pluck()` skips it after `_doing_it_wrong( __METHOD__, __( … ), '6.2.0' )`
+    /// (class-wp-list-util.php L174-L178): the `__()` (its `gettext` filters) and the notice (its
+    /// `doing_it_wrong_run` action) are one decision-4 boundary.
+    pub(super) fn pluck_ids(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        posts: &PhpValue,
+    ) -> Result<Vec<(PhpKey, PhpValue)>, QueryError> {
+        crate::php::array::wp_list_pluck(&*self.ports.parser.objects, posts, b"ID", &mut || {
+            across(this, state, || {
+                let message = self.translate(PLUCK_NOT_LISTABLE)?;
+                // `_doing_it_wrong()` passes `$message` on as it is; the contract carries it as its bytes.
+                let message =
+                    string_arg(self.strings(), "_doing_it_wrong", 2, "message", &message)?;
+                self.ports
+                    .notices
+                    .doing_it_wrong("WP_List_Util::pluck", &message, "6.2.0");
+                Ok(())
+            })
+        })
+    }
+
     /// L3480-L3490: the IDs, `found_posts` and `max_num_pages` stored under the key, with the salt.
-    fn cache_write(&self, state: &mut QueryState, run: &Execution) -> Result<(), QueryError> {
+    fn cache_write(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        run: &Execution,
+    ) -> Result<(), QueryError> {
         let posts = Self::posts_of(state);
-        let ids = crate::php::array::wp_list_pluck(
-            &*self.ports.parser.objects,
-            &*self.ports.notices,
-            &posts,
-            b"ID",
-        )?;
+        let ids = self.pluck_ids(this, state, &posts)?;
         self.store(state, run, PhpValue::Array(ids))
     }
 

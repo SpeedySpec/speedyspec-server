@@ -10447,6 +10447,74 @@
       ]
     },
     {
+      "name": "cacheResults-posts_pre_query_missing_ids",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_query_run",
+          "args": [
+            {
+              "post_type": "book"
+            },
+            {
+              "global": true,
+              "filters": [
+                [
+                  "posts_pre_query",
+                  "compat_filter_pre_query_missing",
+                  10,
+                  2
+                ],
+                [
+                  "gettext",
+                  "compat_filter_gettext_global",
+                  10,
+                  1
+                ],
+                [
+                  "posts_request",
+                  "compat_filter_request_space",
+                  10,
+                  1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "call": "compat_query_run",
+          "args": [
+            {
+              "post_type": "book"
+            },
+            {
+              "global": true,
+              "filters": [
+                [
+                  "posts_pre_query",
+                  "compat_filter_pre_query_missing",
+                  10,
+                  2
+                ],
+                [
+                  "gettext",
+                  "compat_filter_gettext_global",
+                  10,
+                  1
+                ],
+                [
+                  "posts_request",
+                  "compat_filter_request_space",
+                  10,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "commentFeed-archive_comment_feed",
       "clock": 1767312000,
       "steps": [

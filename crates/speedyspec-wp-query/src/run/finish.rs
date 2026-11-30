@@ -13,7 +13,6 @@ use super::QueryRunnerApi;
 use super::build::Build;
 use super::execute::Execution;
 use crate::parse::{QueryThis, across};
-use crate::php::array::wp_list_pluck;
 use crate::php::{count_value, foreach_values, identical, reset, truthy};
 
 impl QueryRunnerApi {
@@ -45,7 +44,7 @@ impl QueryRunnerApi {
                         post_objects.update_post_caches(&posts, &build.post_type, terms, meta)
                     })?;
                 } else {
-                    let ids = wp_list_pluck(objects, &*self.ports.notices, &posts, b"ID")?;
+                    let ids = self.pluck_ids(this, state, &posts)?;
                     let ids = foreach_values(objects, &PhpValue::Array(ids))?;
                     across(this, state, || {
                         post_objects.prime_post_caches(&ids, terms, meta)

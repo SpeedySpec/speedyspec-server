@@ -593,6 +593,7 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 add_hook_recorders(&world, hook, &open);
             }
             world.hook_log.borrow_mut().clear();
+            world.notices.raised.borrow_mut().clear();
             world.posts.calls.borrow_mut().clear();
             world.users.checks.borrow_mut().clear();
             world.wpdb.count.set(0);
@@ -694,6 +695,16 @@ impl QueryThis for Answering<'_> {
         given: Option<&mut PhpValue>,
     ) -> Result<(), QueryError> {
         self.inner.after_hook(state, given)
+    }
+
+    /// Decision 4's boundary, as the PHP binding crosses it: the state written to the object before a port call
+    /// that may run a callback (a `gettext` reader of the global query), and read back after.
+    fn lend_state(&self, state: &mut QueryState) {
+        self.inner.before_hook(state, None).unwrap();
+    }
+
+    fn reclaim_state(&self, state: &mut QueryState) {
+        self.inner.after_hook(state, None).unwrap();
     }
 
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {

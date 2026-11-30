@@ -6,7 +6,7 @@
 
 use speedyspec_php_serialize::semantics::to_array_key;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::{Notices, ObjectStrings, ObjectValues, QueryError};
+use speedyspec_wp_query_contracts::{ObjectStrings, ObjectValues, QueryError};
 
 use super::{identical, loosely_equal};
 use crate::walk::interpolate;
@@ -182,13 +182,15 @@ pub(crate) fn wp_slash(value: &PhpValue) -> PhpValue {
 
 /// `wp_list_pluck( $input_list, $field )` (functions.php L5593, `WP_List_Util::pluck()` without an index key): each
 /// entry's `$value->$field` (through `objects`; null where it is unset) or `$value[ $field ]` (null where missing),
-/// keys kept; an entry that is neither an object nor an array raises `_doing_it_wrong()` and is skipped. Anything
-/// but an array gives `array()`.
+/// keys kept. An entry that is neither an object nor an array is skipped, after `doing_it_wrong` raises
+/// class-wp-list-util.php L174-L178's `_doing_it_wrong()` for it, in the walk's order: the caller translates the
+/// message through `__()` and lends its state, since `gettext` and `doing_it_wrong_run` run callbacks. Anything but
+/// an array gives `array()`.
 pub(crate) fn wp_list_pluck(
     objects: &dyn ObjectValues,
-    notices: &dyn Notices,
     list: &PhpValue,
     field: &[u8],
+    doing_it_wrong: &mut dyn FnMut() -> Result<(), QueryError>,
 ) -> Result<Vec<(PhpKey, PhpValue)>, QueryError> {
     let PhpValue::Array(items) = list else {
         return Ok(Vec::new());
@@ -208,11 +210,7 @@ pub(crate) fn wp_list_pluck(
                     .map_or(PhpValue::Null, |(_, v)| v.clone());
                 out.push((key.clone(), read));
             }
-            _ => notices.doing_it_wrong(
-                "WP_List_Util::pluck",
-                b"Values for the input array must be either objects or arrays.",
-                "6.2.0",
-            ),
+            _ => doing_it_wrong()?,
         }
     }
     Ok(out)
