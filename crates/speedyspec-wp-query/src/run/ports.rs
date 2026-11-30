@@ -79,7 +79,6 @@ impl QueryRunnerApi {
     }
 
     /// `__( $text )`: the translation as the `gettext` filters left it.
-    #[allow(dead_code)] // get_posts()'s `caller_get_posts` notice (Task 4).
     pub(crate) fn translate(&self, text: &str) -> Result<PhpValue, QueryError> {
         let translated = self.ports.l10n.translate(text).map_err(port_error)?;
         from_hook_value(&translated).map_err(|_| {

@@ -31,6 +31,7 @@ use speedyspec_wp_query_contracts::{Notices, QueryClock, QueryError, SqlText};
 use super::date::{TestDates, TestEscaper};
 use super::parse::{Baselines, entries, field, record};
 use super::replay::World;
+use super::run_site::{RunDates, RunPosts, RunTaxQuery, RunTerms, RunUsers};
 use super::site::{
     RUN_CLOCK, gmdate, run_post_by_id, run_post_row, run_post_statuses, run_post_types,
 };
@@ -888,6 +889,8 @@ impl SqlText for RecorderSqlText {
 /// One run scenario's world: the parse side's doubles ([`World`]), and the run side's over them.
 pub struct RunWorld {
     pub parse: World,
+    /// The run seed's users, where the world is [`seeded`](RunWorld::seeded) with the run's site.
+    pub users: Rc<RunUsers>,
     pub wpdb: Rc<ScriptedWpdb>,
     pub cache: Rc<RecordingCache>,
     pub registry: Rc<SiteRegistry>,
@@ -898,8 +901,20 @@ pub struct RunWorld {
 }
 
 impl RunWorld {
+    /// The run side over the parse side's doubles (query-parse's site).
     pub fn new() -> RunWorld {
+        RunWorld::build(false)
+    }
+
+    /// The run side over compat/query-run's site: its posts, post types, users, terms and options, and the tax query
+    /// whose SQL is the replay's markers (`support::run_site`).
+    pub fn seeded() -> RunWorld {
+        RunWorld::build(true)
+    }
+
+    fn build(seeded: bool) -> RunWorld {
         let parse = World::new();
+        let users = Rc::new(RunUsers::default());
         let wpdb = Rc::new(ScriptedWpdb::default());
         let cache = Rc::new(RecordingCache::default());
         let registry = Rc::new(SiteRegistry::default());
@@ -908,6 +923,20 @@ impl RunWorld {
         let notices = Rc::new(RunNotices::default());
         let mut ports = parse.api.ports().clone();
         ports.wpdb = wpdb.clone();
+        if seeded {
+            ports.posts = Rc::new(RunPosts);
+            ports.users = users.clone();
+            ports.terms = Rc::new(RunTerms::default());
+            ports.tax_query = Rc::new(RunTaxQuery::default());
+            for (name, value) in [
+                ("posts_per_page", "5"),
+                ("posts_per_rss", "4"),
+                ("comments_per_page", "3"),
+                ("show_on_front", "posts"),
+            ] {
+                parse.options.force(name, HookValue::Str(value.into()));
+            }
+        }
         let parser = Rc::new(QueryParserApi::new(ports.clone()));
         let meta = Rc::new(MetaQueryApi::new(
             ports.hooks.clone(),
@@ -918,11 +947,16 @@ impl RunWorld {
             let (hooks, wpdb, options) = (ports.hooks.clone(), wpdb.clone(), parse.options.clone());
             let notices = notices.clone();
             Rc::new(move || {
+                let dates: Rc<dyn speedyspec_wp_query_contracts::DateParser> = if seeded {
+                    Rc::new(RunDates)
+                } else {
+                    Rc::new(TestDates::new(Rc::new(Default::default())))
+                };
                 DateQueryApi::new(
                     hooks.clone(),
                     wpdb.clone(),
                     options.clone(),
-                    Rc::new(TestDates::new(Rc::new(Default::default()))),
+                    dates,
                     Rc::new(TestEscaper::default()),
                     notices.clone(),
                     false,
@@ -952,6 +986,7 @@ impl RunWorld {
         );
         RunWorld {
             parse,
+            users,
             wpdb,
             cache,
             registry,
@@ -973,5 +1008,44 @@ pub fn key_name(key: &PhpKey) -> String {
     match key {
         PhpKey::Int(i) => i.to_string(),
         PhpKey::Str(s) => String::from_utf8_lossy(s).into_owned(),
+    }
+}
+
+/// A compat/query-run scenario argument as the driver hands it to setup.php: the driver reads scenarios.json with
+/// serde_json, so a JSON object reaches PHP with its keys sorted (a numeric key then an int one, as PHP stores it);
+/// a list is a list; and the special forms (`compat_object`, `compat_stringable`, `int`, `bytes`, `float`) are as
+/// [`arg`](super::parse::arg) reads them, as setup.php's `compat_value()` makes them.
+pub fn run_arg(value: &serde_json::Value) -> PhpValue {
+    match value {
+        serde_json::Value::Object(map) if map.len() == 1 && map.contains_key("compat_object") => {
+            let PhpValue::Array(properties) = run_arg(&map["compat_object"]) else {
+                panic!("an object's fields are an array");
+            };
+            PhpValue::Object {
+                class: "stdClass".into(),
+                properties,
+            }
+        }
+        serde_json::Value::Object(map)
+            if map.len() == 1
+                && ["compat_stringable", "int", "bytes", "float", "array"]
+                    .iter()
+                    .any(|k| map.contains_key(*k)) =>
+        {
+            super::parse::arg(value)
+        }
+        serde_json::Value::Object(map) => PhpValue::Array(
+            map.iter()
+                .map(|(k, v)| (super::php_key(k), run_arg(v)))
+                .collect(),
+        ),
+        serde_json::Value::Array(items) => PhpValue::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (PhpKey::Int(i as i64), run_arg(v)))
+                .collect(),
+        ),
+        other => super::parse::arg(other),
     }
 }

@@ -1292,11 +1292,59 @@ pub fn parse_str(query: &[u8]) -> PhpValue {
     PhpValue::Array(out)
 }
 
-/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the ASCII titles the
-/// scenarios pass, hooked on `sanitize_title` at 10 as setup.php hooks it: lowercased, entities and every byte
-/// but `[%a-z0-9 _-]` removed, `.` and white space made `-`, runs of `-` made one, and `-` trimmed.
+/// `utf8_uri_encode( $utf8_string, 200 )` (formatting.php L907): each multibyte character's bytes as lowercase
+/// `%xx`, ASCII kept, cut before the character that would take the encoded length past 200.
+fn utf8_uri_encode(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut length = 0;
+    for c in text.chars() {
+        let mut buf = [0u8; 4];
+        let bytes = c.encode_utf8(&mut buf).as_bytes();
+        let this_length = if bytes.len() == 1 { 1 } else { bytes.len() * 3 };
+        if length + this_length > 200 {
+            break;
+        }
+        if bytes.len() == 1 {
+            out.push(bytes[0]);
+        } else {
+            for b in bytes {
+                out.extend(format!("%{b:02x}").into_bytes());
+            }
+        }
+        length += this_length;
+    }
+    out
+}
+
+/// `sanitize_title_with_dashes( $title, $raw_title, $context )` (formatting.php L2289) for the titles the scenarios
+/// pass, hooked on `sanitize_title` at 10 as setup.php hooks it: the escaped octets kept and any other `%` removed;
+/// UTF-8 text `mb_strtolower()`ed and `utf8_uri_encode()`d; lowercased; entities and every byte but `[%a-z0-9 _-]`
+/// removed, `.` and white space made `-`, runs of `-` made one, and `-` trimmed. (The `save` context's extra
+/// replacements are not ported: no scenario reaches them.)
 pub fn sanitize_title_with_dashes(args: &[HookValue]) -> Result<HookValue, HookError> {
-    let title = text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null)).to_ascii_lowercase();
+    let raw = text(&from_hook_value(&args[0]).unwrap_or(PhpValue::Null));
+    // Preserve escaped octets, and remove every other percent sign.
+    let hex = |b: u8| b.is_ascii_hexdigit();
+    let mut octets = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            if i + 2 < raw.len() && hex(raw[i + 1]) && hex(raw[i + 2]) {
+                octets.extend_from_slice(&raw[i..i + 3]);
+                i += 3;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        octets.push(raw[i]);
+        i += 1;
+    }
+    let title = match std::str::from_utf8(&octets) {
+        Ok(text) => utf8_uri_encode(&text.to_lowercase()),
+        Err(_) => octets,
+    }
+    .to_ascii_lowercase();
     let mut no_entities = Vec::new();
     let mut i = 0;
     while i < title.len() {

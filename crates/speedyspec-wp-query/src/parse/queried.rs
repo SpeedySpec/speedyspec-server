@@ -31,7 +31,7 @@ fn taxonomy_name(key: &PhpKey) -> Vec<u8> {
 impl QueryParserApi {
     /// `$value->$name` as PHP reads it from outside the object: the property where `isset()` holds, else null (PHP
     /// warns of a missing property, and of a read on anything but an object).
-    pub(super) fn property_of(
+    pub(crate) fn property_of(
         &self,
         value: &PhpValue,
         name: &[u8],

@@ -15,6 +15,7 @@ pub(crate) mod ids;
 pub(crate) mod ksort;
 pub(crate) mod patterns;
 pub(crate) mod sort;
+pub(crate) mod sprintf;
 pub(crate) mod strings;
 
 use speedyspec_php_serialize::semantics::{is_empty, loose_eq, to_php_int, to_php_string};

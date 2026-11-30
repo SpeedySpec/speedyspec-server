@@ -28,7 +28,7 @@ mod query;
 mod search;
 mod tax;
 mod this;
-mod vars;
+pub(crate) mod vars;
 
 use std::rc::Rc;
 
@@ -102,7 +102,7 @@ impl QueryParserApi {
     /// writes the state to the object first, with `given` (the by-reference vars the running method holds), and
     /// reads both back after, also when a callback throws, since PHP's object and variable keep what the callback
     /// changed.
-    fn action(
+    pub(crate) fn action(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,

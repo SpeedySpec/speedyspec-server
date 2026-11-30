@@ -15,11 +15,18 @@
 //! `key` is `generate_cache_key()`, `this` the meta, date and tax query steps on the objects the query holds, and
 //! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`.
 
+mod author;
+mod build;
 pub(crate) mod cache;
 mod key;
+mod matching;
 pub(crate) mod neutral;
+mod order;
 mod ports;
+mod singular;
+mod status;
 mod this;
+mod vars;
 
 use std::rc::Rc;
 
@@ -33,6 +40,7 @@ use speedyspec_wp_query_contracts::{
     QueryState, SqlText,
 };
 
+pub use build::Build;
 pub use cache::QueryCache;
 
 use crate::date::DateQueryApi;
@@ -126,10 +134,44 @@ impl QueryRunnerApi {
     /// `get_posts()` (L1928-L3700).
     pub fn get_posts_with(
         &self,
-        _this: &dyn QueryThis,
-        _state: &mut QueryState,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
-        unimplemented!("Task 4")
+        let build = self.get_posts_to_where(this, state)?;
+        // Task 5: the clauses from `posts_where` on, the comment feed and the request; Task 6 runs it.
+        let _ = build;
+        Ok(PhpValue::Null)
+    }
+
+    /// `get_posts()` from its start to just before the `posts_where` filter (L1928-L2780), as a Composed Method in
+    /// RC2's order: `$this->parse_query()`, `pre_get_posts`, the refill, the attachment filename filter, the meta
+    /// query and the hash; `caller_get_posts`; the defaults and paging vars; `fields`; the date and title
+    /// conditions; the singular vars; the search; the taxonomies; `GROUP BY`; the authors; `comment_count`; the MIME
+    /// type and meta conditions; the order; the post type and capabilities; the statuses. Its answer is the locals
+    /// the rest of the body goes on with.
+    pub(crate) fn get_posts_to_where(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<Build, QueryError> {
+        let mut build = Build::default();
+        self.start(this, state)?;
+        self.caller_get_posts(state)?;
+        self.defaults(state, &mut build)?;
+        self.fields(state, &mut build)?;
+        self.dates_and_title(this, state, &mut build)?;
+        self.singular(state, &mut build)?;
+        self.search(this, state, &mut build)?;
+        self.taxonomies(this, state, &mut build)?;
+        self.queried_term_vars(this, state)?;
+        self.groupby(this, state, &mut build)?;
+        self.authors(state, &mut build)?;
+        self.comment_count(state, &mut build)?;
+        self.mime_and_meta(this, state, &mut build)?;
+        self.order(this, state, &mut build)?;
+        self.post_type_and_caps(state, &mut build)?;
+        self.statuses(state, &mut build)?;
+        Ok(build)
     }
 
     /// `set_found_posts( $query_vars, $limits )` (L3713), private, so it always runs WP_Query's own body.

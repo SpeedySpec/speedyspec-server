@@ -102,7 +102,7 @@ pub use walk::NoObjectStrings;
 #[doc(hidden)]
 pub mod php_builtins {
     pub use crate::php::call_builtin as call;
-    pub use crate::run::QueryCache;
+    pub use crate::run::{Build, QueryCache};
 
     use speedyspec_php_serialize::PhpValue;
     use speedyspec_wp_query_contracts::QueryError;
@@ -121,6 +121,16 @@ pub mod php_builtins {
         args: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
         runner.get_post_types(&entries(args)).map(PhpValue::Array)
+    }
+
+    /// `get_posts()` from its start to just before `posts_where` (L1928-L2780) over `runner`, with `this` as `$this`:
+    /// the locals the rest of the body goes on with.
+    pub fn get_posts_to_where(
+        runner: &crate::QueryRunnerApi,
+        this: &dyn crate::QueryThis,
+        state: &mut speedyspec_wp_query_contracts::QueryState,
+    ) -> Result<Build, QueryError> {
+        runner.get_posts_to_where(this, state)
     }
 
     /// `get_post_stati( $args )` over `runner`'s registry, as `get_posts()` calls it.
