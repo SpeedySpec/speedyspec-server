@@ -1,0 +1,13 @@
+{
+  "breaks": [
+    {
+      "scenario": "query-run:engine-warnings-and-deprecations",
+      "category": "technical",
+      "input": "A run for which PHP itself warns inside WordPress's class or the functions it calls: a posts_clauses or posts_where_request answer holding an array where a piece is interpolated ('Array to string conversion', odd-values steps 13 and 15), an id=>parent posts_pre_query answer of ids or rows read as the other shape ('Object of class stdClass could not be converted to int', 'Attempt to read property \"ID\" on int', fieldsClause-odd_fields steps 4 and 6), a get_meta_sql answer missing its keys ('Undefined array key \"join\"', hooks-get_meta_sql)",
+      "php": "PHP raises the E_WARNING (or E_DEPRECATED) and carries on with the value it coerced ('Array', 0, null), so the request, the statements and the result are built from that value; a fatal Error is thrown as itself.",
+      "port": "The natives coerce exactly as PHP does and carry on with the same value, and throw the same Error class with the same message, so every other field of the step is the same, but they raise no E_WARNING or E_DEPRECATED. The replays compare every field but php_errors for this reason, as the query-parse area's do.",
+      "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (the phase-1 ruling, kept by phase 2). WordPress-raised notices (_deprecated_argument, _deprecated_function, _doing_it_wrong) are recorded in notices and compared."
+    }
+  ],
+  "wordpress_tests": []
+}
