@@ -97,7 +97,8 @@ pub use run::neutral::{
 pub use run::{QueryRunnerApi, RunnerPorts};
 pub use walk::NoObjectStrings;
 
-/// The crate's ports of PHP's built-ins, for its tests against PHP's recorded answers. Not an API.
+/// The crate's ports of PHP's built-ins and the query cache, for its own tests against PHP's recorded answers. Not
+/// an API: hidden from the docs, outside any compatibility promise, and no other crate may depend on it.
 #[doc(hidden)]
 pub mod php_builtins {
     pub use crate::php::call_builtin as call;

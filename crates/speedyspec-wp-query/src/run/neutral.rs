@@ -161,15 +161,15 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// The days since 1970-01-01 of a civil date.
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
+/// The days since 1970-01-01 of a civil date, `None` where the arithmetic would overflow.
+fn days_from_civil(y: i64, m: u32, d: u32) -> Option<i64> {
+    let y = if m <= 2 { y.checked_sub(1)? } else { y };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
     let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
     let doy = (153 * mp + 2) / 5 + d as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    era.checked_mul(146_097)?.checked_add(doe - 719_468)
 }
 
 /// `gmdate( 'Y-m-d H:i:s', $timestamp )`.
@@ -204,7 +204,9 @@ impl Clock for UtcClock {
         Ok(local.to_vec())
     }
 
-    /// A `Y-m-d H:i:s` datetime (or a `Y-m-d` date) in UTC; anything else is `None`.
+    /// A `Y-m-d H:i:s` datetime (or a `Y-m-d` date) in UTC. Anything else is `None` (PHP's `false`): a month, day,
+    /// hour, minute or second out of range, or a year whose timestamp does not fit an `i64`. It never panics or
+    /// wraps.
     fn timestamp(&self, datetime: &[u8]) -> Option<i64> {
         let text = std::str::from_utf8(datetime).ok()?;
         let (date, time) = text.split_once(' ').unwrap_or((text, "00:00:00"));
@@ -212,10 +214,17 @@ impl Clock for UtcClock {
         let (y, m, day) = (d.next()?.ok()?, d.next()?.ok()?, d.next()?.ok()?);
         let mut t = time.split(':').map(str::parse::<i64>);
         let (h, min, s) = (t.next()?.ok()?, t.next()?.ok()?, t.next()?.ok()?);
-        if !(1..=12).contains(&m) || !(1..=31).contains(&day) {
+        if !(1..=12).contains(&m)
+            || !(1..=31).contains(&day)
+            || !(0..=23).contains(&h)
+            || !(0..=59).contains(&min)
+            || !(0..=59).contains(&s)
+        {
             return None;
         }
-        Some(days_from_civil(y, m as u32, day as u32) * 86_400 + h * 3600 + min * 60 + s)
+        days_from_civil(y, m as u32, day as u32)?
+            .checked_mul(86_400)?
+            .checked_add(h * 3600 + min * 60 + s)
     }
 }
 
@@ -229,5 +238,40 @@ impl LocaleStrings for PlainStrings {
 
     fn translate_with_context(&self, text: &str, _context: &str) -> Result<HookValue, PortError> {
         Ok(HookValue::Str(text.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_timestamps_are_checked() {
+        assert_eq!(
+            UtcClock.timestamp(b"2026-01-02 00:00:00"),
+            Some(1_767_312_000)
+        );
+        assert_eq!(UtcClock.timestamp(b"1970-01-01"), Some(0));
+        assert_eq!(mysql_datetime(1_767_312_000), "2026-01-02 00:00:00");
+        for bad in [
+            &b"99999999999999-01-01 00:00:00"[..],
+            b"-9223372036854775808-01-01 00:00:00",
+            b"9223372036854775807-12-31 23:59:59",
+            b"2026-13-01 00:00:00",
+            b"2026-01-32 00:00:00",
+            b"2026-01-01 24:00:00",
+            b"2026-01-01 00:60:00",
+            b"2026-01-01 00:00:60",
+            b"2026-01-01 -1:00:00",
+            b"2026-01-01 99999999999999999:00:00",
+            b"now",
+        ] {
+            assert_eq!(
+                UtcClock.timestamp(bad),
+                None,
+                "{:?}",
+                String::from_utf8_lossy(bad)
+            );
+        }
     }
 }

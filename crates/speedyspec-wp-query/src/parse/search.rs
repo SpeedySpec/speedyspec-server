@@ -155,6 +155,9 @@ impl QueryParserApi {
     ) -> Result<Vec<u8>, QueryError> {
         match vars {
             VarsRef::Property => {
+                // An unset property becomes null as the reference is taken (`$query_vars = &$this->query_vars`,
+                // L1947; PHP 8.5 creates the property), and the body's first statement writes `$query_vars['s']`,
+                // so the property ends as an array, as RC2 leaves it: `None` never stays `None` here.
                 let mut local = state.query_vars.clone().unwrap_or(PhpValue::Null);
                 let sql = self.search_body(this, state, &mut local, true);
                 state.query_vars = Some(local);

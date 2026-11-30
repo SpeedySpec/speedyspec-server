@@ -5,7 +5,8 @@
 //! The contract speaks the hooks' `Key` and `Value`; a [`PhpValue`] crosses as speedyspec-php-serialize converts it
 //! (an object, or an array with a key that is not UTF-8, as one opaque value that comes back whole), and a
 //! [`PhpKey`] as the hooks' key (a string key that is not UTF-8 is phase 2's documented break, here a `TypeError`).
-//! Reads pass `force = false` and writes `expire = 0`, the `wp_cache_*()` defaults.
+//! Reads pass `force = false` and writes `expire = 0`, the `wp_cache_*()` defaults. Only what `get_posts()` calls is
+//! here: cache-compat.php's `wp_cache_get_multiple_salted()` and `wp_cache_set_multiple_salted()` are not ported.
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{Count, HookApi, HookName, HookValue, Key};

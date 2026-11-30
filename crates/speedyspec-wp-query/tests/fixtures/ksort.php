@@ -2,7 +2,8 @@
 
 /**
  * PHP 8.5's ksort() (SORT_REGULAR) of seeded arrays with mixed keys: ints, numeric strings that stay strings
- *  ("05", "1.5", " 7", "1e1", "-0"), leading-numeric strings ("5abc", "12 "), '' and plain words. Run once under
+ *  ("05", "1.5", " 7", "1e1", "-0", and the ones beyond the int range, "9223372036854775808"), leading-numeric
+ *  strings ("5abc", "12 "), '' and plain words. Run once under
  *  the static PHP (`$P/bin/php tests/fixtures/ksort.php`) to write ksort.json, which is checked in; the Rust test
  *  (`ksort_matches_php_cli` in tests/run.rs) reads only the JSON.
  *
@@ -53,6 +54,10 @@ mt_srand(20261130);
 $keys = [
     0, 1, 2, 5, 9, 10, 11, 42, 100, -1, -5, -100, PHP_INT_MAX, PHP_INT_MIN,
     '05', '007', '1.5', '-0', '0.0', ' 7', '7 ', '1e1', '1e3', '0x1A', '+3', '-2.5', '9.0', '10.0', '9', '10',
+    // Numeric strings beyond the int range stay string keys: zendi_smart_strcmp()'s overflow branch, and an int
+    // against one compares as floats.
+    '9223372036854775808', '-9223372036854775809', '18446744073709551616', '9223372036854775808.0', '1e1000',
+    '-1e1000',
     '5abc', '12 apples', '3x', '1e', '-', '.', '',
     'a', 'b', 'abc', 'B', 'z', 'post_type', 'orderby', 'post__in', 'Post', '_x', "\xc3\xa9",
 ];

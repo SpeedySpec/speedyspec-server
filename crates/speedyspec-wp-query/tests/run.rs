@@ -41,6 +41,9 @@ fn fixture(name: &str) -> Vec<serde_json::Value> {
     json["cases"].as_array().unwrap().clone()
 }
 
+/// The recorded steps that generated no cache key (`cache_key_input` null or missing).
+const NO_KEY_STEPS: usize = 71;
+
 #[test]
 fn cache_key_matches_recording() {
     let scenarios = run_scenarios();
@@ -48,6 +51,8 @@ fn cache_key_matches_recording() {
     let world = RunWorld::new();
     let seeded = world.registry.post_types.borrow().clone();
     let mut checked = 0;
+    // Steps that generated no key (no `cache_key_input`), and steps whose override answered the key itself.
+    let (mut no_key, mut answered) = (0, 0);
     let mut failed: Vec<String> = Vec::new();
     for scenario in &scenarios {
         for (i, step) in scenario.recorded.iter().enumerate() {
@@ -67,6 +72,7 @@ fn cache_key_matches_recording() {
             let report = support::parse::record(&step["returned"]);
             let recorded = Recorded::new(&baselines, report);
             let Some((args, sql)) = recorded.cache_key_input(&baselines) else {
+                no_key += 1;
                 continue;
             };
             let context = format!("{} step {i}", scenario.name);
@@ -74,6 +80,7 @@ fn cache_key_matches_recording() {
             let opts = scenario.steps[i]["args"].get(1);
             if opts.and_then(|o| o["override"]["generate_cache_key"][0].as_str()) == Some("answer")
             {
+                answered += 1;
                 continue;
             }
             let sql = sql.unwrap_or_else(|| panic!("{context}: a request to key"));
@@ -103,7 +110,12 @@ fn cache_key_matches_recording() {
         failed.len(),
         failed.join("\n")
     );
-    assert!(checked >= 500, "only {checked} recorded keys");
+    // Pinned, so a scenario that drops out of the replay (or out of the recording) fails here.
+    assert_eq!(
+        (checked, no_key, answered),
+        (801, NO_KEY_STEPS, 1),
+        "the recorded keys checked, the steps without one, and the answering overrides"
+    );
 }
 
 #[test]
@@ -583,6 +595,22 @@ fn aliased_vars_refresh_after_hook() {
     );
     assert_eq!(field(&held, "search_terms"), Some(&list(vec![s("baz")])));
     assert_eq!(field(&held, "s"), Some(&s("foo bar")));
+
+    // An unset property: RC2's reference creates it, and the body's writes make it an array.
+    let mut state = QueryState {
+        query_vars: None,
+        ..QueryState::default()
+    };
+    world
+        .runner
+        .parser()
+        .parse_search_with(&this, &mut state, VarsRef::Property)
+        .unwrap();
+    assert!(
+        matches!(state.query_vars, Some(PhpValue::Array(_))),
+        "{:?}",
+        state.query_vars
+    );
 
     // The same through QueryThis::parse_search, as get_posts() calls it.
     use speedyspec_wp_query::QueryThis;
