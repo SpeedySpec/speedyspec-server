@@ -382,17 +382,21 @@ impl PostObjects for PhpPostObjects {
         terms: bool,
         meta: bool,
     ) -> Result<(), QueryError> {
-        function_or(
-            "update_post_caches",
-            &[
-                arg(posts)?,
-                arg(post_type)?,
-                Value::Bool(terms),
-                Value::Bool(meta),
-            ],
-            PhpValue::Null,
-        )
-        .map(|_| ())
+        if is_parked() {
+            return Err(stopped());
+        }
+        if !exists("update_post_caches") {
+            return Ok(());
+        }
+        // Through a helper: `update_post_caches()` takes `$posts` by reference, and a value passed straight to it
+        // makes PHP warn.
+        let given = [
+            arg(posts)?,
+            arg(post_type)?,
+            Value::Bool(terms),
+            Value::Bool(meta),
+        ];
+        ran(|| helper("query_update_post_caches", &given)).map(|_| ())
     }
 
     fn queue_term_meta_lazyload(&self, posts: &PhpValue) -> Result<(), QueryError> {

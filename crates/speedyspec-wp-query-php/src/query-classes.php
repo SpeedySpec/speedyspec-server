@@ -899,6 +899,15 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
+     * `update_post_caches( $this->posts, $post_type, … )` (class-wp-query.php L3677), which takes `$posts` by
+     *  reference: given a variable, as WordPress gives it one, so PHP does not warn that a value was passed.
+     */
+    function query_update_post_caches($posts, $post_type, bool $update_term_cache, bool $update_meta_cache): void
+    {
+        \update_post_caches($posts, $post_type, $update_term_cache, $update_meta_cache);
+    }
+
+    /**
      * `$object->$name = $value`, in `WP_Query`'s scope for a `WP_Query` and from outside for any other object, as
      *  `get_posts()` writes `$this->posts[ $key ]->ID` (PHP's own `Error` where the property may not be written).
      */
