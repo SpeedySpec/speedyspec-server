@@ -1,7 +1,7 @@
 {
   "crates/speedyspec-ffmpeg-sys": "0.2.0",
-  "crates/speedyspec-php-runtime": "1.6.3",
-  "crates/speedyspec-server": "0.4.3",
+  "crates/speedyspec-php-runtime": "1.6.4",
+  "crates/speedyspec-server": "0.4.4",
   "crates/speedyspec-server-app": "0.4.0",
   "crates/speedyspec-server-domain": "0.3.0",
   "crates/speedyspec-server-gate": "0.2.0",
@@ -114,6 +114,6 @@
   "crates/speedyspec-http-fastcgi": "0.1.4",
   "crates/speedyspec-http-pipeline": "0.1.4",
   "crates/speedyspec-wp-posts-tests": "0.1.4",
-  "crates/speedyspec-wp-taxonomy": "0.1.0",
-  "crates/speedyspec-wp-taxonomy-php": "0.1.0"
+  "crates/speedyspec-wp-taxonomy": "0.2.0",
+  "crates/speedyspec-wp-taxonomy-php": "0.2.0"
 }

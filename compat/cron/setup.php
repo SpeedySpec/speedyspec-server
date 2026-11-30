@@ -409,24 +409,40 @@ function speedyspec_cron_call($function, ...$args)
     return speedyspec_cron_relative($function(...$args));
 }
 
+/**
+ * The clock for one scenario: read once, so every step schedules against the same second. `time() + $offset` on each
+ *  step drifts when the second ticks between steps, and WordPress looks events up by exact timestamp.
+ *
+ * @param bool $reset Read the clock afresh; the scenario setup does, once per scenario.
+ */
+function speedyspec_cron_now(bool $reset = false): int
+{
+    static $now = null;
+    if ($reset || null === $now)
+    {
+        $now = time();
+    }
+    return $now;
+}
+
 function speedyspec_cron_single($offset, $hook, $args = array(), $wp_error = false)
 {
-    return wp_schedule_single_event(time() + $offset, $hook, $args, $wp_error);
+    return wp_schedule_single_event(speedyspec_cron_now() + $offset, $hook, $args, $wp_error);
 }
 
 function speedyspec_cron_event($offset, $recurrence, $hook, $args = array(), $wp_error = false)
 {
-    return wp_schedule_event(time() + $offset, $recurrence, $hook, $args, $wp_error);
+    return wp_schedule_event(speedyspec_cron_now() + $offset, $recurrence, $hook, $args, $wp_error);
 }
 
 function speedyspec_cron_reschedule($offset, $recurrence, $hook, $args = array(), $wp_error = false)
 {
-    return wp_reschedule_event(time() + $offset, $recurrence, $hook, $args, $wp_error);
+    return wp_reschedule_event(speedyspec_cron_now() + $offset, $recurrence, $hook, $args, $wp_error);
 }
 
 function speedyspec_cron_unschedule($offset, $hook, $args = array(), $wp_error = false)
 {
-    return wp_unschedule_event(time() + $offset, $hook, $args, $wp_error);
+    return wp_unschedule_event(speedyspec_cron_now() + $offset, $hook, $args, $wp_error);
 }
 
 function speedyspec_cron_unschedule_next($hook, $args = array(), $wp_error = false)
@@ -442,7 +458,7 @@ function speedyspec_cron_next($hook, $args = array())
 
 function speedyspec_cron_scheduled($hook, $args = array(), $offset = null)
 {
-    return speedyspec_cron_relative(wp_get_scheduled_event($hook, $args, null === $offset ? null : time() + $offset));
+    return speedyspec_cron_relative(wp_get_scheduled_event($hook, $args, null === $offset ? null : speedyspec_cron_now() + $offset));
 }
 
 function speedyspec_cron_ready()
@@ -463,7 +479,7 @@ function speedyspec_cron_raw($events, $version = 2, $junk = array())
     $cron = $junk;
     foreach ($events as $offset => $hooks)
     {
-        $cron[time() + (int) $offset] = $hooks;
+        $cron[speedyspec_cron_now() + (int) $offset] = $hooks;
     }
     if (null !== $version)
     {
@@ -477,7 +493,7 @@ function speedyspec_cron_raw($events, $version = 2, $junk = array())
  */
 function speedyspec_cron_legacy($offset, $hook, $args)
 {
-    return update_option('cron', array(time() + $offset => array($hook => array('schedule' => false, 'args' => $args))));
+    return update_option('cron', array(speedyspec_cron_now() + $offset => array($hook => array('schedule' => false, 'args' => $args))));
 }
 
 /**
@@ -486,6 +502,7 @@ function speedyspec_cron_legacy($offset, $hook, $args)
  */
 function speedyspec_compat_area_setup(): void
 {
+    speedyspec_cron_now(true);
     speedyspec_compat_options_table();
     wp_cache_flush();
     _set_cron_array(array());
