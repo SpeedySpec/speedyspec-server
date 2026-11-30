@@ -94,3 +94,7 @@ harness = false
 [[test]]
 name = "run_this"
 harness = false
+
+[[test]]
+name = "cache_undeclared"
+harness = false

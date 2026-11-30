@@ -2629,7 +2629,7 @@ fn odd_posts_pre_query_answers() {
     assert_eq!(tally, expected, "the posts_pre_query answers");
 }
 
-/// `wp_list_pluck( $this->posts, 'ID' )` over the nulls `get_post()` gives for ids no post has (L3480, L3679):
+/// `wp_list_pluck( $this->posts, 'ID' )` over the nulls `get_post()` gives for ids no post has (L3482, L3679):
 /// `WP_List_Util::pluck()`'s `_doing_it_wrong()` for each (class-wp-list-util.php L174-L178), its message through
 /// `__()`'s `gettext` filter, and that filter's reader of `$GLOBALS['wp_query']` seeing the state as it stood, as
 /// `cacheResults-posts_pre_query_missing_ids` recorded both.

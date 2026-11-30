@@ -518,7 +518,10 @@ const RUN_PREPARE: &str = r#"
     $GLOBALS['speedyspec_seen'] = array();
     function speedyspec_seen($sql) { $GLOBALS['speedyspec_seen'][] = $sql; return $sql; }
     function speedyspec_ten() { return 10; }
-    function speedyspec_stickies() { return array(3, 11); }
+    function speedyspec_stickies() {
+        $GLOBALS['speedyspec_stickies_read'] = ($GLOBALS['speedyspec_stickies_read'] ?? 0) + 1;
+        return array(3, 11);
+    }
     function speedyspec_no_posts() { return array(); }
     function speedyspec_allow() { return true; }
     function speedyspec_comment_sql() {
@@ -595,9 +598,11 @@ fn run_fallbacks(php: &speedyspec_php::Php, setup: &str, failures: &mut usize) {
         $posts = N\query_query($q, array());
         // The nested get_posts() would query post__in ( 3, 11 ).
         $nested = array_filter($GLOBALS['speedyspec_seen'], static fn ($sql) => str_contains($sql, 'IN (3,11)'));
+        // The run read the sticky posts once (L3604), so it reached the sticky branch with stickies to fetch.
+        $read = $GLOBALS['speedyspec_stickies_read'] ?? 0;
         return (true === $q->is_home && array() === $posts && array() === $q->posts && 0 === $q->post_count
-            && array() === $nested)
-            ?: var_export(array($posts, $q->posts, $nested), true);
+            && array() === $nested && 1 === $read)
+            ?: var_export(array($posts, $q->posts, $nested, $read), true);
         "#,
     );
 
@@ -801,18 +806,28 @@ fn run_ports_answer_neutrally(booted: &support::Booted, setup: &str, failures: &
         );
     }
     let ours = sql.placeholder_escape();
-    // A bare worker's $wpdb is the native one, whose escape is its own; the neutral is the empty one. Either way
-    // removing it from a text without it changes nothing.
-    let removed = sql.remove_placeholder_escape(b"a %s b");
+    // A bare worker's $wpdb is declared (the native one), so the port answers its escape, not the neutral's empty
+    // one: the very bytes $wpdb->placeholder_escape() gives in the same worker. Removing it from a text gives `%`
+    // back, and a text without it is unchanged.
+    let theirs = php
+        .eval(
+            "speedyspec://query/case",
+            "return $GLOBALS['wpdb']->placeholder_escape();",
+        )
+        .map(|v| from_php(&v));
     same(
         "SqlText::placeholder_escape",
-        !ours.contains(&b'\'') && !ours.contains(&b'\\'),
-        format!("{ours:?}"),
+        !ours.is_empty() && matches!(&theirs, Ok(Ok(PhpValue::Str(bytes))) if *bytes == ours),
+        format!("{ours:?} / $wpdb {theirs:?}"),
     );
+    let escaped = [b"a ".as_slice(), &ours, b"s b"].concat();
+    let restored = sql.remove_placeholder_escape(&escaped);
+    let removed = sql.remove_placeholder_escape(b"a %s b");
     same(
         "SqlText::remove_placeholder_escape",
-        eq(&removed, &PlainSqlText.remove_placeholder_escape(b"a %s b")),
-        format!("{removed:?}"),
+        eq(&removed, &PlainSqlText.remove_placeholder_escape(b"a %s b"))
+            && matches!(&restored, Ok(bytes) if bytes == b"a %s b"),
+        format!("{removed:?} {restored:?}"),
     );
     let clock: Rc<dyn QueryClock> = container.make_port(QUERY_CLOCK).unwrap();
     let now = clock.microtime();

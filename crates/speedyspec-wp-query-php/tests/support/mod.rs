@@ -82,16 +82,22 @@ pub struct Booted {
 /// Boots PHP with the twins, the container, the Hook API, `wpdb`, the object cache, the options API and the query
 /// area, over `url`.
 pub fn boot(url: &str) -> Booted {
-    boot_areas(url, false, false)
+    boot_areas(url, false, false, true)
+}
+
+/// As [`boot`], the object cache area's Rust cache bound but its PHP left out, so no `wp_cache_*()` function is
+/// declared, as in a worker whose object cache was never loaded.
+pub fn boot_without_cache_functions(url: &str) -> Booted {
+    boot_areas(url, false, false, false)
 }
 
 /// As [`boot`], with the meta area beside the query area (its `get_meta_sql()` builds the native `WP_Meta_Query`)
 /// and the Hook API's testing class (the snapshots WordPress's test case stand-in takes).
 pub fn boot_with_meta(url: &str) -> Booted {
-    boot_areas(url, true, true)
+    boot_areas(url, true, true, true)
 }
 
-fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
+fn boot_areas(url: &str, testing: bool, meta: bool, cache_functions: bool) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let hooks = if testing { hooks.with_testing() } else { hooks };
@@ -131,11 +137,10 @@ fn boot_areas(url: &str, testing: bool, meta: bool) -> Booted {
     }
     let meta_area =
         meta.then(|| MetaArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api()));
-    areas.extend([
-        Rc::new(hooks) as Rc<dyn NativeArea>,
-        Rc::new(wpdb),
-        Rc::new(cache),
-    ]);
+    areas.extend([Rc::new(hooks) as Rc<dyn NativeArea>, Rc::new(wpdb)]);
+    if cache_functions {
+        areas.push(Rc::new(cache));
+    }
     if let Some(meta_area) = meta_area {
         areas.push(Rc::new(meta_area));
     }

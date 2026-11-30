@@ -292,8 +292,8 @@ const RUN_HOOKS: [(&str, &str, u32); 40] = [
 ];
 
 /// The run natives' hooks, over compat/query-run/setup.php: a callback that throws on any of them reaches the caller
-/// of `query_query()` as the same object, and nothing stays kept: the same query then runs, and its request, posts and
-/// found rows are stock `WP_Query::query()`'s.
+/// of `query_query()` as the same object, and nothing stays kept: the same query then runs, and its request, posts,
+/// found rows, comment count, query vars and `is_*` flags are stock `WP_Query::query()`'s.
 fn run_hooks_rethrow(booted: &support::Booted, root: &std::path::Path, failures: &mut usize) {
     let setup = format!(
         "{} $GLOBALS['speedyspec_thrown'] = new RuntimeException('from a callback'); \
@@ -304,7 +304,8 @@ fn run_hooks_rethrow(booted: &support::Booted, root: &std::path::Path, failures:
          }} \
          function speedyspec_ran(WP_Query $q): array {{ \
              return array($q->request, array_map(static fn ($p) => $p->ID, $q->posts), $q->found_posts, \
-                 $q->comment_count); \
+                 $q->comment_count, $q->query_vars, array_filter(get_object_vars($q), \
+                 static fn ($name) => str_starts_with($name, 'is_'), ARRAY_FILTER_USE_KEY)); \
          }} \
          return true;",
         support::setup_code("query-run", root, false)

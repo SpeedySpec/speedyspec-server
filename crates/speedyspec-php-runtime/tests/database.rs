@@ -264,8 +264,10 @@ async fn query_parse_natives_declared_without_wp_query() {
     assert_eq!(state, serde_json::json!(true), "{}", answer.stdout);
 }
 
-/// The query area's run natives: every worker declares `SpeedySpec\WpQuery\Native\query_get_posts`, `query_query`,
-/// `query_set_found_posts` and the `Comments` twin, and still declares no `WP_Query` (the class waits for phase 4).
+/// The query area's run natives: every worker declares all six (`SpeedySpec\WpQuery\Native\query_get_posts`,
+/// `query_query`, `query_set_found_posts`, `query_generate_cache_key`, `query_lazyload_term_meta` and
+/// `query_lazyload_comment_meta`) and the `Comments` twin, and still declares no `WP_Query` (the class waits for
+/// phase 4).
 #[tokio::test(flavor = "current_thread")]
 async fn query_run_natives_declared_without_wp_query() {
     let Some(env) = mysql_env("wp_") else {
