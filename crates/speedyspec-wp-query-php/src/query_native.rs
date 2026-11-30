@@ -265,7 +265,7 @@ fn query_parse_search(x: &[Value]) -> R {
         &mut vars,
         setter(x, 2),
         None,
-        |api, this, state, vars| api.parse_search_with(this, state, vars),
+        |api, this, state, vars| api.parse_search_with(this, state, VarsRef::Given(vars)),
     )?;
     Ok(bytes_out(&sql))
 }
@@ -297,9 +297,9 @@ fn query_get_search_stopwords(x: &[Value]) -> R {
 /// `parse_search_order( &$query_vars )`: it changes nothing, so a setter, when given, is never called.
 fn query_parse_search_order(x: &[Value]) -> R {
     let object = object(x)?;
-    let vars = php_in(&a(x, 1))?;
+    let mut vars = php_in(&a(x, 1))?;
     let sql = on_query(&object, |api, this, state| {
-        api.parse_search_order_with(this, state, &vars)
+        api.parse_search_order_with(this, state, VarsRef::Given(&mut vars))
     })?;
     Ok(bytes_out(&sql))
 }

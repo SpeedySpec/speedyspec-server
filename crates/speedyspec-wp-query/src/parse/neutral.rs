@@ -138,7 +138,54 @@ impl Request for NoRequest {
     }
 }
 
-/// The formatting helpers left out: each answers its argument unchanged, and the search lowercasing is ASCII only.
+/// Whether `title` is a fixed point of `sanitize_title_with_dashes( $title, '', 'query' )`: at most 200 bytes of
+/// `^(?:[a-z0-9_]|%[a-f0-9]{2})+(?:-(?:[a-z0-9_]|%[a-f0-9]{2})+)*$` (`utf8_uri_encode( $title, 200 )` cuts a longer
+/// one).
+fn is_query_slug(title: &[u8]) -> bool {
+    if title.is_empty() || title.len() > 200 {
+        return false;
+    }
+    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    let mut i = 0;
+    // Whether the last unit read was a character (so a dash may follow, and the title may end).
+    let mut after_unit = false;
+    while i < title.len() {
+        match title[i] {
+            b'a'..=b'z' | b'0'..=b'9' | b'_' => {
+                after_unit = true;
+                i += 1;
+            }
+            b'%' if i + 2 < title.len() && hex(title[i + 1]) && hex(title[i + 2]) => {
+                after_unit = true;
+                i += 3;
+            }
+            b'-' if after_unit => {
+                after_unit = false;
+                i += 1;
+            }
+            _ => return false,
+        }
+    }
+    after_unit
+}
+
+/// `sanitize_title_for_query( $title )`'s neutral answer (phase 3's decision 1; the query contracts' `Formatting`
+/// rustdoc): `title` where it is already a fixed point of `sanitize_title_with_dashes( $title, '', 'query' )`, that is
+/// a string of at most 200 bytes matching `^(?:[a-z0-9_]|%[a-f0-9]{2})+(?:-(?:[a-z0-9_]|%[a-f0-9]{2})+)*$`; else
+/// `''`, `sanitize_title()`'s answer for an empty result (a non-string included). It fails closed: `get_posts()`
+/// puts the answer between quotes in its SQL, and no answer holds a quote, a backslash or a space. WordPress's own
+/// filter gives the same answer for every fixed point, so this differs from WordPress only for a title WordPress
+/// would rewrite. [`PlainFormatting`] answers it, and so does the PHP binding where `sanitize_title_for_query()` is
+/// not declared.
+pub fn sanitize_title_for_query_neutral(title: &PhpValue) -> PhpValue {
+    match title {
+        PhpValue::Str(text) if is_query_slug(text) => title.clone(),
+        _ => PhpValue::Str(Vec::new()),
+    }
+}
+
+/// The formatting helpers left out: each answers its argument unchanged, the search lowercasing is ASCII only, and
+/// `sanitize_title_for_query()` fails closed ([`sanitize_title_for_query_neutral`]).
 pub struct PlainFormatting;
 
 impl Formatting for PlainFormatting {
@@ -147,7 +194,7 @@ impl Formatting for PlainFormatting {
     }
 
     fn sanitize_title_for_query(&self, title: &PhpValue) -> Result<PhpValue, QueryError> {
-        Ok(title.clone())
+        Ok(sanitize_title_for_query_neutral(title))
     }
 
     fn basename(&self, path: &PhpValue) -> Result<PhpValue, QueryError> {

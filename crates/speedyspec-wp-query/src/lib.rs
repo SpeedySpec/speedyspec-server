@@ -8,6 +8,11 @@
 //! [`QueryParser`](speedyspec_wp_query_contracts::QueryParser) operations over a plain
 //! [`QueryState`](speedyspec_wp_query_contracts::QueryState), reaching everything around it through [`ParserPorts`];
 //! the `No*` and `Plain*` adapters are those ports' neutral answers (Null Object).
+//! [`QueryRunnerApi`] is its run side (`query()`, `get_posts()`, `set_found_posts()`, `generate_cache_key()` and the
+//! deprecated lazy-load methods) as the [`QueryRunner`](speedyspec_wp_query_contracts::QueryRunner) operations over
+//! the same state, reaching everything around it through [`RunnerPorts`]; [`NativeQuery::with_runner`] is the `$this`
+//! that runs both sides in Rust. Its query cache is a Gateway over the object-cache contract, and its post types,
+//! statuses, clock, nested query and `__()` come from posts-contracts and i18n-contracts.
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -55,7 +60,12 @@
 //!   action), each a function over `$this` and the state.
 //! - **Null Object**: [`NoTaxonomies`], [`NoTerms`], [`NobodyLoggedIn`], [`NoPostObjects`], [`NoRequest`],
 //!   [`PlainFormatting`], [`NoTranslations`] and [`PlainObjects`] answer each parser port as its contract documents
-//!   for code that is not there.
+//!   for code that is not there; [`NoComments`], [`NoMenuItems`], [`NoMimeTypes`], [`PlainSqlText`],
+//!   [`SystemMicrotime`], [`NoHookRegistry`], [`NoPostTypes`], [`NoPostStatuses`], [`NoStickies`], [`UtcClock`] and
+//!   [`PlainStrings`] each run-side port. `PlainFormatting`'s `sanitize_title_for_query()` fails closed
+//!   ([`sanitize_title_for_query_neutral`]).
+//! - **Parameter Object**: [`ParserPorts`] and [`RunnerPorts`].
+//! - **Gateway**: the query cache over the object-cache contract.
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
 //! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
@@ -68,21 +78,55 @@ mod hooks;
 mod meta;
 mod parse;
 mod php;
+mod run;
 mod walk;
 
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
 pub use parse::neutral::{
     NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
-    PlainFormatting, PlainObjects,
+    PlainFormatting, PlainObjects, sanitize_title_for_query_neutral,
 };
 pub use parse::{
     NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
 };
+pub use run::neutral::{
+    NoComments, NoHookRegistry, NoMenuItems, NoMimeTypes, NoPostStatuses, NoPostTypes, NoStickies,
+    PlainSqlText, PlainStrings, SystemMicrotime, UtcClock,
+};
+pub use run::{QueryRunnerApi, RunnerPorts};
 pub use walk::NoObjectStrings;
 
 /// The crate's ports of PHP's built-ins, for its tests against PHP's recorded answers. Not an API.
 #[doc(hidden)]
 pub mod php_builtins {
     pub use crate::php::call_builtin as call;
+    pub use crate::run::QueryCache;
+
+    use speedyspec_php_serialize::PhpValue;
+    use speedyspec_wp_query_contracts::QueryError;
+
+    /// The entries of an array of arguments, anything else none.
+    fn entries(args: &PhpValue) -> Vec<(speedyspec_php_serialize::PhpKey, PhpValue)> {
+        match args {
+            PhpValue::Array(items) => items.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `get_post_types( $args )` over `runner`'s registry, as `get_posts()` and `generate_cache_key()` call it.
+    pub fn get_post_types(
+        runner: &crate::QueryRunnerApi,
+        args: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        runner.get_post_types(&entries(args)).map(PhpValue::Array)
+    }
+
+    /// `get_post_stati( $args )` over `runner`'s registry, as `get_posts()` calls it.
+    pub fn get_post_stati(
+        runner: &crate::QueryRunnerApi,
+        args: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        runner.get_post_stati(&entries(args)).map(PhpValue::Array)
+    }
 }

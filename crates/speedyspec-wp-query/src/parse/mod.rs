@@ -48,6 +48,7 @@ use crate::hooks::hook_error;
 use crate::php::value_name;
 
 /// The ports the parser calls out through, one per seam or piece of PHP it reaches.
+#[derive(Clone)]
 pub struct ParserPorts {
     /// The hooks: the `parse_query`, `parse_tax_query` and `set_404` actions and the parse filters.
     pub hooks: Rc<dyn HookApi>,
@@ -198,16 +199,20 @@ impl QueryParserApi {
         self.parse_tax_query_body(this, state, vars)
     }
 
-    /// `parse_search( &$query_vars )` (L1456): the search `WHERE` clause, `query_vars` changed by reference (`s`,
+    /// `parse_search( &$query_vars )` (L1456): the search `WHERE` clause, `vars` changed by reference (`s`,
     /// `search_terms_count`, `search_terms`, `search_orderby_title`). It calls `$this->is_main_query()` only where
     /// `$_GET['s']` is empty, and `$this->parse_search_terms()`; the `post_search_columns` filter gets `$this`.
+    ///
+    /// With [`VarsRef::Property`] (`get_posts()`'s `$query_vars = &$this->query_vars`, L1947) the vars are
+    /// `state.query_vars` itself: the body writes them there before every hook and `$this->` step and reads them back
+    /// after, so a callback that changes `$q->query_vars` changes what the rest of the body reads.
     pub fn parse_search_with(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
-        query_vars: &mut PhpValue,
+        vars: VarsRef<'_>,
     ) -> Result<Vec<u8>, QueryError> {
-        self.parse_search_body(this, state, query_vars)
+        self.parse_search_body(this, state, vars)
     }
 
     /// `parse_search_terms( $terms )` (L1579): the terms that are not one letter, a dash or one of
@@ -231,15 +236,20 @@ impl QueryParserApi {
         self.get_search_stopwords_body(this, state)
     }
 
-    /// `parse_search_order( &$query_vars )` (L1662): the search `ORDER BY` clause. It calls nothing a subclass can
-    /// override and changes nothing.
+    /// `parse_search_order( &$query_vars )` (L1662): the search `ORDER BY` clause, from `vars` (the state's own
+    /// `query_vars` for [`VarsRef::Property`]). It calls nothing a subclass can override and changes nothing.
     pub fn parse_search_order_with(
         &self,
         _this: &dyn QueryThis,
-        _state: &QueryState,
-        query_vars: &PhpValue,
+        state: &QueryState,
+        vars: VarsRef<'_>,
     ) -> Result<Vec<u8>, QueryError> {
-        self.parse_search_order_body(query_vars)
+        match vars {
+            VarsRef::Property => {
+                self.parse_search_order_body(state.query_vars.as_ref().unwrap_or(&PhpValue::Null))
+            }
+            VarsRef::Given(query_vars) => self.parse_search_order_body(query_vars),
+        }
     }
 
     /// `parse_orderby( $orderby )` (L1721): the `ORDER BY` value, `None` for WordPress's `false`. It reads
@@ -334,7 +344,7 @@ impl QueryParserApi {
 
     /// `$object->$name` of a property holding an object, as PHP reads it from outside: null (PHP warns) where the
     /// property is unset or holds anything but an object with that property set.
-    fn object_property(
+    pub(crate) fn object_property(
         &self,
         object: &Option<PhpValue>,
         name: &[u8],
@@ -417,7 +427,11 @@ impl QueryParser for QueryParserApi {
         owner: &HookValue,
         query_vars: &mut PhpValue,
     ) -> Result<Vec<u8>, QueryError> {
-        self.parse_search_with(&self.native(owner.clone()), state, query_vars)
+        self.parse_search_with(
+            &self.native(owner.clone()),
+            state,
+            VarsRef::Given(query_vars),
+        )
     }
 
     fn parse_search_terms(
@@ -437,7 +451,10 @@ impl QueryParser for QueryParserApi {
         state: &QueryState,
         query_vars: &PhpValue,
     ) -> Result<Vec<u8>, QueryError> {
-        self.parse_search_order_with(&self.native(HookValue::Null), state, query_vars)
+        // `parse_search_order_with()` over `VarsRef::Given`, without the copy a `&mut` would need: the body reads
+        // the vars only and calls nothing on `$this`.
+        let _ = state;
+        self.parse_search_order_body(query_vars)
     }
 
     fn parse_orderby(

@@ -6,6 +6,16 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::QueryParserApi;
+use crate::run::QueryRunnerApi;
+
+/// The error a run-side step answers on a `$this` that does not implement it: phase 2's implementors (the PHP
+/// binding's, the tests' doubles) predate the run side, and the run side's own `$this`
+/// ([`NativeQuery::with_runner`]) implements every step.
+fn not_bound(method: &str) -> QueryError {
+    QueryError::Type(format!(
+        "WP_Query::{method}() is not bound on this $this: it needs the run side (NativeQuery::with_runner)"
+    ))
+}
 
 /// WordPress's `&$query_vars` (`parse_tax_query()`, L1201): the vars it is given by reference, or, where WordPress
 /// passes the property itself (`parse_query()`'s `$this->parse_tax_query( $query_vars )` at L987, on
@@ -170,6 +180,116 @@ pub trait QueryThis {
 
     /// `$this->tax_query->queried_terms` (`get_queried_object()`, L4050).
     fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError>;
+
+    // The run side's steps (phase 3). Each is provided, failing as not bound, so a `$this` written for the parse
+    // side alone still compiles; [`NativeQuery`] answers each with WordPress's body in Rust, and the PHP binding with
+    // the PHP object's method.
+
+    /// `$this->get_posts()`, as `query()` calls it (L4007), its answer as given.
+    fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        let _ = state;
+        Err(not_bound("get_posts"))
+    }
+
+    /// `$this->parse_search( $query_vars )` (L2299), which changes `vars` by reference: `get_posts()` passes its
+    /// `$query_vars = &$this->query_vars`, so [`VarsRef::Property`].
+    fn parse_search(
+        &self,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        let _ = (state, vars);
+        Err(not_bound("parse_search"))
+    }
+
+    /// `$this->parse_search_order( $query_vars )` (L2557), its answer as bytes.
+    fn parse_search_order(
+        &self,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        let _ = (state, vars);
+        Err(not_bound("parse_search_order"))
+    }
+
+    /// `$this->parse_orderby( $orderby )` (L2535, L2546), `None` for its `false`.
+    fn parse_orderby(
+        &self,
+        state: &mut QueryState,
+        orderby: &PhpValue,
+    ) -> Result<Option<Vec<u8>>, QueryError> {
+        let _ = (state, orderby);
+        Err(not_bound("parse_orderby"))
+    }
+
+    /// `$this->parse_order( $order )` (L2509, L2526), its answer as given.
+    fn parse_order(
+        &self,
+        state: &mut QueryState,
+        order: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        let _ = (state, order);
+        Err(not_bound("parse_order"))
+    }
+
+    /// `$this->set( $query_var, $value )` (`get_posts()`'s `post_type` and `posts_per_page`).
+    fn set(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        let _ = (state, query_var, value);
+        Err(not_bound("set"))
+    }
+
+    /// `$this->generate_cache_key( $query_vars, $new_request )` (L3287), its answer as bytes.
+    fn generate_cache_key(
+        &self,
+        state: &mut QueryState,
+        args: &PhpValue,
+        sql: &[u8],
+    ) -> Result<Vec<u8>, QueryError> {
+        let _ = (state, args, sql);
+        Err(not_bound("generate_cache_key"))
+    }
+
+    /// `$this->meta_query = new WP_Meta_Query(); $this->meta_query->parse_query_vars( $query_vars );` (L1963-L1964).
+    fn new_meta_query(&self, state: &mut QueryState, vars: &PhpValue) -> Result<(), QueryError> {
+        let _ = (state, vars);
+        Err(not_bound("meta_query->parse_query_vars"))
+    }
+
+    /// `$this->meta_query->get_sql( 'post', $wpdb->posts, 'ID', $this )` (L2503), `table` the posts table: its
+    /// answer as given.
+    fn meta_sql(&self, state: &mut QueryState, table: &[u8]) -> Result<PhpValue, QueryError> {
+        let _ = (state, table);
+        Err(not_bound("meta_query->get_sql"))
+    }
+
+    /// `$this->meta_query->queries` (L2406, L2502).
+    fn meta_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        let _ = state;
+        Err(not_bound("meta_query->queries"))
+    }
+
+    /// `new WP_Date_Query( $args )` (L2155, L2162): the object `get_posts()` stores in `$this->date_query`.
+    fn new_date_query(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
+        let _ = args;
+        Err(not_bound("new WP_Date_Query"))
+    }
+
+    /// `$this->date_query->get_sql()` (L2156, L2163) of `date_query`, the object held, its answer as bytes.
+    fn date_sql(&self, date_query: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        let _ = date_query;
+        Err(not_bound("date_query->get_sql"))
+    }
+
+    /// `$this->tax_query->get_sql( $wpdb->posts, 'ID' )` (L2318), its answer as given.
+    fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        let _ = state;
+        Err(not_bound("tax_query->get_sql"))
+    }
 }
 
 /// What hands a query's state to its PHP object around a hook given `$this` ([`NativeQuery::exposed`]).
@@ -187,6 +307,7 @@ pub struct NativeQuery<'a> {
     api: &'a QueryParserApi,
     owner: HookValue,
     exposure: Option<&'a dyn QueryExposure>,
+    runner: Option<&'a QueryRunnerApi>,
 }
 
 impl<'a> NativeQuery<'a> {
@@ -196,7 +317,20 @@ impl<'a> NativeQuery<'a> {
             api,
             owner,
             exposure: None,
+            runner: None,
         }
+    }
+
+    /// The same `$this`, also able to run the run side's bodies (`get_posts()`, `generate_cache_key()`, the meta,
+    /// date and tax query steps): [`new`](NativeQuery::new) holds only the parser.
+    pub fn with_runner(mut self, runner: &'a QueryRunnerApi) -> Self {
+        self.runner = Some(runner);
+        self
+    }
+
+    /// The run side, or the error a step answers without it.
+    fn runner(&self, method: &str) -> Result<&'a QueryRunnerApi, QueryError> {
+        self.runner.ok_or_else(|| not_bound(method))
     }
 
     /// The same, with `exposure` handing the state to the object around each hook given `$this`.
@@ -301,5 +435,89 @@ impl QueryThis for NativeQuery<'_> {
 
     fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
         self.api.tax_queried_terms_of(state)
+    }
+
+    fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.runner("get_posts")?.get_posts_with(self, state)
+    }
+
+    fn parse_search(
+        &self,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        self.api.parse_search_with(self, state, vars)
+    }
+
+    fn parse_search_order(
+        &self,
+        state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        self.api.parse_search_order_with(self, state, vars)
+    }
+
+    fn parse_orderby(
+        &self,
+        state: &mut QueryState,
+        orderby: &PhpValue,
+    ) -> Result<Option<Vec<u8>>, QueryError> {
+        self.api.parse_orderby_with(self, state, orderby)
+    }
+
+    fn parse_order(
+        &self,
+        _state: &mut QueryState,
+        order: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        Ok(PhpValue::Str(
+            self.api.parse_order_with(self, order).as_bytes().to_vec(),
+        ))
+    }
+
+    fn set(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        self.api.set_with(self, state, query_var, value)
+    }
+
+    fn generate_cache_key(
+        &self,
+        state: &mut QueryState,
+        args: &PhpValue,
+        sql: &[u8],
+    ) -> Result<Vec<u8>, QueryError> {
+        self.runner("generate_cache_key")?
+            .generate_cache_key_with(self, state, args, sql)
+    }
+
+    fn new_meta_query(&self, state: &mut QueryState, vars: &PhpValue) -> Result<(), QueryError> {
+        self.runner("meta_query->parse_query_vars")?
+            .new_meta_query_of(state, vars)
+    }
+
+    fn meta_sql(&self, state: &mut QueryState, table: &[u8]) -> Result<PhpValue, QueryError> {
+        self.runner("meta_query->get_sql")?
+            .meta_sql_of(self, state, table)
+    }
+
+    fn meta_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.runner("meta_query->queries")?.meta_queries_of(state)
+    }
+
+    fn new_date_query(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.runner("new WP_Date_Query")?.new_date_query_of(args)
+    }
+
+    fn date_sql(&self, date_query: &PhpValue) -> Result<Vec<u8>, QueryError> {
+        self.runner("date_query->get_sql")?
+            .date_sql_of(self, date_query)
+    }
+
+    fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.runner("tax_query->get_sql")?.tax_sql_of(state)
     }
 }

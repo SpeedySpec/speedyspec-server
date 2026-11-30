@@ -2,16 +2,17 @@
 //! taxonomy query vars, the vars changed by reference as WordPress changes them, `$this->tax_query` built by the
 //! taxonomy port, then the `parse_tax_query` action with `$this`.
 
+use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::array_merge;
-use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::query::on;
 use super::vars::{empty, entry_mut, isset, read, unset, write};
 use super::{QueryParserApi, QueryThis, VarsRef};
 use crate::php::cast::{absint, int_cast};
+use crate::php::ids;
 use crate::php::patterns::{TAGS_AND, TAGS_IN, TERMS_AND, TERMS_IN};
-use crate::php::sort::{array_unique, php_sort};
+use crate::php::sort::php_sort;
 use crate::php::strings::{str_contains_checked, urldecode};
 use crate::php::{append, identical, key, list, split_list, string, string_arg, to_array};
 use crate::walk::interpolate;
@@ -81,21 +82,13 @@ impl QueryParserApi {
     }
 
     /// `sort( array_map( $map, array_unique( (array) $value ) ) )`: the `category__*`, `tag__*` and `tag_slug__*`
-    /// lists (L1310-L1428), keys kept by `array_map()` and dropped by `sort()`.
+    /// lists (L1310-L1428), keys kept by `array_map()` and dropped by `sort()` ([`ids::sorted_unique_map`]).
     fn unique_sorted(
         &self,
         value: PhpValue,
         map: impl Fn(&PhpValue) -> Result<PhpValue, QueryError>,
     ) -> Result<PhpValue, QueryError> {
-        let unique = array_unique(
-            &*self.ports.strings,
-            &to_array(&*self.ports.objects, value)?,
-        )?;
-        let mapped = unique
-            .into_iter()
-            .map(|(k, v)| Ok((k, map(&v)?)))
-            .collect::<Result<Vec<(PhpKey, PhpValue)>, QueryError>>()?;
-        php_sort(&*self.ports.strings, &PhpValue::Array(mapped))
+        ids::sorted_unique_map(&*self.ports.strings, &*self.ports.objects, value, map)
     }
 
     /// `$query_vars[ $name ] = sort( array_map( 'absint', array_unique( (array) … ) ) )` when not empty, and its
@@ -110,9 +103,11 @@ impl QueryParserApi {
         if empty(query_vars, &string(name))? {
             return Ok(());
         }
-        let ids = self.unique_sorted(read(query_vars, &string(name))?, |v| {
-            Ok(PhpValue::Int(absint(v)))
-        })?;
+        let ids = ids::sorted_unique_absints(
+            &*self.ports.strings,
+            &*self.ports.objects,
+            read(query_vars, &string(name))?,
+        )?;
         write(&*self.ports.strings, query_vars, &string(name), ids.clone())?;
         append(tax_query, clause_of(ids))
     }

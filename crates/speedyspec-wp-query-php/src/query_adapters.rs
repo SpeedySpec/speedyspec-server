@@ -368,7 +368,12 @@ impl Formatting for PhpFormatting {
     }
 
     fn sanitize_title_for_query(&self, title: &PhpValue) -> Result<PhpValue, QueryError> {
-        function_or("sanitize_title_for_query", &[arg(title)?], title.clone())
+        // Undeclared, the neutral fails closed (phase 3's decision 1): the answer goes between quotes in SQL.
+        function_or(
+            "sanitize_title_for_query",
+            &[arg(title)?],
+            speedyspec_wp_query::sanitize_title_for_query_neutral(title),
+        )
     }
 
     fn basename(&self, path: &PhpValue) -> Result<PhpValue, QueryError> {

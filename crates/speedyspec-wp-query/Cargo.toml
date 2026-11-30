@@ -18,7 +18,10 @@ pcre2 = "0.2"
 speedyspec-php-serialize.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-query-contracts.workspace = true
 
 [dev-dependencies]

@@ -1,0 +1,227 @@
+//! `WP_Query`'s run side (class-wp-query.php, WordPress 7.2-RC2) as the
+//! [`QueryRunner`](speedyspec_wp_query_contracts::QueryRunner) operations over a plain
+//! [`QueryState`](speedyspec_wp_query_contracts::QueryState): `query()`, `get_posts()`, `set_found_posts()`,
+//! `generate_cache_key()` and the deprecated lazy-load methods.
+//!
+//! [`QueryRunnerApi`]'s `*_with` methods are WordPress's method bodies, each calling every method WordPress calls as
+//! `$this->method()` through a [`QueryThis`] (Template Method), as the parser's do; [`NativeQuery::with_runner`] is
+//! the `$this` that runs both sides in Rust.
+//!
+//! The run side reaches everything outside it through [`RunnerPorts`] (Parameter Object; Ports and Adapters): the
+//! parser's ports, the object cache (the query cache, [`cache`], a Gateway over it), posts-contracts' post types,
+//! statuses, clock and nested query, i18n-contracts' `__()`, and the query contracts' run-side ports. [`neutral`]
+//! holds the Rust Null Objects for each port that has no adapter here.
+//!
+//! `key` is `generate_cache_key()`, `this` the meta, date and tax query steps on the objects the query holds, and
+//! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`.
+
+pub(crate) mod cache;
+mod key;
+pub(crate) mod neutral;
+mod ports;
+mod this;
+
+use std::rc::Rc;
+
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_i18n_contracts::LocaleStrings;
+use speedyspec_wp_object_cache_contracts::ObjectCache;
+use speedyspec_wp_posts_contracts::{Clock, PostQuery, PostStatuses, PostTypes};
+use speedyspec_wp_query_contracts::{
+    Comments, HookRegistry, MenuItems, Notices, PostMimeTypes, QueryClock, QueryError, QueryRunner,
+    QueryState, SqlText,
+};
+
+pub use cache::QueryCache;
+
+use crate::date::DateQueryApi;
+use crate::meta::MetaQueryApi;
+use crate::parse::{NativeQuery, ParserPorts, QueryParserApi, QueryThis};
+
+/// Everything `get_posts()` reaches (Parameter Object): the parser's ports, and the run side's.
+pub struct RunnerPorts {
+    /// The parser's ports: the hooks, wpdb, the options, the taxonomy, term and user functions, the post objects,
+    /// the request, the formatting helpers, `_x()`, and the object and string ports.
+    pub parser: ParserPorts,
+    /// `wp_cache_*()`: the query cache, the `last_changed` salts and the `id=>parent` entries.
+    pub cache: Rc<dyn ObjectCache>,
+    /// The comment feed's comments.
+    pub comments: Rc<dyn Comments>,
+    /// `get_post_types()` and `get_post_type_object()`'s registry (posts-contracts).
+    pub post_types: Rc<dyn PostTypes>,
+    /// `get_post_stati()`'s registry (posts-contracts).
+    pub post_statuses: Rc<dyn PostStatuses>,
+    /// `current_time( 'mysql' )` (posts-contracts).
+    pub clock: Rc<dyn Clock>,
+    /// The sticky posts' nested `get_posts()` (posts-contracts).
+    pub stickies: Rc<dyn PostQuery>,
+    /// `__()` (i18n-contracts).
+    pub l10n: Rc<dyn LocaleStrings>,
+    /// `wp_post_mime_type_where()`.
+    pub mime_types: Rc<dyn PostMimeTypes>,
+    /// `$wpdb->placeholder_escape()`, `remove_placeholder_escape()` and `esc_sql()`.
+    pub sql: Rc<dyn SqlText>,
+    /// `microtime()`, the `last_changed` value.
+    pub microtime: Rc<dyn QueryClock>,
+    /// `update_menu_item_cache()`.
+    pub menus: Rc<dyn MenuItems>,
+    /// `remove_all_filters()`.
+    pub registry_hooks: Rc<dyn HookRegistry>,
+    /// `_deprecated_argument()`, `_deprecated_function()` and `_doing_it_wrong()`.
+    pub notices: Rc<dyn Notices>,
+    /// `WP_Meta_Query`'s operations, for `$this->meta_query`.
+    pub meta: Rc<MetaQueryApi>,
+    /// A new `WP_Date_Query`'s operations, for each `new WP_Date_Query()`.
+    pub date: Rc<dyn Fn() -> DateQueryApi>,
+}
+
+/// `WP_Query`'s run side, over the parser and [`RunnerPorts`].
+pub struct QueryRunnerApi {
+    parser: Rc<QueryParserApi>,
+    ports: RunnerPorts,
+}
+
+impl QueryRunnerApi {
+    /// The run side over `parser` (for the parse steps `get_posts()` calls) and `ports`.
+    pub fn new(parser: Rc<QueryParserApi>, ports: RunnerPorts) -> Self {
+        QueryRunnerApi { parser, ports }
+    }
+
+    /// The parser it runs the parse steps with.
+    pub fn parser(&self) -> &QueryParserApi {
+        &self.parser
+    }
+
+    /// The ports it calls out through.
+    pub fn ports(&self) -> &RunnerPorts {
+        &self.ports
+    }
+
+    /// The `$this` that runs every step here and in the parser, in Rust, with `owner` as `$this` for the hooks.
+    pub fn native(&self, owner: HookValue) -> NativeQuery<'_> {
+        self.parser.native(owner).with_runner(self)
+    }
+
+    /// The query cache over the object cache, the hooks and the clock.
+    pub fn query_cache(&self) -> QueryCache<'_> {
+        QueryCache::new(
+            &*self.ports.cache,
+            &*self.ports.parser.hooks,
+            &*self.ports.microtime,
+        )
+    }
+
+    /// `query( $query )` (L4003): `$this->init()`, the arguments parsed into `query` and copied to `query_vars`,
+    /// then `$this->get_posts()`'s answer.
+    pub fn query_with(
+        &self,
+        _this: &dyn QueryThis,
+        _state: &mut QueryState,
+        _query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        unimplemented!("Task 6")
+    }
+
+    /// `get_posts()` (L1928-L3700).
+    pub fn get_posts_with(
+        &self,
+        _this: &dyn QueryThis,
+        _state: &mut QueryState,
+    ) -> Result<PhpValue, QueryError> {
+        unimplemented!("Task 4")
+    }
+
+    /// `set_found_posts( $query_vars, $limits )` (L3713), private, so it always runs WP_Query's own body.
+    pub fn set_found_posts_with(
+        &self,
+        _this: &dyn QueryThis,
+        _state: &mut QueryState,
+        _query_vars: &PhpValue,
+        _limits: &PhpValue,
+    ) -> Result<(), QueryError> {
+        unimplemented!("Task 6")
+    }
+
+    /// `generate_cache_key( $args, $sql )` (L5055): writes `state.query_cache_key` and answers it. It calls nothing
+    /// a subclass can override.
+    pub fn generate_cache_key_with(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        args: &PhpValue,
+        sql: &[u8],
+    ) -> Result<Vec<u8>, QueryError> {
+        self.generate_cache_key_body(this, state, args, sql)
+    }
+
+    /// `lazyload_term_meta( $check, $term_id )` (L5172).
+    pub fn lazyload_term_meta_with(
+        &self,
+        _this: &dyn QueryThis,
+        _check: PhpValue,
+        _term_id: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        unimplemented!("Task 6")
+    }
+
+    /// `lazyload_comment_meta( $check, $comment_id )` (L5187).
+    pub fn lazyload_comment_meta_with(
+        &self,
+        _this: &dyn QueryThis,
+        _check: PhpValue,
+        _comment_id: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        unimplemented!("Task 6")
+    }
+}
+
+impl QueryRunner for QueryRunnerApi {
+    fn query(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.query_with(&self.native(owner.clone()), state, query)
+    }
+
+    fn get_posts(&self, state: &mut QueryState, owner: &HookValue) -> Result<PhpValue, QueryError> {
+        self.get_posts_with(&self.native(owner.clone()), state)
+    }
+
+    fn set_found_posts(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        query_vars: &PhpValue,
+        limits: &PhpValue,
+    ) -> Result<(), QueryError> {
+        self.set_found_posts_with(&self.native(owner.clone()), state, query_vars, limits)
+    }
+
+    fn generate_cache_key(
+        &self,
+        state: &mut QueryState,
+        args: &PhpValue,
+        sql: &[u8],
+    ) -> Result<Vec<u8>, QueryError> {
+        self.generate_cache_key_with(&self.native(HookValue::Null), state, args, sql)
+    }
+
+    fn lazyload_term_meta(
+        &self,
+        check: PhpValue,
+        term_id: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.lazyload_term_meta_with(&self.native(HookValue::Null), check, term_id)
+    }
+
+    fn lazyload_comment_meta(
+        &self,
+        check: PhpValue,
+        comment_id: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.lazyload_comment_meta_with(&self.native(HookValue::Null), check, comment_id)
+    }
+}

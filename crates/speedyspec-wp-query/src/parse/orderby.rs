@@ -10,7 +10,8 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::vars::{empty, read};
 use super::{QueryParserApi, QueryThis};
-use crate::php::cast::{absint, int_cast};
+use crate::php::cast::int_cast;
+use crate::php::ids;
 use crate::php::patterns::RAND_SEED;
 use crate::php::strings::sanitize_key_value;
 use crate::php::{identical, implode, loosely_equal, reset, string, string_arg, type_error};
@@ -242,21 +243,14 @@ impl QueryParserApi {
         )
     }
 
-    /// `array_map( 'absint', $this->query_vars[ $name ] )` when it is not empty, `None` when it is.
+    /// `array_map( 'absint', $this->query_vars[ $name ] )` ([`ids::absint_map`]) when it is not empty, `None` when it
+    /// is.
     fn absint_list(&self, state: &QueryState, name: &str) -> Result<Option<PhpValue>, QueryError> {
         let vars = state.query_vars.as_ref().unwrap_or(&PhpValue::Null);
         if empty(vars, &string(name))? {
             return Ok(None);
         }
-        match self.query_var(state, name)? {
-            PhpValue::Array(items) => Ok(Some(PhpValue::Array(
-                items
-                    .into_iter()
-                    .map(|(k, v)| (k, PhpValue::Int(absint(&v))))
-                    .collect(),
-            ))),
-            other => Err(type_error("array_map", 2, "array", "array", &other)),
-        }
+        ids::absint_map(&self.query_var(state, name)?).map(Some)
     }
 
     /// `parse_order( $order )` (L1849): `ASC` for a string that upper-cases to `ASC`, `DESC` for anything else.

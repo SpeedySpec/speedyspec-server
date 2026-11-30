@@ -9,6 +9,7 @@
 pub mod date;
 pub mod parse;
 pub mod replay;
+pub mod run;
 pub mod site;
 
 use std::cell::RefCell;

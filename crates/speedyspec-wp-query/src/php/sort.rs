@@ -223,7 +223,7 @@ pub(crate) fn php_sort(
 }
 
 /// `cmp( a, b ) > 0` over two slots of the slice.
-type Greater<'a, T> = &'a dyn Fn(&T, &T) -> bool;
+pub(crate) type Greater<'a, T> = &'a dyn Fn(&T, &T) -> bool;
 
 /// `zend_sort_2()`.
 fn sort2<T>(v: &mut [T], a: usize, b: usize, gt: Greater<'_, T>) {
@@ -349,7 +349,7 @@ fn insert_sort<T>(v: &mut [T], gt: Greater<'_, T>) {
 
 /// `zend_sort()`: insertion sort up to 16, else a quicksort partition around the median of three (of five from
 /// 1024 on), recursing into the smaller side and looping on the larger.
-fn zend_sort<T>(mut v: &mut [T], gt: Greater<'_, T>) {
+pub(crate) fn zend_sort<T>(mut v: &mut [T], gt: Greater<'_, T>) {
     loop {
         let n = v.len();
         if n <= 16 {

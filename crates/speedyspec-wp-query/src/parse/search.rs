@@ -13,7 +13,7 @@ use speedyspec_wp_hooks_contracts::{Count, HookName};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::vars::{empty, entry_mut, read, write};
-use super::{QueryParserApi, QueryThis};
+use super::{QueryParserApi, QueryThis, VarsRef};
 use crate::hooks::{apply_filters, hook_error};
 use crate::php::patterns::{EXCLUDED_TERM, ONE_LETTER, QUOTED_TERM, SEARCH_TOKENS};
 use crate::php::sort::spaceship;
@@ -62,12 +62,15 @@ impl QueryParserApi {
     /// `apply_filters( $hook, $value, ...$args, $this )`, skipped when nothing is hooked (`all` included): `this`
     /// writes the state to the object first, with `given` (the by-reference vars the running method holds), and
     /// reads both back after, also when a callback throws: a callback that changes the vars through the property
-    /// they alias changes what the rest of the method reads.
+    /// they alias changes what the rest of the method reads. Where the vars are the property itself
+    /// ([`VarsRef::Property`], `alias`), they are written to `state.query_vars` before and read back from it after.
+    #[allow(clippy::too_many_arguments)]
     fn filter_with_this(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
         given: &mut PhpValue,
+        alias: bool,
         hook: &str,
         value: &PhpValue,
         args: &[PhpValue],
@@ -81,7 +84,12 @@ impl QueryParserApi {
         {
             return Ok(value.clone());
         }
-        this.before_hook(state, Some(&*given))?;
+        if alias {
+            state.query_vars = Some(given.clone());
+            this.before_hook(state, None)?;
+        } else {
+            this.before_hook(state, Some(&*given))?;
+        }
         let mut hook_args: Vec<_> = args.iter().map(to_hook_value).collect();
         hook_args.push(this.owner());
         let filtered = self
@@ -89,20 +97,82 @@ impl QueryParserApi {
             .hooks
             .apply_filters(&name, to_hook_value(value), hook_args)
             .map_err(hook_error);
-        let read_back = this.after_hook(state, Some(given));
+        let read_back = if alias {
+            let read = this.after_hook(state, None);
+            *given = state.query_vars.clone().unwrap_or(PhpValue::Null);
+            read
+        } else {
+            this.after_hook(state, Some(given))
+        };
         let filtered = filtered?;
         read_back?;
         from_filter(hook, &filtered)
     }
 
-    /// `parse_search( &$query_vars )` (L1456): the search `WHERE` clause, with `s`, `search_terms_count`,
-    /// `search_terms` and `search_orderby_title` set in `query_vars`. It calls `$this->is_main_query()` only where
-    /// `$_GET['s']` is empty, and `$this->parse_search_terms()`, which calls `$this->get_search_stopwords()`.
+    /// Before a `$this->` step `parse_search()` calls while it holds `query_vars`: lent to the caller's variable
+    /// ([`QueryThis::lend_vars`]), or, where they alias the property (`alias`), written to `state.query_vars`, which
+    /// an override reaches as `$this->query_vars`.
+    fn lend(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+        query_vars: &PhpValue,
+        alias: bool,
+    ) -> Result<(), QueryError> {
+        if alias {
+            state.query_vars = Some(query_vars.clone());
+            Ok(())
+        } else {
+            this.lend_vars(query_vars)
+        }
+    }
+
+    /// After that step: `query_vars` read back from the caller's variable, or from `state.query_vars`.
+    fn reclaim(
+        &self,
+        this: &dyn QueryThis,
+        state: &QueryState,
+        query_vars: &mut PhpValue,
+        alias: bool,
+    ) -> Result<(), QueryError> {
+        if alias {
+            *query_vars = state.query_vars.clone().unwrap_or(PhpValue::Null);
+            Ok(())
+        } else {
+            this.reclaim_vars(query_vars)
+        }
+    }
+
+    /// `parse_search( &$query_vars )` (L1456) over `vars`: the vars it is given, or the property itself
+    /// (`get_posts()`'s `$query_vars = &$this->query_vars`, L1947, passed at L2299), which the body changes through a
+    /// local copy that it writes to `state.query_vars` before every hook and `$this->` step and reads back after
+    /// (decision 3), and writes back at the end, also on an error, as PHP's reference keeps what was changed.
     pub(super) fn parse_search_body(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
+        vars: VarsRef<'_>,
+    ) -> Result<Vec<u8>, QueryError> {
+        match vars {
+            VarsRef::Property => {
+                let mut local = state.query_vars.clone().unwrap_or(PhpValue::Null);
+                let sql = self.search_body(this, state, &mut local, true);
+                state.query_vars = Some(local);
+                sql
+            }
+            VarsRef::Given(query_vars) => self.search_body(this, state, query_vars, false),
+        }
+    }
+
+    /// `parse_search( &$query_vars )` (L1456): the search `WHERE` clause, with `s`, `search_terms_count`,
+    /// `search_terms` and `search_orderby_title` set in `query_vars`. It calls `$this->is_main_query()` only where
+    /// `$_GET['s']` is empty, and `$this->parse_search_terms()`, which calls `$this->get_search_stopwords()`.
+    fn search_body(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
         query_vars: &mut PhpValue,
+        alias: bool,
     ) -> Result<Vec<u8>, QueryError> {
         let strings = &*self.ports.strings;
         let posts = self.posts_table();
@@ -112,9 +182,9 @@ impl QueryParserApi {
         let mut s = stripslashes(&string_arg(strings, "stripslashes", 1, "string", &given)?);
         write(strings, query_vars, &string("s"), PhpValue::Str(s.clone()))?;
         if self.ports.request.get_param_is_empty(b"s") && {
-            this.lend_vars(query_vars)?;
+            self.lend(this, state, query_vars, alias)?;
             let main = this.is_main_query(state);
-            let reclaimed = this.reclaim_vars(query_vars);
+            let reclaimed = self.reclaim(this, state, query_vars, alias);
             let main = main?;
             reclaimed?;
             main
@@ -147,9 +217,9 @@ impl QueryParserApi {
                     PhpValue::Int(found),
                 )?;
                 let matches = list(matches.into_iter().map(PhpValue::Str).collect());
-                this.lend_vars(query_vars)?;
+                self.lend(this, state, query_vars, alias)?;
                 let terms = this.parse_search_terms(state, &matches);
-                let reclaimed = this.reclaim_vars(query_vars);
+                let reclaimed = self.reclaim(this, state, query_vars, alias);
                 let terms = terms?;
                 reclaimed?;
                 write(strings, query_vars, &string("search_terms"), terms)?;
@@ -188,6 +258,7 @@ impl QueryParserApi {
             this,
             state,
             query_vars,
+            alias,
             "post_search_columns",
             &search_columns,
             &[s_now],

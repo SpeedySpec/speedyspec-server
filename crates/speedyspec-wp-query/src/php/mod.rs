@@ -4,9 +4,15 @@
 //! Each helper is named for the PHP built-in (or WordPress helper) it ports: [`cast`] for the scalar casts and
 //! `absint()`, [`sort`] for `sort()` and `array_unique()`, [`strings`] for the string functions (`addcslashes()`
 //! as `esc_like()`, `sanitize_key()`, `urldecode()`, `stripslashes()`…) and [`patterns`] for `preg_*` over PCRE2
-//! with WordPress's own patterns. The meta, date and `WP_Query` ports share this one copy of each.
+//! with WordPress's own patterns, [`ksort`] for `ksort()`, [`array`] for the array built-ins `get_posts()` calls
+//! (`array_diff()`, `array_splice()`, strict `in_array()`…, with `wp_slash()`, `wp_list_pluck()` and
+//! `wp_filter_object_list()`), and [`ids`] for the `absint()` id lists and `wp_parse_id_list()`. The meta, date and
+//! `WP_Query` ports share this one copy of each.
 
+pub(crate) mod array;
 pub(crate) mod cast;
+pub(crate) mod ids;
+pub(crate) mod ksort;
 pub(crate) mod patterns;
 pub(crate) mod sort;
 pub(crate) mod strings;
@@ -89,8 +95,12 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
 /// The PHP built-in `function` of `args` through this crate's port of it, for checking the ports against PHP's own
 /// answers (the compat recording's `compat_php` steps): `sort` (the sorted array), `array_unique`, `absint`,
 /// `intval`, `int_cast` (`(int)`), `is_scalar`, `empty`, `loose_equal` (`==`), `loose_not_equal` (`!=`) and
-/// `preg_replace_cat` (`parse_query()`'s `cat` pattern). An object converts through `strings`, as PHP runs its
-/// `__toString()`. Not an API: the crate's tests call it.
+/// `preg_replace_cat` (`parse_query()`'s `cat` pattern); phase 3's `ksort` (the sorted array), `array_diff`,
+/// `array_intersect`, `array_splice` (`[ $array, $removed ]` of `( $array, $offset, $length, $replacement )`, a null
+/// length or replacement passing none), `in_array_strict`, `array_search_strict` (the key, or `false`),
+/// `wp_parse_id_list`, `sorted_unique_absints` (`sort( array_map( 'absint', array_unique( (array) $v ) ) )`),
+/// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`). An
+/// object converts through `strings`, as PHP runs its `__toString()`. Not an API: the crate's tests call it.
 pub fn call_builtin(
     strings: &dyn ObjectStrings,
     function: &str,
@@ -110,8 +120,69 @@ pub fn call_builtin(
         "loose_equal" => PhpValue::Bool(loose_eq(&arg(0), &arg(1))),
         "loose_not_equal" => PhpValue::Bool(!loose_eq(&arg(0), &arg(1))),
         "preg_replace_cat" => patterns::preg_replace(strings, &patterns::CAT, b"", &arg(0))?,
+        "ksort" => {
+            let mut items = array_arg("ksort", 1, arg(0))?;
+            ksort::ksort(&mut items)?;
+            PhpValue::Array(items)
+        }
+        "array_diff" => PhpValue::Array(array::array_diff(
+            strings,
+            &array_arg("array_diff", 1, arg(0))?,
+            &array_arg("array_diff", 2, arg(1))?,
+        )?),
+        "array_intersect" => PhpValue::Array(array::array_intersect(
+            strings,
+            &array_arg("array_intersect", 1, arg(0))?,
+            &array_arg("array_intersect", 2, arg(1))?,
+        )?),
+        "array_splice" => {
+            let mut items = array_arg("array_splice", 1, arg(0))?;
+            let length = match arg(2) {
+                PhpValue::Null => None,
+                other => Some(to_php_int(&other)),
+            };
+            let replacement = match arg(3) {
+                PhpValue::Null => Vec::new(),
+                other => foreach_values(&crate::PlainObjects, &other)?,
+            };
+            let removed = array::array_splice(&mut items, to_php_int(&arg(1)), length, replacement);
+            list(vec![PhpValue::Array(items), PhpValue::Array(removed)])
+        }
+        "in_array_strict" => PhpValue::Bool(array::in_array_strict(
+            &arg(0),
+            &array_arg("in_array", 2, arg(1))?,
+        )),
+        "array_search_strict" => {
+            match array::array_search_strict(&arg(0), &array_arg("array_search", 2, arg(1))?) {
+                Some(PhpKey::Int(i)) => PhpValue::Int(i),
+                Some(PhpKey::Str(s)) => PhpValue::Str(s),
+                None => PhpValue::Bool(false),
+            }
+        }
+        "wp_parse_id_list" => ids::wp_parse_id_list(strings, &arg(0))?,
+        "sorted_unique_absints" => {
+            ids::sorted_unique_absints(strings, &crate::PlainObjects, arg(0))?
+        }
+        "absint_map" => ids::absint_map(&arg(0))?,
+        "wp_slash" => array::wp_slash(&arg(0)),
+        "ceil_div" => PhpValue::Int(array::php_max0(array::ceil_div(
+            to_php_int(&arg(0)),
+            to_php_int(&arg(1)),
+        )?)),
         other => panic!("no port of the PHP built-in {other}"),
     })
+}
+
+/// An `array` parameter of an internal function: an array's entries, anything else PHP's `TypeError`.
+fn array_arg(
+    function: &str,
+    position: u8,
+    value: PhpValue,
+) -> Result<Vec<(PhpKey, PhpValue)>, QueryError> {
+    match value {
+        PhpValue::Array(items) => Ok(items),
+        other => Err(type_error(function, position, "array", "array", &other)),
+    }
 }
 
 /// PHP 8.5's `$a == $b`: as [`loose_eq`](speedyspec_php_serialize::semantics::loose_eq) compares two values that
