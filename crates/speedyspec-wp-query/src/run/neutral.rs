@@ -244,7 +244,9 @@ impl LocaleStrings for PlainStrings {
 }
 
 /// The PHP globals in memory: every name unset to begin with, each write replacing the entry (the [`Globals`]
-/// contract's neutral). A Rust-only loop writes its postdata globals here.
+/// contract's neutral). A Rust-only loop writes its postdata globals here. Values carry no object identity, so a
+/// query held here is told apart from `$this` by value ([`QueryThis::is_this`](crate::QueryThis::is_this)'s
+/// default): two equal plain query values are the same query.
 #[derive(Default)]
 pub struct MemoryGlobals {
     values: RefCell<Vec<(String, PhpValue)>>,

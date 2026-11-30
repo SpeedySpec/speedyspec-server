@@ -3,7 +3,7 @@
 
 use speedyspec_php_serialize::semantics::{get, is_empty, set, to_array_key};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::{ObjectStrings, QueryError, Slot};
+use speedyspec_wp_query_contracts::{ObjectStrings, QueryError, QueryState, Slot};
 
 use crate::php::value_name;
 use crate::walk::interpolate;
@@ -333,6 +333,14 @@ fn isset_offset(name: &PhpValue) -> Option<i64> {
         PhpValue::Array(_) => None,
         other => string_offset(other),
     }
+}
+
+/// `$this->query_vars[ $name ]`, read as [`read`] reads it: null where the property is unset or the key missing.
+pub(crate) fn query_var(state: &QueryState, name: &str) -> Result<PhpValue, QueryError> {
+    read(
+        state.query_vars.as_ref().unwrap_or(&PhpValue::Null),
+        &PhpValue::Str(name.as_bytes().to_vec()),
+    )
 }
 
 /// `$vars[ $name ]` read as PHP reads it: an array's entry (null when missing, which PHP only warns of; an array or

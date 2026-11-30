@@ -17,11 +17,6 @@ fn bool_value(b: bool) -> Option<PhpValue> {
 }
 
 impl QueryLoopApi {
-    /// `$this->query_vars[ $name ]`, as the loop reads it (null where it is missing; PHP warns).
-    fn query_var(&self, state: &QueryState, name: &str) -> Result<PhpValue, QueryError> {
-        crate::parse::vars::read(&value(&state.query_vars), &string(name))
-    }
-
     /// `$a < $b` as PHP 8 compares two values.
     pub(crate) fn less(&self, a: &PhpValue, b: &PhpValue) -> Result<bool, QueryError> {
         Ok(spaceship(&*self.parser().ports().strings, a, b)? == Ordering::Less)
@@ -88,7 +83,7 @@ impl QueryLoopApi {
         state: &mut QueryState,
     ) -> Result<(), QueryError> {
         let posts = &*self.parser().ports().posts;
-        let fields = self.query_var(state, "fields")?;
+        let fields = crate::parse::vars::query_var(state, "fields")?;
         let post_objects = if identical(&fields, &string("all")) {
             // Full post objects queried.
             value(&state.posts)
@@ -115,8 +110,14 @@ impl QueryLoopApi {
                 return Err(type_error("array_filter", 1, "array", "array", &post_ids));
             };
             let ids: Vec<PhpValue> = entries.iter().map(|(_, id)| id.clone()).collect();
-            let terms = truthy(&self.query_var(state, "update_post_term_cache")?);
-            let meta = truthy(&self.query_var(state, "update_post_meta_cache")?);
+            let terms = truthy(&crate::parse::vars::query_var(
+                state,
+                "update_post_term_cache",
+            )?);
+            let meta = truthy(&crate::parse::vars::query_var(
+                state,
+                "update_post_meta_cache",
+            )?);
             across(this, state, || posts.prime_post_caches(&ids, terms, meta))?;
             let objects = across(this, state, || posts.posts_from(&ids))?;
             // `array_map()` of one array keeps its keys.
@@ -136,7 +137,7 @@ impl QueryLoopApi {
         state: &mut QueryState,
         post: PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        let fields = self.query_var(state, "fields")?;
+        let fields = crate::parse::vars::query_var(state, "fields")?;
         if identical(&fields, &string("all")) {
             return Ok(post);
         }

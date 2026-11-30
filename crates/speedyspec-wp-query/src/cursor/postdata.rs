@@ -14,11 +14,12 @@ use crate::php::{count_value, identical, list, string, string_arg, truthy, value
 /// `<!--nextpage-->`.
 const NEXTPAGE: &[u8] = b"<!--nextpage-->";
 
-/// `$GLOBALS['wp_query']` as `get_queried_object_id()` (query.php L104) dispatches on it: the query running the
+/// `$GLOBALS['wp_query']` as `get_queried_object_id()` (query.php L59-L62) dispatches on it: the query running the
 /// method, or another (Proxy). The rules never call `$this->get_queried_object_id()` here: RC2 calls the global
 /// function, which reads the global.
 pub(crate) enum GlobalQuery {
-    /// The global holds `$this`: its own `get_queried_object()`, through `$this`, over its own state.
+    /// The global holds `$this`: `$this->get_queried_object_id()` through `$this`, so a subclass's override runs,
+    /// over its own state.
     This,
     /// The global holds another query object, which `$this` dispatches on
     /// ([`QueryThis::global_queried_object_id`]).
@@ -57,12 +58,11 @@ impl GlobalQuery {
     /// `$wp_query->get_queried_object_id()`, its answer as given.
     pub(crate) fn queried_object_id(
         self,
-        api: &QueryLoopApi,
         this: &dyn QueryThis,
         state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
         match self {
-            GlobalQuery::This => api.parser().get_queried_object_id_with(this, state),
+            GlobalQuery::This => this.get_queried_object_id(state),
             GlobalQuery::Other(query) => {
                 across(this, state, || this.global_queried_object_id(&query))
             }
@@ -222,7 +222,7 @@ impl QueryLoopApi {
         state: &mut QueryState,
         post: &PhpValue,
     ) -> Result<i64, QueryError> {
-        let queried = GlobalQuery::read(self, this, state)?.queried_object_id(self, this, state)?;
+        let queried = GlobalQuery::read(self, this, state)?.queried_object_id(this, state)?;
         // `if ( … && ( $this->is_page() || $this->is_single() ) ) { 1 } elseif ( $this->is_feed() ) { 1 } else { 0 }`,
         // short-circuited as RC2 evaluates it.
         let permalink = identical(&queried, &self.property(post, b"ID")?)
@@ -267,7 +267,9 @@ impl QueryLoopApi {
     ) -> Result<(), QueryError> {
         let post = value(&state.post);
         if truthy(&post) {
-            self.set_global(this, state, "post", post.clone())?;
+            self.set_global(this, state, "post", post)?;
+            // RC2 reads `$this->post` again, after the global write (a boundary).
+            let post = value(&state.post);
             this.setup_postdata(state, &post)?;
         }
         Ok(())

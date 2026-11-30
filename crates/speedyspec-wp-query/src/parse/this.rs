@@ -440,18 +440,30 @@ pub trait QueryThis {
         Err(not_bound("is_embed"))
     }
 
-    /// `$GLOBALS['wp_query']->get_queried_object_id()` (query.php L105) where the global holds a query that is not
+    /// `$this->get_queried_object_id()` (L4119), as the global `get_queried_object_id()` (query.php L59-L62) runs it
+    /// where `$GLOBALS['wp_query']` holds this query (`generate_postdata()`, L4987): its answer as given, so a
+    /// subclass's override runs.
+    fn get_queried_object_id(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        let _ = state;
+        Err(not_bound("get_queried_object_id"))
+    }
+
+    /// `$GLOBALS['wp_query']->get_queried_object_id()` (query.php L59-L62) where the global holds a query that is not
     /// this one (`generate_postdata()` calls the global function, L4987): its answer as given. A `$this` whose objects
-    /// live in PHP runs the method on that object; [`NativeQuery`] holds no other query, and answers for a plain
-    /// value as [`NativeQuery`]'s documentation says.
+    /// live in PHP runs the method on that object, its class's override included; [`NativeQuery`] holds no other
+    /// query, and answers for a plain value as [`NativeQuery`]'s documentation says.
     fn global_queried_object_id(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
         let _ = query;
         Err(not_bound("get_queried_object_id"))
     }
 
-    /// Whether `value`, as a PHP global holds it, is this query's own object (`$GLOBALS['wp_query'] === $this`). By
-    /// default, whether it is the [`owner`](QueryThis::owner) read back as a PHP value (a Rust-only world has no
-    /// object identity but the value's): a `$this` whose object lives in PHP answers by the object's identity.
+    /// Whether `value`, as a PHP global holds it, is this query's own object (`$GLOBALS['wp_query'] === $this`), by
+    /// identity alone: either way the global function's call is dispatched, through
+    /// [`get_queried_object_id`](QueryThis::get_queried_object_id) for this query (so an override of it runs) and
+    /// [`global_queried_object_id`](QueryThis::global_queried_object_id) for another. By default, whether it is the
+    /// [`owner`](QueryThis::owner) read back as a PHP value: a Rust-only world has no object identity but the value's,
+    /// so two equal plain values both count as this query. A `$this` whose object lives in PHP answers by the object's
+    /// identity.
     fn is_this(&self, value: &PhpValue) -> bool {
         from_hook_value(&self.owner()).is_ok_and(|owner| owner == *value)
     }
@@ -899,13 +911,27 @@ impl QueryThis for NativeQuery<'_> {
         self.flag(state, "is_embed")
     }
 
+    fn get_queried_object_id(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.api.get_queried_object_id_with(self, state)
+    }
+
     fn global_queried_object_id(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
-        if !matches!(query, PhpValue::Object { .. })
-            || !self.api.ports().objects.instance_of(query, "WP_Query")
-        {
-            return Err(QueryError::Type(
-                "get_queried_object_id() on a query only PHP holds runs in the PHP binding".into(),
-            ));
+        match query {
+            PhpValue::Object { class, .. }
+                if !self.api.ports().objects.instance_of(query, "WP_Query") =>
+            {
+                return Err(QueryError::Thrown {
+                    class: "Error".into(),
+                    message: format!("Call to undefined method {class}::get_queried_object_id()"),
+                });
+            }
+            PhpValue::Object { .. } => {}
+            _ => {
+                return Err(QueryError::Type(
+                    "get_queried_object_id() on a query only PHP holds runs in the PHP binding"
+                        .into(),
+                ));
+            }
         }
         let fresh = NativeQuery::new(self.api, to_hook_value(query));
         self.api

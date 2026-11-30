@@ -8,7 +8,7 @@ use speedyspec_php_serialize::semantics::{is_empty, to_array_key};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
-use super::vars::{empty, read};
+use super::vars::empty;
 use super::{QueryParserApi, QueryThis, across, hooked_call};
 use crate::php::cast::int_cast;
 use crate::php::ids;
@@ -163,7 +163,7 @@ impl QueryParserApi {
                 if blank {
                     Vec::new()
                 } else {
-                    let names = self.query_var(state, "post_name__in")?;
+                    let names = super::vars::query_var(state, "post_name__in")?;
                     let PhpValue::Array(items) = &names else {
                         return Err(type_error("array_map", 2, "array", "array", &names));
                     };
@@ -241,14 +241,6 @@ impl QueryParserApi {
         Ok(Arm::Default)
     }
 
-    /// `$this->query_vars[ $name ]`, null where the property is unset.
-    fn query_var(&self, state: &QueryState, name: &str) -> Result<PhpValue, QueryError> {
-        read(
-            state.query_vars.as_ref().unwrap_or(&PhpValue::Null),
-            &string(name),
-        )
-    }
-
     /// `array_map( 'absint', $this->query_vars[ $name ] )` ([`ids::absint_map`]) when it is not empty, `None` when it
     /// is.
     fn absint_list(&self, state: &QueryState, name: &str) -> Result<Option<PhpValue>, QueryError> {
@@ -256,7 +248,7 @@ impl QueryParserApi {
         if empty(vars, &string(name))? {
             return Ok(None);
         }
-        ids::absint_map(&self.query_var(state, name)?).map(Some)
+        ids::absint_map(&super::vars::query_var(state, name)?).map(Some)
     }
 
     /// `parse_order( $order )` (L1849): `ASC` for a string that upper-cases to `ASC`, `DESC` for anything else.
