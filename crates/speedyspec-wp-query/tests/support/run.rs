@@ -8,7 +8,9 @@
 //! - The doubles: [`ScriptedWpdb`] answers each recorded statement in order (asserting its bytes, and that all were
 //!   consumed) with rows built from the seed (`support/site.rs`); [`RecordingCache`] keeps the object cache in memory
 //!   and records every get, set and add; the registries, the clock, `microtime()`, `__()`, the nested query, the
-//!   notices and the SQL text answer from the seed and note what they were asked ([`RunWorld`]).
+//!   notices and the SQL text answer from the seed and note what they were asked ([`RunWorld`]); the comments
+//!   ([`RunComments`]) are the seed's; [`HookEntry`] is what the `hooks-*` recorders keep; and the Rust twins of the
+//!   scenario helpers on the hooks the replay runs ([`add_run_helper`]).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -309,7 +311,13 @@ pub struct ScriptedWpdb {
     script: RefCell<std::collections::VecDeque<Statement>>,
     /// The statements run, in order.
     pub ran: RefCell<Vec<Vec<u8>>>,
+    /// Where set, a statement the script lacks or whose bytes differ is kept here (answered with no rows) rather
+    /// than failing at once, so a replay can report it with its step.
+    pub mismatched: RefCell<Option<Vec<Mismatch>>>,
 }
+
+/// A statement the script lacked, or whose bytes differ: what ran, and what the script held there.
+pub type Mismatch = (Vec<u8>, Option<Vec<u8>>);
 
 impl Default for TestWpdb {
     fn default() -> Self {
@@ -321,6 +329,11 @@ impl ScriptedWpdb {
     /// The statements the step is to run, in order (replacing any left).
     pub fn expect(&self, statements: Vec<Statement>) {
         *self.script.borrow_mut() = statements.into();
+    }
+
+    /// The scripted statements that have not run yet.
+    pub fn left(&self) -> Vec<Vec<u8>> {
+        self.script.borrow().iter().map(|s| s.sql.clone()).collect()
     }
 
     /// Every scripted statement ran.
@@ -376,6 +389,8 @@ impl ScriptedWpdb {
                     )],
                 })
                 .collect(),
+            // No rows: the recorder found no columns to name.
+            Answer::Digest { count: 0, .. } => Vec::new(),
             Answer::Digest { .. } | Answer::Affected(_) => {
                 panic!(
                     "{:?} is not get_posts()'s own statement",
@@ -396,7 +411,24 @@ impl Wpdb for ScriptedWpdb {
     }
 
     fn query_bytes(&self, sql: &[u8]) -> Result<QueryOutcome, WpDbError> {
+        // `prepare()` hooks `remove_placeholder_escape()` on `query` at priority 0, so the statement the recorder saw
+        // (on `query` at `PHP_INT_MAX`) has `%` back where the escape was.
+        let sql = &RecorderSqlText
+            .remove_placeholder_escape(sql)
+            .expect("the escape removed");
         self.ran.borrow_mut().push(sql.to_vec());
+        if let Some(mismatched) = self.mismatched.borrow_mut().as_mut() {
+            let next = self.script.borrow_mut().pop_front();
+            match next {
+                Some(next) if next.sql == *sql => {
+                    return Ok(QueryOutcome::Rows(Rc::new(Self::rows(&next))));
+                }
+                other => {
+                    mismatched.push((sql.to_vec(), other.map(|s| s.sql)));
+                    return Ok(QueryOutcome::Rows(Rc::new(Vec::new())));
+                }
+            }
+        }
         let next =
             self.script.borrow_mut().pop_front().unwrap_or_else(|| {
                 panic!("an unscripted statement: {}", String::from_utf8_lossy(sql))
@@ -897,6 +929,9 @@ pub struct RunWorld {
     pub clock: Rc<FrozenClock>,
     pub nested: Rc<NestedQueries>,
     pub notices: Rc<RunNotices>,
+    /// What the `hooks-*` recorders and the helpers that report (`compat_global_mark`, `compat_hook_all`) kept for
+    /// the running step, in order ([`HookEntry`]).
+    pub hook_log: Rc<RefCell<Vec<HookEntry>>>,
     pub runner: QueryRunnerApi,
 }
 
@@ -921,6 +956,7 @@ impl RunWorld {
         let clock = Rc::new(FrozenClock::default());
         let nested = Rc::new(NestedQueries::default());
         let notices = Rc::new(RunNotices::default());
+        let hook_log = Rc::default();
         let mut ports = parse.api.ports().clone();
         ports.wpdb = wpdb.clone();
         if seeded {
@@ -968,7 +1004,11 @@ impl RunWorld {
             RunnerPorts {
                 parser: ports,
                 cache: cache.clone(),
-                comments: Rc::new(NoComments),
+                comments: if seeded {
+                    Rc::new(RunComments)
+                } else {
+                    Rc::new(NoComments)
+                },
                 post_types: registry.clone(),
                 post_statuses: registry.clone(),
                 clock: clock.clone(),
@@ -993,9 +1033,93 @@ impl RunWorld {
             clock,
             nested,
             notices,
+            hook_log,
             runner,
         }
     }
+}
+
+/// The seed's comments (setup.php's header): 1-9 on post 1, 10 and 11 on post 2, 12-14 on page 30, plus the ones
+/// the cache scenarios insert (20 on post 3, 21 on attachment 40, 22 on post 3).
+fn comment_post(id: i64) -> Option<i64> {
+    match id {
+        1..=9 => Some(1),
+        10 | 11 => Some(2),
+        12..=14 => Some(30),
+        20 | 22 => Some(3),
+        21 => Some(40),
+        _ => None,
+    }
+}
+
+/// `_prime_comment_caches()` and `array_map( 'get_comment' )` over the seed: a `WP_Comment` with its `comment_ID`
+/// and `comment_post_ID` as the strings PHP holds, or null for an id the seed lacks.
+pub struct RunComments;
+
+impl speedyspec_wp_query_contracts::Comments for RunComments {
+    fn feed_comments(&self, ids: &[PhpValue]) -> Result<Vec<PhpValue>, QueryError> {
+        Ok(ids
+            .iter()
+            .map(|id| {
+                let id = speedyspec_php_serialize::semantics::to_php_int(id);
+                comment_post(id).map_or(PhpValue::Null, |post| PhpValue::Object {
+                    class: "WP_Comment".into(),
+                    properties: vec![
+                        (
+                            PhpKey::Str(b"comment_ID".to_vec()),
+                            PhpValue::Str(id.to_string().into_bytes()),
+                        ),
+                        (
+                            PhpKey::Str(b"comment_post_ID".to_vec()),
+                            PhpValue::Str(post.to_string().into_bytes()),
+                        ),
+                    ],
+                })
+            })
+            .collect())
+    }
+}
+
+/// What a recorder kept of one hook argument: the step's query as the object held it then, or a value.
+#[derive(Clone, Debug)]
+pub enum Seen {
+    /// `$this`: the state the object held (`None` where it held none).
+    This(Option<Box<speedyspec_wp_query_contracts::QueryState>>),
+    /// Any other argument.
+    Value(PhpValue),
+}
+
+/// One entry of a step's `hooks` report.
+#[derive(Clone, Debug)]
+pub enum HookEntry {
+    /// `compat_hook_in()` and `compat_hook_out()`: the hook, its arguments, and the callbacks' answer.
+    Hook {
+        hook: String,
+        args: Vec<Seen>,
+        returned: Option<Seen>,
+    },
+    /// `compat_global_mark()`: the hook, and `$GLOBALS['wp_query']` where it is the step's query.
+    Global {
+        hook: String,
+        global: Option<Box<speedyspec_wp_query_contracts::QueryState>>,
+    },
+    /// `compat_hook_all()`: a hook `all` saw.
+    All(String),
+}
+
+/// The hooks `compat_hook_all()` leaves out: the options API's and `query`.
+pub fn options_or_query_hook(hook: &str) -> bool {
+    hook.starts_with("pre_option")
+        || hook.starts_with("default_option_")
+        || hook.starts_with("option_")
+        || matches!(
+            hook,
+            "pre_wp_load_alloptions"
+                | "wp_autoload_values_to_autoload"
+                | "pre_cache_alloptions"
+                | "alloptions"
+                | "query"
+        )
 }
 
 /// A hook value as PHP holds it.
@@ -1053,26 +1177,25 @@ pub fn run_arg(value: &serde_json::Value) -> PhpValue {
 /// An array's entries.
 type Pairs = Vec<(PhpKey, PhpValue)>;
 
-/// When a hook a run scenario's filter is on fires, against the snapshots `get_posts()` to the `WHERE` is compared
-/// with ([`early_hook`]).
+/// When a hook a run scenario's filter is on fires, against what the replay runs ([`early_hook`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Firing {
-    /// At or before `posts_where`, on the path Task 4 ports: the replay hooks the helper's Rust twin.
+    /// At or before the `WHERE`, on the path Task 4 ports: the replay hooks the helper's Rust twin.
     Early,
-    /// The filter of a compared piece that Task 5 fires (`posts_where`, `posts_join`, `posts_groupby`,
-    /// `posts_orderby`): the recorder at `PHP_INT_MAX` saw the callback's answer.
-    ComparedPiece,
-    /// After every snapshot the replay compares: the callback cannot change them.
+    /// From `posts_where` through `posts_request` (Task 5): the comment feed's filters and its
+    /// `wp_cache_set_last_changed`, the clause filters, `posts_selection` and `posts_request`; the replay hooks the
+    /// helper's Rust twin.
+    Request,
+    /// After `posts_request` (Task 6): the callback cannot change what the replay compares.
     Late,
 }
 
-/// When `hook` fires relative to the snapshots, in RC2's order (L1928-L2996): `parse_query` (and the parse filters
-/// it runs), `pre_get_posts`, `wp_allow_query_attachment_by_filename`, the meta query's `get_meta_sql`, the
-/// search's `post_search_columns`, `wp_search_stopwords`, `wp_query_search_exclusion_prefix` and `posts_search`,
-/// `sanitize_title` (every slug), `posts_search_orderby`, the options read before the `WHERE`, and `all`; then the
-/// compared pieces' own filters. Everything else (`posts_clauses`, `posts_fields`, `posts_pre_query`, `comment_feed_*`,
-/// `the_preview`, `split_the_query`, `found_posts*`, the `*_request` and `*_paged` filters, `option_sticky_posts`,
-/// …) fires after.
+/// When `hook` fires, in RC2's order (L1928-L3236): `parse_query` (and the parse filters it runs), `pre_get_posts`,
+/// `wp_allow_query_attachment_by_filename`, the meta query's `get_meta_sql`, the search's `post_search_columns`,
+/// `wp_search_stopwords`, `wp_query_search_exclusion_prefix` and `posts_search`, `sanitize_title` (every slug),
+/// `posts_search_orderby`, the options read before the request, and `all`; then the request's hooks from
+/// `posts_where` to `posts_request`. Everything else (`posts_pre_query`, `the_preview`, `split_the_query`,
+/// `posts_request_ids`, `posts_results`, `the_posts`, `found_posts*`, `option_sticky_posts`, …) fires after.
 pub fn early_hook(hook: &str) -> Firing {
     const OPTIONS: [&str; 6] = [
         "posts_per_page",
@@ -1102,18 +1225,44 @@ pub fn early_hook(hook: &str) -> Firing {
         | "posts_search_orderby"
         | "gettext"
         | "gettext_with_context" => Firing::Early,
-        "posts_where" | "posts_join" | "posts_groupby" | "posts_orderby" => Firing::ComparedPiece,
+        "posts_where"
+        | "posts_join"
+        | "comment_feed_join"
+        | "comment_feed_where"
+        | "comment_feed_groupby"
+        | "comment_feed_orderby"
+        | "comment_feed_limits"
+        | "wp_cache_set_last_changed"
+        | "posts_where_paged"
+        | "posts_groupby"
+        | "posts_join_paged"
+        | "posts_orderby"
+        | "posts_distinct"
+        | "post_limits"
+        | "posts_fields"
+        | "posts_clauses"
+        | "posts_selection"
+        | "posts_where_request"
+        | "posts_groupby_request"
+        | "posts_join_request"
+        | "posts_orderby_request"
+        | "posts_distinct_request"
+        | "posts_fields_request"
+        | "post_limits_request"
+        | "posts_clauses_request"
+        | "posts_request" => Firing::Request,
         _ if option.is_some_and(|name| OPTIONS.contains(&name)) => Firing::Early,
         _ => Firing::Late,
     }
 }
 
-/// The Rust twin of a run scenario's helper on an early hook, added to `world`'s hooks at `priority` (removed again
-/// by [`remove_helper`](super::parse::remove_helper)). The twins of the helpers that change the query change the
-/// state `world.parse.object` holds while the hook runs; `global` is whether `$GLOBALS['wp_query']` is the step's
-/// query (`compat_global_mark` writes `compat_mark` there). Answers false for a helper without a twin, or one
-/// whose hook the port does not yet hand the state across (`sanitize_title`, behind the formatting port, is a
-/// decision-4 boundary only once Task 7's `Boundary` wraps the PHP adapter).
+/// The Rust twin of a run scenario's helper on a hook the replay runs, added to `world`'s hooks at `priority`
+/// (removed again by [`remove_helper`](super::parse::remove_helper)). The twins of the helpers that change the query
+/// change the state `world.parse.object` holds while the hook runs; `global` is whether `$GLOBALS['wp_query']` is
+/// the step's query (`compat_global_mark` reports it to [`RunWorld::hook_log`] and writes `compat_mark` there).
+/// Answers false for a helper without a twin, or one whose hook the port does not yet hand the state across
+/// (`sanitize_title`, behind the formatting port, is a decision-4 boundary only once Task 7's `Boundary` wraps the
+/// PHP adapter).
 pub fn add_run_helper(
     world: &RunWorld,
     hook: &str,
@@ -1127,6 +1276,27 @@ pub fn add_run_helper(
     let object = world.parse.object.clone();
     let posts = world.wpdb.table_name("posts");
     let postmeta = world.wpdb.table_name("postmeta");
+    let comments = world.wpdb.table_name("comments");
+    let commentmeta = world.wpdb.table_name("commentmeta");
+    let log = world.hook_log.clone();
+    // `$value . $suffix` of the filter's first argument.
+    let append = |suffix: String| {
+        move |args: &[HookValue]| {
+            let value = speedyspec_php_serialize::semantics::to_php_string(&php(&args[0]));
+            Ok::<HookValue, HookError>(HookValue::Bytes(
+                [value.as_slice(), suffix.as_bytes()].concat(),
+            ))
+        }
+    };
+    // The `posts_clauses` answer `change` makes of the clauses it is given.
+    let clauses = |change: fn(Pairs) -> PhpValue| {
+        move |args: &[HookValue]| {
+            let PhpValue::Array(given) = php(&args[0]) else {
+                panic!("posts_clauses is given an array");
+            };
+            Ok::<HookValue, HookError>(speedyspec_php_serialize::to_hook_value(&change(given)))
+        }
+    };
     let with_vars = move |change: &dyn Fn(&mut Pairs)| {
         let mut held = object.state.borrow_mut();
         if let Some(PhpValue::Array(vars)) = held.as_mut().and_then(|s| s.query_vars.as_mut()) {
@@ -1146,7 +1316,93 @@ pub fn add_run_helper(
                 Vec::new(),
             )))
         }),
-        "compat_hook_all" | "compat_hook_noop" => Box::new(first),
+        "compat_hook_noop" => Box::new(first),
+        "compat_hook_all" => {
+            let log = log.clone();
+            Box::new(move |args| {
+                if let Ok(PhpValue::Str(fired)) = from_hook_value(&args[0]) {
+                    let fired = String::from_utf8_lossy(&fired).into_owned();
+                    if !options_or_query_hook(&fired) {
+                        log.borrow_mut().push(HookEntry::All(fired));
+                    }
+                }
+                first(args)
+            })
+        }
+        "compat_filter_comment_feed_groupby" => {
+            Box::new(move |_| text(format!("{comments}.comment_ID")))
+        }
+        "compat_filter_comment_feed_join" => Box::new(append(format!(
+            " LEFT JOIN {commentmeta} AS compat_cm ON ( {comments}.comment_ID = compat_cm.comment_id )"
+        ))),
+        "compat_filter_comment_feed_where" => {
+            Box::new(append(format!(" AND {comments}.comment_ID > 1")))
+        }
+        "compat_filter_comment_feed_limits" => Box::new(move |_| text("LIMIT 2".into())),
+        "compat_filter_comment_feed_orderby" => Box::new(move |_| text("comment_ID ASC".into())),
+        "compat_filter_empty_string" => Box::new(move |_| text(String::new())),
+        "compat_filter_limits_two" => Box::new(move |_| text("LIMIT 0, 2".into())),
+        "compat_filter_distinct" => Box::new(move |_| text("DISTINCT".into())),
+        "compat_filter_fields_extra" => Box::new(append(", 1 AS test_post_fields".into())),
+        "compat_filter_fields_replace" => {
+            Box::new(move |_| text(format!("{posts}.ID, {posts}.post_title")))
+        }
+        "compat_filter_fields_all" => Box::new(move |_| text(format!("{posts}.*"))),
+        "compat_filter_request_space" => Box::new(append(" ".into())),
+        "compat_filter_where_append" => {
+            Box::new(append(format!(" AND {posts}.post_author IN (1, 3)")))
+        }
+        "compat_filter_where_array" => Box::new(|args| {
+            Ok(speedyspec_php_serialize::to_hook_value(&super::list(vec![
+                php(&args[0]),
+            ])))
+        }),
+        "compat_filter_clauses_array_where" => Box::new(clauses(|mut c| {
+            speedyspec_php_serialize::semantics::set(
+                &mut c,
+                "where",
+                super::list(vec![PhpValue::Str(b" AND 1=1".to_vec())]),
+            );
+            PhpValue::Array(c)
+        })),
+        "compat_filter_clauses_empty" => Box::new(clauses(|_| PhpValue::Array(Vec::new()))),
+        "compat_filter_clauses_extra" => Box::new(clauses(|mut c| {
+            let fields = c
+                .iter()
+                .find(|(k, _)| *k == PhpKey::Str(b"fields".to_vec()))
+                .map(|(_, v)| speedyspec_php_serialize::semantics::to_php_string(v))
+                .unwrap_or_default();
+            speedyspec_php_serialize::semantics::set(
+                &mut c,
+                "fields",
+                PhpValue::Str([fields.as_slice(), b", 2 AS test_post_clauses"].concat()),
+            );
+            PhpValue::Array(c)
+        })),
+        "compat_filter_clauses_missing" => Box::new(clauses(|c| {
+            let get = |name: &str| {
+                c.iter()
+                    .find(|(k, _)| *k == PhpKey::Str(name.as_bytes().to_vec()))
+                    .map_or(PhpValue::Null, |(_, v)| v.clone())
+            };
+            PhpValue::Array(vec![
+                (PhpKey::Str(b"where".to_vec()), get("where")),
+                (PhpKey::Str(b"fields".to_vec()), get("fields")),
+            ])
+        })),
+        "compat_filter_clauses_object" => Box::new(clauses(|c| PhpValue::Object {
+            class: "stdClass".into(),
+            properties: c,
+        })),
+        "compat_filter_clauses_string" => Box::new(move |_| text("x".into())),
+        "compat_filter_clauses_stringable_limits" => Box::new(clauses(|mut c| {
+            speedyspec_php_serialize::semantics::set(
+                &mut c,
+                "limits",
+                super::parse::stringable("LIMIT 0, 3"),
+            );
+            PhpValue::Array(c)
+        })),
         "compat_filter_search_fixed" => Box::new(move |_| text(" AND 1=1".into())),
         "compat_filter_search_orderby" => {
             Box::new(move |_| text(format!("{posts}.post_title DESC")))
@@ -1228,7 +1484,15 @@ pub fn add_run_helper(
         }
         "compat_global_mark" if hook != "sanitize_title" => {
             let name = hook.to_owned();
+            let (object, log) = (world.parse.object.clone(), log.clone());
             Box::new(move |args| {
+                let seen = global
+                    .then(|| object.state.borrow().clone().map(Box::new))
+                    .flatten();
+                log.borrow_mut().push(HookEntry::Global {
+                    hook: name.clone(),
+                    global: seen,
+                });
                 if global {
                     with_vars(&|vars| {
                         put(

@@ -5,7 +5,9 @@
 //! object-cache double, the fail-closed `sanitize_title_for_query()` neutral, and the aliased query vars
 //! `parse_search()` refreshes after `post_search_columns`.
 //!
-//! `get_posts()` to the `WHERE` is replayed from compat/query-run's snapshots; the request comes with Task 5.
+//! `get_posts()` through `posts_request` is replayed from compat/query-run (`support::run_replay`): the snapshots at
+//! the `WHERE`, the status matrix, the request bytes, the filter chain of the `hooks-*` steps, the comment feed and
+//! the odd clause answers; and the paging `LIMIT` against PHP's own answers.
 
 mod support;
 
@@ -17,14 +19,16 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
 use speedyspec_wp_posts_contracts::{PostStatusName, PostStatusObject, PostType, PostTypeName};
 use speedyspec_wp_query::php_builtins::{
-    QueryCache, call, get_post_stati, get_post_types, get_posts_to_where,
+    QueryCache, call, get_post_stati, get_post_types, get_posts_to_request, get_posts_to_where,
 };
 use speedyspec_wp_query::{VarsRef, sanitize_title_for_query_neutral};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use support::parse::{TestObject, arg, field, owner};
 use support::run::{
-    CacheCall, FrozenClock, Recorded, RecordingCache, RunWorld, run_baselines, run_scenarios,
+    CacheCall, FrozenClock, HookEntry, Recorded, RecordingCache, RunWorld, Seen, run_baselines,
+    run_scenarios,
 };
+use support::run_replay::{Ran, Replay, replay_corpus};
 use support::site::SiteStrings;
 use support::{assoc, list, php_key, s};
 
@@ -833,318 +837,231 @@ fn show(value: &PhpValue) -> String {
     }
 }
 
-/// The bytes of a recorded string, `None` for anything else.
-fn bytes_of(value: Option<PhpValue>) -> Option<Vec<u8>> {
-    match value {
-        Some(PhpValue::Str(bytes)) => Some(bytes),
-        _ => None,
-    }
-}
-
-/// The methods a `Compat_Query_Override` may answer on the path to the `WHERE`; an override of one with a value
-/// changes what RC2 computes there. A null entry only records the call and runs the parent, as does every override of
-/// a later method (`generate_cache_key`, `set_found_posts`, `get_posts`'s null).
-const EARLY_METHODS: [&str; 9] = [
-    "init",
-    "parse_query",
-    "fill_query_vars",
-    "parse_tax_query",
-    "parse_search",
-    "parse_search_order",
-    "parse_orderby",
-    "parse_order",
-    "set",
-];
-
-/// Why a recorded step is not replayed here, `None` for one that is: a step reusing the previous step's query (its
-/// state is the previous run's, Task 6), an override answering an early method (Task 7 replays the subclass), a
-/// filter on a compared piece's own hook (Task 5 fires it), and a MIME type query (`wp_post_mime_type_where()` has
-/// only its neutral double). Early filters are hooked through their twins by the caller; later ones are ignored.
-fn not_replayed(opts: &serde_json::Value, args: &PhpValue) -> Option<&'static str> {
-    if opts.get("reuse").is_some_and(|r| r.as_bool() == Some(true)) {
-        return Some("reuse");
-    }
-    if let Some(serde_json::Value::Object(overrides)) = opts.get("override")
-        && overrides
+/// `mine` matches `recorded` where `mine` holds the tax query's markers (`TAX_JOIN`, `TAX_WHERE`) for the SQL the
+/// taxonomy port owns: the literal bytes between the markers match in order, and each marker's span in the recording
+/// is `WP_Tax_Query`'s, as [`matches_around`] checks one.
+fn matches_with_markers(mine: &[u8], recorded: &[u8]) -> bool {
+    let markers = [TAX_JOIN_MARKER.as_bytes(), TAX_WHERE_MARKER.as_bytes()];
+    let next_marker = |from: usize| -> Option<(usize, usize)> {
+        markers
             .iter()
-            .any(|(method, entry)| EARLY_METHODS.contains(&method.as_str()) && !entry.is_null())
-    {
-        return Some("override answering an early method");
+            .enumerate()
+            .filter_map(|(m, token)| {
+                mine[from..]
+                    .windows(token.len())
+                    .position(|w| w == *token)
+                    .map(|at| (from + at, m))
+            })
+            .min()
+    };
+    let Some((first, _)) = next_marker(0) else {
+        return mine == recorded;
+    };
+    if !recorded.starts_with(&mine[..first]) {
+        return false;
     }
-    if let Some(serde_json::Value::Array(filters)) = opts.get("filters")
-        && filters.iter().any(|f| {
-            support::run::early_hook(f[0].as_str().unwrap()) == support::run::Firing::ComparedPiece
-        })
-    {
-        return Some("filter on a compared piece's own hook (Task 5)");
+    let (mut at_mine, mut at_recorded) = (first, first);
+    while let Some((marker_at, m)) = next_marker(at_mine) {
+        let after = marker_at + markers[m].len();
+        let literal_end = next_marker(after).map_or(mine.len(), |(next, _)| next);
+        let literal = &mine[after..literal_end];
+        let rest = &recorded[at_recorded..];
+        let last = literal_end == mine.len();
+        let found = if last {
+            rest.ends_with(literal).then(|| rest.len() - literal.len())
+        } else {
+            (0..=rest.len().saturating_sub(literal.len()))
+                .find(|&i| rest[i..].starts_with(literal) && span_is(m, &rest[..i]))
+        };
+        let Some(span_end) = found else {
+            return false;
+        };
+        if !span_is(m, &rest[..span_end]) {
+            return false;
+        }
+        at_recorded += span_end + literal.len();
+        at_mine = literal_end;
+        if last {
+            return at_recorded == recorded.len();
+        }
     }
-    let text = speedyspec_php_serialize::semantics::to_php_string(args);
-    if field(args, "post_mime_type").is_some() || text.windows(14).any(|w| w == b"post_mime_type") {
-        return Some("post_mime_type");
-    }
-    None
+    unreachable!("the last literal ends the walk")
 }
 
-/// Every compat/query-run step that can be replayed without Task 5's request: `get_posts()` from its start to just
-/// before `posts_where`, on the run seed's doubles, against what the always-hooked snapshot recorder kept at
-/// `PHP_INT_MAX` (so after every callback; a scenario filter on an early hook runs as its Rust twin, and one on a
-/// later hook is left out, since it cannot reach the snapshots): `posts_search`'s `$search`, the `$where` and `$join`
-/// `posts_where` and `posts_join` are given (the tax query's own SQL a checked wildcard), `$groupby` and `$orderby`
-/// (unchanged until `posts_groupby` and `posts_orderby`), `query_vars` at `posts_where`, every key, value and
-/// position, and, where nothing later can change them, the flags and `query_vars_changed`/`query_vars_hash` against
-/// the step's final state.
-#[test]
-fn queries_to_the_where_match_recording() {
-    use speedyspec_wp_options_contracts::Options;
-    use support::parse::{arg, plain, record};
+/// Whether `span` is what `WP_Tax_Query` gives for marker `m` (0 the join, 1 the where).
+fn span_is(m: usize, span: &[u8]) -> bool {
+    if m == 1 {
+        [b" AND ( \n".as_slice(), b" AND 0 = 1"]
+            .iter()
+            .any(|s| span.starts_with(s))
+    } else {
+        span.is_empty()
+            || [
+                b"\n\t\t\tLEFT JOIN ".as_slice(),
+                b" LEFT JOIN ",
+                b" INNER JOIN ",
+                b"\n\t\t\tINNER JOIN ",
+            ]
+            .iter()
+            .any(|s| span.starts_with(s))
+    }
+}
+
+/// The tax query's `join` marker (`support::run_site::TAX_JOIN`).
+const TAX_JOIN_MARKER: &str = support::run_site::TAX_JOIN;
+
+/// A tally of why steps were or were not compared.
+type Tally = std::collections::BTreeMap<&'static str, usize>;
+
+/// The snapshot comparison of one replayed step (`where_matches_recording`, `post_status_where_matrix`): the
+/// differences, `None` where neither side reached `posts_where`.
+fn where_differences(baselines: &support::parse::Baselines, ran: &Ran) -> Option<Vec<String>> {
+    use support::parse::plain;
     use support::run::text_of;
-    use support::run_site::{TAX_JOIN, TAX_WHERE};
-
-    let scenarios = run_scenarios();
-    let baselines = run_baselines(&scenarios);
-    let mut tally = std::collections::BTreeMap::<&str, usize>::new();
-    let mut failed: Vec<String> = Vec::new();
-    for scenario in &scenarios {
-        let world = RunWorld::seeded();
-        let seeded = world.registry.post_types.borrow().clone();
-        for (i, step) in scenario.steps.iter().enumerate() {
-            if step["call"].as_str() != Some("compat_query_run") {
-                continue;
-            }
-            let context = format!("{} step {i}", scenario.name);
-            let none = serde_json::json!({});
-            let opts = step["args"].get(1).unwrap_or(&none);
-            // compat_run_options(): update_option() persists for the scenario, null deletes.
-            if let Some(serde_json::Value::Object(options)) = opts.get("options") {
-                for (name, value) in options {
-                    match support::run::run_arg(value) {
-                        PhpValue::Null => {
-                            world.parse.options.delete_option(name).unwrap();
-                        }
-                        PhpValue::Array(items) => world.parse.options.force(
-                            name,
-                            speedyspec_php_serialize::to_hook_value(&PhpValue::Array(items)),
-                        ),
-                        other => world.parse.options.force(
-                            name,
-                            HookValue::Bytes(speedyspec_php_serialize::semantics::to_php_string(
-                                &other,
-                            )),
-                        ),
-                    }
-                }
-            }
-            let args = support::run::run_arg(&step["args"][0]);
-            let recorded = Recorded::new(&baselines, record(&scenario.recorded[i]["returned"]));
-            if let Some(reason) = not_replayed(opts, &args) {
-                *tally.entry(reason).or_default() += 1;
-                continue;
-            }
-            let Some(where_) = bytes_of(recorded.at("snapshots.where")) else {
-                *tally.entry("never reached posts_where").or_default() += 1;
-                continue;
-            };
-            let truth = |name: &str| {
-                opts.get(name)
-                    .is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(&arg(v)))
-            };
-            world
-                .users
-                .current
-                .set(opts.get("user").map_or(0, |u| u.as_i64().unwrap()));
-            world.parse.request.admin.set(truth("admin"));
-            world.parse.request.main.set(truth("main"));
-            let mut types = seeded.clone();
-            if let Some(flag) = opts.get("exclude_from_search") {
-                let flag =
-                    PhpValue::Bool(!speedyspec_php_serialize::semantics::is_empty(&arg(flag)));
-                for t in &mut types {
-                    t.set("exclude_from_search", flag.clone());
-                }
-            }
-            *world.registry.post_types.borrow_mut() = types;
-
-            // `query( $args )`'s `init()` and arguments, or the get_posts method's (a fresh query given them).
-            let mut state = support::replay::state_from(&baselines.props);
-            if opts.get("method").and_then(|m| m.as_str()) != Some("get_posts") {
-                speedyspec_wp_query_contracts::QueryParser::init(world.runner.parser(), &mut state);
-            }
-            let parsed = world
-                .runner
-                .parser()
-                .ports()
-                .formatting
-                .parse_args(&args)
-                .unwrap();
-            state.query = Some(parsed.clone());
-            state.query_vars = Some(parsed);
-            // The scenario's filters on early hooks, through their Rust twins; a later hook's cannot reach the
-            // snapshots.
-            let mut hooked: Vec<(String, String, i64)> = Vec::new();
-            let mut untwinned = false;
-            for filter in opts
-                .get("filters")
-                .and_then(|f| f.as_array())
-                .into_iter()
-                .flatten()
-            {
-                let (hook, helper) = (filter[0].as_str().unwrap(), filter[1].as_str().unwrap());
-                let (priority, accepted) =
-                    (filter[2].as_i64().unwrap(), filter[3].as_i64().unwrap_or(1));
-                if support::run::early_hook(hook) != support::run::Firing::Early {
-                    continue;
-                }
-                if support::run::add_run_helper(
-                    &world,
-                    hook,
-                    helper,
-                    priority,
-                    accepted,
-                    truth("global"),
-                ) {
-                    hooked.push((hook.to_owned(), helper.to_owned(), priority));
-                } else {
-                    untwinned = true;
-                }
-            }
-            let unhook = |hooked: &[(String, String, i64)]| {
-                for (hook, helper, priority) in hooked {
-                    support::parse::remove_helper(&world.parse.hooks, hook, helper, *priority);
-                }
-            };
-            if untwinned {
-                unhook(&hooked);
-                *tally.entry("early filter without a Rust twin").or_default() += 1;
-                continue;
-            }
-            let this = world.runner.native(owner()).exposed(&*world.parse.object);
-            let outcome = get_posts_to_where(&world.runner, &this, &mut state);
-            unhook(&hooked);
-            let build = match outcome {
-                Ok(build) => build,
-                Err(e) => {
-                    failed.push(format!("{context}: {e}"));
-                    continue;
-                }
-            };
-            let mut differ = Vec::new();
-            if !matches_around(TAX_WHERE, &build.where_, &where_) {
+    let recorded = &ran.recorded;
+    let theirs_where = recorded.at("snapshots.where");
+    let mine_where = ran.snapshot("where").map(plain);
+    let mut differ = Vec::new();
+    match (&theirs_where, &mine_where) {
+        (None, None) => return None,
+        (Some(PhpValue::Str(theirs)), Some(PhpValue::Str(mine))) => {
+            if !matches_around(TAX_WHERE_MARKER, mine, theirs) {
                 differ.push(format!(
                     "where\n    mine     {:?}\n    recorded {:?}",
-                    String::from_utf8_lossy(&build.where_),
-                    String::from_utf8_lossy(&where_)
-                ));
-            }
-            let join = bytes_of(recorded.at("snapshots.join")).unwrap_or_default();
-            if !matches_around(TAX_JOIN, &build.join, &join) {
-                differ.push(format!(
-                    "join\n    mine     {:?}\n    recorded {:?}",
-                    String::from_utf8_lossy(&build.join),
-                    String::from_utf8_lossy(&join)
-                ));
-            }
-            for (name, mine) in [
-                ("search", plain(&build.search)),
-                ("groupby", PhpValue::Str(build.groupby.clone())),
-                ("orderby", plain(&build.orderby)),
-            ] {
-                let theirs = recorded
-                    .at(&format!("snapshots.{name}"))
-                    .unwrap_or(PhpValue::Null);
-                if theirs != mine {
-                    differ.push(format!(
-                        "{name}\n    mine     {mine:?}\n    recorded {theirs:?}"
-                    ));
-                }
-            }
-            let raw = field(
-                field(&recorded.report, "snapshots").unwrap(),
-                "query_vars_at_where",
-            )
-            .cloned()
-            .unwrap();
-            let theirs = match text_of(&raw) {
-                Some(_) => recorded.resolve(&raw),
-                None => baselines.query_vars(&support::run::expanded(&raw)),
-            };
-            let mine = plain(state.query_vars.as_ref().unwrap_or(&PhpValue::Null));
-            if theirs != mine {
-                let (PhpValue::Array(a), PhpValue::Array(b)) = (&mine, &theirs) else {
-                    differ.push(format!("query_vars {mine:?} / {theirs:?}"));
-                    failed.push(format!("{context} ({args:?}): {}", differ.join("; ")));
-                    continue;
-                };
-                let only = |x: &[(PhpKey, PhpValue)], y: &[(PhpKey, PhpValue)]| -> Vec<String> {
-                    x.iter()
-                        .filter(|e| !y.contains(e))
-                        .map(|(k, v)| format!("{}={}", support::run::key_name(k), show(v)))
-                        .collect()
-                };
-                differ.push(format!(
-                    "query_vars\n    mine only     {:?}\n    recorded only {:?}{}",
-                    only(a, b),
-                    only(b, a),
-                    if only(a, b).is_empty() && only(b, a).is_empty() {
-                        format!(
-                            " (order)\n    mine     {:?}\n    recorded {:?}",
-                            a.iter()
-                                .map(|(k, _)| support::run::key_name(k))
-                                .collect::<Vec<_>>(),
-                            b.iter()
-                                .map(|(k, _)| support::run::key_name(k))
-                                .collect::<Vec<_>>()
-                        )
-                    } else {
-                        String::new()
-                    }
-                ));
-            }
-            // The properties this phase writes, against the step's final state, where nothing after the WHERE can
-            // have changed them: no filter, override or `then` call, and outside the two flag changes RC2 makes
-            // later (an attachment with parent 0 becomes `is_single`/`is_attachment`, a previewed draft
-            // `is_preview`, L3509-L3529). `allow_query_attachment_by_filename` and `date_query` are not in the
-            // recorded state; `$groupby`, `$join` and `$where` above cover them.
-            let quiet = ["filters", "override", "then"]
-                .iter()
-                .all(|k| opts.get(*k).is_none());
-            if quiet {
-                // The recorded flags are exactly what L3510-L3512 leave.
-                let flipped = [
-                    ("is_page", false),
-                    ("is_single", true),
-                    ("is_attachment", true),
-                ]
-                .iter()
-                .all(|(n, v)| recorded.prop(n) == Some(&PhpValue::Bool(*v)));
-                let mine = support::parse::reported(&state);
-                for (name, value) in &mine {
-                    let compared = name.starts_with("is_")
-                        || matches!(name.as_str(), "query_vars_changed" | "query_vars_hash");
-                    let later = (flipped
-                        && matches!(name.as_str(), "is_page" | "is_single" | "is_attachment"))
-                        || (name == "is_preview"
-                            && recorded.prop(name) == Some(&PhpValue::Bool(true)));
-                    if compared && !later && recorded.prop(name) != Some(value) {
-                        differ.push(format!(
-                            "{name}\n    mine     {}\n    recorded {:?}",
-                            show(value),
-                            recorded.prop(name).map(show)
-                        ));
-                    }
-                }
-                *tally.entry("state compared").or_default() += 1;
-            }
-            if differ.is_empty() {
-                *tally.entry("replayed").or_default() += 1;
-            } else {
-                failed.push(format!(
-                    "{context} ({}):\n  {}",
-                    show(&args),
-                    differ.join("\n  ")
+                    String::from_utf8_lossy(mine),
+                    String::from_utf8_lossy(theirs)
                 ));
             }
         }
+        (theirs, mine) => differ.push(format!(
+            "where\n    mine     {mine:?}\n    recorded {theirs:?}"
+        )),
     }
+    let theirs_join = recorded.at("snapshots.join");
+    let mine_join = ran.snapshot("join").map(plain);
+    match (&theirs_join, &mine_join) {
+        (Some(PhpValue::Str(theirs)), Some(PhpValue::Str(mine))) => {
+            if !matches_around(TAX_JOIN_MARKER, mine, theirs) {
+                differ.push(format!(
+                    "join\n    mine     {:?}\n    recorded {:?}",
+                    String::from_utf8_lossy(mine),
+                    String::from_utf8_lossy(theirs)
+                ));
+            }
+        }
+        (theirs, mine) if theirs != mine => differ.push(format!(
+            "join\n    mine     {mine:?}\n    recorded {theirs:?}"
+        )),
+        _ => {}
+    }
+    for name in ["search", "groupby", "orderby"] {
+        let theirs = recorded.at(&format!("snapshots.{name}"));
+        let mine = ran.snapshot(name).map(plain);
+        if theirs != mine {
+            differ.push(format!(
+                "{name}\n    mine     {mine:?}\n    recorded {theirs:?}"
+            ));
+        }
+    }
+    let raw = field(
+        field(&recorded.report, "snapshots").unwrap(),
+        "query_vars_at_where",
+    )
+    .cloned()
+    .unwrap();
+    let theirs = match text_of(&raw) {
+        Some(_) => recorded.resolve(&raw),
+        None => baselines.query_vars(&support::run::expanded(&raw)),
+    };
+    let mine = plain(
+        ran.snapshot("query_vars_at_where")
+            .unwrap_or(&PhpValue::Null),
+    );
+    if theirs != mine {
+        let only = |x: &PhpValue, y: &PhpValue| -> Vec<String> {
+            match (x, y) {
+                (PhpValue::Array(a), PhpValue::Array(b)) => a
+                    .iter()
+                    .filter(|e| !b.contains(e))
+                    .map(|(k, v)| format!("{}={}", support::run::key_name(k), show(v)))
+                    .collect(),
+                _ => vec![show(x)],
+            }
+        };
+        differ.push(format!(
+            "query_vars at posts_where\n    mine only     {:?}\n    recorded only {:?}",
+            only(&mine, &theirs),
+            only(&theirs, &mine)
+        ));
+    }
+    Some(differ)
+}
+
+/// Every compat/query-run step's `get_posts()` through `posts_request`, against what setup.php's always-hooked
+/// snapshot recorder kept at `PHP_INT_MAX` (after every callback): `$search` at `posts_search`, `$where` and `$join`
+/// at `posts_where` and `posts_join` (the tax query's own SQL a checked wildcard), `$groupby` and `$orderby` at
+/// `posts_groupby` and `posts_orderby` (after the comment feed and the post-paging `posts_where_paged` and
+/// `posts_join_paged`), and `query_vars` at `posts_where`, every key, value and position; each captured by the same
+/// recorder in Rust, so a step that never fires one (`suppress_filters`, a throw) matches by its absence. Where
+/// nothing after the request can change them (no filter, override or `then`), the flags and
+/// `query_vars_changed`/`query_vars_hash` are compared with the step's final state.
+#[test]
+fn where_matches_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|baselines, _scenario, _world, replay| {
+        let ran = match replay {
+            Replay::Skipped(reason) => {
+                *tally.entry(reason).or_default() += 1;
+                return;
+            }
+            Replay::Ran(ran) => ran,
+        };
+        let Some(mut differ) = where_differences(baselines, &ran) else {
+            *tally.entry("never reached posts_where").or_default() += 1;
+            return;
+        };
+        let opts = &ran.opts;
+        let quiet = ["filters", "override", "then"]
+            .iter()
+            .all(|k| opts.get(*k).is_none());
+        if quiet {
+            let recorded = &ran.recorded;
+            // The recorded flags are exactly what L3510-L3512 leave.
+            let flipped = [
+                ("is_page", false),
+                ("is_single", true),
+                ("is_attachment", true),
+            ]
+            .iter()
+            .all(|(n, v)| recorded.prop(n) == Some(&PhpValue::Bool(*v)));
+            for (name, value) in &support::parse::reported(&ran.state) {
+                let compared = name.starts_with("is_")
+                    || matches!(name.as_str(), "query_vars_changed" | "query_vars_hash");
+                let later = (flipped
+                    && matches!(name.as_str(), "is_page" | "is_single" | "is_attachment"))
+                    || (name == "is_preview" && recorded.prop(name) == Some(&PhpValue::Bool(true)));
+                if compared && !later && recorded.prop(name) != Some(value) {
+                    differ.push(format!(
+                        "{name}\n    mine     {}\n    recorded {:?}",
+                        show(value),
+                        recorded.prop(name).map(show)
+                    ));
+                }
+            }
+            *tally.entry("state compared").or_default() += 1;
+        }
+        if differ.is_empty() {
+            *tally.entry("replayed").or_default() += 1;
+        } else {
+            failed.push(format!(
+                "{} ({}):\n  {}",
+                ran.context,
+                show(&ran.args),
+                differ.join("\n  ")
+            ));
+        }
+    });
     assert!(
         failed.is_empty(),
         "{} steps differ ({tally:?}):\n{}",
@@ -1152,15 +1069,14 @@ fn queries_to_the_where_match_recording() {
         failed.join("\n")
     );
     // Pinned, so a step that drops out of the replay (or out of the recording) fails here.
-    let expected: std::collections::BTreeMap<&str, usize> = [
-        ("replayed", 776),
+    let expected: Tally = [
+        ("replayed", 780),
         ("state compared", 652),
         ("reuse", 37),
         ("override answering an early method", 7),
         ("never reached posts_where", 6),
-        ("filter on a compared piece's own hook (Task 5)", 4),
         ("post_mime_type", 4),
-        ("early filter without a Rust twin", 1),
+        ("filter without a Rust twin", 1),
     ]
     .into_iter()
     .collect();
@@ -1168,4 +1084,738 @@ fn queries_to_the_where_match_recording() {
         tally, expected,
         "the steps replayed, and why the others are not"
     );
+}
+
+/// The status scenarios' `posts_where` snapshots, byte for byte: `post_status` from a string or an array, `any`
+/// with `exclude_from_search`, `perm` `readable` and `editable` per user, the `p2` join, the per-type public,
+/// `show_in_admin_all_list` and private clauses with their `" \nOR "` bytes (L2778), and the singular statuses.
+#[test]
+fn post_status_where_matrix() {
+    let mut replayed = 0;
+    let mut with_or = 0;
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|baselines, scenario, _world, replay| {
+        if !scenario.name.starts_with("postStatus-") {
+            return;
+        }
+        let Replay::Ran(ran) = replay else {
+            failed.push(format!("{}: not replayed", scenario.name));
+            return;
+        };
+        match where_differences(baselines, &ran) {
+            None => failed.push(format!("{}: never reached posts_where", ran.context)),
+            Some(differ) if differ.is_empty() => {
+                replayed += 1;
+                if let Some(PhpValue::Str(where_)) = ran.snapshot("where")
+                    && where_.windows(5).any(|w| w == b" \nOR ")
+                {
+                    with_or += 1;
+                }
+            }
+            Some(differ) => failed.push(format!("{}:\n  {}", ran.context, differ.join("\n  "))),
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    assert_eq!(
+        (replayed, with_or),
+        (171, 8),
+        "the status steps, and those with ` \\nOR `"
+    );
+}
+
+/// Every step's `$this->request` when `posts_pre_query` would fire (after `posts_request`), byte for byte against
+/// the recorder's `snapshots.request_at_pre_query` (kept at `PHP_INT_MIN` on `posts_pre_query`; the final `request`
+/// differs after a split), the tax query's SQL a checked wildcard; and every recorded comment-feed statement ran.
+#[test]
+fn request_bytes_match_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, _world, replay| {
+        let ran = match replay {
+            Replay::Skipped(reason) => {
+                *tally.entry(reason).or_default() += 1;
+                return;
+            }
+            Replay::Ran(ran) => ran,
+        };
+        let theirs = ran.recorded.at("snapshots.request_at_pre_query");
+        match (&theirs, &ran.outcome) {
+            (None, Err(_)) => {
+                *tally.entry("threw before posts_pre_query").or_default() += 1;
+            }
+            (None, Ok(_)) => failed.push(format!(
+                "{}: the recording never reached posts_pre_query, the port did",
+                ran.context
+            )),
+            (Some(_), Err(e)) => failed.push(format!("{}: {e}", ran.context)),
+            (Some(theirs), Ok(_)) => {
+                let mine = ran.state.request.clone().unwrap_or(PhpValue::Null);
+                let same = match (&mine, theirs) {
+                    (PhpValue::Str(m), PhpValue::Str(t)) => matches_with_markers(m, t),
+                    (m, t) => support::parse::plain(m) == *t,
+                };
+                if !same {
+                    failed.push(format!(
+                        "{} ({}):\n    mine     {}\n    recorded {}",
+                        ran.context,
+                        show(&ran.args),
+                        show(&mine),
+                        show(theirs)
+                    ));
+                } else if !ran.mismatched.is_empty() {
+                    failed.push(format!(
+                        "{}: comment statements differ: {:?}",
+                        ran.context,
+                        ran.mismatched
+                            .iter()
+                            .map(|(m, t)| format!(
+                                "\n    mine     {}\n    recorded {:?}",
+                                String::from_utf8_lossy(m),
+                                t.as_ref().map(|t| String::from_utf8_lossy(t).into_owned())
+                            ))
+                            .collect::<Vec<_>>()
+                    ));
+                } else if ran.feed_before_request() && !ran.unrun.is_empty() {
+                    failed.push(format!(
+                        "{}: comment statements never run: {:?}",
+                        ran.context,
+                        ran.unrun
+                            .iter()
+                            .map(|s| String::from_utf8_lossy(s).into_owned())
+                            .collect::<Vec<_>>()
+                    ));
+                } else {
+                    *tally.entry("replayed").or_default() += 1;
+                }
+            }
+        }
+    });
+    assert!(
+        failed.is_empty(),
+        "{} steps differ ({tally:?}):\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+    let expected: Tally = [
+        ("replayed", 786),
+        ("reuse", 37),
+        ("override answering an early method", 7),
+        ("post_mime_type", 4),
+        ("filter without a Rust twin", 1),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        tally, expected,
+        "the requests replayed, and why the others are not"
+    );
+}
+
+/// The `is_*` flags `compat_query_flags()` reports, in WP_Query's order.
+const FLAGS: [&str; 31] = [
+    "is_single",
+    "is_preview",
+    "is_page",
+    "is_archive",
+    "is_date",
+    "is_year",
+    "is_month",
+    "is_day",
+    "is_time",
+    "is_author",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_search",
+    "is_feed",
+    "is_comment_feed",
+    "is_trackback",
+    "is_home",
+    "is_privacy_policy",
+    "is_404",
+    "is_embed",
+    "is_paged",
+    "is_admin",
+    "is_attachment",
+    "is_singular",
+    "is_robots",
+    "is_favicon",
+    "is_sitemap",
+    "is_random",
+    "is_posts_page",
+    "is_post_type_archive",
+];
+
+/// The fields of `compat_run_this()`, in its order.
+const THIS_FIELDS: [&str; 6] = [
+    "flags",
+    "query_vars",
+    "request",
+    "posts",
+    "found_posts",
+    "max_num_pages",
+];
+
+/// What a hook given the query saw of it, field by field (`compat_run_this()` rebuilt in full).
+type ThisView = Vec<(&'static str, PhpValue)>;
+
+/// `{"unset": true}`, setup.php's mark of an unset property.
+fn unset_mark() -> PhpValue {
+    assoc(vec![("unset", PhpValue::Bool(true))])
+}
+
+/// `compat_run_posts()` of the posts (or comments) a query holds: a list of `WP_Post`s as `"WP_Post:<ids>"` (of
+/// `WP_Comment`s as `"WP_Comment:<ids>"`), else plain.
+fn run_posts(value: &PhpValue) -> PhpValue {
+    if let PhpValue::Array(items) = value
+        && !items.is_empty()
+        && items
+            .iter()
+            .enumerate()
+            .all(|(i, (k, _))| *k == PhpKey::Int(i as i64))
+    {
+        for (class_name, id_name) in [("WP_Post", "ID"), ("WP_Comment", "comment_ID")] {
+            let ids: Option<Vec<String>> = items
+                .iter()
+                .map(|(_, v)| match v {
+                    PhpValue::Object { class, properties } if class == class_name => properties
+                        .iter()
+                        .find(|(k, _)| *k == php_key(id_name))
+                        .map(|(_, id)| {
+                            String::from_utf8_lossy(
+                                &speedyspec_php_serialize::semantics::to_php_string(id),
+                            )
+                            .into_owned()
+                        }),
+                    _ => None,
+                })
+                .collect();
+            if let Some(ids) = ids {
+                return s(&format!("{class_name}:{}", ids.join(",")));
+            }
+        }
+    }
+    support::parse::plain(value)
+}
+
+/// What our query held, as `compat_run_this()` reports it in full.
+fn this_view(state: &QueryState) -> ThisView {
+    let reported = support::parse::reported(state);
+    let prop = |name: &str| {
+        reported
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    };
+    let flags = PhpValue::Array(
+        FLAGS
+            .iter()
+            .map(|f| (php_key(f), prop(f).unwrap_or(PhpValue::Null)))
+            .collect(),
+    );
+    vec![
+        ("flags", flags),
+        ("query_vars", prop("query_vars").unwrap_or(PhpValue::Null)),
+        ("request", prop("request").unwrap_or_else(unset_mark)),
+        (
+            "posts",
+            state.posts.as_ref().map_or_else(unset_mark, run_posts),
+        ),
+        ("found_posts", prop("found_posts").unwrap_or(PhpValue::Null)),
+        (
+            "max_num_pages",
+            prop("max_num_pages").unwrap_or(PhpValue::Null),
+        ),
+    ]
+}
+
+/// A recorded report of the query (`compat_run_this()`, or `compat_run_hook_argument()`'s `"=this"` and `same`
+/// against `previous`) rebuilt in full: the flags over a fresh query's, `query_vars` from its diff.
+fn recorded_view(
+    baselines: &support::parse::Baselines,
+    report: &PhpValue,
+    previous: &Option<ThisView>,
+) -> ThisView {
+    if support::run::text_of(report) == Some("=this") {
+        return previous.clone().expect("a previous report of the query");
+    }
+    let same: Vec<String> = field(report, "same")
+        .and_then(support::run::text_of)
+        .map(|t| t.split(',').map(String::from).collect())
+        .unwrap_or_default();
+    THIS_FIELDS
+        .iter()
+        .map(|name| {
+            if same.iter().any(|s| s == name) {
+                let held = previous.as_ref().expect("a previous report of the query");
+                return held.iter().find(|(n, _)| n == name).cloned().unwrap();
+            }
+            let value = field(report, name).cloned().unwrap_or(PhpValue::Null);
+            let value = match *name {
+                "flags" => PhpValue::Array(
+                    FLAGS
+                        .iter()
+                        .map(|f| {
+                            let fresh = baselines
+                                .props
+                                .iter()
+                                .find(|(n, _)| n == f)
+                                .map_or(PhpValue::Null, |(_, v)| v.clone());
+                            (php_key(f), field(&value, f).cloned().unwrap_or(fresh))
+                        })
+                        .collect(),
+                ),
+                "query_vars" => baselines.query_vars(&support::run::expanded(&value)),
+                _ => value,
+            };
+            (*name, value)
+        })
+        .collect()
+}
+
+/// A recorded hook argument (or answer) against what our recorder saw: the query field by field, anything else as
+/// `compat_run_argument()` reports it.
+fn same_seen(
+    baselines: &support::parse::Baselines,
+    recorded: &PhpValue,
+    mine: &Seen,
+    previous: &mut Option<ThisView>,
+) -> Result<(), String> {
+    let is_this = support::run::text_of(recorded) == Some("=this")
+        || field(recorded, "query").and_then(support::run::text_of) == Some("this");
+    match (is_this, mine) {
+        (true, Seen::This(state)) => {
+            let theirs = recorded_view(baselines, recorded, previous);
+            let ours = this_view(state.as_ref().expect("the object held the state"));
+            *previous = Some(theirs.clone());
+            let differ: Vec<String> = theirs
+                .iter()
+                .zip(&ours)
+                .filter(|(a, b)| a.1 != b.1)
+                .map(|((n, t), (_, m))| {
+                    format!("$this->{n}: mine {} / recorded {}", show(m), show(t))
+                })
+                .collect();
+            if differ.is_empty() {
+                Ok(())
+            } else {
+                Err(differ.join("; "))
+            }
+        }
+        (false, Seen::Value(value)) => {
+            let ours = run_posts(value);
+            if ours == *recorded {
+                Ok(())
+            } else {
+                Err(format!(
+                    "mine {} / recorded {}",
+                    show(&ours),
+                    show(recorded)
+                ))
+            }
+        }
+        _ => Err(format!("mine {mine:?} / recorded {}", show(recorded))),
+    }
+}
+
+/// The hooks only Task 6 fires (`posts_pre_query` on).
+const AFTER_REQUEST: [&str; 8] = [
+    "posts_pre_query",
+    "split_the_query",
+    "posts_request_ids",
+    "posts_results",
+    "the_preview",
+    "the_posts",
+    "found_posts_query",
+    "found_posts",
+];
+
+/// Whether the recording's first entry past ours is one Task 6 fires first after the request: a hook only it fires,
+/// another query's (the stickies' nested `get_posts()`), a singular comment feed's `comment_feed_*` (L3555-L3577),
+/// a `get_meta_sql` that is not the posts' meta query (the term meta Task 6 primes), or a `wp_cache_set_last_changed`
+/// for `posts` or `terms` (the query cache's salt), or for `comment` in a singular comment feed.
+fn fired_after_request(next: &PhpValue, ran: &Ran) -> bool {
+    let text = |name: &str| field(next, name).and_then(support::run::text_of);
+    let arg = |i: i64| {
+        field(next, "args")
+            .and_then(|a| match a {
+                PhpValue::Array(items) => items
+                    .iter()
+                    .find(|(k, _)| *k == PhpKey::Int(i))
+                    .map(|(_, v)| v),
+                _ => None,
+            })
+            .and_then(support::run::text_of)
+    };
+    let flags = &ran.state.flags;
+    let on = |f: &Option<PhpValue>| f.as_ref() == Some(&PhpValue::Bool(true));
+    let singular_feed = on(&flags.is_comment_feed) && on(&flags.is_singular);
+    if text("query") == Some("other") {
+        return true;
+    }
+    let hook = text("hook").or_else(|| text("all")).unwrap_or("");
+    match hook {
+        _ if AFTER_REQUEST.contains(&hook) => true,
+        "comment_feed_join"
+        | "comment_feed_where"
+        | "comment_feed_groupby"
+        | "comment_feed_orderby"
+        | "comment_feed_limits" => singular_feed,
+        "get_meta_sql" => arg(2) != Some("post"),
+        "wp_cache_set_last_changed" => arg(0) != Some("comment") || singular_feed,
+        _ => false,
+    }
+}
+
+/// One recorded `hooks` entry against ours.
+fn same_entry(
+    baselines: &support::parse::Baselines,
+    recorded: &PhpValue,
+    mine: &HookEntry,
+    previous: &mut Option<ThisView>,
+) -> Result<(), String> {
+    let text = |name: &str| field(recorded, name).and_then(support::run::text_of);
+    match mine {
+        HookEntry::All(hook) => match text("all") {
+            Some(theirs) if theirs == hook => Ok(()),
+            _ => Err(format!("all {hook} / recorded {}", show(recorded))),
+        },
+        HookEntry::Global { hook, global } => {
+            if text("hook") != Some(hook.as_str()) || field(recorded, "global").is_none() {
+                return Err(format!("global {hook} / recorded {}", show(recorded)));
+            }
+            match (field(recorded, "global").unwrap(), global) {
+                (PhpValue::Null, None) => Ok(()),
+                (report, Some(state)) if !matches!(report, PhpValue::Null) => {
+                    let theirs = recorded_view(baselines, report, &None);
+                    if theirs == this_view(state) {
+                        Ok(())
+                    } else {
+                        Err(format!("{hook}'s global differs"))
+                    }
+                }
+                (report, _) => Err(format!("{hook}'s global: recorded {}", show(report))),
+            }
+        }
+        HookEntry::Hook {
+            hook,
+            args,
+            returned,
+        } => {
+            if text("hook") != Some(hook.as_str()) {
+                return Err(format!("hook {hook} / recorded {}", show(recorded)));
+            }
+            let theirs_args = field(recorded, "args")
+                .map(support::list_values)
+                .unwrap_or_default();
+            if theirs_args.len() != args.len() {
+                return Err(format!(
+                    "{hook}: {} arguments / recorded {}",
+                    args.len(),
+                    theirs_args.len()
+                ));
+            }
+            for (i, (theirs, mine)) in theirs_args.iter().zip(args).enumerate() {
+                same_seen(baselines, theirs, mine, previous)
+                    .map_err(|e| format!("{hook} argument {i}: {e}"))?;
+            }
+            let theirs = field(recorded, "returned")
+                .cloned()
+                .unwrap_or(PhpValue::Null);
+            let Some(mine) = returned else {
+                return Err(format!("{hook}: no answer kept"));
+            };
+            if support::run::text_of(&theirs) == Some("=args.0") {
+                let given = &args[0];
+                let same = match (given, mine) {
+                    (Seen::Value(a), Seen::Value(b)) => run_posts(a) == run_posts(b),
+                    _ => false,
+                };
+                return if same {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "{hook}: answered {mine:?}, recorded the argument unchanged"
+                    ))
+                };
+            }
+            same_seen(baselines, &theirs, mine, previous).map_err(|e| format!("{hook} answer: {e}"))
+        }
+    }
+}
+
+/// Every `hooks-*` step's recorded `hooks` (the 39 `compat_hook_in()`/`compat_hook_out()` entries a step names, the
+/// `compat_global_mark()` reports, and `hooks-all`'s `all`), from the first through `posts_request`, against the same
+/// recorders in Rust: each hook's name, order, arguments (the pieces, and `$this` as the object held it, field by
+/// field) and answer, with `suppress_filters` false and true. The recording's entries after ours must start with a
+/// hook Task 6 fires.
+#[test]
+fn filter_chain_matches_recording() {
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|baselines, scenario, _world, replay| {
+        if !scenario.name.starts_with("hooks-") {
+            return;
+        }
+        let ran = match replay {
+            Replay::Skipped(reason) => {
+                *tally.entry(reason).or_default() += 1;
+                return;
+            }
+            Replay::Ran(ran) => ran,
+        };
+        let theirs = field(&ran.recorded.report, "hooks")
+            .map(support::list_values)
+            .unwrap_or_default();
+        let mut previous = None;
+        let mut differ = None;
+        for (i, mine) in ran.hooks.iter().enumerate() {
+            let Some(recorded) = theirs.get(i) else {
+                differ = Some(format!("entry {i}: mine {mine:?}, none recorded"));
+                break;
+            };
+            if let Err(e) = same_entry(baselines, recorded, mine, &mut previous) {
+                differ = Some(format!("entry {i}: {e}"));
+                break;
+            }
+        }
+        if differ.is_none()
+            && let Some(next) = theirs.get(ran.hooks.len())
+            && (ran.outcome.is_err() || !fired_after_request(next, &ran))
+        {
+            differ = Some(format!(
+                "entry {}: recorded {}, mine none",
+                ran.hooks.len(),
+                show(next)
+            ));
+        }
+        match differ {
+            Some(e) => failed.push(format!("{} ({}): {e}", ran.context, show(&ran.args))),
+            None => {
+                let suppressed = field(&ran.args, "suppress_filters")
+                    .is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(v));
+                *tally
+                    .entry(if suppressed {
+                        "replayed, suppress_filters true"
+                    } else {
+                        "replayed, suppress_filters false"
+                    })
+                    .or_default() += 1;
+                *tally.entry("entries compared").or_default() += ran.hooks.len();
+            }
+        }
+    });
+    assert!(
+        failed.is_empty(),
+        "{} steps differ ({tally:?}):\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+    let expected: Tally = [
+        ("replayed, suppress_filters false", 48),
+        ("replayed, suppress_filters true", 2),
+        ("entries compared", 269),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the hooks steps replayed");
+}
+
+/// The comment feed of a query that is not singular, in both shapes (the front's, and an archive's or a search's
+/// with the posts' `JOIN` and `WHERE`): every recorded comment `SELECT` ran with its bytes (the wpdb double asserts
+/// them), the `comment-queries` entry at `comment_feed:<md5>` holds the recorded IDs under the `comment:posts`
+/// salt, and `$this->comments` and `comment_count` are the recorded ones.
+#[test]
+fn comment_feed_request_matches() {
+    use support::run::{id_list, text_of};
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        if !ran.feed_before_request() || ran.outcome.is_err() {
+            return;
+        }
+        let flags = &ran.state.flags;
+        let on = |f: &Option<PhpValue>| f.as_ref().is_some_and(|v| *v == PhpValue::Bool(true));
+        let shape = if on(&flags.is_archive) || on(&flags.is_search) {
+            "archive or search"
+        } else {
+            "home"
+        };
+        let mut differ = Vec::new();
+        if !ran.unrun.is_empty() || !ran.mismatched.is_empty() {
+            differ.push(format!(
+                "comment statements: never run {:?}, unscripted or different {:?}",
+                ran.unrun.len(),
+                ran.mismatched.len()
+            ));
+        }
+        let cache = field(&ran.recorded.report, "cache").expect("the cache report");
+        let entries = field(cache, "comment_queries")
+            .map(support::list_values)
+            .unwrap_or_default();
+        let last = |group: &str| {
+            world.cache.held(group, "last_changed").map(|v| {
+                String::from_utf8_lossy(&speedyspec_php_serialize::semantics::to_php_string(&v))
+                    .into_owned()
+            })
+        };
+        for entry in &entries {
+            let key = text_of(field(entry, "key").unwrap()).unwrap();
+            let held = world.cache.held("comment-queries", key);
+            let Some(held) = held else {
+                // A singular feed's entry (salt `comment` alone), written by Task 6.
+                if text_of(field(entry, "salt").unwrap()) != Some("comment") {
+                    differ.push(format!("no comment-queries entry at {key}"));
+                }
+                continue;
+            };
+            let ids = field(entry, "ids").and_then(text_of).and_then(id_list);
+            if field(&held, "data").cloned() != ids {
+                differ.push(format!("{key}: {} / recorded {:?}", show(&held), ids));
+            }
+            let salt = match text_of(field(entry, "salt").unwrap()).unwrap() {
+                "comment:posts" => {
+                    format!("{}:{}", last("comment").unwrap(), last("posts").unwrap())
+                }
+                other => other.to_owned(),
+            };
+            if field(&held, "salt") != Some(&s(&salt)) {
+                differ.push(format!("{key}: salt {:?} / {salt}", field(&held, "salt")));
+            }
+        }
+        let comments = ran.state.comments.as_ref().map(run_posts);
+        let theirs = ran.recorded.prop("comments").cloned();
+        if comments != theirs {
+            differ.push(format!("comments {comments:?} / recorded {theirs:?}"));
+        }
+        if ran.state.comment_count.as_ref() != ran.recorded.prop("comment_count") {
+            differ.push("comment_count".to_owned());
+        }
+        if differ.is_empty() {
+            *tally.entry(shape).or_default() += 1;
+        } else {
+            failed.push(format!("{} ({shape}): {}", ran.context, differ.join("; ")));
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    let expected: Tally = [("home", 19), ("archive or search", 8)]
+        .into_iter()
+        .collect();
+    assert_eq!(tally, expected, "the comment feeds replayed, by shape");
+}
+
+/// The answers `posts_clauses` and the piece filters may give that are not seven strings, as PHP takes them: a
+/// string (`(array)` makes `[0 => 'x']`, every piece `''`), an object (cast to its properties), a partial array (a
+/// missing piece `''`), an empty array, an array piece (`Array`), a `Stringable` piece (its text), each replayed from
+/// odd-values; and a piece that is an object without `__toString()`, PHP's `Error`.
+#[test]
+fn odd_clause_answers() {
+    let mut replayed = Vec::new();
+    let mut failed = Vec::new();
+    replay_corpus(|_baselines, scenario, _world, replay| {
+        if scenario.name != "odd-values" {
+            return;
+        }
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let Some(helper) = ran
+            .opts
+            .get("filters")
+            .and_then(|f| f.as_array())
+            .and_then(|f| f.first())
+            .and_then(|f| f[1].as_str())
+            .filter(|h| {
+                h.starts_with("compat_filter_clauses_") || *h == "compat_filter_where_array"
+            })
+        else {
+            return;
+        };
+        let theirs = ran.recorded.at("snapshots.request_at_pre_query");
+        let mine = ran.state.request.clone();
+        if theirs.is_some() && theirs == mine {
+            replayed.push(helper.to_owned());
+        } else {
+            failed.push(format!("{helper}: mine {mine:?} / recorded {theirs:?}"));
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    replayed.sort();
+    replayed.dedup();
+    assert_eq!(
+        replayed,
+        [
+            "compat_filter_clauses_array_where",
+            "compat_filter_clauses_empty",
+            "compat_filter_clauses_missing",
+            "compat_filter_clauses_object",
+            "compat_filter_clauses_string",
+            "compat_filter_clauses_stringable_limits",
+            "compat_filter_where_array",
+        ]
+    );
+
+    // A piece that is an object without `__toString()`: the request's interpolation is PHP's `Error`.
+    let world = RunWorld::seeded();
+    world
+        .parse
+        .hooks
+        .add_filter(
+            &HookName::from("posts_where_request"),
+            Callback::rust("object_where", |_args: &[HookValue]| {
+                Ok::<HookValue, HookError>(speedyspec_php_serialize::to_hook_value(
+                    &PhpValue::Object {
+                        class: "stdClass".into(),
+                        properties: Vec::new(),
+                    },
+                ))
+            }),
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+    let mut state = given(&world, assoc(vec![]));
+    let this = world.runner.native(owner()).exposed(&*world.parse.object);
+    let error = get_posts_to_request(&world.runner, &this, &mut state).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            QueryError::Thrown { class, message }
+                if class == "Error" && message == "Object of class stdClass could not be converted to string"
+        ),
+        "{error}"
+    );
+}
+
+/// `'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp` (L2832-L2835) against PHP 8.5's own answers: PHP's `*`
+/// of an int and any value (numeric, leading-numeric and non-numeric strings, floats, overflow, booleans, null,
+/// arrays), `absint()` and interpolation (`tests/fixtures/paging.json`, from `paging.php`).
+#[test]
+fn paged_limits_match_php_cli() {
+    let cases = fixture("paging");
+    assert!(cases.len() >= 500, "{} cases", cases.len());
+    let strings = SiteStrings;
+    for case in &cases {
+        let page = support::parse::arg(&case["page"]);
+        let ppp = support::parse::arg(&case["ppp"]);
+        let mine = call(&strings, "paged_limits", &[page.clone(), ppp.clone()]);
+        match case.get("error") {
+            Some(error) => {
+                let message = case["message"].as_str().unwrap();
+                assert_eq!(error.as_str(), Some("TypeError"), "{case}");
+                assert!(
+                    matches!(&mine, Err(QueryError::Type(m)) if m == message),
+                    "{case}: {mine:?}"
+                );
+            }
+            None => assert_eq!(
+                mine.unwrap_or_else(|e| panic!("{case}: {e}")),
+                support::parse::arg(&case["limits"]),
+                "{case}"
+            ),
+        }
+    }
 }

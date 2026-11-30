@@ -13,16 +13,21 @@
 //! holds the Rust Null Objects for each port that has no adapter here.
 //!
 //! `key` is `generate_cache_key()`, `this` the meta, date and tax query steps on the objects the query holds, and
-//! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`.
+//! `ports` the reused contracts' errors and `get_post_types()`/`get_post_stati()`. From the `WHERE` on, `clauses` is
+//! the Builder over [`Clauses`](speedyspec_wp_query_contracts::Clauses) (the filters, paging and `posts_clauses`),
+//! `feed` the comment feed, and `request` `$old_request` and `posts_request`.
 
 mod author;
 mod build;
 pub(crate) mod cache;
+pub(crate) mod clauses;
+mod feed;
 mod key;
 mod matching;
 pub(crate) mod neutral;
 mod order;
 mod ports;
+mod request;
 mod singular;
 mod status;
 mod this;
@@ -137,10 +142,33 @@ impl QueryRunnerApi {
         this: &dyn QueryThis,
         state: &mut QueryState,
     ) -> Result<PhpValue, QueryError> {
-        let build = self.get_posts_to_where(this, state)?;
-        // Task 5: the clauses from `posts_where` on, the comment feed and the request; Task 6 runs it.
+        let build = self.get_posts_to_request(this, state)?;
+        // Task 6: `posts_pre_query`, the query cache, the split or single request, the posts and the counts.
         let _ = build;
         Ok(PhpValue::Null)
+    }
+
+    /// `get_posts()` from its start through the `posts_request` filter (L1928-L3236): [`get_posts_to_where`]'s
+    /// steps, then the `posts_where` and `posts_join` filters, paging, the comment feed of a query that is not
+    /// singular, the post-paging filters and `posts_clauses`, `posts_selection`, the caching plugins' filters and
+    /// `posts_clauses_request`, and the request. Its answer is the locals the rest of the body goes on with;
+    /// `state.request` holds the filtered request.
+    ///
+    /// [`get_posts_to_where`]: Self::get_posts_to_where
+    pub(crate) fn get_posts_to_request(
+        &self,
+        this: &dyn QueryThis,
+        state: &mut QueryState,
+    ) -> Result<Build, QueryError> {
+        let mut build = self.get_posts_to_where(this, state)?;
+        self.where_and_join(this, state, &mut build)?;
+        self.paging(state, &mut build)?;
+        self.comment_feed(this, state, &mut build)?;
+        self.paged_clauses(this, state, &mut build)?;
+        self.selection(this, state, &build)?;
+        self.request_clauses(this, state, &mut build)?;
+        self.request(this, state, &mut build)?;
+        Ok(build)
     }
 
     /// `get_posts()` from its start to just before the `posts_where` filter (L1928-L2780), as a Composed Method in

@@ -100,7 +100,8 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
 /// `array_intersect`, `array_splice` (`[ $array, $removed ]` of `( $array, $offset, $length, $replacement )`, a null
 /// length or replacement passing none), `in_array_strict`, `array_search_strict` (the key, or `false`),
 /// `wp_parse_id_list`, `sorted_unique_absints` (`sort( array_map( 'absint', array_unique( (array) $v ) ) )`),
-/// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`). An
+/// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`); and
+/// `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
 /// object converts through `strings`, as PHP runs its `__toString()`. Not an API: the crate's tests call it.
 pub fn call_builtin(
     strings: &dyn ObjectStrings,
@@ -170,6 +171,11 @@ pub fn call_builtin(
             to_php_int(&arg(0)),
             to_php_int(&arg(1)),
         )?)),
+        "paged_limits" => PhpValue::Str(crate::run::clauses::paged_limits(
+            strings,
+            to_php_int(&arg(0)),
+            &arg(1),
+        )?),
         other => panic!("no port of the PHP built-in {other}"),
     })
 }
@@ -519,6 +525,43 @@ pub(crate) fn number(value: &PhpValue) -> Option<Number> {
 /// `is_numeric( $value )`.
 pub(crate) fn is_numeric(value: &PhpValue) -> bool {
     number(value).is_some()
+}
+
+/// The number at the start of a string that is not numeric as a whole (`"5abc"` is 5, PHP warning "A non-numeric
+/// value encountered"), after leading white space; `None` when no digit starts it (`"abc"`, `""`).
+fn leading_number(bytes: &[u8]) -> Option<Number> {
+    let start = bytes.iter().position(|&b| !numeric_space(b))?;
+    let body = &bytes[start..];
+    number_prefix(body).map(|(len, integer)| read_number(&body[..len], integer))
+}
+
+/// `$a * $b` of an int and any value, as PHP 8.5's `*` computes it at run time: an int result that overflows is a
+/// float; null and the booleans are 0 and 1; a numeric string is its number, and a string that only starts with
+/// one its leading number (PHP warns); a string with no leading number, an array or an object is PHP's
+/// `TypeError`, `Unsupported operand types: int * string`.
+pub(crate) fn multiply_int(a: i64, b: &PhpValue) -> Result<PhpValue, QueryError> {
+    let unsupported = || {
+        QueryError::Type(format!(
+            "Unsupported operand types: int * {}",
+            value_name(b)
+        ))
+    };
+    let n = match b {
+        PhpValue::Null => Number::Int(0),
+        PhpValue::Bool(x) => Number::Int(i64::from(*x)),
+        PhpValue::Int(i) => Number::Int(*i),
+        PhpValue::Float(f) => Number::Float(*f),
+        PhpValue::Str(s) => numeric_string(s)
+            .or_else(|| leading_number(s))
+            .ok_or_else(unsupported)?,
+        _ => return Err(unsupported()),
+    };
+    Ok(match n {
+        Number::Int(i) => a
+            .checked_mul(i)
+            .map_or(PhpValue::Float(a as f64 * i as f64), PhpValue::Int),
+        Number::Float(f) => PhpValue::Float(a as f64 * f),
+    })
 }
 
 /// `(float) $value`: a string reads its leading number after white space (`"5.5abc"` is 5.5, `"abc"` 0), null and

@@ -4,10 +4,15 @@
 //! The SQL pieces are bytes, as PHP's strings are. A piece a filter answers (`$search` from `posts_search`, the
 //! search `ORDER BY` from `posts_search_orderby`) is the value the filter gave, converted where WordPress
 //! concatenates it, not before.
+//!
+//! From the `posts_where` filter on (L2800), the seven pieces are [`Build::clauses`] (the Builder's product): each
+//! is the value its filters left, which may be any PHP value, until the request interpolates it. The byte fields
+//! `where_`, `join`, `groupby`, `distinct`, `fields` and `limits` stay what the steps to the `WHERE` built.
 
 use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_query_contracts::Clauses;
 
-/// `get_posts()`'s locals, from its start to the `WHERE` (L1928-L2780).
+/// `get_posts()`'s locals, from its start to the request (L1928-L3236).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Build {
     /// `$distinct`.
@@ -57,6 +62,13 @@ pub struct Build {
     pub skip_post_status: bool,
     /// `$post_type_where`.
     pub post_type_where: Vec<u8>,
+    /// `$where`, `$groupby`, `$join`, `$orderby`, `$distinct`, `$fields` and `$limits` from the `posts_where` filter
+    /// on (L2800-L3200): `GROUP BY ` and `ORDER BY ` prefixed once the request is built (L3195-L3200).
+    pub clauses: Clauses,
+    /// `$found_rows` (L3202): `SQL_CALC_FOUND_ROWS` or `''`.
+    pub found_rows: Vec<u8>,
+    /// `$old_request` (L3217): the request before the `posts_request` filter.
+    pub old_request: Vec<u8>,
 }
 
 impl Default for Build {
@@ -86,6 +98,9 @@ impl Default for Build {
             q_status: PhpValue::Array(Vec::new()),
             skip_post_status: false,
             post_type_where: Vec::new(),
+            clauses: Clauses::extract(&PhpValue::Null),
+            found_rows: Vec::new(),
+            old_request: Vec::new(),
         }
     }
 }

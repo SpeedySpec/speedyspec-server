@@ -133,6 +133,17 @@ pub mod php_builtins {
         runner.get_posts_to_where(this, state)
     }
 
+    /// `get_posts()` from its start through the `posts_request` filter (L1928-L3236) over `runner`, with `this` as
+    /// `$this`: the locals the rest of the body goes on with, the clauses among them; `state.request` is the
+    /// filtered request.
+    pub fn get_posts_to_request(
+        runner: &crate::QueryRunnerApi,
+        this: &dyn crate::QueryThis,
+        state: &mut speedyspec_wp_query_contracts::QueryState,
+    ) -> Result<Build, QueryError> {
+        runner.get_posts_to_request(this, state)
+    }
+
     /// `get_post_stati( $args )` over `runner`'s registry, as `get_posts()` calls it.
     pub fn get_post_stati(
         runner: &crate::QueryRunnerApi,
