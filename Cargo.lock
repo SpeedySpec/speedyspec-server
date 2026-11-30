@@ -4321,9 +4321,9 @@ dependencies = [
 
 [[package]]
 name = "ruzstd"
-version = "0.8.3"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
 dependencies = [
  "twox-hash",
 ]
@@ -5484,6 +5484,7 @@ dependencies = [
  "speedyspec-wp-rewrite",
  "speedyspec-wp-rewrite-php",
  "speedyspec-wp-shortcode-php",
+ "speedyspec-wp-taxonomy-php",
  "speedyspec-wp-text-diff-contracts",
  "speedyspec-wp-text-diff-php",
  "speedyspec-wp-text-php",
@@ -5649,8 +5650,10 @@ dependencies = [
  "libc",
  "minisign",
  "quinn",
+ "quinn-proto",
  "rcgen",
  "reqwest 0.12.28",
+ "ring",
  "rustix",
  "rustls",
  "salvo",
@@ -7030,6 +7033,61 @@ dependencies = [
  "speedyspec-wp-kses-php",
  "speedyspec-wp-shortcode",
  "speedyspec-wp-shortcode-contracts",
+ "ureq",
+]
+
+[[package]]
+name = "speedyspec-wp-taxonomy"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "indexmap",
+ "serde_json",
+ "speedyspec-php-serialize",
+ "speedyspec-wp-posts-contracts",
+ "speedyspec-wp-taxonomy-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-taxonomy-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e8a6ec5a7c205d3e3adc42c85e1bd72b462a97f59fbdfe4e78c9c868bda5e34"
+dependencies = [
+ "speedyspec-php-serialize",
+ "speedyspec-wp-hooks-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-taxonomy-php"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.11.1",
+ "speedyspec-compat",
+ "speedyspec-container",
+ "speedyspec-container-php",
+ "speedyspec-data",
+ "speedyspec-data-mysql",
+ "speedyspec-data-query",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-php-serialize",
+ "speedyspec-wp-db",
+ "speedyspec-wp-db-php",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
+ "speedyspec-wp-meta-php",
+ "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-options-php",
+ "speedyspec-wp-posts-php",
+ "speedyspec-wp-rewrite",
+ "speedyspec-wp-rewrite-php",
+ "speedyspec-wp-taxonomy",
+ "speedyspec-wp-taxonomy-contracts",
  "ureq",
 ]
 
