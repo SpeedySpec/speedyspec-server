@@ -10845,6 +10845,87 @@
       ]
     },
     {
+      "name": "override-generate_postdata-get_queried_object_id",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "setup_postdata",
+                [
+                  {
+                    "compat_post": 2
+                  }
+                ]
+              ],
+              [
+                "generate_postdata",
+                [
+                  {
+                    "compat_post": 1
+                  }
+                ]
+              ],
+              [
+                "the_post",
+                []
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object_id": [
+                  "answer",
+                  2
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "override-generate_postdata-get_queried_object_id_parent",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_loop",
+          "args": [
+            {
+              "p": 1
+            },
+            [
+              [
+                "generate_postdata",
+                [
+                  {
+                    "compat_post": 1
+                  }
+                ]
+              ],
+              [
+                "generate_postdata",
+                [
+                  {
+                    "compat_post": 2
+                  }
+                ]
+              ]
+            ],
+            {
+              "override": {
+                "get_queried_object_id": "parent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "override-get_queried_object_false",
       "clock": 1767312000,
       "steps": [

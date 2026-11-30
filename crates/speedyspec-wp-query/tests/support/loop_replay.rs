@@ -868,6 +868,9 @@ type Answer = Result<PhpValue, QueryError>;
 impl Replayer<'_> {
     /// Runs one call on the replay's queries; `Err(reason)` for one this replay leaves to another.
     fn run(&mut self, op: &str, args: &[serde_json::Value]) -> Result<Answer, &'static str> {
+        if op == "go_to" {
+            return Err("a request (WP::main()), not this port");
+        }
         let posts = self.world.posts.clone();
         let decode = |v: &serde_json::Value| base_value(&posts, v);
         let mut decoded = Vec::new();

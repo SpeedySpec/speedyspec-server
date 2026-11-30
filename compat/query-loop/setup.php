@@ -873,6 +873,12 @@ class Compat_Loop_Override extends WP_Query
         return $on[0] ? $on[1] : parent::get_queried_object();
     }
 
+    public function get_queried_object_id()
+    {
+        $on = $this->compat_on(__FUNCTION__, []);
+        return $on[0] ? $on[1] : parent::get_queried_object_id();
+    }
+
     public function is_page($page = '')
     {
         $on = $this->compat_on(__FUNCTION__, [$page]);

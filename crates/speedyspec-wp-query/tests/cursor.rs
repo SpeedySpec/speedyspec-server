@@ -328,3 +328,251 @@ fn postdata_reads_the_global_query() {
         .unwrap();
     assert_eq!(more(&mut single()), error("int"));
 }
+
+// ---- a subclass's get_queried_object_id(), reached through the global (fix round 1) ----
+
+use speedyspec_wp_query::{NativeQuery, QueryThis, VarsRef};
+
+/// `$this` as a subclass overriding only `get_queried_object_id()` is: that answers `answer`; every other step is
+/// WordPress's, in Rust, with this `$this` running the bodies, so the override is seen wherever RC2 dispatches.
+struct OverridesQueriedId<'a> {
+    inner: NativeQuery<'a>,
+    api: &'a speedyspec_wp_query::QueryLoopApi,
+    answer: PhpValue,
+    calls: std::cell::Cell<usize>,
+}
+
+impl QueryThis for OverridesQueriedId<'_> {
+    fn owner(&self) -> HookValue {
+        self.inner.owner()
+    }
+    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
+        self.inner.before_hook(state, given)
+    }
+    fn after_hook(
+        &self,
+        state: &mut QueryState,
+        given: Option<&mut PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.inner.after_hook(state, given)
+    }
+    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.inner.init(state)
+    }
+    fn fill_query_vars(
+        &self,
+        state: &mut QueryState,
+        query_vars: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.fill_query_vars(state, query_vars)
+    }
+    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
+        self.inner.parse_tax_query(state, vars)
+    }
+    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        self.inner.is_main_query(state)
+    }
+    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.inner.set_404(state)
+    }
+    fn get(
+        &self,
+        state: &mut QueryState,
+        query_var: &PhpValue,
+        default_value: Option<&PhpValue>,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.get(state, query_var, default_value)
+    }
+    fn parse_search_terms(
+        &self,
+        state: &mut QueryState,
+        terms: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        self.inner.parse_search_terms(state, terms)
+    }
+    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.get_search_stopwords(state)
+    }
+    fn parse_query(
+        &self,
+        state: &mut QueryState,
+        query: Option<&PhpValue>,
+    ) -> Result<(), QueryError> {
+        self.inner.parse_query(state, query)
+    }
+    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.get_queried_object(state)
+    }
+    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.meta_clauses(state)
+    }
+    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.tax_queries(state)
+    }
+    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.inner.tax_queried_terms(state)
+    }
+    fn setup_postdata(&self, state: &mut QueryState, post: &PhpValue) -> Result<bool, QueryError> {
+        self.api.setup_postdata_with(self, state, post)
+    }
+    fn generate_postdata(
+        &self,
+        state: &mut QueryState,
+        post: &PhpValue,
+    ) -> Result<PhpValue, QueryError> {
+        Ok(self
+            .api
+            .generate_postdata_with(self, state, post)?
+            .map_or(PhpValue::Bool(false), |d| d.compact()))
+    }
+    fn is_page(&self, state: &mut QueryState, page: Option<&PhpValue>) -> Result<bool, QueryError> {
+        self.api.is_page_with(self, state, page.unwrap_or(&s("")))
+    }
+    fn is_single(
+        &self,
+        state: &mut QueryState,
+        post: Option<&PhpValue>,
+    ) -> Result<bool, QueryError> {
+        self.api.is_single_with(self, state, post.unwrap_or(&s("")))
+    }
+    fn is_feed(
+        &self,
+        state: &mut QueryState,
+        feeds: Option<&PhpValue>,
+    ) -> Result<bool, QueryError> {
+        self.api.is_feed_with(self, state, feeds.unwrap_or(&s("")))
+    }
+    fn global_queried_object_id(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.inner.global_queried_object_id(query)
+    }
+    fn get_queried_object_id(&self, _state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        self.calls.set(self.calls.get() + 1);
+        Ok(self.answer.clone())
+    }
+}
+
+/// RC2's global `get_queried_object_id()` (query.php L59-L62) runs `$wp_query->get_queried_object_id()`: where the
+/// global is a subclass overriding it, `generate_postdata()`'s `$more` follows the override's id, not the queried
+/// post's. Here the query is single post 1, and the override answers 2: post 2 is on its permalink (`$more` 1,
+/// `the_post` sees it in `$GLOBALS['more']`), post 1 is not. Where the global is another query the override is not
+/// reached.
+#[test]
+fn subclass_queried_id_reaches_postdata() {
+    let under = support::cursor::neutral_loop(&LoopWorld::default());
+    let api = support::cursor::LAST_API
+        .with(|last| last.borrow().clone())
+        .unwrap();
+    let post = |id: i64| {
+        object(
+            "WP_Post",
+            vec![
+                ("ID", PhpValue::Int(id)),
+                ("post_author", s("1")),
+                ("post_date", s("2026-11-30 10:20:30")),
+                ("post_content", s("A")),
+            ],
+        )
+    };
+    let single = || {
+        let mut state = QueryState {
+            post: Some(post(1)),
+            ..QueryState::default()
+        };
+        state.flags.is_single = Some(PhpValue::Bool(true));
+        state.flags.is_singular = Some(PhpValue::Bool(true));
+        state
+    };
+    let this = OverridesQueriedId {
+        inner: api.native(HookValue::Str("sub".into())),
+        api: &api,
+        answer: PhpValue::Int(2),
+        calls: std::cell::Cell::new(0),
+    };
+    under.globals.write_global("wp_query", s("sub")).unwrap();
+    let more = |id: i64| {
+        api.generate_postdata_with(&this, &mut single(), &post(id))
+            .unwrap()
+            .expect("a post")
+            .more
+    };
+    assert_eq!((more(2), more(1)), (1, 0));
+    assert_eq!(this.calls.get(), 2, "the override ran for each");
+    assert!(
+        api.setup_postdata_with(&this, &mut single(), &post(2))
+            .unwrap()
+    );
+    assert_eq!(
+        under.globals.read_global("more").unwrap(),
+        Some(PhpValue::Int(1))
+    );
+    // The stock body, through a `$this` without the override: post 1 is the queried one.
+    let native = api.native(HookValue::Str("sub".into()));
+    let stock = api
+        .generate_postdata_with(&native, &mut single(), &post(1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(stock.more, 1);
+    // `$wp_query` another (fresh) query: its own id, 0, and the override is not asked.
+    under
+        .globals
+        .write_global("wp_query", object("WP_Query", vec![]))
+        .unwrap();
+    assert_eq!((more(2), more(1)), (0, 0));
+    assert_eq!(this.calls.get(), 3, "only setup_postdata's call since");
+    // A plain object that is no query: the method PHP cannot find.
+    under
+        .globals
+        .write_global("wp_query", object("stdClass", vec![]))
+        .unwrap();
+    let error = format!(
+        "{:?}",
+        api.generate_postdata_with(&this, &mut single(), &post(1))
+            .map(|_| ())
+    );
+    assert!(
+        error.contains("Call to undefined method stdClass::get_queried_object_id()"),
+        "{error}"
+    );
+}
+
+/// `is_tax()` intersects its argument with the registered taxonomies: a queried term of an unregistered taxonomy
+/// is no taxonomy archive of it, whatever the argument says.
+#[test]
+fn is_tax_needs_a_registered_taxonomy() {
+    let term = object(
+        "WP_Term",
+        vec![
+            ("term_id", PhpValue::Int(3)),
+            ("name", s("Red")),
+            ("slug", s("red")),
+            ("taxonomy", s("color")),
+        ],
+    );
+    let taxed = || {
+        let mut state = QueryState {
+            queried_object: Some(term.clone()),
+            ..QueryState::default()
+        };
+        state.flags.is_tax = Some(PhpValue::Bool(true));
+        state
+    };
+    for (registered, taxonomy, expected) in [
+        (vec![], s("color"), false),
+        (vec![s("shape")], s("color"), false),
+        (vec![s("color")], s("color"), true),
+        (vec![s("color")], list(vec![s("shape"), s("color")]), true),
+        (vec![s("shape")], list(vec![s("shape"), s("color")]), false),
+    ] {
+        let mut world = LoopWorld::default();
+        world.taxonomies = registered.clone();
+        let under = support::cursor::neutral_loop(&world);
+        assert_eq!(
+            under
+                .conditionals
+                .is_tax(&mut taxed(), &taxonomy, &s("red"))
+                .unwrap(),
+            expected,
+            "registered {registered:?}, is_tax( {taxonomy:?}, 'red' )"
+        );
+    }
+}

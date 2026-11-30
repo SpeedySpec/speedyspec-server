@@ -258,6 +258,7 @@ pub fn neutral_loop_with(
         )
         .unwrap();
     let api = Rc::new(QueryLoopApi::new(runner, surface_over(globals.clone())));
+    LAST_API.with(|last| *last.borrow_mut() = Some(api.clone()));
     LoopUnderTest {
         query_loop: Box::new(Shared(api.clone())),
         conditionals: Box::new(Shared(api)),
@@ -265,6 +266,12 @@ pub fn neutral_loop_with(
         actions: Box::new(move || std::mem::take(&mut *fired.borrow_mut())),
         notices: Box::new(move || std::mem::take(&mut *notices.kept.borrow_mut())),
     }
+}
+
+thread_local! {
+    /// The [`QueryLoopApi`] the last factory call built, for a test that drives its `*_with` bodies with its own
+    /// `$this`.
+    pub static LAST_API: RefCell<Option<Rc<QueryLoopApi>>> = const { RefCell::new(None) };
 }
 
 /// One [`QueryLoopApi`] shared by the suite's two boxes.
