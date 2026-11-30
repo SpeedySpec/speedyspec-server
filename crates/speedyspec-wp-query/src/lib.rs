@@ -23,6 +23,11 @@
 //! `is_search()`, `is_time()`, `is_trackback()`, `is_year()`, `is_404()`, `is_embed()`) keep WordPress's one-line
 //! bodies in the declared class (decision 2): a native would map the object to read one property, and themes call
 //! them many times a page. `$this`'s `conditional()` answers them in Rust for query.php's functions.
+//! [`RedirectApi`] is query.php's old-slug redirect (`wp_old_slug_redirect()`, `_find_post_by_old_slug()` and
+//! `_find_post_by_old_date()`, L1104-L1270) over `$wp_query` as a [`QueryThis`] with its state ([`GlobalQuery`]): the
+//! lookups' statements through wpdb, their answers through the salted query cache, and the link and `wp_redirect()`
+//! through the [`Links`](speedyspec_wp_query_contracts::Links) port. A native cannot `exit`, so
+//! [`RedirectApi::old_slug_redirect`] answers whether it called `wp_redirect()` and the PHP shim exits (decision 3).
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -81,6 +86,10 @@
 //! - **Proxy**: `generate_postdata()` reaches the global `get_queried_object_id()` through a crate-private
 //!   `GlobalQuery` over `$GLOBALS['wp_query']`: `$this` where the global holds it, else a dispatch on that object
 //!   ([`QueryThis::global_queried_object_id`]).
+//! - **Composed Method** (phase 4): [`RedirectApi`]'s functions in RC2's order (the guess of the post type, the
+//!   hierarchical check, the old-slug then old-date lookup, the two filters, the link, the redirect).
+//! - **Gateway** (phase 4): the old-slug and old-date answers in `post-queries`, salted with the `posts`
+//!   `last_changed`, over the same query cache.
 //! - **Null Object** (phase 4): [`MemoryGlobals`], [`NoLinks`], [`NoRewriteRules`], [`NoResponses`] and
 //!   [`SeededRandom`] answer each [`SurfacePorts`] port as its contract documents.
 //!
@@ -97,6 +106,7 @@ mod hooks;
 mod meta;
 mod parse;
 mod php;
+mod redirect;
 mod run;
 mod walk;
 
@@ -110,6 +120,7 @@ pub use parse::neutral::{
 pub use parse::{
     NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
 };
+pub use redirect::{GlobalQuery, RedirectApi};
 pub use run::neutral::{
     MemoryGlobals, NoComments, NoHookRegistry, NoLinks, NoMenuItems, NoMimeTypes, NoPostStatuses,
     NoPostTypes, NoResponses, NoRewriteRules, NoStickies, PlainSqlText, PlainStrings, SeededRandom,

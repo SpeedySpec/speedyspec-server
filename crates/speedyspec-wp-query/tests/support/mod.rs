@@ -8,6 +8,8 @@
 
 pub mod cursor;
 pub mod date;
+pub mod fn_replay;
+pub mod fn_site;
 pub mod loop_replay;
 pub mod loop_site;
 pub mod parse;

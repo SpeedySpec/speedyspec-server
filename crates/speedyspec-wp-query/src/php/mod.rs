@@ -101,7 +101,7 @@ pub(crate) fn trim(strings: &dyn ObjectStrings, value: &PhpValue) -> Result<Vec<
 /// length or replacement passing none), `in_array_strict`, `array_search_strict` (the key, or `false`),
 /// `wp_parse_id_list`, `sorted_unique_absints` (`sort( array_map( 'absint', array_unique( (array) $v ) ) )`),
 /// `absint_map` (`array_map( 'absint', $v )`), `wp_slash` and `ceil_div` (`max( 0, (int) ceil( $a / $b ) )`); phase
-/// 4's `strval_map` (`array_map( 'strval', (array) $v )`, the conditionals' argument); and `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
+/// 4's `strval_map` (`array_map( 'strval', (array) $v )`, the conditionals' argument), `md5` (lowercase hex); and `paged_limits` (`'LIMIT ' . absint( ( $page - 1 ) * $ppp ) . ', ' . $ppp`, PHP's `*` included). An
 /// object converts through `strings`, as PHP runs its `__toString()`. Not an API: the crate's tests call it.
 pub fn call_builtin(
     strings: &dyn ObjectStrings,
@@ -181,6 +181,7 @@ pub fn call_builtin(
             to_php_int(&arg(0)),
             &arg(1),
         )?),
+        "md5" => PhpValue::Str(md5_hex(&crate::walk::interpolate(strings, &arg(0))?)),
         other => panic!("no port of the PHP built-in {other}"),
     })
 }
@@ -717,6 +718,16 @@ pub(crate) fn nullable_int_arg(
 /// `sprintf( '%02d', $value )`: the value as `(int)` reads it, zero-padded to two characters (the sign counts).
 pub(crate) fn two_digits(value: &PhpValue) -> String {
     format!("{:02}", to_php_int(value))
+}
+
+/// `md5( $text )` as lowercase hex, bytes.
+pub(crate) fn md5_hex(text: &[u8]) -> Vec<u8> {
+    use md5::{Digest, Md5};
+    Md5::digest(text)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
+        .into_bytes()
 }
 
 #[cfg(test)]

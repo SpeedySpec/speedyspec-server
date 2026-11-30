@@ -89,7 +89,7 @@ impl QueryRunnerApi {
 
     /// `$wpdb->get_col( $query )`: the first column of each row as a list, each through `get_var()`'s reading: a
     /// string, or null for `NULL` and for `''`.
-    pub(super) fn get_col_of(
+    pub(crate) fn get_col_of(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
@@ -124,7 +124,7 @@ impl QueryRunnerApi {
 
     /// `$wpdb->get_var( $query )`: the first column of the first row, null where there is none and for `''`
     /// (`isset( $values[ $x ] ) && '' !== $values[ $x ]`).
-    pub(super) fn get_var(
+    pub(crate) fn get_var(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,

@@ -58,7 +58,7 @@ pub struct CallCheck {
 }
 
 /// The run's state names `compat_run_state()` reports, beside the flags and `query_vars`.
-const RUN_NAMES: [&str; 11] = [
+pub const RUN_NAMES: [&str; 11] = [
     "posts",
     "post",
     "post_count",
@@ -284,7 +284,7 @@ fn normal(value: &PhpValue) -> PhpValue {
 }
 
 /// A line's JSON value as PHP's `json_encode()` wrote it.
-fn json_php(value: &serde_json::Value) -> PhpValue {
+pub fn json_php(value: &serde_json::Value) -> PhpValue {
     match value {
         serde_json::Value::Null => PhpValue::Null,
         serde_json::Value::Bool(b) => PhpValue::Bool(*b),
@@ -329,7 +329,7 @@ fn line_value<'a>(line: &'a [(String, PhpValue)], name: &str) -> &'a PhpValue {
 /// A recorded value made a PHP value again: `"WP_Post:<id>"` the site's post (a list of them where `list` asks, as
 /// `compat_run_posts()` writes `posts`), `"WP_User:<id>"` the user, `"WP_Comment:<id>"` a comment, `"q"`/`"main"` a
 /// query's marker where `queries` allows, `{class, props}` the object, arrays entry by entry.
-fn materialize(posts: &LoopPosts, value: &PhpValue, list_context: bool) -> PhpValue {
+pub fn materialize(posts: &LoopPosts, value: &PhpValue, list_context: bool) -> PhpValue {
     match value {
         PhpValue::Str(_) => {
             let t = text(value);
@@ -763,7 +763,7 @@ impl<'a> Replayer<'a> {
 }
 
 /// `unset( $q->$name )`.
-fn unset(state: &mut QueryState, name: &str) {
+pub fn unset(state: &mut QueryState, name: &str) {
     let f = &mut state.flags;
     let slot = match name {
         "query" => &mut state.query,

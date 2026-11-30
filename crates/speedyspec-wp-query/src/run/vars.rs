@@ -87,17 +87,17 @@ pub(super) fn from_filter(
 
 impl QueryRunnerApi {
     /// `(string)` of objects, through the parser's port.
-    pub(super) fn strings(&self) -> &dyn ObjectStrings {
+    pub(crate) fn strings(&self) -> &dyn ObjectStrings {
         &*self.ports.parser.strings
     }
 
     /// `$wpdb->posts`.
-    pub(super) fn posts_table(&self) -> Vec<u8> {
+    pub(crate) fn posts_table(&self) -> Vec<u8> {
         self.ports.parser.wpdb.table_name("posts").into_bytes()
     }
 
     /// `"$value"`, as concatenation makes it.
-    pub(super) fn text(&self, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
+    pub(crate) fn text(&self, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
         interpolate(self.strings(), value)
     }
 
@@ -229,7 +229,7 @@ impl QueryRunnerApi {
 
     /// A statement through wpdb, whose own `query` filter is a decision-4 boundary: where it is hooked (`all`
     /// included), `this` writes the state to the object first and reads it back after.
-    pub(super) fn statement<T>(
+    pub(crate) fn statement<T>(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
@@ -240,7 +240,7 @@ impl QueryRunnerApi {
 
     /// `apply_filters( $hook, $value )` of a filter not given `$this` (decision 4): where it is hooked, a callback
     /// may read `$GLOBALS['wp_query']`, so `this` writes the state to the object first and reads it back after.
-    pub(super) fn filter_unbound(
+    pub(crate) fn filter_unbound(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,

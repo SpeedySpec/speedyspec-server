@@ -786,6 +786,11 @@ impl RecordingCache {
         self.calls.take()
     }
 
+    /// `wp_cache_flush()`: every entry gone.
+    pub fn flush(&self) {
+        self.store.borrow_mut().clear();
+    }
+
     /// What the store holds at `group`/`key`, as PHP holds it.
     pub fn held(&self, group: &str, key: &str) -> Option<PhpValue> {
         self.store

@@ -65,7 +65,7 @@ impl From<RunPost> for LoopPost {
 
 /// `compat_run_post_row()`'s defaults for post `id` (`compat_run_minute()`'s date), as `compat_base_post_row()` and
 /// `compat_base_post_fields()` start from them.
-fn row(id: i64, post_type: &str, status: &str, author: i64) -> LoopPost {
+pub fn row(id: i64, post_type: &str, status: &str, author: i64) -> LoopPost {
     let minute = if (70..=74).contains(&id) {
         id - 70
     } else {
