@@ -18,7 +18,8 @@
 //!
 //! An exception the object throws is kept for the native function to rethrow, as the PHP adapters keep it.
 //!
-//! Patterns: Adapter ([`PhpBoundQuery`] for every port), Bridge (one adapter type, one twin per port).
+//! Patterns: Adapter ([`PhpBoundQuery`], one adapter type that makes a PHP twin of any of these ports the Rust port it
+//! implements; there is no Bridge, since nothing varies independently of the port it adapts).
 
 use std::rc::Rc;
 

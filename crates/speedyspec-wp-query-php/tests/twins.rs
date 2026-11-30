@@ -1,6 +1,6 @@
 //! The ports to unported code bound to PHP objects: an object implementing `SpeedySpec\WpQuery\Terms`,
 //! `SpeedySpec\WpQuery\TaxQuery` or `SpeedySpec\WpQuery\Users`, bound in the container at the port's key, is what
-//! the parse natives ask, in a bare worker where WordPress's own functions are not declared.
+//! the parse and run natives ask, in a bare worker where WordPress's own functions are not declared.
 //!
 //! - A `Terms` twin answers `get_queried_object()` for `cat=5`, `_make_cat_compat()` included.
 //! - With a `TaxQuery` twin too, `parse_query( 'cat=5' )` builds the twin's tax query and is a category archive.

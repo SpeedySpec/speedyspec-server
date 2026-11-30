@@ -86,10 +86,10 @@
 //! [`PhpObjectValues`] (a live object's own `__toString()`, `count()` or `__get()`) and [`PhpValueCache`] (an object
 //! cache drop-in's own filters) are deliberately not decorated; see [`Boundary`].
 //!
-//! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, the subclass `$this`), Template Method (the
-//! method bodies and their `$this->` steps), Data Mapper (the object's properties and the Rust state), Decorator
-//! ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the exact `WP_Query`'s `$this` over `NativeQuery`,
-//! [`Boundary`], [`PhpValueCache`]), Bridge (one PHP-bound adapter, one twin per port).
+//! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, [`PhpBoundQuery`] over a PHP twin of a port, the
+//! subclass `$this`), Template Method (the method bodies and their `$this->` steps), Data Mapper (the object's
+//! properties and the Rust state), Decorator ([`PhpValueHooks`], [`ParkingOptions`], the guarded rules, the exact
+//! `WP_Query`'s `$this` over `NativeQuery`, [`Boundary`], [`PhpValueCache`]).
 
 mod adapters;
 mod boundary;
