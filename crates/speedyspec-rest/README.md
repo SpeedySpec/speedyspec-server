@@ -12,7 +12,7 @@ WordPress's shape and hook order. Contracts live in `speedyspec-rest-contracts`;
 |---|---|---|
 | 1 | Authentication | `authentication_errors` (`rest_authentication_errors`), then the `Authenticator` resolves the caller; an error still passes `rest_post_dispatch` |
 | 2 | May answer before matching | `pre_dispatch` (`rest_pre_dispatch`) |
-| 3 | Route matching, index routes | `rest_no_route` (404) when nothing matches the path and method |
+| 3 | Native routes, route matching, index routes | a `NativeRoutes` (`with_native_routes`) may answer first, skipping steps 4–11; then `rest_no_route` (404) when nothing matches the path and method |
 | 4 | Before the permission check | `before_callbacks` (`rest_request_before_callbacks`); writes to the request reach the handler and are validated again |
 | 5 | Permission check | the operation's own |
 | 6 | May answer instead of the handler | `dispatch_request` (`rest_dispatch_request`) |

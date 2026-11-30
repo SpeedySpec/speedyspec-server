@@ -18,6 +18,7 @@ use speedyspec_transport::Exposure;
 use speedyspec_transport_contracts::Authenticator;
 
 use crate::middleware::{DispatchRequestMiddleware, Dispatching};
+use crate::native::NativeRoutes;
 use crate::transport::REST;
 use crate::{RouteMatch, RouteTable, coerce, decode, encode, errors, fields, index, links, query};
 
@@ -25,7 +26,7 @@ use crate::{RouteMatch, RouteTable, coerce, decode, encode, errors, fields, inde
 ///
 /// 1. `rest_authentication_errors`, then the authenticator resolves the caller;
 /// 2. `rest_pre_dispatch` (may answer);
-/// 3. route matching (`rest_no_route`), and the index routes;
+/// 3. native routes ([`NativeRoutes`]), then route matching (`rest_no_route`), and the index routes;
 /// 4. `rest_request_before_callbacks` (before the permission check; writes reach the handler);
 /// 5. the permission check; 6. `rest_dispatch_request` (may answer); 7. the handler;
 /// 8. `rest_prepare_{type}` per item;
@@ -41,6 +42,7 @@ pub struct RestServer {
     hooks: Rc<dyn RestHooks>,
     authenticator: Rc<dyn Authenticator<HttpServerRequest>>,
     base_url: String,
+    native: Option<Rc<dyn NativeRoutes>>,
 }
 
 fn item_type(kind: &SchemaKind) -> Option<(String, bool)> {
@@ -152,7 +154,14 @@ impl RestServer {
             hooks,
             authenticator,
             base_url: base_url.trim_end_matches('/').to_owned(),
+            native: None,
         }
+    }
+
+    /// This server, asking `routes` before operation routing (step 3).
+    pub fn with_native_routes(mut self, routes: Rc<dyn NativeRoutes>) -> RestServer {
+        self.native = Some(routes);
+        self
     }
 
     /// The container handlers are bound in.
@@ -231,6 +240,13 @@ impl RestServer {
     ) -> RestResponse {
         if let Some(outcome) = self.hooks.pre_dispatch(&request) {
             return outcome.unwrap_or_else(|e| errors::error_response(&e));
+        }
+        if let Some(response) = self
+            .native
+            .as_ref()
+            .and_then(|n| n.answer(&request, caller))
+        {
+            return response;
         }
         let (method, path) = {
             let r = request.borrow();
