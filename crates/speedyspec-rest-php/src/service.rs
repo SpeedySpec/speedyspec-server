@@ -31,7 +31,6 @@ pub type BindingPreparer = Rc<dyn Fn(&dyn BindingStore)>;
 /// Builds and keeps the REST server of the site the current request serves, with the PHP hooks and authenticator. The
 /// server is rebuilt when the site's registries are new (a new site, or plugins or theme changed) or the REST bindings
 /// changed.
-
 pub struct RestService {
     container: Rc<Container>,
     operations: Rc<OperationArea>,
