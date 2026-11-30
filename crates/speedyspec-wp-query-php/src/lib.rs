@@ -61,7 +61,8 @@
 //! The parser's ports are PHP adapters bound in the container ([`PhpTaxQuery`], [`PhpTerms`], [`PhpUsers`],
 //! [`PhpPostObjects`], [`PhpRequest`], [`PhpFormatting`], [`PhpTranslator`], [`PhpObjectValues`]), each giving its
 //! contract's neutral answer where its PHP target is not declared; [`QueryArea::ports`] lets a PHP object bound at
-//! [`TAX_QUERY`], [`TERMS`] or [`USERS`] replace the first three ([`TaxQueryTwin`], [`TermsTwin`], [`UsersTwin`]).
+//! [`TAX_QUERY`], [`TERMS`] or [`USERS`] replace the first three ([`TaxQueryTwin`], [`TermsTwin`], [`UsersTwin`]),
+//! and one bound at [`COMMENTS`] the run side's [`PhpComments`] ([`CommentsTwin`]).
 //! The parser itself is bound at [`speedyspec_wp_query_contracts::QUERY_PARSER`] for Rust callers, guarded
 //! ([`GuardedParser`]).
 //!
@@ -142,7 +143,7 @@ pub use query_adapters::{
     PhpRequest, PhpTaxQuery, PhpTerms, PhpTranslator, PhpUsers, REQUEST, TAX_QUERY, TERMS,
     TRANSLATOR, USERS,
 };
-pub use query_twins::{PhpBoundQuery, TaxQueryTwin, TermsTwin, UsersTwin};
+pub use query_twins::{CommentsTwin, PhpBoundQuery, TaxQueryTwin, TermsTwin, UsersTwin};
 pub use run_adapters::{
     CLOCK, COMMENTS, HOOK_REGISTRY, LOCALE_STRINGS, MENU_ITEMS, OBJECT_CACHE, POST_MIME_TYPES,
     POST_STATUSES, POST_TYPES, PhpClock, PhpComments, PhpHookRegistry, PhpLocaleStrings,
@@ -462,13 +463,14 @@ impl QueryArea {
     }
 
     /// `area` with the ports to unported code registered, so a PHP object implementing the `TaxQueryTwin`,
-    /// `TermsTwin` or `UsersTwin` interface and bound at [`TAX_QUERY`], [`TERMS`] or [`USERS`] reaches the parser.
-    /// The other query ports have no PHP twins: each default already is PHP, which plugins change through
-    /// WordPress's own hooks.
+    /// `TermsTwin`, `UsersTwin` or `CommentsTwin` interface and bound at [`TAX_QUERY`], [`TERMS`], [`USERS`] or
+    /// [`COMMENTS`] reaches the parser and the run side. The other query ports have no PHP twins: each default
+    /// already is PHP, which plugins change through WordPress's own hooks.
     pub fn ports(area: ContainerArea) -> ContainerArea {
         area.port::<dyn TaxQuery>(TAX_QUERY, query_twins::tax_query)
             .port::<dyn Terms>(TERMS, query_twins::terms)
             .port::<dyn Users>(USERS, query_twins::users)
+            .port::<dyn Comments>(COMMENTS, query_twins::comments)
     }
 }
 

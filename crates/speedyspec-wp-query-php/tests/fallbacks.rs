@@ -8,24 +8,42 @@
 //! - `p` makes a single post, as for post-only queries.
 //! - Each port the container holds answers what its neutral adapter answers, for the same arguments.
 //!
+//! The run natives in the same bare worker (no comment, post, menu, formatting, l10n or MIME type function):
+//!
+//! - the home comment feed runs its comment SQL and finds no comments; a home query that is not a comment feed runs
+//!   no comment SQL (RC2 L2841 needs `is_comment_feed && ! is_singular`);
+//! - `post_name__in` goes through `sanitize_title_for_query`'s neutral, which fails closed (`IN ('','about')`);
+//! - the sticky posts' nested `get_posts()` adds none, `post_mime_type` adds no `WHERE`, and `remove_all_filters()`
+//!   undeclared is harmless;
+//! - every port method the run side added (and each reused contract's method its adapters answer) is asked
+//!   directly and answers what its neutral adapter answers; a list of the methods asked must name every one.
+//!
 //! Each case runs in a fresh request. Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`, database `<database>_query_fallbacks`).
 
 mod support;
 
 use std::rc::Rc;
 
+use std::collections::BTreeSet;
+
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_i18n_contracts::LocaleStrings;
+use speedyspec_wp_posts_contracts::{Clock, PostQuery, PostStatuses, PostTypes};
 use speedyspec_wp_query::{
-    NoObjectStrings, NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations,
-    NobodyLoggedIn, PlainFormatting, PlainObjects,
+    NoComments, NoHookRegistry, NoMenuItems, NoMimeTypes, NoObjectStrings, NoPostObjects,
+    NoPostStatuses, NoPostTypes, NoRequest, NoStickies, NoTaxonomies, NoTerms, NoTranslations,
+    NobodyLoggedIn, PlainFormatting, PlainObjects, PlainSqlText, PlainStrings, UtcClock,
 };
 use speedyspec_wp_query_contracts::{
-    Formatting, ObjectStrings, ObjectValues, PostObjects, Request, TAX_QUERY, TERMS, TaxQuery,
-    Terms, Translator, USERS, Users,
+    COMMENTS, Comments, Formatting, HookRegistry, MenuItems, Notices, ObjectStrings, ObjectValues,
+    PostMimeTypes, PostObjects, QueryClock, Request, SqlText, TAX_QUERY, TERMS, TaxQuery, Terms,
+    Translator, USERS, Users,
 };
 use speedyspec_wp_query_php::{
-    FORMATTING, OBJECT_STRINGS, OBJECT_VALUES, POST_OBJECTS, REQUEST, TRANSLATOR, from_php,
+    CLOCK, FORMATTING, HOOK_REGISTRY, LOCALE_STRINGS, MENU_ITEMS, NOTICES, OBJECT_STRINGS,
+    OBJECT_VALUES, POST_MIME_TYPES, POST_OBJECTS, POST_STATUSES, POST_TYPES, QUERY_CLOCK, REQUEST,
+    SQL_TEXT, STICKY_POSTS, TRANSLATOR, from_php,
 };
 
 /// The natives' namespace, imported in each case.
@@ -140,6 +158,10 @@ fn main() {
     );
 
     ports_answer_neutrally(&booted, &setup, &mut failures);
+    run_fallbacks(php, &setup, &mut failures);
+    run_ports_answer_neutrally(&booted, &setup, &mut failures);
+    // Last: it rebinds the registry port.
+    remove_all_filters_undeclared_is_harmless(&booted, &setup, &mut failures);
 
     support::finish(failures);
 }
@@ -462,4 +484,522 @@ fn objects_answer_neutrally(booted: &support::Booted, values: &[PhpValue], failu
             );
         }
     }
+}
+
+/// The functions the run side's ports reach, none of which a bare worker declares.
+const RUN_UNDECLARED: &str = r#"
+    $functions = array('_prime_comment_caches', 'get_comment', 'update_menu_item_cache', 'wp_post_mime_type_where',
+        'esc_sql', 'get_posts', 'current_time', 'get_date_from_gmt', 'get_gmt_from_date', '__',
+        '_deprecated_argument', '_deprecated_function', 'get_post_status', '_prime_post_caches',
+        '_prime_post_parent_id_caches', 'update_post_caches', 'wp_queue_posts_for_term_meta_lazyload',
+        'wp_using_ext_object_cache', 'sanitize_title_for_query', 'get_post');
+    // remove_all_filters() is the native Hook API's, declared in every worker; its undeclared case is the neutral
+    // registry bound in its place (remove_all_filters_undeclared_is_harmless).
+    $run_declared = array_values(array_filter($functions, 'function_exists'));
+"#;
+
+/// The tables the run cases read, made in the case's own database, and the helpers they hook. A bare worker has no
+/// schema: the comment feed needs `wp_comments` joined to `wp_posts` to find a comment id.
+const RUN_PREPARE: &str = r#"
+    global $wpdb;
+    wp_cache_flush();
+    $wpdb->query('DROP TABLE IF EXISTS wp_comments');
+    $wpdb->query('DROP TABLE IF EXISTS wp_posts');
+    $wpdb->query('CREATE TABLE wp_posts (ID bigint unsigned NOT NULL PRIMARY KEY, post_status varchar(20) NOT NULL, '
+        . "post_type varchar(20) NOT NULL, post_name varchar(200) NOT NULL DEFAULT '', post_date datetime NOT NULL)");
+    $wpdb->query('CREATE TABLE wp_comments (comment_ID bigint unsigned NOT NULL PRIMARY KEY, '
+        . 'comment_post_ID bigint unsigned NOT NULL, comment_approved varchar(20) NOT NULL, '
+        . 'comment_type varchar(20) NOT NULL, comment_date_gmt datetime NOT NULL)');
+    $wpdb->query("INSERT INTO wp_posts VALUES (5, 'publish', 'post', 'about', '2026-01-01 00:00:00')");
+    $wpdb->query("INSERT INTO wp_comments VALUES (9, 5, '1', 'comment', '2026-01-01 00:00:00')");
+    // No wp_options, and no post statuses registered (the neutral's `AND ()`, as RC2 builds it): their errors are
+    // expected here.
+    $wpdb->suppress_errors(true);
+    $GLOBALS['speedyspec_seen'] = array();
+    function speedyspec_seen($sql) { $GLOBALS['speedyspec_seen'][] = $sql; return $sql; }
+    function speedyspec_ten() { return 10; }
+    function speedyspec_stickies() { return array(3, 11); }
+    function speedyspec_no_posts() { return array(); }
+    function speedyspec_allow() { return true; }
+    function speedyspec_comment_sql() {
+        return array_values(array_filter($GLOBALS['speedyspec_seen'],
+            static fn ($sql) => str_contains($sql, 'wp_comments')));
+    }
+    add_filter('pre_option_posts_per_rss', 'speedyspec_ten');
+    add_filter('query', 'speedyspec_seen');
+"#;
+
+/// The run natives in the bare worker: every port to unported code gives its neutral answer.
+fn run_fallbacks(php: &speedyspec_php::Php, setup: &str, failures: &mut usize) {
+    let mut yes = |name: &str, code: &str| {
+        let code = format!("{USE}\n{UNDECLARED}\n{RUN_UNDECLARED}\n{RUN_PREPARE}\n{code}");
+        support::yes(php, setup, failures, name, &code)
+    };
+
+    yes(
+        "nothing_the_run_side_reaches_is_declared",
+        "return array() === $run_declared ?: var_export($run_declared, true);",
+    );
+
+    yes(
+        "home_comment_feed_without_the_comment_functions",
+        r#"
+        if (array() !== $run_declared) { return var_export($run_declared, true); }
+        $q = new WP_Query();
+        N\query_query($q, array('feed' => 'comments-rss2'));
+        $comment_sql = speedyspec_comment_sql();
+        remove_filter('query', 'speedyspec_seen');
+        // The SQL ran and found comment 9: only the comment functions are missing.
+        $ids = 1 === count($comment_sql) ? $wpdb->get_col($comment_sql[0]) : null;
+        return (true === $q->is_comment_feed && false === $q->is_singular && 1 === $q->query_vars['withcomments']
+            && 1 === count($comment_sql)
+            && str_starts_with($comment_sql[0], 'SELECT  wp_comments.comment_ID FROM wp_comments JOIN wp_posts')
+            && str_ends_with($comment_sql[0], 'ORDER BY comment_date_gmt DESC LIMIT 10')
+            && array('9') === $ids && array() === $q->comments && 0 === $q->comment_count
+            && str_contains($q->request, 'AND 0'))
+            ?: var_export(array($comment_sql, $ids, $q->comments, $q->comment_count, $q->request), true);
+        "#,
+    );
+
+    yes(
+        "home_without_a_feed_runs_no_comment_sql",
+        r#"
+        if (array() !== $run_declared) { return var_export($run_declared, true); }
+        $q = new WP_Query();
+        N\query_query($q, array());
+        return (false === $q->is_comment_feed && true === $q->is_home && array() === speedyspec_comment_sql()
+            && null === $q->comments && 0 === $q->comment_count && '' !== $q->request)
+            ?: var_export(array(speedyspec_comment_sql(), $q->comments, $q->request), true);
+        "#,
+    );
+
+    yes(
+        "post_name_in_fails_closed_without_sanitize_title_for_query",
+        r#"
+        if (array() !== $run_declared) { return var_export($run_declared, true); }
+        $q = new WP_Query();
+        N\query_query($q, array('post_name__in' => array('about', "x' OR 1=1")));
+        return (str_contains($q->request, "AND wp_posts.post_name IN ('','about')")
+            && array('about', '') === $q->query_vars['post_name__in'] && !str_contains($q->request, 'OR 1=1'))
+            ?: var_export(array($q->request, $q->query_vars['post_name__in']), true);
+        "#,
+    );
+
+    yes(
+        "stickies_without_get_posts_add_none",
+        r#"
+        if (array() !== $run_declared) { return var_export($run_declared, true); }
+        add_filter('pre_option_sticky_posts', 'speedyspec_stickies');
+        add_filter('posts_pre_query', 'speedyspec_no_posts');
+        $q = new WP_Query();
+        $posts = N\query_query($q, array());
+        // The nested get_posts() would query post__in ( 3, 11 ).
+        $nested = array_filter($GLOBALS['speedyspec_seen'], static fn ($sql) => str_contains($sql, 'IN (3,11)'));
+        return (true === $q->is_home && array() === $posts && array() === $q->posts && 0 === $q->post_count
+            && array() === $nested)
+            ?: var_export(array($posts, $q->posts, $nested), true);
+        "#,
+    );
+
+    yes(
+        "post_mime_type_without_its_function_adds_no_where",
+        r#"
+        if (array() !== $run_declared) { return var_export($run_declared, true); }
+        $with = new WP_Query();
+        N\query_query($with, array('post_type' => 'attachment', 'post_mime_type' => 'image'));
+        $without = new WP_Query();
+        N\query_query($without, array('post_type' => 'attachment'));
+        return ($with->request === $without->request && !str_contains($with->request, 'post_mime_type'))
+            ?: var_export(array($with->request, $without->request), true);
+        "#,
+    );
+}
+
+/// `remove_all_filters()` undeclared: the Hook API declares it natively in every worker, so the undeclared case is
+/// its neutral, [`NoHookRegistry`], bound at [`HOOK_REGISTRY`] in its place. The filter it would remove stays, and the
+/// queries run; the PHP adapter is bound back after.
+fn remove_all_filters_undeclared_is_harmless(
+    booted: &support::Booted,
+    setup: &str,
+    failures: &mut usize,
+) {
+    booted
+        .container
+        .bind_port::<dyn HookRegistry>(HOOK_REGISTRY, |_, _| Ok(Rc::new(NoHookRegistry)));
+    let code = format!(
+        "{USE}\n{RUN_PREPARE}\n{}",
+        r#"
+        add_filter('wp_allow_query_attachment_by_filename', 'speedyspec_allow');
+        $q = new WP_Query();
+        N\query_query($q, array());
+        $again = new WP_Query();
+        N\query_query($again, array());
+        // Nothing removed the filter, so the second query sees it too (the attached-file join is in both requests;
+        // the flag itself is protected), and both run (the second from the query cache the first filled, so its
+        // request is the unsplit one).
+        $join = "sq1.meta_key = '_wp_attached_file'";
+        return (str_contains($q->request, $join) && str_contains($again->request, $join)
+            && false !== has_filter('wp_allow_query_attachment_by_filename', 'speedyspec_allow'))
+            ?: var_export(array($q->request, $again->request), true);
+        "#
+    );
+    support::yes(
+        &booted.php,
+        setup,
+        failures,
+        "remove_all_filters_undeclared_is_harmless",
+        &code,
+    );
+    booted
+        .container
+        .bind_port::<dyn HookRegistry>(HOOK_REGISTRY, |_, _| {
+            Ok(Rc::new(speedyspec_wp_query_php::PhpHookRegistry))
+        });
+}
+
+/// The run side's port methods, each named as the coverage list below names it. Every one must be asked.
+const RUN_PORT_METHODS: [&str; 31] = [
+    "Comments::feed_comments",
+    "MenuItems::update_menu_item_cache",
+    "PostMimeTypes::mime_type_where",
+    "SqlText::placeholder_escape",
+    "SqlText::remove_placeholder_escape",
+    "SqlText::esc_sql",
+    "QueryClock::microtime",
+    "HookRegistry::remove_all_filters",
+    "Notices::query_deprecated_argument",
+    "Notices::query_deprecated_function",
+    "PostObjects::posts_from",
+    "PostObjects::post_status",
+    "PostObjects::prime_post_caches",
+    "PostObjects::prime_parent_id_caches",
+    "PostObjects::update_post_caches",
+    "PostObjects::queue_term_meta_lazyload",
+    "Request::using_ext_object_cache",
+    "ObjectValues::count_of",
+    "ObjectValues::set_property",
+    // The reused contracts' methods, answered by the run side's own adapters.
+    "PostTypes::post_type",
+    "PostTypes::post_types",
+    "PostStatuses::status",
+    "PostStatuses::statuses",
+    "PostQuery::get_posts",
+    "Clock::now_local",
+    "Clock::now_gmt",
+    "Clock::date_from_gmt",
+    "Clock::gmt_from_date",
+    "Clock::timestamp",
+    "LocaleStrings::translate",
+    "LocaleStrings::translate_with_context",
+];
+
+/// A `Y-m-d H:i:s` datetime.
+fn is_mysql_datetime(text: &str) -> bool {
+    let b = text.as_bytes();
+    b.len() == 19
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b' ',
+            13 | 16 => *c == b':',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+/// `microtime()`'s `"0.12345600 1764460800"`.
+fn is_microtime(text: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(text) else {
+        return false;
+    };
+    let Some((fraction, seconds)) = text.split_once(' ') else {
+        return false;
+    };
+    fraction.len() == 10
+        && fraction.starts_with("0.")
+        && fraction[2..].bytes().all(|c| c.is_ascii_digit())
+        && !seconds.is_empty()
+        && seconds.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// Every port method the run side added, and each reused contract's method its adapters answer, asked directly in
+/// the bare worker, answers what its neutral adapter answers (the clocks by their shape: they read the time). The
+/// methods asked are listed as they are asked; the list must be [`RUN_PORT_METHODS`], so a method left out fails.
+/// `PostQuery::query` is not asked: its target is stock `new WP_Query()`, which the bare worker declares.
+fn run_ports_answer_neutrally(booted: &support::Booted, setup: &str, failures: &mut usize) {
+    let php = &booted.php;
+    php.restart_request().unwrap();
+    php.eval("speedyspec://query/setup", setup).unwrap();
+    let live = php
+        .eval("speedyspec://query/case", "return new stdClass();")
+        .unwrap();
+    let live = from_php(&live).unwrap();
+    let container = &booted.container;
+    let values = [
+        PhpValue::Null,
+        PhpValue::Int(5),
+        text(b"image"),
+        PhpValue::Array(vec![(PhpKey::Int(0), text(b"x'y"))]),
+    ];
+    let mut asked = BTreeSet::new();
+    let mut same = |method: &'static str, ok: bool, detail: String| {
+        asked.insert(method);
+        support::check(failures, &format!("neutral: {method}"), ok, detail);
+    };
+
+    let comments: Rc<dyn Comments> = container.make_port(COMMENTS).unwrap();
+    let ids = [text(b"9"), PhpValue::Int(3)];
+    let ours = comments.feed_comments(&ids);
+    same(
+        "Comments::feed_comments",
+        eq(&ours, &NoComments.feed_comments(&ids)),
+        format!("{ours:?}"),
+    );
+
+    let menus: Rc<dyn MenuItems> = container.make_port(MENU_ITEMS).unwrap();
+    let mimes: Rc<dyn PostMimeTypes> = container.make_port(POST_MIME_TYPES).unwrap();
+    let sql: Rc<dyn SqlText> = container.make_port(SQL_TEXT).unwrap();
+    let registry: Rc<dyn HookRegistry> = container.make_port(HOOK_REGISTRY).unwrap();
+    let posts: Rc<dyn PostObjects> = container.make_port(POST_OBJECTS).unwrap();
+    for value in &values {
+        let ours = menus.update_menu_item_cache(value);
+        same(
+            "MenuItems::update_menu_item_cache",
+            eq(&ours, &NoMenuItems.update_menu_item_cache(value)),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = mimes.mime_type_where(value, b"wp_posts");
+        same(
+            "PostMimeTypes::mime_type_where",
+            eq(&ours, &NoMimeTypes.mime_type_where(value, b"wp_posts")),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = sql.esc_sql(value);
+        same(
+            "SqlText::esc_sql",
+            eq(&ours, &PlainSqlText.esc_sql(value)),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = posts.post_status(value);
+        same(
+            "PostObjects::post_status",
+            eq(&ours, &NoPostObjects.post_status(value)),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = posts.update_post_caches(value, &text(b"post"), true, true);
+        same(
+            "PostObjects::update_post_caches",
+            eq(
+                &ours,
+                &NoPostObjects.update_post_caches(value, &text(b"post"), true, true),
+            ),
+            format!("{value:?}: {ours:?}"),
+        );
+        let ours = posts.queue_term_meta_lazyload(value);
+        same(
+            "PostObjects::queue_term_meta_lazyload",
+            eq(&ours, &NoPostObjects.queue_term_meta_lazyload(value)),
+            format!("{value:?}: {ours:?}"),
+        );
+    }
+    let ours = sql.placeholder_escape();
+    // A bare worker's $wpdb is the native one, whose escape is its own; the neutral is the empty one. Either way
+    // removing it from a text without it changes nothing.
+    let removed = sql.remove_placeholder_escape(b"a %s b");
+    same(
+        "SqlText::placeholder_escape",
+        !ours.contains(&b'\'') && !ours.contains(&b'\\'),
+        format!("{ours:?}"),
+    );
+    same(
+        "SqlText::remove_placeholder_escape",
+        eq(&removed, &PlainSqlText.remove_placeholder_escape(b"a %s b")),
+        format!("{removed:?}"),
+    );
+    let clock: Rc<dyn QueryClock> = container.make_port(QUERY_CLOCK).unwrap();
+    let now = clock.microtime();
+    same(
+        "QueryClock::microtime",
+        is_microtime(&now),
+        String::from_utf8_lossy(&now).into_owned(),
+    );
+    let ours = registry.remove_all_filters(b"wp_allow_query_attachment_by_filename");
+    same(
+        "HookRegistry::remove_all_filters",
+        eq(
+            &ours,
+            &NoHookRegistry.remove_all_filters(b"wp_allow_query_attachment_by_filename"),
+        ),
+        format!("{ours:?}"),
+    );
+
+    let notices: Rc<dyn Notices> = container.make_port(NOTICES).unwrap();
+    let ours = notices.query_deprecated_argument("WP_Query", "3.1.0", b"use x");
+    same(
+        "Notices::query_deprecated_argument",
+        matches!(ours, Ok(())),
+        format!("{ours:?}"),
+    );
+    let ours = notices.query_deprecated_function("WP_Query::lazyload_term_meta", "4.5.0", b"");
+    same(
+        "Notices::query_deprecated_function",
+        matches!(ours, Ok(())),
+        format!("{ours:?}"),
+    );
+
+    let list = [PhpValue::Int(5), text(b"6")];
+    let ours = posts.posts_from(&list);
+    same(
+        "PostObjects::posts_from",
+        eq(&ours, &NoPostObjects.posts_from(&list)),
+        format!("{ours:?}"),
+    );
+    let ours = posts.prime_post_caches(&list, true, false);
+    same(
+        "PostObjects::prime_post_caches",
+        eq(&ours, &NoPostObjects.prime_post_caches(&list, true, false)),
+        format!("{ours:?}"),
+    );
+    let ours = posts.prime_parent_id_caches(&list);
+    same(
+        "PostObjects::prime_parent_id_caches",
+        eq(&ours, &NoPostObjects.prime_parent_id_caches(&list)),
+        format!("{ours:?}"),
+    );
+
+    let request: Rc<dyn Request> = container.make_port(REQUEST).unwrap();
+    let ours = request.using_ext_object_cache();
+    same(
+        "Request::using_ext_object_cache",
+        eq(&ours, &NoRequest.using_ext_object_cache()),
+        format!("{ours:?}"),
+    );
+
+    let objects: Rc<dyn ObjectValues> = container.make_port(OBJECT_VALUES).unwrap();
+    for value in values.iter().chain([&live]) {
+        let ours = objects.count_of(value);
+        same(
+            "ObjectValues::count_of",
+            eq(&ours, &PlainObjects.count_of(value)),
+            format!("{value:?}: {ours:?}"),
+        );
+    }
+    // A plain object or a non-object: what the contract's own set_property() writes or raises.
+    let plain = PhpValue::Object {
+        class: "stdClass".into(),
+        properties: vec![(PhpKey::Str(b"ID".to_vec()), PhpValue::Int(1))],
+    };
+    for value in values.iter().chain([&plain]) {
+        let (mut ours, mut neutral) = (value.clone(), value.clone());
+        let answer = objects.set_property(&mut ours, b"ID", PhpValue::Int(7));
+        let want = PlainObjects.set_property(&mut neutral, b"ID", PhpValue::Int(7));
+        same(
+            "ObjectValues::set_property",
+            eq(&(&answer, &ours), &(&want, &neutral)),
+            format!("{value:?}: {answer:?} {ours:?}"),
+        );
+    }
+
+    let types: Rc<dyn PostTypes> = container.make_port(POST_TYPES).unwrap();
+    let ours = types.post_type("post");
+    same(
+        "PostTypes::post_type",
+        eq(&ours, &NoPostTypes.post_type("post")),
+        format!("{ours:?}"),
+    );
+    let ours = types.post_types();
+    same(
+        "PostTypes::post_types",
+        eq(&ours, &NoPostTypes.post_types()),
+        format!("{ours:?}"),
+    );
+    let statuses: Rc<dyn PostStatuses> = container.make_port(POST_STATUSES).unwrap();
+    let ours = statuses.status("publish");
+    same(
+        "PostStatuses::status",
+        eq(&ours, &NoPostStatuses.status("publish")),
+        format!("{ours:?}"),
+    );
+    let ours = statuses.statuses();
+    same(
+        "PostStatuses::statuses",
+        eq(&ours, &NoPostStatuses.statuses()),
+        format!("{ours:?}"),
+    );
+    let stickies: Rc<dyn PostQuery> = container.make_port(STICKY_POSTS).unwrap();
+    let args = PhpValue::Array(vec![(
+        PhpKey::Str(b"post__in".to_vec()),
+        PhpValue::Array(vec![(PhpKey::Int(0), PhpValue::Int(3))]),
+    )]);
+    let ours = stickies.get_posts(args.clone());
+    same(
+        "PostQuery::get_posts",
+        eq(&ours, &NoStickies.get_posts(args)),
+        format!("{ours:?}"),
+    );
+
+    let dates: Rc<dyn Clock> = container.make_port(CLOCK).unwrap();
+    let ours = dates.now_local();
+    same(
+        "Clock::now_local",
+        ours.as_deref().is_ok_and(is_mysql_datetime),
+        format!("{ours:?}"),
+    );
+    let ours = dates.now_gmt();
+    same("Clock::now_gmt", is_mysql_datetime(&ours), ours);
+    let at = b"2026-01-02 03:04:05";
+    let ours = dates.date_from_gmt(at);
+    same(
+        "Clock::date_from_gmt",
+        eq(&ours, &UtcClock.date_from_gmt(at)),
+        format!("{ours:?}"),
+    );
+    let ours = dates.gmt_from_date(at);
+    same(
+        "Clock::gmt_from_date",
+        eq(&ours, &UtcClock.gmt_from_date(at)),
+        format!("{ours:?}"),
+    );
+    // PHP's own strtotime() is always declared; the bare worker's zone is UTC, as the neutral clock's.
+    let ours = dates.timestamp(at);
+    same(
+        "Clock::timestamp",
+        ours == UtcClock.timestamp(at),
+        format!("{ours:?}"),
+    );
+    let l10n: Rc<dyn LocaleStrings> = container.make_port(LOCALE_STRINGS).unwrap();
+    let ours = l10n.translate("Page %s");
+    same(
+        "LocaleStrings::translate",
+        eq(&ours, &PlainStrings.translate("Page %s")),
+        format!("{ours:?}"),
+    );
+    let ours = l10n.translate_with_context("Page %s", "paged");
+    same(
+        "LocaleStrings::translate_with_context",
+        eq(
+            &ours,
+            &PlainStrings.translate_with_context("Page %s", "paged"),
+        ),
+        format!("{ours:?}"),
+    );
+
+    let missing: Vec<&str> = RUN_PORT_METHODS
+        .iter()
+        .copied()
+        .filter(|m| !asked.contains(m))
+        .collect();
+    let unlisted: Vec<&str> = asked
+        .iter()
+        .copied()
+        .filter(|m| !RUN_PORT_METHODS.contains(m))
+        .collect();
+    support::check(
+        failures,
+        &format!(
+            "run_port_methods_all_asked: {} of {}",
+            asked.len(),
+            RUN_PORT_METHODS.len()
+        ),
+        missing.is_empty() && unlisted.is_empty(),
+        (missing, unlisted),
+    );
 }
