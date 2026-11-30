@@ -5484,6 +5484,7 @@ dependencies = [
  "speedyspec-wp-rewrite",
  "speedyspec-wp-rewrite-php",
  "speedyspec-wp-shortcode-php",
+ "speedyspec-wp-taxonomy-php",
  "speedyspec-wp-text-diff-contracts",
  "speedyspec-wp-text-diff-php",
  "speedyspec-wp-text-php",
@@ -5649,8 +5650,10 @@ dependencies = [
  "libc",
  "minisign",
  "quinn",
+ "quinn-proto",
  "rcgen",
  "reqwest 0.12.28",
+ "ring",
  "rustix",
  "rustls",
  "salvo",
@@ -7049,9 +7052,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-taxonomy-contracts"
-version = "0.1.1"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "960d937e759fbc7692e05fa7b96e0ed153aa6073276ef3b6a77a3ebf3a5452e9"
+checksum = "6e8a6ec5a7c205d3e3adc42c85e1bd72b462a97f59fbdfe4e78c9c868bda5e34"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
