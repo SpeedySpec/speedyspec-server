@@ -82,7 +82,7 @@ pub fn transport_areas(
         bindings.clone(),
         identity.clone(),
     );
-    let rest = RestService::new(
+    let mut rest = RestService::new(
         container.clone(),
         operations.clone(),
         bindings.clone(),
@@ -96,6 +96,10 @@ pub fn transport_areas(
     .with_preparer(Rc::new(move |bindings: &dyn BindingStore| {
         bind_operation_routes(admin_routes.as_ref(), bindings, serves_admin)
     }));
+    if !serves_admin {
+        // A worker that is not the admin API serves nothing under its namespace, whatever binds there.
+        rest = rest.with_hidden_namespace(speedyspec_admin_contracts::NAMESPACE);
+    }
     let xmlrpc = XmlRpcService::new(
         container.clone(),
         operations.clone(),

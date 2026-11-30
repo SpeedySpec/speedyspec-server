@@ -50,6 +50,10 @@ name = "service"
 harness = false
 
 [[test]]
+name = "hidden_namespace"
+harness = false
+
+[[test]]
 name = "legacy"
 harness = false
 
