@@ -62,6 +62,7 @@ fn plain(
         route: pattern.into(),
         methods: methods.to_vec(),
         handler: RouteHandler::Plain(handler),
+        capability: None,
         hooks: vec![],
     }
 }
@@ -240,6 +241,7 @@ fn operation_routes_bound_only_when_enabled() {
         route: "/settings/(?P<page>[a-z]+)".into(),
         methods: vec![RestMethod::Post, RestMethod::Put, RestMethod::Patch],
         handler: RouteHandler::Operation("ss-admin-api/settings-update".into()),
+        capability: None,
         hooks: vec![],
     })
     .unwrap();
@@ -266,4 +268,72 @@ fn operation_routes_bound_only_when_enabled() {
             Value::from("PATCH")
         ]))
     );
+}
+
+struct Everyone;
+impl Identity for Everyone {
+    fn can(&self, _: Option<u64>, _: &str, _: &[Value]) -> bool {
+        true
+    }
+}
+
+fn guarded() -> Rc<MemoryRouteRegistry> {
+    let r = Rc::new(MemoryRouteRegistry::new());
+    let mut route = plain(
+        "ss-admin-api/guarded",
+        "/guarded",
+        &[RestMethod::Get],
+        Rc::new(Echo),
+    );
+    route.capability = Some("manage_options".into());
+    r.register(route).unwrap();
+    r
+}
+
+#[test]
+fn route_capability_refuses_signed_out_with_401() {
+    let routes = AdminRestRoutes::new(guarded(), true);
+    let response = routes
+        .answer(
+            &request(RestMethod::Get, "/ss-admin-api/v1/guarded"),
+            &Caller::new(None, "rest", Rc::new(Everyone)),
+        )
+        .expect("answered");
+    assert_eq!(response.status, 401);
+    assert_eq!(
+        response.data.get("code"),
+        Some(&Value::from("rest_forbidden"))
+    );
+    assert_eq!(
+        response.data.get("message"),
+        Some(&Value::from("Sorry, you are not allowed to do that."))
+    );
+}
+
+#[test]
+fn route_capability_refuses_user_without_it_with_403() {
+    let routes = AdminRestRoutes::new(guarded(), true);
+    let response = routes
+        .answer(
+            &request(RestMethod::Get, "/ss-admin-api/v1/guarded"),
+            &caller(),
+        )
+        .expect("answered");
+    assert_eq!(response.status, 403);
+    assert_eq!(
+        response.data.get("code"),
+        Some(&Value::from("rest_forbidden"))
+    );
+}
+
+#[test]
+fn route_capability_lets_user_with_it_through() {
+    let routes = AdminRestRoutes::new(guarded(), true);
+    let response = routes
+        .answer(
+            &request(RestMethod::Get, "/ss-admin-api/v1/guarded"),
+            &Caller::new(Some(1), "rest", Rc::new(Everyone)),
+        )
+        .expect("answered");
+    assert_eq!(response.status, 200);
 }

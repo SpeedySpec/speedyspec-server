@@ -24,6 +24,7 @@ fn route(name: &str, pattern: &str, methods: &[RestMethod]) -> AdminRoute {
         route: pattern.into(),
         methods: methods.to_vec(),
         handler: RouteHandler::Plain(Rc::new(Nothing)),
+        capability: None,
         hooks: vec![],
     }
 }

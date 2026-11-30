@@ -84,6 +84,26 @@ fn error_response(error: AdminError) -> RestResponse {
     }
 }
 
+/// WordPress's answer to a refused `permission_callback`: `rest_forbidden` with `rest_authorization_required_code()`.
+fn forbidden(signed_in: bool) -> RestResponse {
+    let status: u16 = if signed_in { 403 } else { 401 };
+    reply_response(AdminReply {
+        status,
+        body: Value::map([
+            ("code", Value::from("rest_forbidden")),
+            (
+                "message",
+                Value::from("Sorry, you are not allowed to do that."),
+            ),
+            (
+                "data",
+                Value::map([("status", Value::Int(i64::from(status)))]),
+            ),
+        ]),
+        headers: Vec::new(),
+    })
+}
+
 impl NativeRoutes for AdminRestRoutes {
     fn answer(&self, request: &SharedRequest, caller: &Caller) -> Option<RestResponse> {
         if !self.enabled {
@@ -98,6 +118,11 @@ impl NativeRoutes for AdminRestRoutes {
             // Operation routes are served by the operation route table.
             return None;
         };
+        if let Some(capability) = &found.route.capability
+            && !(caller.user.is_some() && caller.can(capability, &[]))
+        {
+            return Some(forbidden(caller.user.is_some()));
+        }
         let call = {
             let mut r = request.borrow_mut();
             r.route = Some(format!("/{NAMESPACE}{}", found.route.route));
@@ -174,6 +199,7 @@ pub fn backend_route() -> AdminRoute {
         route: "/backend".into(),
         methods: vec![RestMethod::Get],
         handler: RouteHandler::Plain(Rc::new(Backend)),
+        capability: None,
         hooks: Vec::new(),
     }
 }
