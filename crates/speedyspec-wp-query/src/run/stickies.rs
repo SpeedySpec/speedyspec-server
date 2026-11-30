@@ -52,13 +52,13 @@ impl QueryRunnerApi {
                 array_splice(posts, i as i64, Some(1), Vec::new());
                 array_splice(posts, sticky_offset, Some(0), vec![sticky_post.clone()]);
             }
+            this.replaced("posts");
             sticky_offset += 1;
             let id = self.parser.property_of(&sticky_post, b"ID")?;
             // `array_search()`'s `false` is the key `0` to `unset()`.
             let offset = array_search_strict(&id, &sticky_posts).unwrap_or(PhpKey::Int(0));
             sticky_posts.retain(|(k, _)| *k != offset);
         }
-        this.replaced("posts");
 
         if !sticky_posts.is_empty() && !self.qv_empty(state, "post__not_in")? {
             let not_in = self.qv(state, "post__not_in")?;
@@ -99,6 +99,7 @@ impl QueryRunnerApi {
             if let Some(PhpValue::Array(posts)) = state.posts.as_mut() {
                 array_splice(posts, sticky_offset, Some(0), vec![sticky_post]);
             }
+            this.replaced("posts");
             sticky_offset += 1;
         }
         Ok(())

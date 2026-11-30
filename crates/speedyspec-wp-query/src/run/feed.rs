@@ -46,7 +46,8 @@ impl QueryRunnerApi {
             Ok(QueryOutcome::Rows(rows)) => Ok(rows
                 .iter()
                 .map(|row| match row.fields.first() {
-                    Some((_, Some(bytes))) => PhpValue::Str(bytes.clone()),
+                    // wpdb's `get_col()` reads each value through `get_var()`, which answers null for `''`.
+                    Some((_, Some(bytes))) if !bytes.is_empty() => PhpValue::Str(bytes.clone()),
                     _ => PhpValue::Null,
                 })
                 .collect()),

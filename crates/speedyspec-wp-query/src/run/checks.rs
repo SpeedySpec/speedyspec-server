@@ -51,6 +51,7 @@ impl QueryRunnerApi {
         let PhpValue::Str(name) = status else {
             return None;
         };
+        // The registry is keyed by `&str` (posts-contracts): a status that is not UTF-8 names no registered status.
         let name = std::str::from_utf8(name).ok()?;
         let object = self.ports.post_statuses.status(name)?;
         let flag = |name: &str| object.get(name).is_some_and(truthy);

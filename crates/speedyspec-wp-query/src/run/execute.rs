@@ -83,13 +83,15 @@ impl QueryRunnerApi {
         }
     }
 
-    /// `$wpdb->get_col( $query )`: the first column of each row, a string or null, as a list.
+    /// `$wpdb->get_col( $query )`: the first column of each row as a list, each through `get_var()`'s reading: a
+    /// string, or null for `NULL` and for `''`.
     pub(super) fn get_col_of(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
         Ok(list(
             self.rows_of(query)?
                 .iter()
                 .map(|row| match row.fields.first() {
-                    Some((_, Some(bytes))) => PhpValue::Str(bytes.clone()),
+                    // wpdb's `get_col()` reads each value through `get_var()`, which answers null for `''`.
+                    Some((_, Some(bytes))) if !bytes.is_empty() => PhpValue::Str(bytes.clone()),
                     _ => PhpValue::Null,
                 })
                 .collect(),
@@ -101,13 +103,15 @@ impl QueryRunnerApi {
         Ok(list(self.rows_of(query)?.iter().map(row_object).collect()))
     }
 
-    /// `$wpdb->get_var( $query )`: the first column of the first row, null where there is none.
+    /// `$wpdb->get_var( $query )`: the first column of the first row, null where there is none and for `''`
+    /// (`isset( $values[ $x ] ) && '' !== $values[ $x ]`).
     pub(super) fn get_var(&self, query: &PhpValue) -> Result<PhpValue, QueryError> {
         Ok(self
             .rows_of(query)?
             .first()
             .and_then(|row| row.fields.first())
             .and_then(|(_, value)| value.clone())
+            .filter(|bytes| !bytes.is_empty())
             .map_or(PhpValue::Null, PhpValue::Str))
     }
 
