@@ -202,51 +202,96 @@ pub fn runner(
     })
 }
 
-/// `json` with every `php_errors` entry taken out, at any depth (a step's state carries its own).
-fn without_php_errors(json: &mut serde_json::Value) {
+/// `json` with every `php_errors` entry taken out, at any depth (a step's state carries its own): each list
+/// taken, its entries in order, kept under the path of the object that held it.
+fn take_php_errors(
+    json: &mut serde_json::Value,
+    path: &str,
+    taken: &mut Vec<(String, Vec<serde_json::Value>)>,
+) {
+    use serde_json::Value as J;
     match json {
-        serde_json::Value::Object(map) => {
-            if let Some(serde_json::Value::Array(entries)) = map.get_mut("array") {
+        J::Object(map) => {
+            if let Some(J::Array(entries)) = map.get_mut("array") {
                 entries.retain(|entry| {
-                    entry.get(0).and_then(serde_json::Value::as_str) != Some("php_errors")
+                    if entry.get(0).and_then(J::as_str) != Some("php_errors") {
+                        return true;
+                    }
+                    let listed = entry
+                        .get(1)
+                        .and_then(|v| v.get("array"))
+                        .and_then(J::as_array)
+                        .map(|items| items.iter().filter_map(|i| i.get(1).cloned()).collect())
+                        .unwrap_or_default();
+                    taken.push((path.to_owned(), listed));
+                    false
                 });
             }
-            map.values_mut().for_each(without_php_errors);
+            for (key, value) in map.iter_mut() {
+                take_php_errors(value, &format!("{path}/{key}"), taken);
+            }
         }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(without_php_errors),
+        J::Array(items) => {
+            for (i, item) in items.iter_mut().enumerate() {
+                take_php_errors(item, &format!("{path}/{i}"), taken);
+            }
+        }
         _ => {}
     }
+}
+
+/// Whether the native step's engine diagnostics are the recording's, some left out (`compat/query-run/breaks.json`,
+/// `query-run:engine-warnings-and-deprecations`): each list the native step holds is at a place the recording
+/// holds one, and its entries are entries of that list, level and message, in the same order. A native may omit
+/// PHP's engine diagnostics; it may not add or change any.
+pub fn php_errors_within(
+    native: &[(String, Vec<serde_json::Value>)],
+    recorded: &[(String, Vec<serde_json::Value>)],
+) -> bool {
+    native.iter().all(|(path, entries)| {
+        let Some((_, listed)) = recorded.iter().find(|(p, _)| p == path) else {
+            return entries.is_empty();
+        };
+        let mut rest = listed.iter();
+        entries.iter().all(|entry| rest.any(|l| l == entry))
+    })
+}
+
+/// A recorded option name or value as option.php and the options area quote it: the SQL string literal at the start
+/// of `text` (`'…'`, a backslash escaping the next byte, `''` a quote), as written, and the text after it.
+fn sql_literal(text: &str) -> Option<(&str, &str)> {
+    let body = text.strip_prefix('\'')?;
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'\'' if bytes.get(i + 1) == Some(&b'\'') => i += 2,
+            b'\'' => return Some((&body[..i], &body[i + 1..])),
+            _ => i += 1,
+        }
+    }
+    None
 }
 
 /// What the options API itself runs on `wp_options`, told by its shape: option.php's statements (identifier quotes
 /// and all) and the native options area's (`compat/query-run/breaks.json`, `query-run:options-statement-text`), as
 /// `get_option()`, `wp_load_alloptions()`, `add_option()`, `update_option()` and `delete_option()` issue them.
-/// The marker keeps what the statement is and the option it names; `None` for any other statement, a `WP_Query`
-/// request joining `wp_options` included.
+/// Identifier quotes are dropped; the marker keeps what the statement is, the option it names and, for a write, the
+/// value and autoload it writes, each literal as written. `None` for any other statement, a `WP_Query` request
+/// joining `wp_options` included.
 pub fn options_statement(sql: &str) -> Option<String> {
     let plain = sql.replace('`', "");
-    let name_at = |text: &str, prefix: &str| -> Option<String> {
-        let rest = text.strip_prefix(prefix)?;
-        let end = rest.find('\'')?;
-        Some(rest[..end].to_owned())
-    };
-    let exact =
-        |name: &str, rest: &str, tails: &[&str]| tails.contains(&rest) && !name.contains('\'');
-    if let Some(name) = name_at(
-        &plain,
-        "SELECT option_value FROM wp_options WHERE option_name = '",
-    ) {
-        let rest = &plain
-            ["SELECT option_value FROM wp_options WHERE option_name = '".len() + name.len()..];
-        return exact(&name, rest, &["' LIMIT 1"]).then(|| format!("{{options read {name}}}"));
+    if let Some(rest) =
+        plain.strip_prefix("SELECT option_value FROM wp_options WHERE option_name = ")
+    {
+        let (name, rest) = sql_literal(rest)?;
+        return (rest == " LIMIT 1").then(|| format!("{{options read {name}}}"));
     }
-    if let Some(name) = name_at(
-        &plain,
-        "SELECT autoload FROM wp_options WHERE option_name = '",
-    ) {
-        let rest =
-            &plain["SELECT autoload FROM wp_options WHERE option_name = '".len() + name.len()..];
-        return exact(&name, rest, &["'", "' LIMIT 1"])
+    if let Some(rest) = plain.strip_prefix("SELECT autoload FROM wp_options WHERE option_name = ") {
+        let (name, rest) = sql_literal(rest)?;
+        return ["", " LIMIT 1"]
+            .contains(&rest)
             .then(|| format!("{{options autoload {name}}}"));
     }
     if plain.starts_with("SELECT option_name, option_value FROM wp_options WHERE autoload IN (")
@@ -255,23 +300,35 @@ pub fn options_statement(sql: &str) -> Option<String> {
     {
         return Some("{options alloptions}".into());
     }
-    if let Some(name) = name_at(
-        &plain,
-        "INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('",
-    ) {
-        return plain
-            .contains(" ON DUPLICATE KEY UPDATE option_name = VALUES(option_name)")
-            .then(|| format!("{{options add {name}}}"));
+    if let Some(rest) =
+        plain.strip_prefix("INSERT INTO wp_options (option_name, option_value, autoload) VALUES (")
+    {
+        let (name, rest) = sql_literal(rest)?;
+        let (value, rest) = sql_literal(rest.strip_prefix(", ")?)?;
+        let (autoload, rest) = sql_literal(rest.strip_prefix(", ")?)?;
+        return (rest
+            == ") ON DUPLICATE KEY UPDATE option_name = VALUES(option_name), option_value = \
+                VALUES(option_value), autoload = VALUES(autoload)")
+            .then(|| format!("{{options add {name} '{value}' '{autoload}'}}"));
     }
-    if plain.starts_with("UPDATE wp_options SET option_value = ") {
-        let at = plain.rfind(" WHERE option_name = '")?;
-        let name = name_at(&plain[at..], " WHERE option_name = '")?;
-        let rest = &plain[at + " WHERE option_name = '".len() + name.len()..];
-        return exact(&name, rest, &["'"]).then(|| format!("{{options update {name}}}"));
+    if let Some(rest) = plain.strip_prefix("UPDATE wp_options SET option_value = ") {
+        let (value, mut rest) = sql_literal(rest)?;
+        let mut autoload = String::new();
+        if let Some(after) = rest.strip_prefix(", autoload = ") {
+            let (given, after) = sql_literal(after)?;
+            autoload = format!(" '{given}'");
+            rest = after;
+        }
+        let (name, rest) = sql_literal(rest.strip_prefix(" WHERE option_name = ")?)?;
+        return rest
+            .is_empty()
+            .then(|| format!("{{options update {name} '{value}'{autoload}}}"));
     }
-    if let Some(name) = name_at(&plain, "DELETE FROM wp_options WHERE option_name = '") {
-        let rest = &plain["DELETE FROM wp_options WHERE option_name = '".len() + name.len()..];
-        return exact(&name, rest, &["'"]).then(|| format!("{{options delete {name}}}"));
+    if let Some(rest) = plain.strip_prefix("DELETE FROM wp_options WHERE option_name = ") {
+        let (name, rest) = sql_literal(rest)?;
+        return rest
+            .is_empty()
+            .then(|| format!("{{options delete {name}}}"));
     }
     None
 }
@@ -311,8 +368,9 @@ fn without_options_text(json: &mut serde_json::Value) {
 }
 
 /// Replays `compat/<area>` (single site) through the native query area, over MySQL database `<database>_<suffix>`:
-/// every recorded step must be equal in every field but `php_errors` (the engine's own warnings). Exits non-zero
-/// when any step differs; reports a skip without MySQL.
+/// every recorded step must be equal in every field, its `php_errors` (the engine's own warnings) aside, and those
+/// the native step holds must be within the recording's ([`php_errors_within`]). Exits non-zero when any step
+/// differs; reports a skip without MySQL.
 pub fn replay(area: &'static str, suffix: &str) {
     replay_with(area, suffix, false)
 }
@@ -336,11 +394,12 @@ pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
         speedyspec_compat::load_for(area, false).expect("the compat files load");
     let json = |step: &speedyspec_compat::StepResult| {
         let mut json = serde_json::to_value(step).unwrap_or_default();
-        without_php_errors(&mut json);
+        let mut errors = Vec::new();
+        take_php_errors(&mut json, "", &mut errors);
         if options_text {
             without_options_text(&mut json);
         }
-        json
+        (json, errors)
     };
     let (mut steps, mut equal, mut failed) = (0, 0, 0);
     for scenario in catalogue
@@ -366,12 +425,22 @@ pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
         };
         for (i, want) in expected.iter().enumerate() {
             steps += 1;
-            let want = json(want);
+            let (want, recorded_errors) = json(want);
             let got = actual.get(i).map(json);
-            if got.as_ref() == Some(&want) {
-                equal += 1;
+            if let Some((got, errors)) = &got
+                && *got == want
+            {
+                if php_errors_within(errors, &recorded_errors) {
+                    equal += 1;
+                } else {
+                    failed += 1;
+                    eprintln!("MISMATCH {area} {} step {i}: php_errors", scenario.name);
+                    eprintln!("  recorded: {recorded_errors:?}");
+                    eprintln!("  native:   {errors:?}");
+                }
                 continue;
             }
+            let got = got.map(|(got, _)| got);
             failed += 1;
             eprintln!("MISMATCH {area} {} step {i}", scenario.name);
             eprintln!("  expected: {want}");

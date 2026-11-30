@@ -20,7 +20,7 @@ mod support;
 /// The options mask touches the options API's own statements only, and keeps the option each names.
 fn options_mask_is_narrow() {
     use support::options_statement;
-    let cases: [(&str, Option<&str>); 8] = [
+    let cases: [(&str, Option<&str>); 11] = [
         (
             "SELECT option_value FROM wp_options WHERE option_name = 'category_children' LIMIT 1",
             Some("{options read category_children}"),
@@ -29,11 +29,27 @@ fn options_mask_is_narrow() {
             "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('category_children', \
              'a:0:{}', 'auto') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = \
              VALUES(`option_value`), `autoload` = VALUES(`autoload`)",
-            Some("{options add category_children}"),
+            Some("{options add category_children 'a:0:{}' 'auto'}"),
         ),
         (
             "UPDATE wp_options SET option_value = 'a:0:{}' WHERE option_name = 'sticky_posts'",
-            Some("{options update sticky_posts}"),
+            Some("{options update sticky_posts 'a:0:{}'}"),
+        ),
+        // The value written is kept, so a wrong one differs from the recording's.
+        (
+            "UPDATE `wp_options` SET `option_value` = 'a:1:{i:0;i:1;}' WHERE `option_name` = 'sticky_posts'",
+            Some("{options update sticky_posts 'a:1:{i:0;i:1;}'}"),
+        ),
+        (
+            "INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('category_children', \
+             'a:1:{i:8;a:1:{i:0;i:9;}}', 'off') ON DUPLICATE KEY UPDATE option_name = VALUES(option_name), \
+             option_value = VALUES(option_value), autoload = VALUES(autoload)",
+            Some("{options add category_children 'a:1:{i:8;a:1:{i:0;i:9;}}' 'off'}"),
+        ),
+        // A quote inside a literal is part of it.
+        (
+            "SELECT option_value FROM wp_options WHERE option_name = 'it\\'s' LIMIT 1",
+            Some("{options read it\\'s}"),
         ),
         (
             "SELECT autoload FROM wp_options WHERE option_name = 'x' LIMIT 1",
@@ -72,7 +88,73 @@ fn options_mask_is_narrow() {
     println!("ok: options_mask_is_narrow");
 }
 
+/// The `php_errors` rule: the native may leave out the recording's engine diagnostics, and may not add or change
+/// any.
+fn php_errors_mask_is_narrow() {
+    use serde_json::json;
+    let warning = |message: &str| json!({"array": [["level", 2], ["message", message]]});
+    let recorded = vec![(
+        "/returned".to_owned(),
+        vec![
+            warning("Array to string conversion"),
+            warning("Undefined array key \"join\""),
+        ],
+    )];
+    let cases: [(&str, Vec<(String, Vec<serde_json::Value>)>, bool); 6] = [
+        ("none", vec![], true),
+        ("all", recorded.clone(), true),
+        (
+            "one left out",
+            vec![(
+                "/returned".into(),
+                vec![warning("Undefined array key \"join\"")],
+            )],
+            true,
+        ),
+        (
+            "one added",
+            vec![(
+                "/returned".into(),
+                vec![
+                    warning("Array to string conversion"),
+                    warning("Array to string conversion"),
+                    warning("Undefined array key \"join\""),
+                ],
+            )],
+            false,
+        ),
+        (
+            "one changed",
+            vec![(
+                "/returned".into(),
+                vec![
+                    warning("Array to string conversion"),
+                    warning("Undefined array key \"where\""),
+                ],
+            )],
+            false,
+        ),
+        (
+            "one elsewhere",
+            vec![("/state".into(), vec![warning("Array to string conversion")])],
+            false,
+        ),
+    ];
+    let mut failed = 0;
+    for (name, native, want) in cases {
+        if support::php_errors_within(&native, &recorded) != want {
+            eprintln!("FAIL: php_errors_mask_is_narrow: {name}");
+            failed += 1;
+        }
+    }
+    if failed > 0 {
+        std::process::exit(1);
+    }
+    println!("ok: php_errors_mask_is_narrow");
+}
+
 fn main() {
     options_mask_is_narrow();
+    php_errors_mask_is_narrow();
     support::replay_with("query-run", "query_run", true);
 }
