@@ -1126,17 +1126,16 @@ fn run_random(
     }
 }
 
-/// A query var map, its keys in order, for a comparison that does not read the order.
-fn sorted_vars(value: &PhpValue) -> Vec<(String, String)> {
-    let mut pairs: Vec<(String, String)> = match value {
+/// A query var map's entries in PHP's order: a PHP array is ordered, and the order reaches `get_posts()`'s
+/// `md5( serialize( $this->query_vars ) )`, so a comparison reads it.
+fn ordered_vars(value: &PhpValue) -> Vec<(String, String)> {
+    match value {
         PhpValue::Array(items) => items
             .iter()
             .map(|(k, v)| (format!("{k:?}"), super::loop_replay::show(v)))
             .collect(),
         other => vec![(String::new(), super::loop_replay::show(other))],
-    };
-    pairs.sort();
-    pairs
+    }
 }
 
 /// One random-content function step: `Err(reason)` where it is not replayed.
@@ -1202,8 +1201,8 @@ fn replay_random_call(
     {
         let recorded = replayer.state(&decompact(&diff));
         let (got, want) = (
-            sorted_vars(after.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
-            sorted_vars(recorded.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
+            ordered_vars(after.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
+            ordered_vars(recorded.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
         );
         if got != want {
             differences.push(format!("query_vars: {got:?} (recorded {want:?})"));
@@ -1284,7 +1283,33 @@ fn request_filter_replayed(hook: &str, callback: &str) -> bool {
             | ("pre_update_option_rewrite_rules", "compat_fn_rules_flush")
             // The routing filters: what they change, the request's query vars, the main query holds.
             | ("random_rewrite_rules" | "request", _)
+            // Recorders, whose entries are `WP::main()`'s order of hooks, not this port's: nothing they do reaches it.
+            | ("wp", "compat_fn_on_wp")
+            | ("wp_redirect", "compat_fn_redirect_after_wp")
+            // `query_posts()` replaces `$wp_query` only: `$wp_the_query`, which the recording reports and the redirect
+            // reads, is still the main query.
+            | ("wp" | "template_redirect", "compat_fn_query_posts_pages")
+            // After `posts_pre_query`: the main query's `posts` are the filter's, compared as `the_posts_compared()`
+            // says.
+            | ("the_posts", "compat_fn_the_posts_keyed" | "__return_empty_array")
     )
+}
+
+/// What `posts_pre_query`'s answer is compared with where a `the_posts` filter changed the main query's `posts`
+/// after it: `compat_fn_the_posts_keyed` keeps the posts under new keys, so their values; `__return_empty_array`
+/// keeps none, so nothing (the step's cache and redirect are still compared).
+fn the_posts_compared(filters: &[serde_json::Value], posts: &PhpValue) -> Option<PhpValue> {
+    match filters
+        .iter()
+        .find(|f| f[0] == "the_posts")
+        .and_then(|f| f[1].as_str())
+    {
+        None => Some(base_plain(posts)),
+        Some("compat_fn_the_posts_keyed") => {
+            Some(base_plain(&super::list(super::list_values(posts))))
+        }
+        Some(_) => None,
+    }
 }
 
 /// A request `WP::handle_random()` hooked the random-content functions onto: its random-content part replayed on
@@ -1329,6 +1354,10 @@ fn replay_random_request(
                         | "post_limits"
                         | "random_rewrite_rules"
                         | "request"
+                        | "wp"
+                        | "template_redirect"
+                        | "wp_redirect"
+                        | "the_posts"
                 )
             )
         })
@@ -1373,8 +1402,8 @@ fn replay_random_request(
             let mut probe = state.clone();
             let set = api.pre_get_posts(&this, &mut probe);
             let (got, want) = (
-                sorted_vars(probe.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
-                sorted_vars(state.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
+                ordered_vars(probe.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
+                ordered_vars(state.query_vars.as_ref().unwrap_or(&PhpValue::Null)),
             );
             if set.is_err() || got != want {
                 differences.push(format!(
@@ -1387,8 +1416,9 @@ fn replay_random_request(
             .posts_pre_query(PhpValue::Null, &this, &mut state)
             .map(|v| base_plain(&v));
         state.flags = flags;
-        let recorded_posts = base_plain(&posts);
-        if !agree(&answer, &Ok(recorded_posts.clone())) {
+        if let Some(recorded_posts) = the_posts_compared(&filters, &posts)
+            && !agree(&answer, &Ok(recorded_posts.clone()))
+        {
             differences.push(format!(
                 "posts_pre_query: {} (recorded posts {})",
                 show(&answer),

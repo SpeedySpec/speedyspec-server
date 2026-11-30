@@ -14,9 +14,10 @@ use support::run::CacheCall;
 use support::site::SiteStrings;
 use support::{assoc, s};
 
-/// The replayed steps of `group`: each must match, and exactly `replayed` of them run (so a step that starts being
-/// skipped fails the test); the skips are tallied by reason and printed.
-fn assert_group(group: FnGroup, replayed: usize) {
+/// The replayed steps of `group`: each must match, exactly `replayed` of them run (so a step that starts being
+/// skipped fails the test), and the skips are exactly `skipped`, by reason (so a step that moves from one reason to
+/// another fails it too).
+fn assert_group(group: FnGroup, replayed: usize, skipped: &[(&str, usize)]) {
     let checks: Vec<FnCheck> = replay_functions(group);
     let mut skips: BTreeMap<&str, usize> = BTreeMap::new();
     let mut failed = Vec::new();
@@ -52,13 +53,22 @@ fn assert_group(group: FnGroup, replayed: usize) {
         failed.join("\n")
     );
     assert_eq!(ran, replayed, "the {group:?} steps replayed");
+    assert_eq!(
+        skips,
+        skipped.iter().copied().collect::<BTreeMap<_, _>>(),
+        "the {group:?} steps skipped, by reason"
+    );
 }
 
 // ---- Task 4: wp_old_slug_redirect() ----
 
 #[test]
 fn old_slug_matches_recording() {
-    assert_group(FnGroup::OldSlug, 61);
+    assert_group(
+        FnGroup::OldSlug,
+        61,
+        &[("a subclass's override (Task 8)", 3)],
+    );
 }
 
 /// `_find_post_by_old_slug()`'s cache key is `find_post_by_old_slug:` and the md5 of the prepared statement, byte
@@ -135,7 +145,11 @@ fn old_slug_cache_key_bytes() {
 
 #[test]
 fn random_content_matches_recording() {
-    assert_group(FnGroup::Random, 299);
+    assert_group(
+        FnGroup::Random,
+        304,
+        &[("a subclass's override (Task 8)", 13)],
+    );
 }
 
 /// A checked-in fixture's cases, PHP 8.5's.
@@ -745,11 +759,70 @@ fn pool_first_lookup_uses_the_escaped_request() {
     );
 }
 
+/// `wp_random_content_pre_get_posts()` adds the vars it sets in RC2's order (L1418-L1427): a PHP array is ordered,
+/// and `get_posts()` hashes it with `md5( serialize() )`. The recording's steps start from the vars the call left,
+/// which already hold every key, so this pins the order on vars that hold none of them.
+#[test]
+fn pre_get_posts_var_order() {
+    use speedyspec_wp_hooks_contracts::HookValue;
+    use speedyspec_wp_object_cache_contracts::ObjectCache;
+
+    let world = FnWorld::new();
+    world.cache.flush();
+    world
+        .cache
+        .set(
+            &HookValue::Str("max_post_id".into()),
+            HookValue::Int(20),
+            &HookValue::Str("random-content".into()),
+            0,
+        )
+        .unwrap();
+    world.random.reset(20_261_201);
+    *world.request.method.borrow_mut() = Some(b"GET".to_vec());
+    *world.request.main.borrow_mut() = HookValue::Str("main".into());
+    let this = world.loop_api.native(HookValue::Str("main".into()));
+    let mut state = QueryState {
+        query_vars: Some(assoc(vec![("random", s("1"))])),
+        ..QueryState::default()
+    };
+    state.flags.is_random = Some(true);
+    world
+        .random_content
+        .pre_get_posts(&this, &mut state)
+        .unwrap();
+    let PhpValue::Array(vars) = state.query_vars.unwrap() else {
+        unreachable!()
+    };
+    let keys: Vec<String> = vars.iter().map(|(k, _)| format!("{k:?}")).collect();
+    let want: Vec<String> = [
+        "random",
+        "post_type",
+        "post_status",
+        "has_password",
+        "random_sample_ids",
+        "ignore_sticky_posts",
+        "no_found_rows",
+        "update_post_meta_cache",
+        "update_post_term_cache",
+        "suppress_filters",
+    ]
+    .iter()
+    .map(|k| {
+        format!(
+            "{:?}",
+            speedyspec_php_serialize::PhpKey::Str(k.as_bytes().to_vec())
+        )
+    })
+    .collect();
+    assert_eq!(keys, want, "the vars' order");
+}
+
 // ---- Task 6: the get_posts() family ----
 
 #[test]
 fn family_matches_recording() {
-    assert_group(FnGroup::Family, 137);
+    assert_group(FnGroup::Family, 137, &[("a PHP global reader (Task 8)", 1)]);
 }
 
 /// `get_posts()`'s argument shaping (post.php L2678-L2729): `include` sets `post__in` and `posts_per_page` to its
