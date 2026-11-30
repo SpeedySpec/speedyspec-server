@@ -1,0 +1,17 @@
+[package]
+name = "speedyspec-admin-parity"
+version = "0.1.0"
+publish = false
+description = "The wp-admin/v1 route inventory: every route of WordPress's detached admin API and whether ss-admin-api/v1 serves it."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "test"
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

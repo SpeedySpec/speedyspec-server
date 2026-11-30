@@ -69,6 +69,14 @@ pub fn boot() -> Booted {
 }
 
 pub fn boot_with_key(site_key: Rc<dyn SiteKey>) -> Booted {
+    boot_with(site_key, |service| service)
+}
+
+/// A boot whose service is `configure`d before PHP starts.
+pub fn boot_with(
+    site_key: Rc<dyn SiteKey>,
+    configure: impl FnOnce(RestService) -> RestService,
+) -> Booted {
     let container = Rc::new(Container::new());
     let identity: Rc<dyn Identity> = Rc::new(MemoryIdentity::new().grant(7, "edit_report"));
     let bindings = Rc::new(MemoryBindingStore::new());
@@ -77,13 +85,13 @@ pub fn boot_with_key(site_key: Rc<dyn SiteKey>) -> Booted {
         identity.clone(),
         site_key,
     ));
-    let service = Rc::new(RestService::new(
+    let service = Rc::new(configure(RestService::new(
         container.clone(),
         operations.clone(),
         bindings.clone(),
         identity.clone(),
         Rc::new(|| "http://x.test/wp-json".to_owned()),
-    ));
+    )));
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(ContainerArea::new("test", container.clone())),
         operations.clone(),

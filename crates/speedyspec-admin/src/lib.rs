@@ -1,0 +1,21 @@
+//! The admin route API behind `ss-admin-api/v1`: the page registry, the menu builder and the admin router.
+//!
+//! Depends only on contracts: `speedyspec-admin-contracts` for its ports, `speedyspec-operation-contracts` for
+//! capabilities (`Identity`). PHP, the classic menu globals and transports are adapters in other crates.
+//!
+//! Patterns: Registry ([`MemoryPageRegistry`]); Composite (the menu tree); Strategy (each [`MenuSource`] is one way
+//! to find menu entries; [`MenuBuilder`] merges them).
+//!
+//! [`MenuSource`]: speedyspec_admin_contracts::MenuSource
+
+mod areas;
+mod menu;
+mod pages;
+mod router;
+mod routes;
+
+pub use areas::optional_port;
+pub use menu::{MenuBuilder, PagesMenuSource};
+pub use pages::MemoryPageRegistry;
+pub use router::{AdminRouter, RouteMatch};
+pub use routes::MemoryRouteRegistry;

@@ -1,0 +1,260 @@
+//! The admin route API in PHP: the detached admin's `register_admin_page()` family and WordPress's admin menu
+//! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
+//!
+//! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
+//! [`Registrar`]s fill them again as the next one starts.
+//!
+//! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries; PHP
+//! callables behind the contracts' ports); Registry (the page and route registries in the container).
+
+mod callables;
+mod classic_menu;
+mod convert;
+mod keys;
+mod menu_functions;
+mod pages;
+mod php_array;
+mod release;
+mod stubs;
+mod wp;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, MenuBuilder, PagesMenuSource};
+use speedyspec_admin_contracts::{PageRegistry, RouteRegistry};
+use speedyspec_container::Container;
+use speedyspec_hooks::Value;
+use speedyspec_operation_contracts::Identity;
+use speedyspec_php::NativeArea;
+use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
+use speedyspec_php::native::{self, NativeError};
+use speedyspec_php_stubs::StubFunction;
+
+pub use classic_menu::ClassicMenuSource;
+pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
+pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
+
+/// Registers Rust pages and routes at the start of every request.
+pub type Registrar = Rc<dyn Fn(&dyn PageRegistry, &dyn RouteRegistry)>;
+
+/// Capabilities from PHP's `current_user_can()`, for menu pruning.
+struct PhpCurrentUser;
+
+impl Identity for PhpCurrentUser {
+    fn can(
+        &self,
+        _user: Option<u64>,
+        capability: &str,
+        _args: &[speedyspec_operation_contracts::Value],
+    ) -> bool {
+        wp::current_user_can(&Value::Str(capability.to_owned())).unwrap_or(false)
+    }
+}
+
+struct State {
+    pages: Rc<MemoryPageRegistry>,
+    routes: Rc<MemoryRouteRegistry>,
+    admin_menu_fired: Rc<Cell<bool>>,
+    registrars: RefCell<Vec<Registrar>>,
+}
+
+/// The admin area: PHP functions over the page and route registries it binds in the container.
+#[derive(Clone)]
+pub struct AdminArea {
+    state: Rc<State>,
+}
+
+type Body = fn(&Rc<State>, &[Value]) -> Result<Value, NativeError>;
+
+impl AdminArea {
+    /// The PHP functions this area declares.
+    pub const FUNCTION_NAMES: &'static [&'static str] = &[
+        "register_admin_page",
+        "unregister_admin_page",
+        "register_admin_component_replacement",
+        "register_admin_slot_module",
+        "register_admin_help_tab",
+        "unregister_admin_help_tab",
+        "register_admin_help_sidebar",
+        "add_menu_page",
+        "add_submenu_page",
+        "add_management_page",
+        "add_options_page",
+        "add_theme_page",
+        "add_plugins_page",
+        "add_users_page",
+        "add_dashboard_page",
+        "add_posts_page",
+        "add_media_page",
+        "add_links_page",
+        "add_pages_page",
+        "add_comments_page",
+        "remove_menu_page",
+        "remove_submenu_page",
+        "menu_page_url",
+        "get_admin_page_parent",
+        "get_plugin_page_hook",
+        "get_plugin_page_hookname",
+    ];
+
+    /// The area, binding its registries in `container` at [`PAGE_REGISTRY`] and [`ROUTE_REGISTRY`].
+    pub fn new(container: Rc<Container>) -> Self {
+        let pages = Rc::new(MemoryPageRegistry::new());
+        let routes = Rc::new(MemoryRouteRegistry::new());
+        let bound_pages: Rc<dyn PageRegistry> = pages.clone();
+        let bound_routes: Rc<dyn RouteRegistry> = routes.clone();
+        container
+            .singleton_port::<dyn PageRegistry>(PAGE_REGISTRY, move |_, _| Ok(bound_pages.clone()));
+        container.singleton_port::<dyn RouteRegistry>(ROUTE_REGISTRY, move |_, _| {
+            Ok(bound_routes.clone())
+        });
+        AdminArea {
+            state: Rc::new(State {
+                pages,
+                routes,
+                admin_menu_fired: Rc::new(Cell::new(false)),
+                registrars: RefCell::new(Vec::new()),
+            }),
+        }
+    }
+
+    /// Adds `registrar`, run at the start of every request.
+    pub fn add_registrar(&self, registrar: Registrar) {
+        self.state.registrars.borrow_mut().push(registrar);
+    }
+
+    pub fn pages(&self) -> Rc<dyn PageRegistry> {
+        self.state.pages.clone()
+    }
+
+    pub fn routes(&self) -> Rc<dyn RouteRegistry> {
+        self.state.routes.clone()
+    }
+
+    /// The classic menu (`$menu`, `$submenu`) as a menu source.
+    pub fn classic_menu(&self) -> ClassicMenuSource {
+        ClassicMenuSource::new(self.state.admin_menu_fired.clone())
+    }
+
+    /// The admin menu: the classic menu, then registered pages (which win at the same path), pruned by
+    /// `current_user_can()`.
+    pub fn menu(&self) -> MenuBuilder {
+        MenuBuilder::new(
+            vec![
+                Rc::new(self.classic_menu()),
+                Rc::new(PagesMenuSource::new(self.pages())),
+            ],
+            Rc::new(PhpCurrentUser),
+        )
+    }
+
+    /// The PHP functions' declarations, for PHPStorm stubs.
+    pub fn stubs() -> Vec<StubFunction> {
+        stubs::stubs()
+    }
+
+    fn bodies() -> Vec<(&'static str, Body)> {
+        vec![
+            ("register_admin_page", |s, a| {
+                pages::register_admin_page(&s.pages, a)
+            }),
+            ("unregister_admin_page", |s, a| {
+                pages::unregister_admin_page(&s.pages, a)
+            }),
+            ("register_admin_component_replacement", |s, a| {
+                pages::register_replacement(&s.pages, a)
+            }),
+            ("register_admin_slot_module", |s, a| {
+                pages::register_slot_module(&s.pages, a)
+            }),
+            ("register_admin_help_tab", |s, a| {
+                pages::register_help_tab(&s.pages, a)
+            }),
+            ("unregister_admin_help_tab", |s, a| {
+                pages::unregister_help_tab(&s.pages, a)
+            }),
+            ("register_admin_help_sidebar", |s, a| {
+                pages::register_help_sidebar(&s.pages, a)
+            }),
+            ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
+            ("add_submenu_page", |_, a| {
+                menu_functions::add_submenu_page(a)
+            }),
+            ("add_management_page", |_, a| {
+                menu_functions::add_page_under("tools.php", a)
+            }),
+            ("add_options_page", |_, a| {
+                menu_functions::add_page_under("options-general.php", a)
+            }),
+            ("add_theme_page", |_, a| {
+                menu_functions::add_page_under("themes.php", a)
+            }),
+            ("add_plugins_page", |_, a| {
+                menu_functions::add_page_under("plugins.php", a)
+            }),
+            ("add_users_page", |_, a| menu_functions::add_users_page(a)),
+            ("add_dashboard_page", |_, a| {
+                menu_functions::add_page_under("index.php", a)
+            }),
+            ("add_posts_page", |_, a| {
+                menu_functions::add_page_under("edit.php", a)
+            }),
+            ("add_media_page", |_, a| {
+                menu_functions::add_page_under("upload.php", a)
+            }),
+            ("add_links_page", |_, a| {
+                menu_functions::add_page_under("link-manager.php", a)
+            }),
+            ("add_pages_page", |_, a| {
+                menu_functions::add_page_under("edit.php?post_type=page", a)
+            }),
+            ("add_comments_page", |_, a| {
+                menu_functions::add_page_under("edit-comments.php", a)
+            }),
+            ("remove_menu_page", |_, a| {
+                menu_functions::remove_menu_page(a)
+            }),
+            ("remove_submenu_page", |_, a| {
+                menu_functions::remove_submenu_page(a)
+            }),
+            ("menu_page_url", |_, a| menu_functions::menu_page_url(a)),
+            ("get_admin_page_parent", |_, a| {
+                let parent = a.first().map(wp::text_of).unwrap_or_default();
+                menu_functions::get_admin_page_parent(&parent).map(Value::Str)
+            }),
+            ("get_plugin_page_hook", |_, a| {
+                menu_functions::get_plugin_page_hook(a)
+            }),
+            ("get_plugin_page_hookname", |_, a| {
+                let page = a.first().map(wp::text_of).unwrap_or_default();
+                let parent = a.get(1).map(wp::text_of).unwrap_or_default();
+                menu_functions::get_plugin_page_hookname(&page, &parent).map(Value::Str)
+            }),
+        ]
+    }
+}
+
+impl NativeArea for AdminArea {
+    fn functions(&self) -> Vec<FunctionBuilder<'static>> {
+        Self::bodies()
+            .into_iter()
+            .map(|(name, body)| {
+                let state = self.state.clone();
+                native::function(name, move |args| body(&state, args))
+            })
+            .collect()
+    }
+
+    fn request_start(&self) {
+        for registrar in self.state.registrars.borrow().iter() {
+            registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
+        }
+    }
+
+    fn request_end(&self) {
+        self.state.pages.clear();
+        self.state.routes.clear();
+        self.state.admin_menu_fired.set(false);
+    }
+}

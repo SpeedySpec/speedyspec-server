@@ -19,6 +19,13 @@ impl Exposure {
     pub fn problems(&self) -> &[ExposureError] {
         &self.problems
     }
+
+    /// Keeps only the operations `transport` exposes that `keep` accepts.
+    pub fn retain(&mut self, transport: &str, mut keep: impl FnMut(&ExposedOperation) -> bool) {
+        if let Some(ops) = self.by_transport.get_mut(transport) {
+            ops.retain(|_, op| keep(op));
+        }
+    }
 }
 
 impl ExposureLookup for Exposure {

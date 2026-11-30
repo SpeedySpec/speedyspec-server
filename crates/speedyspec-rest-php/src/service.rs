@@ -11,7 +11,8 @@ use speedyspec_operation_contracts::{Category, Identity, OperationError};
 use speedyspec_operation_contracts::{OperationCatalog, TypeCatalog};
 use speedyspec_operation_php::OperationArea;
 use speedyspec_php_ext::Value as PhpValue;
-use speedyspec_rest::{RestServer, RestTransport};
+use speedyspec_rest::{NativeRoutes, RestServer, RestTransport};
+use speedyspec_rest_contracts::RestBinding;
 use speedyspec_transport::{MemoryBindingStore, TransportRegistry};
 use speedyspec_transport_contracts::BindingStore;
 
@@ -24,6 +25,9 @@ struct Built {
     server: Rc<RestServer>,
 }
 
+/// Runs on a service's bindings before each request's server is chosen.
+pub type BindingPreparer = Rc<dyn Fn(&dyn BindingStore)>;
+
 /// Builds and keeps the REST server of the site the current request serves, with the PHP hooks and authenticator. The
 /// server is rebuilt when the site's registries are new (a new site, or plugins or theme changed) or the REST bindings
 /// changed.
@@ -34,6 +38,9 @@ pub struct RestService {
     identity: Rc<dyn Identity>,
     base_url: Rc<dyn Fn() -> String>,
     built: RefCell<Option<Built>>,
+    native: Option<Rc<dyn NativeRoutes>>,
+    preparers: Vec<BindingPreparer>,
+    hidden: Vec<String>,
 }
 
 impl RestService {
@@ -51,7 +58,31 @@ impl RestService {
             identity,
             base_url,
             built: RefCell::new(None),
+            native: None,
+            preparers: Vec::new(),
+            hidden: Vec::new(),
         }
+    }
+
+    /// This service, its servers asking `routes` before operation routing (the admin API's plain routes).
+    pub fn with_native_routes(mut self, routes: Rc<dyn NativeRoutes>) -> RestService {
+        self.native = Some(routes);
+        self
+    }
+
+    /// This service, running `prepare` on its bindings before each request's server is chosen (the admin API's
+    /// operation routes bind themselves this way).
+    /// This service, serving no operation bound under `namespace`, whether by its default binding or an explicit one,
+    /// so the namespace is in neither the routes nor the index (a worker that is not the admin API hides
+    /// `ss-admin-api/v1`).
+    pub fn with_hidden_namespace(mut self, namespace: &str) -> RestService {
+        self.hidden.push(namespace.to_owned());
+        self
+    }
+
+    pub fn with_preparer(mut self, prepare: BindingPreparer) -> RestService {
+        self.preparers.push(prepare);
+        self
     }
 
     /// The container legacy handlers are bound in.
@@ -94,6 +125,9 @@ impl RestService {
             crate::errors::adapter("rest_init", &[]);
         }
         crate::legacy::apply_endpoints_filter();
+        for prepare in &self.preparers {
+            prepare(self.bindings.as_ref());
+        }
         let digest = self.digest();
         let legacy = crate::legacy::digest();
         if let Some(built) = self.built.borrow().as_ref()
@@ -110,20 +144,30 @@ impl RestService {
             .map_err(|e| {
                 OperationError::new("rest_unavailable", Category::Internal, e.to_string())
             })?;
-        let exposure = transports.expose(&registries).map_err(|e| {
+        let mut exposure = transports.expose(&registries).map_err(|e| {
             OperationError::new("rest_unavailable", Category::Unavailable, e.to_string())
         })?;
+        if !self.hidden.is_empty() {
+            exposure.retain(speedyspec_rest::REST, |op| {
+                RestBinding::from_value(&op.binding)
+                    .map_or(true, |binding| !self.hidden.contains(&binding.namespace))
+            });
+        }
         for problem in exposure.problems() {
             eprintln!("speedyspec_wordpress: a REST binding was skipped: {problem}");
         }
-        let server = Rc::new(RestServer::new(
+        let mut server = RestServer::new(
             self.container.clone(),
             registries,
             Rc::new(exposure),
             Rc::new(PhpRestHooks::new()),
             Rc::new(PhpRestAuthenticator::new(self.identity.clone())),
             &(self.base_url)(),
-        ));
+        );
+        if let Some(native) = &self.native {
+            server = server.with_native_routes(native.clone());
+        }
+        let server = Rc::new(server);
         for problem in server.problems() {
             eprintln!("speedyspec_wordpress: a REST route was skipped: {problem}");
         }

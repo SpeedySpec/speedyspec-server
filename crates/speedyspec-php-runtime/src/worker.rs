@@ -352,7 +352,19 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     }
     // The text, content and transport ports: WordPress never runs here, so every worker declares them.
     areas.extend(crate::ports::text_areas(&container, &hook_api));
-    areas.extend(crate::ports::transport_areas(&container));
+    // The admin route API: its PHP functions in every app (plugins call them anywhere), its routes served only by the
+    // admin API app.
+    let admin = speedyspec_admin_php::AdminArea::new(container.clone());
+    admin.add_registrar(Rc::new(|_pages, routes| {
+        let _ = routes.register(speedyspec_admin_rest::backend_route());
+    }));
+    let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
+    areas.extend(crate::ports::transport_areas(
+        &container,
+        admin.routes(),
+        serves_admin,
+    ));
+    areas.push(Rc::new(admin));
     areas.push(Rc::new(crypto));
     areas.push(Rc::new(password));
     areas.push(Rc::new(text_diff));

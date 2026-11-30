@@ -1,0 +1,738 @@
+{
+  "reference_commit": "c5e16440b70108df315ff7709906a0b05f2c3c3b",
+  "routes": [
+    {
+      "controller": "all-settings",
+      "path": "/settings/all",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "comments",
+      "path": "/comments",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "comments",
+      "path": "/comments/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "comments",
+      "path": "/comments/(?P<id>[\\d]+)",
+      "methods": [
+        "DELETE",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "comments",
+      "path": "/comments/(?P<id>[\\d]+)/status",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "comments",
+      "path": "/comments/(?P<id>[\\d]+)/reply",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "dashboard",
+      "path": "/dashboard",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "dashboard",
+      "path": "/dashboard/quick-draft",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "dashboard",
+      "path": "/dashboard/events",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "dashboard",
+      "path": "/dashboard/news",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "discussion-settings",
+      "path": "/settings/discussion",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "file-editor",
+      "path": "/file-editor/save",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "file-editor",
+      "path": "/file-editor/warning",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "filesystem-credentials",
+      "path": "/filesystem-credentials",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "general-settings",
+      "path": "/settings/general",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "general-settings",
+      "path": "/settings/general/preview",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "general-settings",
+      "path": "/settings/general/pending-admin-email",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "links",
+      "path": "/links",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "links",
+      "path": "/links/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "links",
+      "path": "/links/categories",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "links",
+      "path": "/links/(?P<id>[\\d]+)",
+      "methods": [
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "media",
+      "path": "/media/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "media",
+      "path": "/media/attach",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "media-settings",
+      "path": "/settings/media",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "notices",
+      "path": "/notices",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugin-install",
+      "path": "/plugins/install",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugin-install",
+      "path": "/plugins/upload",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugin-install",
+      "path": "/plugins/upload/(?P<package>\\d+)",
+      "methods": [
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugin-install",
+      "path": "/plugins/information",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugin-install",
+      "path": "/plugins/favorites-user",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/activate",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/deactivate",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/resume",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/auto-updates",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/recent",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/update",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/delete",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "posts",
+      "path": "/posts/(?P<id>[\\d]+)/inline",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "posts",
+      "path": "/posts/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "posts",
+      "path": "/posts/(?P<id>[\\d]+)/(?P<action>trash|untrash|delete)",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "posts",
+      "path": "/posts/locks",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "posts",
+      "path": "/posts/find",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-requests",
+      "path": "/privacy/requests",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-requests",
+      "path": "/privacy/requests/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-requests",
+      "path": "/privacy/requests/(?P<id>[\\d]+)/retry",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-requests",
+      "path": "/privacy/requests/(?P<id>[\\d]+)/export",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-requests",
+      "path": "/privacy/requests/(?P<id>[\\d]+)/erase",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-settings",
+      "path": "/settings/privacy",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "privacy-settings",
+      "path": "/settings/privacy/page",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "reading-settings",
+      "path": "/settings/reading",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "router",
+      "path": "/router",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "screen-assets",
+      "path": "/screen-assets",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "screen-preferences",
+      "path": "/screen-preferences/(?P<screen>[^/]+)",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "session",
+      "path": "/session",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "session",
+      "path": "/session/admin-email",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "sites",
+      "path": "/sites",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "terms",
+      "path": "/terms",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "terms",
+      "path": "/terms/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "terms",
+      "path": "/terms/(?P<id>[\\d]+)",
+      "methods": [
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "terms",
+      "path": "/terms/(?P<id>[\\d]+)/inline",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "terms-search",
+      "path": "/terms/search",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "theme-install",
+      "path": "/themes/directory",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "theme-install",
+      "path": "/themes/install",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "theme-install",
+      "path": "/themes/upload",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "theme-install",
+      "path": "/themes/upload/(?P<package>\\d+)",
+      "methods": [
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "theme-install",
+      "path": "/themes/favorites-user",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "themes",
+      "path": "/themes/activate",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "themes",
+      "path": "/themes/resume",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "themes",
+      "path": "/themes/auto-updates",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "themes",
+      "path": "/themes/update",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "themes",
+      "path": "/themes/delete",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "translations",
+      "path": "/translations",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/delete",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/remove",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/application-passwords/authorize",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)/sessions",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)/password-reset",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)/application-passwords",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/me/email-change",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/me/color-scheme",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/existing",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/suggest",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/users/generate-password",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "writing-settings",
+      "path": "/settings/writing",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    }
+  ]
+}
