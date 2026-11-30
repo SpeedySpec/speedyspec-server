@@ -113,6 +113,48 @@ pub enum PortCall {
     Lazy(PhpValue),
 }
 
+/// The hooks the WordPress code behind a port call fires, which the posts seam's double does not run: what a
+/// `hooks-*` recording holds inside that call.
+///
+/// - `_prime_post_caches()` and `update_post_caches()`: `update_meta_cache()` (`sanitize_key`,
+///   `update_post_metadata_cache`) and `update_object_term_cache()`'s `wp_get_object_terms()`, whose `WP_Term_Query`
+///   fires its own filters, its meta query's `get_meta_sql` (for `term`), its cache salt's
+///   `wp_cache_set_last_changed` (for `terms`), and `get_term` and `get_{taxonomy}` for each term it builds;
+/// - `wp_queue_posts_for_term_meta_lazyload()`: the lazy loader's `metadata_lazyloader_queued_objects`;
+/// - `_prime_post_parent_id_caches()`: none.
+pub fn port_hooks(port: &str) -> &'static [&'static str] {
+    match port {
+        "_prime_post_caches" | "update_post_caches" => &[
+            "sanitize_key",
+            "update_post_metadata_cache",
+            "wp_get_object_terms_args",
+            "get_terms_defaults",
+            "parse_term_query",
+            "pre_get_terms",
+            "get_terms_args",
+            "get_terms_orderby",
+            "list_terms_exclusions",
+            "get_meta_sql",
+            "get_terms_fields",
+            "terms_clauses",
+            "terms_pre_query",
+            "wp_cache_set_last_changed",
+            "get_term",
+            "get_category",
+            "get_post_tag",
+            "get_post_format",
+            "get_testtax",
+            "get_wptests_tax",
+            "get_noqv",
+            "get_terms",
+            "get_object_terms",
+            "wp_get_object_terms",
+        ],
+        "wp_queue_posts_for_term_meta_lazyload" => &["metadata_lazyloader_queued_objects"],
+        _ => &[],
+    }
+}
+
 /// The posts seam over the run seed: the seed's posts as `get_post()` gives them (with what the scenarios'
 /// `compat_mutate` steps changed or deleted), `get_post_status()` as post.php answers it, and the cache priming
 /// noted rather than run (its statements are the seam's, which the replay counts but does not run); the post
@@ -123,8 +165,10 @@ pub struct RunPosts {
     pub changed: std::cell::RefCell<Vec<(i64, String, PhpValue)>>,
     /// The posts `delete_post` deleted.
     pub deleted: std::cell::RefCell<Vec<i64>>,
-    /// What `get_posts()` asked, in order.
-    pub calls: std::cell::RefCell<Vec<PortCall>>,
+    /// What `get_posts()` asked, in order, each with the number of statements the step had run before it.
+    pub calls: std::cell::RefCell<Vec<(usize, PortCall)>>,
+    /// The step's statement count ([`ScriptedWpdb::count`](super::run::ScriptedWpdb::count)).
+    pub position: Option<Rc<Cell<usize>>>,
     /// The object cache the post parents are primed into.
     pub cache: Option<Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache>>,
     /// The replay's hook log, where each call marks that a port ran ([`HookEntry::Port`](super::run::HookEntry)).
@@ -202,7 +246,8 @@ impl RunPosts {
             };
             log.borrow_mut().push(super::run::HookEntry::Port(name));
         }
-        self.calls.borrow_mut().push(call);
+        let at = self.position.as_ref().map_or(0, |p| p.get());
+        self.calls.borrow_mut().push((at, call));
     }
 }
 
@@ -447,6 +492,8 @@ const RUN_USERS: [(i64, &str, &str); 5] = [
 pub struct RunUsers {
     pub current: Cell<i64>,
     pub posts: Option<Rc<RunPosts>>,
+    /// Each `current_user_can( $capability, ...$args )` asked with arguments (a meta capability), in order.
+    pub checks: std::cell::RefCell<Vec<(String, Vec<PhpValue>)>>,
 }
 
 impl RunUsers {
@@ -551,6 +598,11 @@ impl Users for RunUsers {
             &speedyspec_php_serialize::semantics::to_php_string(capability),
         )
         .into_owned();
+        if !args.is_empty() {
+            self.checks
+                .borrow_mut()
+                .push((capability.clone(), args.to_vec()));
+        }
         let caps = match (capability.as_str(), args.first()) {
             ("edit_post" | "edit_page", Some(post)) => self.post_caps("edit", post),
             ("read_post" | "read_page", Some(post)) => self.post_caps("read", post),

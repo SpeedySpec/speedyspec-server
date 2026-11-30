@@ -139,8 +139,10 @@ pub struct Ran {
     pub generated: bool,
     /// The recorded statements that were the ports', which the doubles stand for.
     pub ported: usize,
-    /// What `get_posts()` asked of the posts seam after its request, in order.
-    pub calls: Vec<PortCall>,
+    /// What `get_posts()` asked of the posts seam, in order, each with the number of statements run before it.
+    pub calls: Vec<(usize, PortCall)>,
+    /// The meta capabilities `get_posts()` checked (`current_user_can( $cap, $id )`), in order.
+    pub checks: Vec<(String, Vec<PhpValue>)>,
     /// The key an answering `generate_cache_key()` override gave.
     pub answered_key: Option<Vec<u8>>,
     /// The arguments of each stickies' nested `get_posts()` the step ran.
@@ -592,6 +594,8 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
             }
             world.hook_log.borrow_mut().clear();
             world.posts.calls.borrow_mut().clear();
+            world.users.checks.borrow_mut().clear();
+            world.wpdb.count.set(0);
             world.nested.calls.borrow_mut().clear();
             kept.borrow_mut().clear();
             world
@@ -655,6 +659,7 @@ pub fn replay_corpus(mut visit: impl FnMut(&Baselines, &Scenario, &RunWorld, Rep
                 generated: this.generated.get(),
                 ported: world.wpdb.ports.get(),
                 calls: world.posts.calls.borrow().clone(),
+                checks: world.users.checks.borrow().clone(),
                 answered_key,
                 nested: world.nested.calls.borrow().clone(),
             };

@@ -1390,13 +1390,16 @@ fn statements_differ(ran: &Ran) -> Option<String> {
     None
 }
 
-/// Whether a recorded entry may be one a port fired inside its call (the term query `update_object_term_cache()`
-/// runs, the meta cache, the lazy loader): any hook `all` saw, a `get_meta_sql` that is not the posts' meta query,
-/// or a `wp_cache_set_last_changed`.
-fn port_entry(recorded: &PhpValue) -> bool {
+/// The name of a recorded entry the port call `port` fired inside itself, `None` for one it did not: a hook the
+/// port's WordPress code fires ([`port_hooks`](support::run_site::port_hooks)), seen by `all` or by the hook recorders;
+/// recorded with its arguments, a `get_meta_sql` only for the term query's (`term`) and a `wp_cache_set_last_changed`
+/// only for its salt (`terms`). Never one of `get_posts()`'s own hooks that no port fires (`posts_results`,
+/// `the_posts`, `the_preview`, `comment_feed_*`, …), so an own hook missing after a port call is not absorbed.
+fn port_entry(port: &str, recorded: &PhpValue) -> Option<String> {
     let text = |name: &str| field(recorded, name).and_then(support::run::text_of);
-    if text("all").is_some() {
-        return true;
+    let declared = support::run_site::port_hooks(port);
+    if let Some(hook) = text("all") {
+        return declared.contains(&hook).then(|| format!("all:{hook}"));
     }
     let arg = |i: i64| {
         field(recorded, "args")
@@ -1409,11 +1412,13 @@ fn port_entry(recorded: &PhpValue) -> bool {
             })
             .and_then(support::run::text_of)
     };
-    match text("hook") {
-        Some("get_meta_sql") => arg(2) != Some("post"),
-        Some("wp_cache_set_last_changed") => true,
+    let hook = text("hook")?;
+    let fired = match hook {
+        "get_meta_sql" => arg(2) == Some("term"),
+        "wp_cache_set_last_changed" => arg(0) == Some("terms"),
         _ => false,
-    }
+    };
+    (fired && declared.contains(&hook)).then(|| hook.to_owned())
 }
 
 /// One recorded `hooks` entry against ours.
@@ -1512,6 +1517,7 @@ fn same_entry(
 #[test]
 fn filter_chain_matches_recording() {
     let mut tally = Tally::new();
+    let mut absorbed: std::collections::BTreeMap<String, usize> = Default::default();
     let mut failed: Vec<String> = Vec::new();
     replay_corpus(|baselines, scenario, _world, replay| {
         if !scenario.name.starts_with("hooks-") {
@@ -1532,19 +1538,20 @@ fn filter_chain_matches_recording() {
         let mut j = 0;
         let (mut compared, mut ported) = (0, 0);
         for (i, mine) in ran.hooks.iter().enumerate() {
-            if matches!(mine, HookEntry::Port(_)) {
+            if let HookEntry::Port(port) = mine {
                 // The port's own hooks, up to where ours go on.
                 let next = ran.hooks[i + 1..]
                     .iter()
                     .find(|e| !matches!(e, HookEntry::Port(_)));
                 while let Some(recorded) = theirs.get(j)
-                    && port_entry(recorded)
+                    && let Some(name) = port_entry(port, recorded)
                     && next.is_none_or(|n| {
                         same_entry(baselines, recorded, n, &mut previous.clone()).is_err()
                     })
                 {
                     j += 1;
                     ported += 1;
+                    *absorbed.entry(format!("{port} {name}")).or_default() += 1;
                 }
                 continue;
             }
@@ -1601,6 +1608,40 @@ fn filter_chain_matches_recording() {
     .into_iter()
     .collect();
     assert_eq!(tally, expected, "the hooks steps replayed");
+    // Every entry attributed to a port, by the port and the hook: a new absorption shows here.
+    let absorbed: Vec<(&str, usize)> = absorbed.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    let expected: [(&str, usize); 26] = [
+        ("_prime_post_caches all:get_category", 6),
+        ("_prime_post_caches all:get_meta_sql", 2),
+        ("_prime_post_caches all:get_object_terms", 2),
+        ("_prime_post_caches all:get_post_tag", 1),
+        ("_prime_post_caches all:get_term", 7),
+        ("_prime_post_caches all:get_terms", 2),
+        ("_prime_post_caches all:get_terms_args", 2),
+        ("_prime_post_caches all:get_terms_defaults", 2),
+        ("_prime_post_caches all:get_terms_fields", 2),
+        ("_prime_post_caches all:get_terms_orderby", 2),
+        ("_prime_post_caches all:list_terms_exclusions", 2),
+        ("_prime_post_caches all:parse_term_query", 2),
+        ("_prime_post_caches all:pre_get_terms", 2),
+        ("_prime_post_caches all:sanitize_key", 5),
+        ("_prime_post_caches all:terms_clauses", 2),
+        ("_prime_post_caches all:terms_pre_query", 2),
+        ("_prime_post_caches all:update_post_metadata_cache", 3),
+        ("_prime_post_caches all:wp_cache_set_last_changed", 1),
+        ("_prime_post_caches all:wp_get_object_terms", 2),
+        ("_prime_post_caches all:wp_get_object_terms_args", 2),
+        ("_prime_post_caches get_meta_sql", 6),
+        ("_prime_post_caches wp_cache_set_last_changed", 3),
+        ("update_post_caches all:sanitize_key", 1),
+        ("update_post_caches all:update_post_metadata_cache", 1),
+        ("update_post_caches get_meta_sql", 2),
+        (
+            "wp_queue_posts_for_term_meta_lazyload all:metadata_lazyloader_queued_objects",
+            2,
+        ),
+    ];
+    assert_eq!(absorbed, expected, "the ports' hooks");
 }
 
 /// The comment feeds, in their three shapes (the front's and an archive's or a search's with the posts' `JOIN` and
@@ -2603,7 +2644,7 @@ fn lazy_load_matches_recording() {
         let calls: Vec<&PhpValue> = ran
             .calls
             .iter()
-            .filter_map(|c| match c {
+            .filter_map(|(_, c)| match c {
                 support::run_site::PortCall::Lazy(posts) => Some(posts),
                 _ => None,
             })
@@ -2707,10 +2748,11 @@ fn runner_conformance() {
 
 /// `$is_unfiltered_query && $unfiltered_posts === $this->posts` choosing `update_post_caches()` over
 /// `_prime_post_caches()` (L3675-L3682), told from the recording alone: a request `posts_request` left as built,
-/// selecting `wp_posts.*`, whose final posts are the request's own (or the cache hit's), in order and as the same
-/// objects (no sticky moved or fetched, no `posts_results`/`the_posts` change, no `the_preview` answer), gets
-/// `update_post_caches()` with the query's post type and both flags; every other step with posts and `cache_results`
-/// gets `_prime_post_caches()` of their IDs.
+/// selecting `wp_posts.*`, whose final posts are the request's own (or the cache's), in order and as the same objects
+/// (no sticky moved or fetched, no `posts_results`/`the_posts` change, no `the_preview` answer), ends with
+/// `update_post_caches()` of those posts; every other step with posts and `cache_results` ends with
+/// `_prime_post_caches()` of their IDs. Only the last priming call's kind and posts are checked here: every call's
+/// flags, `update_post_caches()`'s post type and the earlier primes are [`port_calls_match_recording`]'s.
 #[test]
 fn post_caches_by_identity() {
     use support::run::{Answer, own_statement, statements, text_of};
@@ -2778,6 +2820,7 @@ fn post_caches_by_identity() {
             .calls
             .iter()
             .rev()
+            .map(|(_, c)| c)
             .find(|c| matches!(c, PortCall::Update(..) | PortCall::Prime(..)));
         let ok = match (expect_update, last) {
             (true, Some(PortCall::Update(posts, _, _, _))) => {
@@ -2825,4 +2868,392 @@ fn post_caches_by_identity() {
         .into_iter()
         .collect();
     assert_eq!(tally, expected, "the post caches primed");
+}
+
+/// The ids of a statement's `IN (…)` after `marker` (`ID IN (`, `post_id IN (`, `tr.object_id IN (`).
+fn in_ids(sql: &[u8], marker: &[u8]) -> Option<Vec<i64>> {
+    let at = sql.windows(marker.len()).position(|w| w == marker)? + marker.len();
+    let end = sql[at..].iter().position(|b| *b == b')')? + at;
+    Some(
+        String::from_utf8_lossy(&sql[at..end])
+            .split(',')
+            .map(|i| i.trim().parse().unwrap())
+            .collect(),
+    )
+}
+
+/// The taxonomies `tt.taxonomy IN ('a', 'b')` of a term relationships statement.
+fn in_taxonomies(sql: &[u8]) -> Vec<String> {
+    let marker = b"tt.taxonomy IN (";
+    let Some(at) = sql.windows(marker.len()).position(|w| w == marker) else {
+        return Vec::new();
+    };
+    let at = at + marker.len();
+    let end = sql[at..].iter().position(|b| *b == b')').unwrap() + at;
+    String::from_utf8_lossy(&sql[at..end])
+        .split(", ")
+        .map(|t| t.trim_matches('\'').to_owned())
+        .collect()
+}
+
+/// `get_object_taxonomies( $types )` over the run seed's taxonomies, in registration order.
+fn object_taxonomies(types: &[String]) -> Vec<String> {
+    let registered: [(&str, &[&str]); 7] = [
+        ("category", &["post"]),
+        ("post_tag", &["post"]),
+        ("nav_menu", &["nav_menu_item"]),
+        ("post_format", &["post"]),
+        ("testtax", &["post", "attachment"]),
+        ("wptests_tax", &["post", "book"]),
+        ("noqv", &["post"]),
+    ];
+    registered
+        .iter()
+        .filter(|(_, on)| on.iter().any(|t| types.iter().any(|x| x == t)))
+        .map(|(t, _)| (*t).to_owned())
+        .collect()
+}
+
+/// Whether `part` is `whole`'s entries in order (as a set, for an unseeded `RAND()` step's sorted ids).
+fn sub_list(part: &[i64], whole: &[i64], unstable: bool) -> bool {
+    if unstable {
+        return part.iter().all(|i| whole.contains(i));
+    }
+    let mut it = whole.iter();
+    part.iter().all(|p| it.any(|w| w == p))
+}
+
+/// Every cache-priming call `get_posts()` made (its own and the stickies' nested one), against RC2 and the
+/// recording:
+/// - each `_prime_post_caches()` and `update_post_caches()` was given `update_post_term_cache` and
+///   `update_post_meta_cache` as the query holds them;
+/// - each recorded priming statement among the ports' (`SELECT wp_posts.* … WHERE ID IN`, the `wp_postmeta` and the
+///   term relationships `SELECT`s) ran inside a call made at that point of the step, in the order the call primes
+///   (`_prime_post_caches()`: posts, meta, terms; `update_post_caches()`: terms, meta): its ids are the call's (in
+///   order), the meta and term statements need the call's flag on, and the term statement's taxonomies are those of
+///   the call's post types (for `update_post_caches()`, its `$post_type`, or the posts' own types for `any`; for
+///   `_prime_post_caches()`, the types of its ids);
+/// - a split ID request with ids is followed by `_prime_post_caches()` of exactly those ids, and a query answered by
+///   the query cache primes the cached ids before any posts statement runs (after only the comment feed's);
+/// - each meta capability the singular checks ask is `edit_post` or `read_post` of the first post.
+#[test]
+fn port_calls_match_recording() {
+    use support::run::{Answer, own_statement, statements, text_of};
+    use support::run_site::PortCall;
+    let mut tally = Tally::new();
+    let mut failed: Vec<String> = Vec::new();
+    replay_corpus(|_baselines, _scenario, world, replay| {
+        let Replay::Ran(ran) = replay else {
+            return;
+        };
+        let unstable = ran.truth("unstable");
+        let vars = ran.state.query_vars.clone().unwrap_or(PhpValue::Null);
+        let truth = |name: &str| {
+            field(&vars, name).is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(v))
+        };
+        let flags = (
+            truth("update_post_term_cache"),
+            truth("update_post_meta_cache"),
+        );
+        let mut differ: Vec<String> = Vec::new();
+        let ints = |values: &[PhpValue]| -> Vec<i64> {
+            values
+                .iter()
+                .map(speedyspec_php_serialize::semantics::to_php_int)
+                .collect()
+        };
+        let post_type_of = |id: i64| {
+            support::site::run_posts()
+                .into_iter()
+                .find(|p| p.id == id)
+                .map(|p| p.post_type.to_owned())
+        };
+        // The calls that prime, with their ids, flags and the post types whose taxonomies they read.
+        struct Priming {
+            at: usize,
+            prime: bool,
+            ids: Vec<i64>,
+            flags: (bool, bool),
+            types: Vec<String>,
+        }
+        let mut primings: Vec<Priming> = Vec::new();
+        for (at, call) in &ran.calls {
+            match call {
+                PortCall::Prime(ids, terms, meta) => {
+                    let ids = ints(ids);
+                    let mut types: Vec<String> = Vec::new();
+                    for t in ids.iter().filter_map(|i| post_type_of(*i)) {
+                        if !types.contains(&t) {
+                            types.push(t);
+                        }
+                    }
+                    primings.push(Priming {
+                        at: *at,
+                        prime: true,
+                        ids,
+                        flags: (*terms, *meta),
+                        types,
+                    });
+                }
+                PortCall::Update(posts, post_type, terms, meta) => {
+                    let objects = support::list_values(posts);
+                    let prop = |p: &PhpValue, n: &str| match p {
+                        PhpValue::Object { properties, .. } => properties
+                            .iter()
+                            .find(|(k, _)| *k == php_key(n))
+                            .map(|(_, v)| v.clone()),
+                        _ => None,
+                    };
+                    let ids: Vec<i64> = objects
+                        .iter()
+                        .map(|p| {
+                            speedyspec_php_serialize::semantics::to_php_int(
+                                &prop(p, "ID").unwrap_or(PhpValue::Null),
+                            )
+                        })
+                        .collect();
+                    let types = match post_type {
+                        PhpValue::Array(items) => items
+                            .iter()
+                            .map(|(_, v)| {
+                                String::from_utf8_lossy(
+                                    &speedyspec_php_serialize::semantics::to_php_string(v),
+                                )
+                                .into_owned()
+                            })
+                            .collect(),
+                        v if speedyspec_php_serialize::semantics::is_empty(v) || *v == s("any") => {
+                            let mut types: Vec<String> = Vec::new();
+                            for p in &objects {
+                                let t = text_of(&prop(p, "post_type").unwrap_or(PhpValue::Null))
+                                    .unwrap_or("")
+                                    .to_owned();
+                                if !types.contains(&t) {
+                                    types.push(t);
+                                }
+                            }
+                            types
+                        }
+                        v => vec![
+                            String::from_utf8_lossy(
+                                &speedyspec_php_serialize::semantics::to_php_string(v),
+                            )
+                            .into_owned(),
+                        ],
+                    };
+                    primings.push(Priming {
+                        at: *at,
+                        prime: false,
+                        ids,
+                        flags: (*terms, *meta),
+                        types,
+                    });
+                }
+                _ => {}
+            }
+        }
+        for p in &primings {
+            if p.flags != flags {
+                differ.push(format!(
+                    "{} given flags {:?}, the query holds {flags:?}",
+                    if p.prime {
+                        "_prime_post_caches"
+                    } else {
+                        "update_post_caches"
+                    },
+                    p.flags
+                ));
+            }
+        }
+        // The recorded statements, each with the number of own statements before it.
+        let recorded = statements(&ran.recorded.report);
+        let mut own_before = 0;
+        let mut evidence = 0;
+        let mut cursor: Vec<usize> = vec![0; primings.len()];
+        for st in &recorded {
+            if own_statement(&st.sql) {
+                own_before += 1;
+                continue;
+            }
+            let sql = &st.sql;
+            let (form, ids) = if sql.starts_with(b"SELECT wp_posts.* FROM wp_posts WHERE ID IN (") {
+                (0, in_ids(sql, b"ID IN ("))
+            } else if sql.starts_with(
+                b"SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (",
+            ) {
+                (1, in_ids(sql, b"post_id IN ("))
+            } else if sql.starts_with(b"SELECT DISTINCT t.term_id, tr.object_id") {
+                (2, in_ids(sql, b"tr.object_id IN ("))
+            } else {
+                continue;
+            };
+            let ids = ids.unwrap();
+            evidence += 1;
+            // The calls at this point of the step, in order; the statement is the first that can hold it, past the
+            // forms each already holds (a call primes posts, then meta, then terms).
+            // The rank of the form in the call's order.
+            let rank = |p: &Priming| match (p.prime, form) {
+                (true, f) => f,
+                (false, 2) => 0,
+                (false, _) => 1,
+            };
+            let owner = primings.iter().enumerate().find(|(c, p)| {
+                p.at == own_before
+                    && cursor[*c] <= rank(p)
+                    && (form != 0 || p.prime)
+                    && sub_list(&ids, &p.ids, unstable)
+                    && (form != 1 || p.flags.1)
+                    && (form != 2 || p.flags.0)
+            });
+            match owner {
+                Some((c, p)) => {
+                    if form == 2 && in_taxonomies(sql) != object_taxonomies(&p.types) {
+                        differ.push(format!(
+                            "term statement's taxonomies {:?} / the call's types {:?}",
+                            in_taxonomies(sql),
+                            p.types
+                        ));
+                    }
+                    // Earlier calls at this point are done.
+                    for earlier in cursor.iter_mut().take(c) {
+                        *earlier = usize::MAX;
+                    }
+                    cursor[c] = rank(p) + 1;
+                }
+                None => differ.push(format!(
+                    "no priming call holds {}",
+                    String::from_utf8_lossy(sql)
+                )),
+            }
+        }
+        // The split ID requests with ids, and a cache hit, prime their ids.
+        let pre = ran.snapshot("request_at_pre_query").cloned();
+        let mut at = 0;
+        for st in &recorded {
+            if !own_statement(&st.sql) {
+                continue;
+            }
+            at += 1;
+            let has = |needle: &[u8]| st.sql.windows(needle.len()).any(|w| w == needle);
+            let id_request = has(b"wp_posts.ID\n\t\t\t\t\t FROM") && !has(b"post_parent");
+            let main_ids_mode = matches!(&pre, Some(PhpValue::Str(p)) if {
+                use speedyspec_wp_query_contracts::SqlText;
+                let sent = support::run::RecorderSqlText.remove_placeholder_escape(p).unwrap();
+                sent == st.sql || matches_with_markers(&sent, &st.sql)
+            });
+            if let (true, false, Answer::Ids(ids)) = (id_request, main_ids_mode, &st.answer)
+                && !ids.is_empty()
+            {
+                let primed = primings.iter().any(|p| {
+                    p.prime
+                        && (p.at == at || p.at == at + 1)
+                        && (p.ids == *ids || (unstable && sub_list(ids, &p.ids, true)))
+                });
+                if primed {
+                    *tally.entry("split prime").or_default() += 1;
+                } else {
+                    differ.push(format!("no _prime_post_caches( {ids:?} ) after the split"));
+                }
+            }
+        }
+        let filters = ran
+            .opts
+            .get("filters")
+            .map(|f| f.to_string())
+            .unwrap_or_default();
+        let fields = field(&vars, "fields").and_then(text_of).unwrap_or("");
+        let cached = field(&ran.recorded.report, "cache")
+            .and_then(|c| field(c, "post_queries"))
+            .and_then(|p| field(p, "posts"))
+            .and_then(text_of)
+            .and_then(|t| t.split_once(':').map(|(_, ids)| ids.to_owned()));
+        let sent = |v: &Option<PhpValue>| match v {
+            Some(PhpValue::Str(r)) => {
+                use speedyspec_wp_query_contracts::SqlText;
+                Some(
+                    support::run::RecorderSqlText
+                        .remove_placeholder_escape(r)
+                        .unwrap(),
+                )
+            }
+            _ => None,
+        };
+        let (pre_sent, final_sent) = (sent(&pre), sent(&ran.state.request));
+        let main_ran = recorded.iter().any(|st| {
+            own_statement(&st.sql)
+                && [&pre_sent, &final_sent].iter().any(|r| {
+                    r.as_ref()
+                        .is_some_and(|r| *r == st.sql || matches_with_markers(r, &st.sql))
+                })
+        });
+        if let Some(ids) = cached
+            && !ids.is_empty()
+            && !main_ran
+            && !matches!(fields, "ids" | "id=>parent")
+            && !filters.contains("posts_pre_query")
+            && ran.outcome.is_ok()
+        {
+            let ids: Vec<i64> = ids.split(',').map(|i| i.parse().unwrap()).collect();
+            // Only a comment feed's statements run before the cache read (a singular feed's run after it).
+            let before = recorded
+                .iter()
+                .filter(|st| own_statement(&st.sql))
+                .take_while(|st| st.sql.windows(16).any(|w| w == b"comment_ID FROM "))
+                .count();
+            if primings
+                .iter()
+                .any(|p| p.prime && p.at <= before && p.ids == ids)
+            {
+                *tally.entry("cache hit prime").or_default() += 1;
+            } else {
+                differ.push(format!("no _prime_post_caches( {ids:?} ) of the cache hit"));
+            }
+        }
+        // The singular checks' meta capabilities, of the first post the request gave (`the_preview` may replace it
+        // after them).
+        let requested_first = recorded
+            .iter()
+            .find(|st| own_statement(&st.sql) && st.sql.windows(9).any(|w| w == b"WHERE 1=1"))
+            .and_then(|st| match &st.answer {
+                Answer::Ids(ids) | Answer::Posts(ids) => ids.first().copied(),
+                _ => None,
+            });
+        let _ = world;
+        for (cap, args) in &ran.checks {
+            let id_ok = args.len() == 1
+                && requested_first.is_none_or(|id| {
+                    speedyspec_php_serialize::semantics::to_php_int(&args[0]) == id
+                });
+            if !matches!(cap.as_str(), "edit_post" | "read_post") || !id_ok {
+                differ.push(format!("current_user_can( {cap}, {args:?} )"));
+            }
+        }
+        if differ.is_empty() {
+            *tally.entry("steps").or_default() += 1;
+            *tally.entry("priming calls").or_default() += primings.len();
+            *tally
+                .entry("priming statements tied to a call")
+                .or_default() += evidence;
+            *tally.entry("capability checks").or_default() += ran.checks.len();
+        } else {
+            failed.push(format!("{}: {}", ran.context, differ.join("; ")));
+        }
+    });
+    assert!(
+        failed.is_empty(),
+        "{} steps differ:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+    let expected: Tally = [
+        ("steps", 823),
+        ("priming calls", 1020),
+        ("priming statements tied to a call", 760),
+        ("split prime", 290),
+        ("cache hit prime", 166),
+        ("capability checks", 113),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(tally, expected, "the ports' calls");
 }

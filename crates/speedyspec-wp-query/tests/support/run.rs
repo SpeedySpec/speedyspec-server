@@ -532,6 +532,9 @@ pub struct ScriptedWpdb {
     pub mismatched: RefCell<Option<Vec<Mismatch>>>,
     /// The scripted statements that were the ports' ([`own_statement`] false), passed over rather than run.
     pub ports: Cell<usize>,
+    /// The statements run so far in the step, shared with the posts seam's double so each port call knows where it
+    /// came among them.
+    pub count: Rc<Cell<usize>>,
 }
 
 /// A statement the script lacked, or whose bytes differ: what ran, and what the script held there.
@@ -655,6 +658,7 @@ impl Wpdb for ScriptedWpdb {
             .remove_placeholder_escape(sql)
             .expect("the escape removed");
         self.ran.borrow_mut().push(sql.to_vec());
+        self.count.set(self.count.get() + 1);
         if let Some(mismatched) = self.mismatched.borrow_mut().as_mut() {
             let next = self.next_own();
             match next {
@@ -1289,16 +1293,21 @@ impl RunWorld {
         let parse = World::new();
         let cache = Rc::new(RecordingCache::default());
         let hook_log: Rc<RefCell<Vec<HookEntry>>> = Rc::default();
+        let count: Rc<Cell<usize>> = Rc::default();
         let posts = Rc::new(RunPosts {
             cache: Some(cache.clone()),
             log: Some(hook_log.clone()),
+            position: Some(count.clone()),
             ..RunPosts::default()
         });
         let users = Rc::new(RunUsers {
             posts: Some(posts.clone()),
             ..RunUsers::default()
         });
-        let wpdb = Rc::new(ScriptedWpdb::default());
+        let wpdb = Rc::new(ScriptedWpdb {
+            count,
+            ..ScriptedWpdb::default()
+        });
         let registry = Rc::new(SiteRegistry::default());
         let clock = Rc::new(FrozenClock::default());
         let nested = Rc::new(NestedQueries::default());
