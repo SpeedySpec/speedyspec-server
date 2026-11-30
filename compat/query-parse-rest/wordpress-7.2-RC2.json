@@ -1,0 +1,4324 @@
+{
+  "wordpress": "7.2-RC2",
+  "results": {
+    "defaults": [
+      {
+        "returned": {
+          "array": [
+            [
+              "props",
+              {
+                "array": [
+                  [
+                    "query",
+                    null
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "tax_query",
+                    null
+                  ],
+                  [
+                    "meta_query",
+                    false
+                  ],
+                  [
+                    "date_query",
+                    false
+                  ],
+                  [
+                    "queried_object",
+                    null
+                  ],
+                  [
+                    "queried_object_id",
+                    null
+                  ],
+                  [
+                    "request",
+                    null
+                  ],
+                  [
+                    "posts",
+                    null
+                  ],
+                  [
+                    "post_count",
+                    0
+                  ],
+                  [
+                    "current_post",
+                    -1
+                  ],
+                  [
+                    "before_loop",
+                    true
+                  ],
+                  [
+                    "in_the_loop",
+                    false
+                  ],
+                  [
+                    "post",
+                    null
+                  ],
+                  [
+                    "comments",
+                    null
+                  ],
+                  [
+                    "comment_count",
+                    0
+                  ],
+                  [
+                    "current_comment",
+                    -1
+                  ],
+                  [
+                    "comment",
+                    null
+                  ],
+                  [
+                    "found_posts",
+                    0
+                  ],
+                  [
+                    "max_num_pages",
+                    0
+                  ],
+                  [
+                    "max_num_comment_pages",
+                    0
+                  ],
+                  [
+                    "is_single",
+                    false
+                  ],
+                  [
+                    "is_preview",
+                    false
+                  ],
+                  [
+                    "is_page",
+                    false
+                  ],
+                  [
+                    "is_archive",
+                    false
+                  ],
+                  [
+                    "is_date",
+                    false
+                  ],
+                  [
+                    "is_year",
+                    false
+                  ],
+                  [
+                    "is_month",
+                    false
+                  ],
+                  [
+                    "is_day",
+                    false
+                  ],
+                  [
+                    "is_time",
+                    false
+                  ],
+                  [
+                    "is_author",
+                    false
+                  ],
+                  [
+                    "is_category",
+                    false
+                  ],
+                  [
+                    "is_tag",
+                    false
+                  ],
+                  [
+                    "is_tax",
+                    false
+                  ],
+                  [
+                    "is_search",
+                    false
+                  ],
+                  [
+                    "is_feed",
+                    false
+                  ],
+                  [
+                    "is_comment_feed",
+                    false
+                  ],
+                  [
+                    "is_trackback",
+                    false
+                  ],
+                  [
+                    "is_home",
+                    false
+                  ],
+                  [
+                    "is_privacy_policy",
+                    false
+                  ],
+                  [
+                    "is_404",
+                    false
+                  ],
+                  [
+                    "is_embed",
+                    false
+                  ],
+                  [
+                    "is_paged",
+                    false
+                  ],
+                  [
+                    "is_admin",
+                    false
+                  ],
+                  [
+                    "is_attachment",
+                    false
+                  ],
+                  [
+                    "is_singular",
+                    false
+                  ],
+                  [
+                    "is_robots",
+                    false
+                  ],
+                  [
+                    "is_favicon",
+                    false
+                  ],
+                  [
+                    "is_sitemap",
+                    false
+                  ],
+                  [
+                    "is_random",
+                    false
+                  ],
+                  [
+                    "is_posts_page",
+                    false
+                  ],
+                  [
+                    "is_post_type_archive",
+                    false
+                  ],
+                  [
+                    "query_vars_hash",
+                    false
+                  ],
+                  [
+                    "query_vars_changed",
+                    true
+                  ],
+                  [
+                    "thumbnails_cached",
+                    false
+                  ],
+                  [
+                    "allow_query_attachment_by_filename",
+                    false
+                  ],
+                  [
+                    "stopwords",
+                    null
+                  ],
+                  [
+                    "compat_fields",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "query_vars_hash"
+                        ],
+                        [
+                          1,
+                          "query_vars_changed"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "compat_methods",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "init_query_flags"
+                        ],
+                        [
+                          1,
+                          "parse_tax_query"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_cache_key",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "fill_query_vars",
+              {
+                "array": [
+                  [
+                    "error",
+                    ""
+                  ],
+                  [
+                    "m",
+                    ""
+                  ],
+                  [
+                    "p",
+                    ""
+                  ],
+                  [
+                    "post_parent",
+                    ""
+                  ],
+                  [
+                    "subpost",
+                    ""
+                  ],
+                  [
+                    "subpost_id",
+                    ""
+                  ],
+                  [
+                    "attachment",
+                    ""
+                  ],
+                  [
+                    "attachment_id",
+                    ""
+                  ],
+                  [
+                    "name",
+                    ""
+                  ],
+                  [
+                    "pagename",
+                    ""
+                  ],
+                  [
+                    "page_id",
+                    ""
+                  ],
+                  [
+                    "second",
+                    ""
+                  ],
+                  [
+                    "minute",
+                    ""
+                  ],
+                  [
+                    "hour",
+                    ""
+                  ],
+                  [
+                    "day",
+                    ""
+                  ],
+                  [
+                    "monthnum",
+                    ""
+                  ],
+                  [
+                    "year",
+                    ""
+                  ],
+                  [
+                    "w",
+                    ""
+                  ],
+                  [
+                    "category_name",
+                    ""
+                  ],
+                  [
+                    "tag",
+                    ""
+                  ],
+                  [
+                    "cat",
+                    ""
+                  ],
+                  [
+                    "tag_id",
+                    ""
+                  ],
+                  [
+                    "author",
+                    ""
+                  ],
+                  [
+                    "author_name",
+                    ""
+                  ],
+                  [
+                    "feed",
+                    ""
+                  ],
+                  [
+                    "tb",
+                    ""
+                  ],
+                  [
+                    "paged",
+                    ""
+                  ],
+                  [
+                    "meta_key",
+                    ""
+                  ],
+                  [
+                    "meta_value",
+                    ""
+                  ],
+                  [
+                    "preview",
+                    ""
+                  ],
+                  [
+                    "s",
+                    ""
+                  ],
+                  [
+                    "sentence",
+                    ""
+                  ],
+                  [
+                    "title",
+                    ""
+                  ],
+                  [
+                    "fields",
+                    ""
+                  ],
+                  [
+                    "menu_order",
+                    ""
+                  ],
+                  [
+                    "embed",
+                    ""
+                  ],
+                  [
+                    "category__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "category__not_in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "category__and",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post__not_in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_name__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "tag__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "tag__not_in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "tag__and",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "tag_slug__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "tag_slug__and",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_parent__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_parent__not_in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "author__in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "author__not_in",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "search_columns",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "parseQuery-main_query_during_rest_request_is_not_home": [
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "cat",
+                                "5"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      {
+                                        "array": [
+                                          [
+                                            "taxonomy",
+                                            "category"
+                                          ],
+                                          [
+                                            "terms",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  5
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "field",
+                                            "term_id"
+                                          ],
+                                          [
+                                            "operator",
+                                            "IN"
+                                          ],
+                                          [
+                                            "include_children",
+                                            true
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": [
+                                    [
+                                      "category",
+                                      {
+                                        "array": [
+                                          [
+                                            "terms",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  5
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "field",
+                                            "term_id"
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_archive",
+                          true
+                        ],
+                        [
+                          "is_category",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "3a7f1003f7b112f6cf715e9463f3cd0a"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "cat"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "cat",
+                                "5"
+                              ],
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "parseQuery-secondary_query_during_rest_request_can_be_home": [
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "cat",
+                                "5"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      {
+                                        "array": [
+                                          [
+                                            "taxonomy",
+                                            "category"
+                                          ],
+                                          [
+                                            "terms",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  5
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "field",
+                                            "term_id"
+                                          ],
+                                          [
+                                            "operator",
+                                            "IN"
+                                          ],
+                                          [
+                                            "include_children",
+                                            true
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": [
+                                    [
+                                      "category",
+                                      {
+                                        "array": [
+                                          [
+                                            "terms",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  5
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "field",
+                                            "term_id"
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_archive",
+                          true
+                        ],
+                        [
+                          "is_category",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "3a7f1003f7b112f6cf715e9463f3cd0a"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "cat"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "cat",
+                                "5"
+                              ],
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "rest-front-page": [
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_page",
+                          true
+                        ],
+                        [
+                          "is_singular",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "abd9c6512378d82baff7ebc1558347ff"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                "10"
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "page_id",
+                                "11"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ],
+                        [
+                          "is_posts_page",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "ab12195b0791405724c240f570146038"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "page_id"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "page_id",
+                                11
+                              ],
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_admin",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "feed",
+                                "rss2"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_feed",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "4ad7395e73e8e44a1f84642e2f8a41ef"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "feed"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "feed",
+                                "rss2"
+                              ],
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "random",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars_hash",
+                          "bd656318d0a3807ed8c3556d68b8f01a"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "random"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "added",
+                          {
+                            "array": [
+                              [
+                                "random",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "random",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ],
+                        [
+                          "is_random",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "bd656318d0a3807ed8c3556d68b8f01a"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "random"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "added",
+                          {
+                            "array": [
+                              [
+                                "random",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "rest-hooks": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": [
+                        [
+                          0,
+                          {
+                            "array": [
+                              [
+                                "hook",
+                                "parse_query"
+                              ],
+                              [
+                                "class",
+                                "WP_Query"
+                              ],
+                              [
+                                "state",
+                                {
+                                  "array": [
+                                    [
+                                      "props",
+                                      {
+                                        "array": [
+                                          [
+                                            "query",
+                                            {
+                                              "array": []
+                                            }
+                                          ],
+                                          [
+                                            "tax_query",
+                                            {
+                                              "array": [
+                                                [
+                                                  "class",
+                                                  "WP_Tax_Query"
+                                                ],
+                                                [
+                                                  "queries",
+                                                  {
+                                                    "array": []
+                                                  }
+                                                ],
+                                                [
+                                                  "relation",
+                                                  "AND"
+                                                ],
+                                                [
+                                                  "queried_terms",
+                                                  {
+                                                    "array": []
+                                                  }
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars_hash",
+                                            "45635d3cea93698ff2d79b70d2aa8a30"
+                                          ],
+                                          [
+                                            "query_vars_changed",
+                                            false
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      "query_vars",
+                                      {
+                                        "array": [
+                                          [
+                                            "changed",
+                                            {
+                                              "array": [
+                                                [
+                                                  "p",
+                                                  0
+                                                ],
+                                                [
+                                                  "attachment_id",
+                                                  0
+                                                ],
+                                                [
+                                                  "page_id",
+                                                  0
+                                                ],
+                                                [
+                                                  "day",
+                                                  0
+                                                ],
+                                                [
+                                                  "monthnum",
+                                                  0
+                                                ],
+                                                [
+                                                  "year",
+                                                  0
+                                                ],
+                                                [
+                                                  "w",
+                                                  0
+                                                ],
+                                                [
+                                                  "paged",
+                                                  0
+                                                ]
+                                              ]
+                                            }
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      "unset",
+                                      {
+                                        "array": []
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": [
+                        [
+                          0,
+                          {
+                            "array": [
+                              [
+                                "all",
+                                "parse_tax_query"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          1,
+                          {
+                            "array": [
+                              [
+                                "all",
+                                "parse_query"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          2,
+                          {
+                            "array": [
+                              [
+                                "hook",
+                                "parse_query"
+                              ],
+                              [
+                                "class",
+                                "WP_Query"
+                              ],
+                              [
+                                "state",
+                                {
+                                  "array": [
+                                    [
+                                      "props",
+                                      {
+                                        "array": [
+                                          [
+                                            "query",
+                                            {
+                                              "array": []
+                                            }
+                                          ],
+                                          [
+                                            "tax_query",
+                                            {
+                                              "array": [
+                                                [
+                                                  "class",
+                                                  "WP_Tax_Query"
+                                                ],
+                                                [
+                                                  "queries",
+                                                  {
+                                                    "array": []
+                                                  }
+                                                ],
+                                                [
+                                                  "relation",
+                                                  "AND"
+                                                ],
+                                                [
+                                                  "queried_terms",
+                                                  {
+                                                    "array": []
+                                                  }
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "query_vars_hash",
+                                            "45635d3cea93698ff2d79b70d2aa8a30"
+                                          ],
+                                          [
+                                            "query_vars_changed",
+                                            false
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      "query_vars",
+                                      {
+                                        "array": [
+                                          [
+                                            "changed",
+                                            {
+                                              "array": [
+                                                [
+                                                  "p",
+                                                  0
+                                                ],
+                                                [
+                                                  "attachment_id",
+                                                  0
+                                                ],
+                                                [
+                                                  "page_id",
+                                                  0
+                                                ],
+                                                [
+                                                  "day",
+                                                  0
+                                                ],
+                                                [
+                                                  "monthnum",
+                                                  0
+                                                ],
+                                                [
+                                                  "year",
+                                                  0
+                                                ],
+                                                [
+                                                  "w",
+                                                  0
+                                                ],
+                                                [
+                                                  "paged",
+                                                  0
+                                                ]
+                                              ]
+                                            }
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      "unset",
+                                      {
+                                        "array": []
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "rest-overrides": [
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "Compat_Query_Override"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "calls",
+                    {
+                      "array": [
+                        [
+                          0,
+                          {
+                            "array": [
+                              [
+                                "method",
+                                "is_main_query"
+                              ],
+                              [
+                                "args",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "flags",
+                                {
+                                  "array": [
+                                    [
+                                      "is_single",
+                                      false
+                                    ],
+                                    [
+                                      "is_preview",
+                                      false
+                                    ],
+                                    [
+                                      "is_page",
+                                      false
+                                    ],
+                                    [
+                                      "is_archive",
+                                      false
+                                    ],
+                                    [
+                                      "is_date",
+                                      false
+                                    ],
+                                    [
+                                      "is_year",
+                                      false
+                                    ],
+                                    [
+                                      "is_month",
+                                      false
+                                    ],
+                                    [
+                                      "is_day",
+                                      false
+                                    ],
+                                    [
+                                      "is_time",
+                                      false
+                                    ],
+                                    [
+                                      "is_author",
+                                      false
+                                    ],
+                                    [
+                                      "is_category",
+                                      false
+                                    ],
+                                    [
+                                      "is_tag",
+                                      false
+                                    ],
+                                    [
+                                      "is_tax",
+                                      false
+                                    ],
+                                    [
+                                      "is_search",
+                                      false
+                                    ],
+                                    [
+                                      "is_feed",
+                                      false
+                                    ],
+                                    [
+                                      "is_comment_feed",
+                                      false
+                                    ],
+                                    [
+                                      "is_trackback",
+                                      false
+                                    ],
+                                    [
+                                      "is_home",
+                                      false
+                                    ],
+                                    [
+                                      "is_privacy_policy",
+                                      false
+                                    ],
+                                    [
+                                      "is_404",
+                                      false
+                                    ],
+                                    [
+                                      "is_embed",
+                                      false
+                                    ],
+                                    [
+                                      "is_paged",
+                                      false
+                                    ],
+                                    [
+                                      "is_admin",
+                                      false
+                                    ],
+                                    [
+                                      "is_attachment",
+                                      false
+                                    ],
+                                    [
+                                      "is_singular",
+                                      false
+                                    ],
+                                    [
+                                      "is_robots",
+                                      false
+                                    ],
+                                    [
+                                      "is_favicon",
+                                      false
+                                    ],
+                                    [
+                                      "is_sitemap",
+                                      false
+                                    ],
+                                    [
+                                      "is_random",
+                                      false
+                                    ],
+                                    [
+                                      "is_posts_page",
+                                      false
+                                    ],
+                                    [
+                                      "is_post_type_archive",
+                                      false
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "Compat_Query_Override"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": []
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "calls",
+                    {
+                      "array": [
+                        [
+                          0,
+                          {
+                            "array": [
+                              [
+                                "method",
+                                "is_main_query"
+                              ],
+                              [
+                                "args",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "flags",
+                                {
+                                  "array": [
+                                    [
+                                      "is_single",
+                                      false
+                                    ],
+                                    [
+                                      "is_preview",
+                                      false
+                                    ],
+                                    [
+                                      "is_page",
+                                      false
+                                    ],
+                                    [
+                                      "is_archive",
+                                      false
+                                    ],
+                                    [
+                                      "is_date",
+                                      false
+                                    ],
+                                    [
+                                      "is_year",
+                                      false
+                                    ],
+                                    [
+                                      "is_month",
+                                      false
+                                    ],
+                                    [
+                                      "is_day",
+                                      false
+                                    ],
+                                    [
+                                      "is_time",
+                                      false
+                                    ],
+                                    [
+                                      "is_author",
+                                      false
+                                    ],
+                                    [
+                                      "is_category",
+                                      false
+                                    ],
+                                    [
+                                      "is_tag",
+                                      false
+                                    ],
+                                    [
+                                      "is_tax",
+                                      false
+                                    ],
+                                    [
+                                      "is_search",
+                                      false
+                                    ],
+                                    [
+                                      "is_feed",
+                                      false
+                                    ],
+                                    [
+                                      "is_comment_feed",
+                                      false
+                                    ],
+                                    [
+                                      "is_trackback",
+                                      false
+                                    ],
+                                    [
+                                      "is_home",
+                                      false
+                                    ],
+                                    [
+                                      "is_privacy_policy",
+                                      false
+                                    ],
+                                    [
+                                      "is_404",
+                                      false
+                                    ],
+                                    [
+                                      "is_embed",
+                                      false
+                                    ],
+                                    [
+                                      "is_paged",
+                                      false
+                                    ],
+                                    [
+                                      "is_admin",
+                                      false
+                                    ],
+                                    [
+                                      "is_attachment",
+                                      false
+                                    ],
+                                    [
+                                      "is_singular",
+                                      false
+                                    ],
+                                    [
+                                      "is_robots",
+                                      false
+                                    ],
+                                    [
+                                      "is_favicon",
+                                      false
+                                    ],
+                                    [
+                                      "is_sitemap",
+                                      false
+                                    ],
+                                    [
+                                      "is_random",
+                                      false
+                                    ],
+                                    [
+                                      "is_posts_page",
+                                      false
+                                    ],
+                                    [
+                                      "is_post_type_archive",
+                                      false
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "Compat_Query_Override"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_single",
+                          true
+                        ],
+                        [
+                          "is_singular",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "2fbb834df11c290b5e5fa4801c5e8ec8"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "p"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                1
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "calls",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "returned",
+              null
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "Compat_Query_Override"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "query",
+                          {
+                            "array": [
+                              [
+                                "robots",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "tax_query",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "WP_Tax_Query"
+                              ],
+                              [
+                                "queries",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "relation",
+                                "AND"
+                              ],
+                              [
+                                "queried_terms",
+                                {
+                                  "array": []
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "is_robots",
+                          true
+                        ],
+                        [
+                          "query_vars_hash",
+                          "51a2e1bf8898da6c1e7ff26d59addb9d"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "robots"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "p",
+                                0
+                              ],
+                              [
+                                "attachment_id",
+                                0
+                              ],
+                              [
+                                "page_id",
+                                0
+                              ],
+                              [
+                                "day",
+                                0
+                              ],
+                              [
+                                "monthnum",
+                                0
+                              ],
+                              [
+                                "year",
+                                0
+                              ],
+                              [
+                                "w",
+                                0
+                              ],
+                              [
+                                "paged",
+                                0
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "added",
+                          {
+                            "array": [
+                              [
+                                "robots",
+                                "1"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "queried_object"
+                        ],
+                        [
+                          1,
+                          "queried_object_id"
+                        ],
+                        [
+                          2,
+                          "request"
+                        ],
+                        [
+                          3,
+                          "posts"
+                        ],
+                        [
+                          4,
+                          "post"
+                        ],
+                        [
+                          5,
+                          "comments"
+                        ],
+                        [
+                          6,
+                          "comment"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "hooks",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "calls",
+                    {
+                      "array": [
+                        [
+                          0,
+                          {
+                            "array": [
+                              [
+                                "method",
+                                "is_main_query"
+                              ],
+                              [
+                                "args",
+                                {
+                                  "array": []
+                                }
+                              ],
+                              [
+                                "flags",
+                                {
+                                  "array": [
+                                    [
+                                      "is_single",
+                                      false
+                                    ],
+                                    [
+                                      "is_preview",
+                                      false
+                                    ],
+                                    [
+                                      "is_page",
+                                      false
+                                    ],
+                                    [
+                                      "is_archive",
+                                      false
+                                    ],
+                                    [
+                                      "is_date",
+                                      false
+                                    ],
+                                    [
+                                      "is_year",
+                                      false
+                                    ],
+                                    [
+                                      "is_month",
+                                      false
+                                    ],
+                                    [
+                                      "is_day",
+                                      false
+                                    ],
+                                    [
+                                      "is_time",
+                                      false
+                                    ],
+                                    [
+                                      "is_author",
+                                      false
+                                    ],
+                                    [
+                                      "is_category",
+                                      false
+                                    ],
+                                    [
+                                      "is_tag",
+                                      false
+                                    ],
+                                    [
+                                      "is_tax",
+                                      false
+                                    ],
+                                    [
+                                      "is_search",
+                                      false
+                                    ],
+                                    [
+                                      "is_feed",
+                                      false
+                                    ],
+                                    [
+                                      "is_comment_feed",
+                                      false
+                                    ],
+                                    [
+                                      "is_trackback",
+                                      false
+                                    ],
+                                    [
+                                      "is_home",
+                                      false
+                                    ],
+                                    [
+                                      "is_privacy_policy",
+                                      false
+                                    ],
+                                    [
+                                      "is_404",
+                                      false
+                                    ],
+                                    [
+                                      "is_embed",
+                                      false
+                                    ],
+                                    [
+                                      "is_paged",
+                                      false
+                                    ],
+                                    [
+                                      "is_admin",
+                                      false
+                                    ],
+                                    [
+                                      "is_attachment",
+                                      false
+                                    ],
+                                    [
+                                      "is_singular",
+                                      false
+                                    ],
+                                    [
+                                      "is_robots",
+                                      true
+                                    ],
+                                    [
+                                      "is_favicon",
+                                      false
+                                    ],
+                                    [
+                                      "is_sitemap",
+                                      false
+                                    ],
+                                    [
+                                      "is_random",
+                                      false
+                                    ],
+                                    [
+                                      "is_posts_page",
+                                      false
+                                    ],
+                                    [
+                                      "is_post_type_archive",
+                                      false
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "notices",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "php_errors",
+                    {
+                      "array": []
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ]
+  }
+}

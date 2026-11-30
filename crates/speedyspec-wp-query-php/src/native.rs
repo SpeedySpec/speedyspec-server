@@ -1,5 +1,8 @@
 //! The native functions the classes' methods call, one per method, each given the object as its first argument.
 //!
+//! The meta and date natives are here; `WP_Query`'s parse-side natives (`query_*`) are in [`crate::query_native`],
+//! registered with them.
+//!
 //! Each reads the object's properties into the Rust state ([`crate::state`]), runs WordPress's method body
 //! ([`MetaQueryApi`]'s and [`DateQueryApi`]'s `*_with` methods), and writes back what changed. When the object is
 //! exactly `WP_Meta_Query` or `WP_Date_Query`, every step runs in Rust ([`NativeMeta`], [`NativeDate`]); for a
@@ -30,10 +33,10 @@ use crate::this::{PhpDate, PhpMeta, Synced};
 /// The namespace of the native functions.
 pub const NATIVE: &str = "SpeedySpec\\WpQuery\\Native\\";
 
-type R = Result<Value, NativeError>;
+pub(crate) type R = Result<Value, NativeError>;
 
 /// A native function's body.
-type Native = fn(&[Value]) -> R;
+pub(crate) type Native = fn(&[Value]) -> R;
 
 /// Every native function, registered under [`NATIVE`].
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
@@ -68,26 +71,34 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         ("date_build_time_query", date_build_time_query),
         ("date_sanitize_relation", date_sanitize_relation),
     ];
-    natives
+    // An exception a port kept while the work went on is what WordPress would have thrown, whatever the native
+    // made of it.
+    fn settled(out: R) -> R {
+        match take_parked() {
+            Some(exception) => Err(NativeError::Rethrow(exception)),
+            None => out,
+        }
+    }
+    let converted = natives
         .into_iter()
+        .chain(crate::query_native::NATIVES)
         .map(|(name, body)| {
             native::function(&format!("{NATIVE}{name}"), move |x| {
-                entered(|| {
-                    let out = body(x);
-                    // An exception a port kept while the work went on is what WordPress would have thrown, whatever
-                    // the native made of it.
-                    match take_parked() {
-                        Some(exception) => Err(NativeError::Rethrow(exception)),
-                        None => out,
-                    }
-                })
+                entered(|| settled(body(x)))
             })
-        })
-        .collect()
+        });
+    let untouched = crate::query_native::UNTOUCHED_NATIVES
+        .into_iter()
+        .map(|(name, body)| {
+            native::raw_function(&format!("{NATIVE}{name}"), move |args| {
+                entered(|| settled(body(args)))
+            })
+        });
+    converted.chain(untouched).collect()
 }
 
 /// A query error as PHP sees it (see the module's docs).
-fn fail(error: QueryError) -> NativeError {
+pub(crate) fn fail(error: QueryError) -> NativeError {
     if let Some(exception) = take_parked() {
         return NativeError::Rethrow(exception);
     }
@@ -100,7 +111,7 @@ fn fail(error: QueryError) -> NativeError {
 }
 
 /// A conversion PHP failed: its exception, or nothing to throw while PHP unwinds.
-fn thrown(t: Thrown) -> NativeError {
+pub(crate) fn thrown(t: Thrown) -> NativeError {
     if let Some(exception) = take_parked() {
         return NativeError::Rethrow(exception);
     }
@@ -110,12 +121,12 @@ fn thrown(t: Thrown) -> NativeError {
     }
 }
 
-fn a(x: &[Value], i: usize) -> Value {
+pub(crate) fn a(x: &[Value], i: usize) -> Value {
     x.get(i).cloned().unwrap_or(Value::Null)
 }
 
 /// The object the method was called on.
-fn object(x: &[Value]) -> Result<Value, NativeError> {
+pub(crate) fn object(x: &[Value]) -> Result<Value, NativeError> {
     let this = a(x, 0);
     if speedyspec_php::object_id(&this.read()).is_none() {
         return Err(NativeError::throw(
@@ -165,7 +176,7 @@ fn or_false(value: Option<Value>) -> Value {
     value.unwrap_or(Value::Bool(false))
 }
 
-fn shared() -> Result<Rc<crate::Shared>, NativeError> {
+pub(crate) fn shared() -> Result<Rc<crate::Shared>, NativeError> {
     crate::SHARED
         .with(|s| s.borrow().clone())
         .ok_or_else(|| NativeError::throw("Error", "the query classes are not available"))

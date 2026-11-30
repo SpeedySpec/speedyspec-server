@@ -82,7 +82,7 @@ pub(crate) fn thrown_error(thrown: Thrown) -> QueryError {
 }
 
 /// The refusal a port gives once an exception is kept.
-fn stopped() -> QueryError {
+pub(crate) fn stopped() -> QueryError {
     QueryError::Thrown {
         class: "Error".into(),
         message: "a query port failed: the work stops here".into(),
@@ -90,7 +90,7 @@ fn stopped() -> QueryError {
 }
 
 /// `function_exists( $name )`.
-fn exists(name: &str) -> bool {
+pub(crate) fn exists(name: &str) -> bool {
     matches!(
         php("function_exists", &[Value::Str(name.into())]),
         Ok(Value::Bool(true))
@@ -98,7 +98,7 @@ fn exists(name: &str) -> bool {
 }
 
 /// Text PHP answered: a string's bytes, `None` for anything else (`false`).
-fn bytes_of(value: &Value) -> Option<Vec<u8>> {
+pub(crate) fn bytes_of(value: &Value) -> Option<Vec<u8>> {
     match &*value.read() {
         Value::Str(s) => Some(s.as_bytes().to_vec()),
         Value::Bytes(b) => Some(b.clone()),
@@ -210,7 +210,7 @@ pub(crate) fn is_multisite() -> bool {
 pub struct Resolved<P: ?Sized + 'static> {
     container: Weak<Container>,
     key: &'static str,
-    fallback: Rc<P>,
+    pub(crate) fallback: Rc<P>,
 }
 
 impl<P: ?Sized + 'static> Resolved<P> {
@@ -225,7 +225,7 @@ impl<P: ?Sized + 'static> Resolved<P> {
         }
     }
 
-    fn port(&self) -> Result<Rc<P>, QueryError> {
+    pub(crate) fn port(&self) -> Result<Rc<P>, QueryError> {
         let Some(container) = self.container.upgrade() else {
             return Ok(self.fallback.clone());
         };

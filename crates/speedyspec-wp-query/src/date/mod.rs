@@ -24,7 +24,8 @@ use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::{HookApi, HookValue};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_query_contracts::{
-    DateParser, DateQueries, DateQueryState, Escaper, Notices, ObjectStrings, QueryError,
+    DateParser, DateQueries, DateQueryState, Escaper, Notices, ObjectStrings, ObjectValues,
+    QueryError,
 };
 
 use crate::hooks::{apply_filters, hook_error};
@@ -69,6 +70,7 @@ pub struct DateQueryApi {
     escaper: Rc<dyn Escaper>,
     notices: Rc<dyn Notices>,
     strings: Rc<dyn ObjectStrings>,
+    objects: Rc<dyn ObjectValues>,
     multisite: bool,
 }
 
@@ -92,6 +94,7 @@ impl DateQueryApi {
             escaper,
             notices,
             strings: Rc::new(crate::walk::NoObjectStrings),
+            objects: Rc::new(crate::parse::neutral::PlainObjects),
             multisite,
         }
     }
@@ -100,6 +103,14 @@ impl DateQueryApi {
     /// default none can be: [`NoObjectStrings`](crate::NoObjectStrings)).
     pub fn with_strings(mut self, strings: Rc<dyn ObjectStrings>) -> Self {
         self.strings = strings;
+        self
+    }
+
+    /// The same operations with `objects` casting a live object to an array as PHP does (`(array) $value` in
+    /// `build_value()` and `validate_date_values()`; by default a live object casts to `array()`:
+    /// [`PlainObjects`](crate::PlainObjects)).
+    pub fn with_objects(mut self, objects: Rc<dyn ObjectValues>) -> Self {
+        self.objects = objects;
         self
     }
 
@@ -410,7 +421,7 @@ impl DateQueryApi {
         value: &PhpValue,
     ) -> Result<Option<PhpValue>, QueryError> {
         let branch = values::Branch::of_value(&*self.strings, compare)?;
-        Ok(values::build_value(branch, value))
+        values::build_value(&*self.objects, branch, value)
     }
 
     /// `sanitize_relation( $relation )` (L1067): `OR` when `strtoupper()` makes it `OR`, `AND` otherwise.
@@ -476,7 +487,9 @@ impl DateQueries for DateQueryApi {
     }
 
     fn build_value(&self, compare: &[u8], value: &PhpValue) -> Option<PhpValue> {
-        values::build_value(values::Branch::of(compare), value)
+        // Infallible in the contract: a cast PHP failed answers `false` (the binding's guarded rules drain what it
+        // kept, and its PHP class goes through the fallible `build_value_of()`).
+        values::build_value(&*self.objects, values::Branch::of(compare), value).unwrap_or(None)
     }
 
     fn build_mysql_datetime(
@@ -537,7 +550,7 @@ pub fn wp_timezone_string(options: &dyn Options) -> Result<PhpValue, QueryError>
 }
 
 /// `get_option( $name )` as a PHP value; a hook failure stays a hook failure.
-fn get_option(options: &dyn Options, name: &str) -> Result<PhpValue, QueryError> {
+pub(crate) fn get_option(options: &dyn Options, name: &str) -> Result<PhpValue, QueryError> {
     let value = options.get_option(name, None).map_err(|e| match e {
         OptionsError::Hook(e) => hook_error(e),
         other => QueryError::Options(other.to_string()),

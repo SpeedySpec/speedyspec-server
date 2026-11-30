@@ -4,13 +4,18 @@
 //! [`MetaQueries`](speedyspec_wp_query_contracts::MetaQueries) operations over a plain
 //! [`MetaQueryState`](speedyspec_wp_query_contracts::MetaQueryState); [`WpdbMetaTables`] is `_get_meta_table()`
 //! (meta.php) over wpdb, the Rust default of the [`MetaTables`](speedyspec_wp_query_contracts::MetaTables) port.
+//! [`QueryParserApi`] is `WP_Query`'s parse side (class-wp-query.php) as the
+//! [`QueryParser`](speedyspec_wp_query_contracts::QueryParser) operations over a plain
+//! [`QueryState`](speedyspec_wp_query_contracts::QueryState), reaching everything around it through [`ParserPorts`];
+//! the `No*` and `Plain*` adapters are those ports' neutral answers (Null Object).
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
 //! functions.php's, over the options contract.
 //!
 //! The SQL is WordPress's, byte for byte: the same joins, aliases, indentation and `wpdb::prepare()`
-//! calls, replayed against the recordings in `compat/meta-query` and `compat/date-query`. It is bytes throughout, as
+//! calls, replayed against the recordings in `compat/meta-query`, `compat/date-query` and `compat/query-parse` (the
+//! search `WHERE` and `ORDER BY` clauses and the orderby values included). It is bytes throughout, as
 //! PHP's strings are, so a value that is not UTF-8 (a latin1 site's `é`) reaches the SQL unchanged. Each property,
 //! step answer and value is converted to a string where WordPress converts it, not before: a `Stringable` object is
 //! its `__toString()` there (through the [`ObjectStrings`](speedyspec_wp_query_contracts::ObjectStrings) port), and
@@ -22,6 +27,12 @@
 //! One difference Rust cannot avoid: WordPress keeps a reference to each compiled clause in `$this->clauses`
 //! (`=& $clause`), so a caller who changes a clause after calling `get_sql_for_clause()` directly changes
 //! `get_clauses()` too. Here `state.clauses` holds a copy; the PHP binding keeps WordPress's reference semantics.
+//!
+//! A live PHP object (the PHP binding's marker) is walked by PHP alone: `foreach` over one, `reset()` of one and the
+//! `(array)` cast of one ask the [`ObjectValues`](speedyspec_wp_query_contracts::ObjectValues) port
+//! (`public_properties()`, `first_property()` and `array_cast()`). [`PlainObjects`] answers their neutral `foreach`
+//! of nothing, `reset()` of `false` and cast to `array()`; the PHP binding's adapter answers them from the object
+//! itself.
 //!
 //! ## Patterns
 //!
@@ -35,9 +46,16 @@
 //! - **Interpreter**: each first-order clause is compiled by its compare family, one function per family for the
 //!   `meta_key` condition (`compare_key`) and one for the `meta_value` condition (`compare`).
 //! - **Template Method**: each `*_with` method is a WordPress method's body, and calls every method WordPress calls
-//!   as `$this->method()` through a [`MetaQueryThis`] or [`DateQueryThis`]. [`NativeMeta`] and [`NativeDate`]
-//!   answer each with the body itself, so a query runs whole in Rust; the PHP binding answers each with the PHP
-//!   object's method, so a subclass's override runs where WordPress runs it.
+//!   as `$this->method()` through a [`MetaQueryThis`], [`DateQueryThis`] or [`QueryThis`]. [`NativeMeta`],
+//!   [`NativeDate`] and [`NativeQuery`] answer each with the body itself, so a query runs whole in Rust; the PHP
+//!   binding answers each with the PHP object's method, so a subclass's override runs where WordPress runs it.
+//! - **Composed Method**: [`QueryParserApi::parse_query_with`] is `parse_query()` as a sequence of named steps in
+//!   WordPress's order (the arguments, the casts, the singular or archive flags with `parse_tax_query()` in the
+//!   middle, the request flags, the home and front page, `post_type` and `post_status`, the 404, the hash and the
+//!   action), each a function over `$this` and the state.
+//! - **Null Object**: [`NoTaxonomies`], [`NoTerms`], [`NobodyLoggedIn`], [`NoPostObjects`], [`NoRequest`],
+//!   [`PlainFormatting`], [`NoTranslations`] and [`PlainObjects`] answer each parser port as its contract documents
+//!   for code that is not there.
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
 //! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
@@ -48,9 +66,23 @@
 mod date;
 mod hooks;
 mod meta;
+mod parse;
 mod php;
 mod walk;
 
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
+pub use parse::neutral::{
+    NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
+    PlainFormatting, PlainObjects,
+};
+pub use parse::{
+    NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
+};
 pub use walk::NoObjectStrings;
+
+/// The crate's ports of PHP's built-ins, for its tests against PHP's recorded answers. Not an API.
+#[doc(hidden)]
+pub mod php_builtins {
+    pub use crate::php::call_builtin as call;
+}

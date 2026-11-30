@@ -441,4 +441,435 @@ namespace SpeedySpec\WpQuery\Php
         }
         return $date->setTimezone($zone)->format('Y-m-d H:i:s');
     }
+    /**
+     * The class whose scope reads and writes `WP_Query`'s properties, and walks the objects its methods walk; null
+     * (the outside) where `WP_Query` is not declared.
+     */
+    function query_scope(): ?string
+    {
+        return \class_exists('WP_Query', false) ? 'WP_Query' : null;
+    }
+
+    /**
+     * Writes a `WP_Query`'s properties in `WP_Query`'s scope (its private ones too, on a subclass's object as well):
+     * the ones named in `$unset` are `unset()`, the ones given are assigned, then single entries of array properties
+     * are assigned or unset in order, in place, so the references inside them stay as WordPress's own writes leave
+     * them.
+     *
+     * @param array<string, mixed> $properties
+     *   The properties to assign.
+     * @param list<string> $unset
+     *   The properties to unset.
+     * @param list<array{0: string, 1: list<int|string>, 2: bool, 3: mixed}> $entries
+     *   The entry changes: the property, the keys down to the entry, whether it is assigned (else unset), the value.
+     */
+    function query_write(object $query, array $properties, array $unset, array $entries): void
+    {
+        $write = \Closure::bind(
+            static function (object $q) use ($properties, $unset, $entries): void
+            {
+                foreach ($unset as $name)
+                {
+                    unset($q->$name);
+                }
+                foreach ($properties as $name => $value)
+                {
+                    $q->$name = $value;
+                }
+                foreach ($entries as [$name, $path, $assign, $value])
+                {
+                    $last = \array_pop($path);
+                    $slot = &$q->$name;
+                    foreach ($path as $key)
+                    {
+                        $slot = &$slot[$key];
+                    }
+                    if ($assign)
+                    {
+                        $slot[$last] = $value;
+                    }
+                    else
+                    {
+                        unset($slot[$last]);
+                    }
+                    unset($slot);
+                }
+            },
+            null,
+            'WP_Query'
+        );
+        $write($query);
+    }
+
+    /**
+     * Whether a by-reference native's accessor returns the caller's variable by reference.
+     */
+    function query_returns_reference(callable $accessor): bool
+    {
+        return (new \ReflectionFunction(\Closure::fromCallable($accessor)))->returnsReference();
+    }
+
+    /**
+     * Writes entry changes into the variable an accessor returns by reference, in place, so the references inside it
+     * stay as WordPress's own in-place writes leave them.
+     *
+     * @param list<array{0: string, 1: list<int|string>, 2: bool, 3: mixed}> $entries
+     *   The changes: an unused name, the keys down to the entry, whether it is assigned (else unset), the value.
+     */
+    function query_write_through(callable $accessor, array $entries): void
+    {
+        $root = &$accessor();
+        foreach ($entries as [, $path, $assign, $value])
+        {
+            $last = \array_pop($path);
+            $slot = &$root;
+            foreach ($path as $key)
+            {
+                $slot = &$slot[$key];
+            }
+            if ($assign)
+            {
+                $slot[$last] = $value;
+            }
+            else
+            {
+                unset($slot[$last]);
+            }
+            unset($slot);
+        }
+    }
+
+    /**
+     * `$query->$to = $query->$from` in `WP_Query`'s scope, as parse_query() copies the vars into `$this->query`: PHP's
+     * copy shares the references `$from` holds.
+     */
+    function query_copy_property(object $query, string $to, string $from): void
+    {
+        $copy = \Closure::bind(
+            static function (object $q) use ($to, $from): void
+            {
+                $q->$to = $q->$from;
+            },
+            null,
+            'WP_Query'
+        );
+        $copy($query);
+    }
+
+    /**
+     * What `wp_parse_args()` answers for an array or an object without defaults: the array as it is, or the object's
+     * public properties. Either way PHP's copy shares the references inside.
+     *
+     * @return mixed
+     */
+    function query_argument_array($argument)
+    {
+        return \is_object($argument) ? \get_object_vars($argument) : $argument;
+    }
+
+    /**
+     * `$query->query = wp_parse_args( $argument() ); $query->query_vars = $query->query;` in `WP_Query`'s scope, as
+     * parse_query() assigns an array or object argument: the copies share the references inside the caller's value,
+     * which `$argument` is, or returns when it is the caller's accessor.
+     */
+    function query_keep_argument(object $query, $argument, bool $accessor): void
+    {
+        $assign = \Closure::bind(
+            static function (object $q) use ($argument, $accessor): void
+            {
+                $q->query = query_argument_array($accessor ? $argument() : $argument);
+                $q->query_vars = $q->query;
+            },
+            null,
+            'WP_Query'
+        );
+        $assign($query);
+    }
+
+    /**
+     * `$query->query_vars[ $query_var ] = $value` in `WP_Query`'s scope, as set() assigns: the copy shares the
+     * references inside the caller's array, which `$value` is, or returns when it is the caller's accessor.
+     */
+    function query_keep_value(object $query, $query_var, $value, bool $accessor): void
+    {
+        $assign = \Closure::bind(
+            static function (object $q) use ($query_var, $value, $accessor): void
+            {
+                $q->query_vars[$query_var] = $accessor ? $value() : $value;
+            },
+            null,
+            'WP_Query'
+        );
+        $assign($query);
+    }
+
+    /**
+     * Whether the object's class overrides `WP_Query::fill_query_vars()`.
+     */
+    function query_overrides_fill(object $query): bool
+    {
+        return 'WP_Query' !== (new \ReflectionMethod($query, 'fill_query_vars'))->getDeclaringClass()->getName();
+    }
+
+    /**
+     * `$query->query_vars[ $query_var ]` read in `WP_Query`'s scope, as get() returns it: PHP's copy of an array
+     * shares the references inside it.
+     *
+     * @return mixed
+     */
+    function query_var_of(object $query, $query_var)
+    {
+        $read = \Closure::bind(static fn (object $q) => $q->query_vars[$query_var], null, 'WP_Query');
+        return $read($query);
+    }
+
+    /**
+     * An array with entry changes written into it in place, as fill_query_vars() fills its own copy of its
+     * argument: the references inside the caller's array stay.
+     *
+     * @param list<array{0: string, 1: list<int|string>, 2: bool, 3: mixed}> $entries
+     *   The changes ({@see query_write_through()}).
+     * @return array<int|string, mixed>
+     */
+    function query_filled(array $query_vars, array $entries): array
+    {
+        query_write_through(
+            static function &() use (&$query_vars)
+            {
+                return $query_vars;
+            },
+            $entries
+        );
+        return $query_vars;
+    }
+
+    /**
+     * `$query->query_vars = $query->fill_query_vars( $query->query_vars )` in `WP_Query`'s scope, as parse_query()
+     * fills the vars, for an object whose class overrides fill_query_vars(): the property then keeps exactly the
+     * references the override's answer holds.
+     */
+    function query_refill(object $query): void
+    {
+        $fill = \Closure::bind(
+            static function (object $q): void
+            {
+                $q->query_vars = $q->fill_query_vars($q->query_vars);
+            },
+            null,
+            'WP_Query'
+        );
+        $fill($query);
+    }
+
+    /**
+     * Calls `$query->parse_tax_query( $query->query_vars )` from `WP_Query`'s scope, passing the property itself by
+     * reference, as parse_query() does.
+     */
+    function query_parse_tax_query_of_property(object $query): void
+    {
+        $call = \Closure::bind(
+            static function (object $q): void
+            {
+                $q->parse_tax_query($q->query_vars);
+            },
+            null,
+            'WP_Query'
+        );
+        $call($query);
+    }
+
+    /**
+     * `$meta_query->get_clauses()`, as parse_orderby() calls it on `$this->meta_query` (PHP's own `Error` for a value
+     * that is not an object).
+     *
+     * @return mixed
+     */
+    function query_meta_clauses($meta_query)
+    {
+        return $meta_query->get_clauses();
+    }
+
+    /**
+     * `$object->$name` read in `WP_Query`'s scope, as `WP_Query`'s methods read `$this->tax_query->queries`.
+     *
+     * @return mixed
+     */
+    function query_property_of(object $object, string $name)
+    {
+        $read = \Closure::bind(static fn (object $o) => $o->$name, null, query_scope());
+        return $read($object);
+    }
+
+    /**
+     * `isset( $object->$name ) ? $object->$name : …` in `WP_Query`'s scope.
+     *
+     * @return array{0: bool, 1: mixed}
+     *   Whether `isset()` holds, and the property when it does.
+     */
+    function query_isset_property(object $object, string $name): array
+    {
+        $read = \Closure::bind(
+            static fn (object $o): array => isset($o->$name) ? array(true, $o->$name) : array(false, null),
+            null,
+            query_scope()
+        );
+        return $read($object);
+    }
+
+    /**
+     * The `( $key, $item )` pairs `foreach ( $value as $key => $item )` visits, walked in `WP_Query`'s scope as its
+     * methods walk them.
+     *
+     * @return list<array{0: mixed, 1: mixed}>
+     */
+    function query_foreach(object $value): array
+    {
+        $walk = \Closure::bind(
+            static function (object $o): array
+            {
+                $pairs = array();
+                foreach ($o as $key => $item)
+                {
+                    $pairs[] = array($key, $item);
+                }
+                return $pairs;
+            },
+            null,
+            query_scope()
+        );
+        return $walk($value);
+    }
+
+    /**
+     * `reset( $value )` of an object: its first property, whatever its visibility, or false.
+     *
+     * @return mixed
+     */
+    function query_reset(object $value)
+    {
+        return \reset($value);
+    }
+
+    /**
+     * `(array) $value` of an object, PHP's own cast: every property, private and protected names mangled, numeric
+     * names as int keys, an `ArrayObject`'s storage.
+     *
+     * @return array<int|string, mixed>
+     */
+    function query_array_cast($value): array
+    {
+        return (array) $value;
+    }
+
+    /**
+     * `$value instanceof $class`.
+     */
+    function query_instance_of($value, string $class): bool
+    {
+        return $value instanceof $class;
+    }
+
+    /**
+     * `$GLOBALS['wp_the_query'] === $query`, as `WP_Query::is_main_query()` reads it (`global` declares it).
+     */
+    function query_is_main_query($query): bool
+    {
+        global $wp_the_query;
+        return $wp_the_query === $query;
+    }
+
+    /**
+     * `empty( $_GET[ $name ] )`.
+     */
+    function query_get_param_is_empty(string $name): bool
+    {
+        return empty($_GET[$name]);
+    }
+
+    /**
+     * `wp_parse_args( $args )`, or where functions.php is not loaded, what it does: an array as it is, an object's
+     * `get_object_vars()`, anything else through `wp_parse_str()` (native in every worker). This is the `Formatting`
+     * port's neutral answer.
+     *
+     * @return mixed
+     */
+    function query_parse_args($args)
+    {
+        if (\function_exists('wp_parse_args'))
+        {
+            return \wp_parse_args($args);
+        }
+        if (\is_object($args))
+        {
+            return \get_object_vars($args);
+        }
+        if (\is_array($args))
+        {
+            return $args;
+        }
+        \wp_parse_str($args, $parsed);
+        return $parsed;
+    }
+
+    /**
+     * `call_user_func( function_exists( 'mb_strtolower' ) ? 'mb_strtolower' : 'strtolower', $term )`, as
+     * `WP_Query::parse_search_terms()` lowercases a term.
+     */
+    function query_search_lowercase(string $term): string
+    {
+        return \function_exists('mb_strtolower') ? \mb_strtolower($term) : \strtolower($term);
+    }
+
+    /**
+     * The registered taxonomies as parse_tax_query() reads them: the registry key, `$t->query_var` and
+     * `! empty( $t->rewrite['hierarchical'] )`, in registration order.
+     *
+     * @param iterable<int|string, object> $taxonomies
+     *   `get_taxonomies( array(), 'objects' )`'s answer, or a bound port's.
+     * @return list<array{0: int|string, 1: mixed, 2: bool}>
+     */
+    function query_var_taxonomies($taxonomies): array
+    {
+        $out = array();
+        foreach ($taxonomies as $name => $t)
+        {
+            $out[] = array($name, $t->query_var, !empty($t->rewrite['hierarchical']));
+        }
+        return $out;
+    }
+
+    /**
+     * `new WP_Tax_Query( $tax_query )` and what its constructor left in it, or null where the class is not declared.
+     *
+     * @return array{0: object, 1: mixed, 2: mixed, 3: mixed}|null
+     */
+    function query_new_tax_query($tax_query): ?array
+    {
+        if (!\class_exists('WP_Tax_Query'))
+        {
+            return null;
+        }
+        return query_tax_query_parts(new \WP_Tax_Query($tax_query));
+    }
+
+    /**
+     * A tax query object and its `queries`, `relation` and `queried_terms`.
+     *
+     * @return array{0: object, 1: mixed, 2: mixed, 3: mixed}
+     */
+    function query_tax_query_parts(object $tax_query): array
+    {
+        return array($tax_query, $tax_query->queries, $tax_query->relation, $tax_query->queried_terms);
+    }
+
+    /**
+     * `_make_cat_compat( $term )`, which changes the term by reference: the term after the call.
+     *
+     * @return mixed
+     */
+    function query_make_cat_compat($term)
+    {
+        \_make_cat_compat($term);
+        return $term;
+    }
 }
