@@ -54,9 +54,11 @@ impl RandomContentApi {
             && matches!(sample_ids, PhpValue::Array(_))
             && truthy(&sample_ids)
         {
+            // `.=` evaluates its right-hand side (the `intval()`s) before it converts `$where`.
+            let clause = self.sample_clause(&sample_ids)?;
             let mut where_ = self.runner.text(where_)?;
             where_.extend_from_slice(b" AND ");
-            where_.extend(self.sample_clause(&sample_ids)?);
+            where_.extend(clause);
             return Ok(where_);
         }
         self.runner.text(where_)
@@ -135,13 +137,16 @@ impl RandomContentApi {
             return Ok((1..=max_id.max(1)).collect());
         }
         let random = &*self.ports.random;
-        let mut post_ids: Vec<i64> = Vec::with_capacity(SAMPLE);
-        while post_ids.len() < SAMPLE {
-            let id = lent(held, || random.random_between(1, max_id))?;
-            if !post_ids.contains(&id) {
-                post_ids.push(id);
+        // One boundary over every draw: the rules change nothing on the query between two `wp_rand()` calls.
+        lent(held, || {
+            let mut post_ids: Vec<i64> = Vec::with_capacity(SAMPLE);
+            while post_ids.len() < SAMPLE {
+                let id = random.random_between(1, max_id)?;
+                if !post_ids.contains(&id) {
+                    post_ids.push(id);
+                }
             }
-        }
-        Ok(post_ids)
+            Ok(post_ids)
+        })
     }
 }

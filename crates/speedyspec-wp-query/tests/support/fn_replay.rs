@@ -1740,7 +1740,15 @@ pub fn replay_functions(group: FnGroup) -> Vec<FnCheck> {
                 Some(m) => Some(m.as_str().unwrap_or("GET").as_bytes().to_vec()),
                 None => Some(b"GET".to_vec()),
             };
-            if opts.get("request").is_some() {
+            if let Some(request) = opts.get("request") {
+                // compat_fn() restarts the sequence before its set-up request, so a random-content set-up request
+                // draws its sample there, which this walk does not mirror: no step may hold one.
+                assert!(
+                    !request.to_string().contains("random"),
+                    "{}: a random-content set-up request ({request}) draws from the sequence the call then reads; \
+                     mirror its draws before replaying it",
+                    scenario.name
+                );
                 if flushes(&opts["request_opts"]) {
                     world.cache.flush();
                 }

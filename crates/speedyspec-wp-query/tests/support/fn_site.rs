@@ -420,6 +420,8 @@ pub struct FnLinks {
     pub post_link: RefCell<Option<String>>,
     /// The rewrite slug of each post type registered with one (`quote`'s `quotes` from setup.php).
     pub bases: RefCell<Vec<(String, String)>>,
+    /// `get_permalink()`'s answer for every post, where a test sets one (a value no seeded post links to).
+    pub permalink_value: RefCell<Option<PhpValue>>,
 }
 
 impl FnLinks {
@@ -516,6 +518,9 @@ impl FnLinks {
 
 impl Links for FnLinks {
     fn get_permalink(&self, post: &PhpValue) -> Result<PhpValue, QueryError> {
+        if let Some(link) = self.permalink_value.borrow().clone() {
+            return Ok(link);
+        }
         let id = match post {
             PhpValue::Object { properties, .. } => properties
                 .iter()
@@ -1133,6 +1138,7 @@ impl FnWorld {
             capture: capture.clone(),
             prevent: Cell::new(false),
             post_link: RefCell::new(None),
+            permalink_value: RefCell::new(None),
             bases: RefCell::new(vec![("quote".into(), "quotes".into())]),
         });
         let random = Rc::new(SequenceRandom::default());

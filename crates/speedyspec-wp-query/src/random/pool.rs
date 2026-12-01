@@ -274,21 +274,24 @@ impl RandomContentApi {
         let ids = crate::php::foreach_values(&*ports.objects, post_ids)?;
         let ids = self.ports.random.shuffle(ids);
         let posts = &*ports.posts;
-        for id in ids {
-            let id = PhpValue::Int(int_cast(&id));
-            let post = across(this, state, || posts.get_post(&id))?;
-            if !ports.objects.instance_of(&post, "WP_Post") {
-                continue;
+        // One boundary over the walk: the rules change nothing on the query between two `get_post()` calls.
+        across(this, state, || {
+            for id in ids {
+                let id = PhpValue::Int(int_cast(&id));
+                let post = posts.get_post(&id)?;
+                if !ports.objects.instance_of(&post, "WP_Post") {
+                    continue;
+                }
+                let read = |name: &[u8]| self.runner.parser().property_of(&post, name);
+                if identical(&read(b"post_status")?, &string("publish"))
+                    && identical(&read(b"post_password")?, &string(""))
+                    && in_array_strict(&read(b"post_type")?, &lookup.post_types)
+                {
+                    return Ok(Some(post));
+                }
             }
-            let read = |name: &[u8]| self.runner.parser().property_of(&post, name);
-            if identical(&read(b"post_status")?, &string("publish"))
-                && identical(&read(b"post_password")?, &string(""))
-                && in_array_strict(&read(b"post_type")?, &lookup.post_types)
-            {
-                return Ok(Some(post));
-            }
-        }
-        Ok(None)
+            Ok(None)
+        })
     }
 }
 

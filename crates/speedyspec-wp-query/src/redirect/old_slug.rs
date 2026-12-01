@@ -12,7 +12,7 @@ use super::{GlobalQuery, RedirectApi, conditional_before_query, get_on_null, que
 use crate::parse::{QueryThis, across};
 use crate::php::cast::int_cast;
 use crate::php::sort::spaceship;
-use crate::php::{count, identical, md5_hex, reset, string, truthy};
+use crate::php::{count, identical, md5_hex, reset, string, string_arg, truthy};
 
 /// The `post-queries` key prefix of each lookup (L1209, L1255).
 const OLD_SLUG_KEY: &[u8] = b"find_post_by_old_slug:";
@@ -145,17 +145,29 @@ impl RedirectApi {
         let links = &*self.ports.links;
         let link = across(this, state, || links.get_permalink(id))?;
         let paged = get(this, state, "paged")?;
-        let tail: Vec<u8> =
-            if spaceship(self.runner.strings(), &paged, &PhpValue::Int(1))? == Ordering::Greater {
-                let mut tail = b"page/".to_vec();
-                tail.extend(self.runner.text(&get(this, state, "paged")?)?);
-                tail
-            } else if this.is_embed(state)? {
-                b"embed".to_vec()
-            } else {
-                return Ok(link);
-            };
-        let mut slashed = links.trailingslashit(&self.runner.text(&link)?);
+        let strings = self.runner.strings();
+        // `$paged > 1` is `1 < $paged`: `<=>`'s answer for uncomparable operands (NAN, a failed object cast) is 1
+        // either way round, which `>` reads as false.
+        let more = converting(this, state, &paged, || {
+            spaceship(strings, &PhpValue::Int(1), &paged)
+        })?;
+        let tail: Vec<u8> = if more == Ordering::Less {
+            let paged = get(this, state, "paged")?;
+            let mut tail = b"page/".to_vec();
+            tail.extend(converting(this, state, &paged, || {
+                self.runner.text(&paged)
+            })?);
+            tail
+        } else if this.is_embed(state)? {
+            b"embed".to_vec()
+        } else {
+            return Ok(link);
+        };
+        // `trailingslashit( $link )` is `rtrim( $link, '/\\' ) . '/'`: `rtrim()`'s `TypeError` for an array.
+        let link = converting(this, state, &link, || {
+            string_arg(strings, "rtrim", 1, "string", &link)
+        })?;
+        let mut slashed = links.trailingslashit(&link);
         slashed.extend(tail);
         let slashed = across(this, state, || links.user_trailingslashit(&slashed, b""))?;
         Ok(PhpValue::Str(slashed))
@@ -233,7 +245,8 @@ impl RedirectApi {
         let name = get(this, state, "name")?;
         let query = self.prepare(this, state, &sql, &[post_type, &name])?;
         self.cached(this, state, OLD_DATE_KEY, &query, |api, this, state| {
-            let id = api.first_id(this, state, &query)?;
+            // `$id = (int) $wpdb->get_var( $query ); if ( ! $id )`: the cast first.
+            let id = PhpValue::Int(int_cast(&api.first_id(this, state, &query)?));
             if truthy(&id) {
                 return Ok(id);
             }
@@ -328,6 +341,24 @@ impl RedirectApi {
 /// `get_query_var( $name )` on a set `$wp_query`.
 fn get(this: &dyn QueryThis, state: &mut QueryState, name: &str) -> Result<PhpValue, QueryError> {
     query_var(&mut Some((this, state)), name)
+}
+
+/// A conversion of `value` that runs PHP where it is an object (`__toString()`, a cast's notice): behind a
+/// boundary then, plain otherwise.
+fn converting<T>(
+    this: &dyn QueryThis,
+    state: &mut QueryState,
+    value: &PhpValue,
+    convert: impl FnOnce() -> Result<T, QueryError>,
+) -> Result<T, QueryError> {
+    if matches!(
+        value,
+        PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. }
+    ) {
+        across(this, state, convert)
+    } else {
+        convert()
+    }
 }
 
 /// `$wp_query` for a lookup: the first `get_query_var()` fails on null where it is not set.

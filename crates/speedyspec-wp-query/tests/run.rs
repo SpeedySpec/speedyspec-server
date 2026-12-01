@@ -3309,3 +3309,66 @@ fn port_calls_match_recording() {
     .collect();
     assert_eq!(tally, expected, "the ports' calls");
 }
+
+/// A `posts_request` filter that empties the request: `wpdb::get_results( '' )` answers null without running it, so
+/// `set_found_posts()` goes on past its empty-array return and fires `found_posts` for `fields` `''`, and
+/// `id=>parent`'s `count( $this->posts )` is `count( null )`'s `TypeError`.
+#[test]
+fn empty_request_results_are_null() {
+    let world = RunWorld::new();
+    let hooks = &world.parse.hooks;
+    hooks
+        .add_filter(
+            &HookName::from("posts_request"),
+            Callback::rust("empty_request", |_args: &[HookValue]| {
+                Ok::<HookValue, HookError>(HookValue::Str(String::new()))
+            }),
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+    let found: Rc<RefCell<Vec<PhpValue>>> = Rc::default();
+    let noted = found.clone();
+    hooks
+        .add_filter(
+            &HookName::from("found_posts"),
+            Callback::rust("note_found_posts", move |args: &[HookValue]| {
+                noted.borrow_mut().push(from_hook_value(&args[0]).unwrap());
+                Ok::<HookValue, HookError>(args[0].clone())
+            }),
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+    let this = world.runner.native(owner()).exposed(&*world.parse.object);
+
+    let mut state = given(&world, assoc(vec![("posts_per_page", PhpValue::Int(-1))]));
+    world
+        .runner
+        .get_posts_with(&this, &mut state)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        *found.borrow(),
+        vec![PhpValue::Int(0)],
+        "found_posts fires once, with the count of null"
+    );
+
+    let mut state = given(
+        &world,
+        assoc(vec![
+            ("posts_per_page", PhpValue::Int(-1)),
+            ("fields", s("id=>parent")),
+            // `generate_cache_key()` drops `fields`: the first run's entry would answer this one.
+            ("cache_results", PhpValue::Bool(false)),
+        ]),
+    );
+    let error = world.runner.get_posts_with(&this, &mut state).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            QueryError::Type(m)
+                if m == "count(): Argument #1 ($value) must be of type Countable|array, null given"
+        ),
+        "{error}"
+    );
+}

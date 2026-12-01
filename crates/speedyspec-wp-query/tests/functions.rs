@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 
 use speedyspec_php_serialize::{PhpValue, to_hook_value};
 use speedyspec_wp_query::php_builtins::call;
-use speedyspec_wp_query_contracts::QueryState;
+use speedyspec_wp_query_contracts::{QueryError, QueryState};
 use support::fn_replay::{FnCheck, FnGroup, replay_functions};
 use support::fn_site::FnWorld;
-use support::run::CacheCall;
+use support::run::{Answer, CacheCall, Statement};
 use support::site::SiteStrings;
 use support::{assoc, s};
 
@@ -139,6 +139,99 @@ fn old_slug_cache_key_bytes() {
             "the answer stored"
         );
     }
+}
+
+/// A 404 on `name` with the extra `vars`, whose old slug is post 100.
+fn old_slug_404(world: &FnWorld, vars: Vec<(&str, PhpValue)>) -> QueryState {
+    let mut pairs = vec![("name", s("old"))];
+    pairs.extend(vars);
+    let mut state = QueryState {
+        query_vars: Some(assoc(pairs)),
+        ..QueryState::default()
+    };
+    state.flags.is_404 = Some(PhpValue::Bool(true));
+    world.wpdb.expect(vec![Statement {
+        sql: b"SELECT post_id FROM wp_postmeta, wp_posts WHERE ID = post_id AND post_type = 'post' AND meta_key = '_wp_old_slug' AND meta_value = 'old'".to_vec(),
+        answer: Answer::Col(vec![PhpValue::Int(100)]),
+        unstable: false,
+    }]);
+    world.capture.borrow_mut().take();
+    state
+}
+
+/// `get_query_var( 'paged' ) > 1` is PHP's `>`: a NAN `paged` is not more than 1 (where `<=>` answers 1), so the
+/// link has no `page/` tail; a 2 has one.
+#[test]
+fn old_slug_paged_is_php_greater_than() {
+    let world = FnWorld::new();
+    let this = world.loop_api.native(to_hook_value(&s("q")));
+    for (paged, paged_tail) in [(PhpValue::Float(f64::NAN), false), (PhpValue::Int(2), true)] {
+        let mut state = old_slug_404(&world, vec![("paged", paged.clone())]);
+        let redirected = world
+            .redirect
+            .old_slug_redirect(Some((&this, &mut state)))
+            .unwrap();
+        assert!(redirected, "{paged:?} redirects");
+        let captured = world.capture.borrow().clone().expect("a redirect");
+        let Some(PhpValue::Str(location)) = support::parse::field(&captured, "location") else {
+            panic!("a location: {captured:?}");
+        };
+        let page = location.windows(5).any(|w| w == b"page/");
+        assert_eq!(
+            (page, location.ends_with(b"/page/2")),
+            (paged_tail, paged_tail),
+            "{paged:?}: {}",
+            String::from_utf8_lossy(location)
+        );
+    }
+}
+
+/// `trailingslashit( $link )` is `rtrim()`'s: a permalink that is an array is its `TypeError`, not `"Array/"`.
+#[test]
+fn old_slug_array_link_is_rtrims_type_error() {
+    let world = FnWorld::new();
+    let this = world.loop_api.native(to_hook_value(&s("q")));
+    *world.links.permalink_value.borrow_mut() = Some(assoc(vec![("0", s("x"))]));
+    let mut state = old_slug_404(&world, vec![("paged", PhpValue::Int(2))]);
+    let answer = world.redirect.old_slug_redirect(Some((&this, &mut state)));
+    assert!(
+        matches!(&answer, Err(QueryError::Type(m)) if m == "rtrim(): Argument #1 ($string) must be of type string, array given"),
+        "{answer:?}"
+    );
+    assert!(world.capture.borrow().is_none(), "no redirect");
+}
+
+/// `_find_post_by_old_date()` tests `(int) $wpdb->get_var( $query )`: a `"0.0"` answer is 0, so the old-slug-and-date
+/// statement runs and its id is the answer.
+#[test]
+fn old_date_tests_the_int_cast() {
+    let world = FnWorld::new();
+    let this = world.loop_api.native(to_hook_value(&s("q")));
+    let mut state = QueryState {
+        query_vars: Some(assoc(vec![
+            ("name", s("foo")),
+            ("year", PhpValue::Int(2016)),
+        ])),
+        ..QueryState::default()
+    };
+    world.wpdb.expect(vec![
+        Statement {
+            sql: b"SELECT post_id FROM wp_postmeta AS pm_date, wp_posts WHERE ID = post_id AND post_type = 'post' AND meta_key = '_wp_old_date' AND post_name = 'foo' AND YEAR(pm_date.meta_value) = 2016".to_vec(),
+            answer: Answer::Col(vec![s("0.0")]),
+            unstable: false,
+        },
+        Statement {
+            sql: b"SELECT ID FROM wp_posts, wp_postmeta AS pm_slug, wp_postmeta AS pm_date WHERE ID = pm_slug.post_id AND ID = pm_date.post_id AND post_type = 'post' AND pm_slug.meta_key = '_wp_old_slug' AND pm_slug.meta_value = 'foo' AND pm_date.meta_key = '_wp_old_date' AND YEAR(pm_date.meta_value) = 2016".to_vec(),
+            answer: Answer::Col(vec![PhpValue::Int(7)]),
+            unstable: false,
+        },
+    ]);
+    let id = world
+        .redirect
+        .find_post_by_old_date(Some((&this, &mut state)), &s("post"))
+        .unwrap();
+    assert_eq!(id, 7);
+    assert_eq!(world.wpdb.ran.borrow().len(), 2, "both statements ran");
 }
 
 // ---- Task 5: random content ----
