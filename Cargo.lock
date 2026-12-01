@@ -6723,6 +6723,7 @@ dependencies = [
 name = "speedyspec-wp-options-sql"
 version = "0.7.0"
 dependencies = [
+ "indexmap",
  "postgres",
  "speedyspec-cache",
  "speedyspec-cache-file",

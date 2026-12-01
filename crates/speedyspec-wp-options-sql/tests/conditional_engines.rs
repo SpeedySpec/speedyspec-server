@@ -1,5 +1,6 @@
 //! `update_if` on every SQL engine: the compare is on the stored bytes, so a case or accent variant never matches
-//! (whatever the column's collation says) and multibyte text matches byte for byte.
+//! (whatever the column's collation says) and multibyte text matches byte for byte. The repository's conformance suite
+//! runs on every engine too, for the engine layer translates WordPress's MySQL text for SQLite and PostgreSQL.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -14,6 +15,7 @@ use speedyspec_wp_db::{MemoryWpdbHost, MemoryWpdbState, NativeWpdb, WpDbConfig, 
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_options::Option as OptionEntity;
+use speedyspec_wp_options::conformance::option_repository_suite;
 use speedyspec_wp_options::{Autoload, OptionName, OptionRepository, SerializedValue};
 use speedyspec_wp_options_sql::SqlOptionRepository;
 
@@ -176,4 +178,29 @@ fn compares_bytes_on_mysql() {
 #[test]
 fn compares_bytes_on_postgres() {
     compares_bytes(Engine::Postgres);
+}
+
+/// The repository's conformance suite, every statement in WordPress's MySQL text, on `engine`.
+fn conforms(engine: Engine) {
+    let _one = TABLES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(repo) = repo(engine) else {
+        println!("skip: the engine's test URL is not set");
+        return;
+    };
+    option_repository_suite(&repo);
+}
+
+#[test]
+fn conforms_on_sqlite() {
+    conforms(Engine::Sqlite);
+}
+
+#[test]
+fn conforms_on_mysql() {
+    conforms(Engine::MySql);
+}
+
+#[test]
+fn conforms_on_postgres() {
+    conforms(Engine::Postgres);
 }

@@ -1,11 +1,11 @@
-//! `SqlExpiredTransients`: `delete_expired_transients()`'s multi-table `DELETE`s, WordPress's text with its three
-//! values bound, sent through the wpdb port so the `query` filter fires.
+//! `SqlExpiredTransients` (one `$wpdb` statement per method): `delete_expired_transients()`'s multi-table `DELETE`s,
+//! through `wpdb::prepare` with WordPress's templates byte for byte (their line breaks and tab indents included, which
+//! differ between the first statement and the other two), so the `query` filter sees WordPress's text.
 
 use std::rc::Rc;
 
-use speedyspec_data::{DbError, DbValue, Statement};
-use speedyspec_data_query::parse_one;
-use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, Wpdb};
+use speedyspec_data::DbError;
+use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpValue, Wpdb};
 use speedyspec_wp_options::{ExpiredTransients, TransientPrefix};
 
 pub struct SqlExpiredTransients {
@@ -30,7 +30,9 @@ impl SqlExpiredTransients {
         SqlExpiredTransients { wpdb }
     }
 
-    /// WordPress's statement over `table`'s `name`/`value` columns for `prefix`, `now` bound.
+    /// WordPress's statement over `table`'s `name`/`value` columns for `prefix`, `now` bound. `indent` is the tabs
+    /// `option.php` indents the template's later lines with: three for `_transient_`, four for the two site-transient
+    /// statements.
     fn purge(
         &self,
         table: &str,
@@ -42,17 +44,26 @@ impl SqlExpiredTransients {
         let timeout = prefix.timeout();
         // SUBSTRING is 1-based: the name after the prefix starts one past its length.
         let start = prefix.value().len() + 1;
-        let sql = format!(
-            "DELETE a, b FROM {table} a, {table} b WHERE a.{name} LIKE ? AND a.{name} NOT LIKE ? \
-             AND b.{name} = CONCAT( '{timeout}', SUBSTRING( a.{name}, {start} ) ) AND b.{value} < ?"
+        let indent = match prefix {
+            TransientPrefix::Transient => "\t\t\t",
+            TransientPrefix::SiteTransient => "\t\t\t\t",
+        };
+        let template = format!(
+            "DELETE a, b FROM {table} a, {table} b\n\
+             {indent}WHERE a.{name} LIKE %s\n\
+             {indent}AND a.{name} NOT LIKE %s\n\
+             {indent}AND b.{name} = CONCAT( '{timeout}', SUBSTRING( a.{name}, {start} ) )\n\
+             {indent}AND b.{value} < %d"
         );
-        let tree = parse_one(&sql)?.into_parts().0;
-        let params = vec![
-            DbValue::Text(like_prefix(prefix.value())),
-            DbValue::Text(like_prefix(timeout)),
-            DbValue::Int(now),
+        let args = [
+            WpValue::Str(like_prefix(prefix.value())),
+            WpValue::Str(like_prefix(timeout)),
+            WpValue::Int(now),
         ];
-        match self.wpdb.query_statement(Statement::new(tree, params)) {
+        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), &args) else {
+            return Ok(0);
+        };
+        match self.wpdb.query_bytes(&sql) {
             Ok(QueryOutcome::Affected { rows, .. }) => Ok(rows),
             Ok(_) => Ok(0),
             Err(WpDbError::Hook(e)) => Err(DbError::Engine {
