@@ -74,7 +74,7 @@
 //! [`PhpPostStatuses`], [`PhpClock`], [`PhpLocaleStrings`], and the `wp_cache_*()` functions under
 //! [`PhpValueCache`]), each replaceable by a Rust implementation bound at its key. The sticky posts' nested query is
 //! the area's own [`NativePostQuery`] at [`STICKY_POSTS`] ([`PhpStickyPosts`], WordPress's own `get_posts()` and
-//! `new WP_Query()` in PHP, stays for a worker that binds it there). The `$this->meta_query`,
+//! `new WP_Query()` in PHP, stays for a worker that binds it there, as `Boundary::new(Rc::new(PhpStickyPosts))`). The `$this->meta_query`,
 //! `$this->date_query` and `$this->tax_query` steps call the objects the query holds, in PHP, on both paths.
 //!
 //! **Decision 4's boundaries.** A callback that is not given `$this` but reads `$GLOBALS['wp_query']` sees the state
@@ -277,7 +277,7 @@ pub fn is_parked() -> bool {
 pub use release::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, POST_FILE,
     POST_QUERY_FUNCTIONS, QUERY_CLASS_FILE, QUERY_CLASS_STUB, QUERY_FUNCTIONS_FILE,
-    QUERY_FUNCTIONS_STUB, prepare_release, strip_post_query_functions,
+    QUERY_FUNCTIONS_STUB, prepare_release, prepare_stock_release, strip_post_query_functions,
 };
 
 const CLASSES: &str = include_str!("query-classes.php");
@@ -681,6 +681,11 @@ impl QueryArea {
     /// [`STICKY_POSTS`]: the Composition Root binds it at posts-php's `POST_QUERY` once both areas are built
     /// (decision 1). Its answers are for a caller outside this crate (posts copied, a PHP exception carried whole as
     /// the `HookError`'s payload).
+    ///
+    /// The copy is one level deep: a live object at the answer's top level or in its arrays becomes its class and
+    /// public properties, but an object a property holds stays this crate's live marker, which the caller cannot
+    /// read once the call is over; a marker that is already unreadable (expired, or not an object) passes through
+    /// as it is. A `WP_Post`'s properties are scalars, so a list of posts copies whole.
     pub fn post_query(&self) -> Rc<dyn PostQuery> {
         self.post_query.clone()
     }

@@ -92,17 +92,7 @@ pub fn prepared_stock() -> PathBuf {
     let release = release();
     let out = release.with_file_name("wordpress-query-stock");
     speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
-    let mirror = speedyspec_compat::ReleaseMirror::new(&release, &out).expect("the copy mirrors");
-    use speedyspec_wp_query_php::{
-        DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB,
-    };
-    mirror
-        .write(META_QUERY_FILE, META_QUERY_STUB)
-        .expect("the meta query stub");
-    mirror
-        .write(DATE_QUERY_FILE, DATE_QUERY_STUB)
-        .expect("the date query stub");
-    out
+    speedyspec_wp_query_php::prepare_stock_release(&release, &out).expect("the stubs are written")
 }
 
 pub struct Booted {

@@ -98,12 +98,26 @@ pub fn strip_post_query_functions(source: &str) -> Result<String, String> {
 /// preparation of the same copy included), rewriting the files when they differ. Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
-    mirror.write(META_QUERY_FILE, META_QUERY_STUB)?;
-    mirror.write(DATE_QUERY_FILE, DATE_QUERY_STUB)?;
+    stub_meta_and_date(&mirror)?;
     mirror.write(QUERY_CLASS_FILE, QUERY_CLASS_STUB)?;
     mirror.write(QUERY_FUNCTIONS_FILE, QUERY_FUNCTIONS_STUB)?;
     let held = out.join(POST_FILE);
     let post = std::fs::read_to_string(&held).map_err(|e| format!("{}: {e}", held.display()))?;
     mirror.write(POST_FILE, &strip_post_query_functions(&post)?)?;
     Ok(out.to_path_buf())
+}
+
+/// Prepares `release` in `out` as [`prepare_release`] does for the meta and date query classes only: stock
+/// WordPress's `class-wp-query.php`, `query.php` and `post.php` stay, for the differential tests that run stock's
+/// `WP_Query` beside the natives. Not for a worker.
+#[doc(hidden)]
+pub fn prepare_stock_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
+    stub_meta_and_date(&ReleaseMirror::new(release, out)?)?;
+    Ok(out.to_path_buf())
+}
+
+/// [`META_QUERY_STUB`] and [`DATE_QUERY_STUB`] written to the copy: the area declares both classes in every worker.
+fn stub_meta_and_date(mirror: &ReleaseMirror) -> Result<(), String> {
+    mirror.write(META_QUERY_FILE, META_QUERY_STUB)?;
+    mirror.write(DATE_QUERY_FILE, DATE_QUERY_STUB)
 }

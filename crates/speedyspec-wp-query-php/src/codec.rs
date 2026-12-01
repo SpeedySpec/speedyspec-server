@@ -221,7 +221,8 @@ fn live(data: &[u8]) -> Option<Value> {
 /// A value as a caller outside this crate reads it (posts-contracts' `PostQuery` answering a Rust caller): every
 /// live object the value holds at its top level or in its arrays (a `WP_Post` in `posts`) copied with its class
 /// and its public properties, as `get_object_vars()` gives them from outside, since no other crate can read this
-/// request's live markers. A property's own value stays as [`from_php`] takes it.
+/// request's live markers. A property's own value stays as [`from_php`] takes it (a nested object is still a live
+/// marker), and a marker no longer readable as an object passes through unchanged.
 pub(crate) fn copied(value: &PhpValue) -> Result<PhpValue, Thrown> {
     match value {
         PhpValue::Array(items) => Ok(PhpValue::Array(

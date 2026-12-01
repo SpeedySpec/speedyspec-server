@@ -283,6 +283,10 @@ impl PostStatuses for PhpPostStatuses {
 
 /// The sticky posts' nested query: `get_posts( $args )`, and `( new WP_Query() )->query( $args )`, WordPress's own;
 /// `array()` while undeclared.
+///
+/// Its calls run PHP (the nested query's hooks) while the outer query's state is lent, and it crosses no boundary of
+/// its own: a worker binds it at [`STICKY_POSTS`](crate::STICKY_POSTS) as
+/// `Boundary::new(Rc::new(PhpStickyPosts))`, never bare.
 pub struct PhpStickyPosts;
 
 impl PostQuery for PhpStickyPosts {

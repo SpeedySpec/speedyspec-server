@@ -177,7 +177,9 @@ fn after() -> Result<(), QueryError> {
     Ok(())
 }
 
-/// `call` as a boundary: the lent state written to its object first and read back after, also when `call` fails.
+/// `call` as a boundary: the lent state written to its object first (unless the object holds it already, from an
+/// earlier crossing of the same lend), and the state marked as the object's, also when `call` fails, so it is read
+/// back once, when the lend is reclaimed ([`Lent::settle`]), not after each crossing.
 pub(crate) fn crossing<T>(call: impl FnOnce() -> Result<T, QueryError>) -> Result<T, QueryError> {
     before()?;
     let out = call();
@@ -224,7 +226,7 @@ fn crossing_port<T>(call: impl FnOnce() -> Result<T, PortError>) -> Result<T, Po
 }
 
 /// A PHP adapter whose calls are decision-4 boundaries (Decorator): around a call that may run a callback, the
-/// state lent by the running native is written to its object, and the object read back after.
+/// state lent by the running native is written to its object, and the object read back when the lend ends.
 ///
 /// Not every PHP adapter is decorated. [`PhpObjectStrings`](crate::PhpObjectStrings) and
 /// [`PhpObjectValues`](crate::PhpObjectValues) may run a live object's own `__toString()`, `count()` or `__get()`,

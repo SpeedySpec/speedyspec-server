@@ -79,13 +79,18 @@ impl Globals for PhpGlobals {
     }
 }
 
-/// `trailingslashit( $text )` (formatting.php L2883): `rtrim( $text, '/\\' ) . '/'`.
-fn trailingslashit(text: &[u8]) -> Vec<u8> {
+/// `untrailingslashit( $text )` (formatting.php L2898): `rtrim( $text, '/\\' )`.
+fn untrailingslashit(text: &[u8]) -> Vec<u8> {
     let end = text
         .iter()
         .rposition(|b| !matches!(b, b'/' | b'\\'))
         .map_or(0, |i| i + 1);
-    let mut out = text[..end].to_vec();
+    text[..end].to_vec()
+}
+
+/// `trailingslashit( $text )` (formatting.php L2883): `untrailingslashit( $text ) . '/'`.
+fn trailingslashit(text: &[u8]) -> Vec<u8> {
+    let mut out = untrailingslashit(text);
     out.push(b'/');
     out
 }
@@ -99,13 +104,7 @@ impl Links for PhpLinks {
     }
 
     fn user_trailingslashit(&self, link: &[u8], type_of_url: &[u8]) -> Result<Vec<u8>, QueryError> {
-        let neutral = {
-            let end = link
-                .iter()
-                .rposition(|b| !matches!(b, b'/' | b'\\'))
-                .map_or(0, |i| i + 1);
-            PhpValue::Str(link[..end].to_vec())
-        };
+        let neutral = PhpValue::Str(untrailingslashit(link));
         let answer = function_or(
             "user_trailingslashit",
             &[string(link), string(type_of_url)],
