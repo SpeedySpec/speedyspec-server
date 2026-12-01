@@ -2,6 +2,12 @@
 //! options API), over a MySQL database of the test's own, and prepares the release they run over: the options
 //! area's preparation, then this crate's, in one copy, as the runtime runs them.
 //!
+//! Two kinds of worker (decision 8): [`boot`] is the worker's own, with `WP_Query`, query.php and the `get_posts()`
+//! family declared over the natives, over [`prepared`]'s copy (their release files stubbed); [`boot_stock_class`]
+//! declares nothing of them (`QueryArea::without_wp_query()`), over [`prepared_stock`]'s copy, which keeps stock
+//! WordPress's `class-wp-query.php`, `query.php` and `post.php`, for the differential tests that run stock's method
+//! and the native on two objects of one class.
+//!
 //! Each test binary gets its own database (`<database>_<suffix>`, made when missing): compat/date-query/setup.php
 //! empties `wp_options`.
 
@@ -62,14 +68,40 @@ pub fn mysql(suffix: &str) -> Option<String> {
     Some(own)
 }
 
-/// The pinned release, prepared in `<release>-query-port` for the native options and query classes.
+/// The pinned release.
+pub fn release() -> PathBuf {
+    speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("meta-query"))
+        .expect("the pinned release")
+}
+
+/// The pinned release, prepared in `<release>-query-port` for the native options area and the declared query area:
+/// the meta and date query classes, `WP_Query` and query.php stubbed, and `post.php` without the `get_posts()`
+/// family.
 pub fn prepared() -> PathBuf {
-    let release =
-        speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("meta-query"))
-            .expect("the pinned release");
+    let release = release();
     let out = release.with_file_name("wordpress-query-port");
     speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
     speedyspec_wp_query_php::prepare_release(&release, &out).expect("the query classes prepare")
+}
+
+/// The pinned release, prepared in `<release>-query-stock` for [`boot_stock_class`]: the options area's
+/// preparation, and the meta and date query classes stubbed (the area declares them in either worker); stock
+/// WordPress's `class-wp-query.php`, `query.php` and `post.php` stay.
+pub fn prepared_stock() -> PathBuf {
+    let release = release();
+    let out = release.with_file_name("wordpress-query-stock");
+    speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
+    let mirror = speedyspec_compat::ReleaseMirror::new(&release, &out).expect("the copy mirrors");
+    use speedyspec_wp_query_php::{
+        DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB,
+    };
+    mirror
+        .write(META_QUERY_FILE, META_QUERY_STUB)
+        .expect("the meta query stub");
+    mirror
+        .write(DATE_QUERY_FILE, DATE_QUERY_STUB)
+        .expect("the date query stub");
+    out
 }
 
 pub struct Booted {
@@ -80,24 +112,38 @@ pub struct Booted {
 }
 
 /// Boots PHP with the twins, the container, the Hook API, `wpdb`, the object cache, the options API and the query
-/// area, over `url`.
+/// area, over `url`: the worker's own, which declares `WP_Query`, query.php and the `get_posts()` family (run it
+/// over [`prepared`]).
 pub fn boot(url: &str) -> Booted {
-    boot_areas(url, false, false, true)
+    boot_areas(url, false, false, true, true)
 }
 
-/// As [`boot`], the object cache area's Rust cache bound but its PHP left out, so no `wp_cache_*()` function is
-/// declared, as in a worker whose object cache was never loaded.
+/// As [`boot`], with nothing of `WP_Query`, query.php or the `get_posts()` family declared
+/// (`QueryArea::without_wp_query()`): stock WordPress's class and functions load from [`prepared_stock`], and the
+/// natives are called on its objects.
+pub fn boot_stock_class(url: &str) -> Booted {
+    boot_areas(url, false, false, true, false)
+}
+
+/// As [`boot_stock_class`], the object cache area's Rust cache bound but its PHP left out, so no `wp_cache_*()`
+/// function is declared, as in a worker whose object cache was never loaded.
 pub fn boot_without_cache_functions(url: &str) -> Booted {
-    boot_areas(url, false, false, false)
+    boot_areas(url, false, false, false, false)
 }
 
 /// As [`boot`], with the meta area beside the query area (its `get_meta_sql()` builds the native `WP_Meta_Query`)
 /// and the Hook API's testing class (the snapshots WordPress's test case stand-in takes).
 pub fn boot_with_meta(url: &str) -> Booted {
-    boot_areas(url, true, true, true)
+    boot_areas(url, true, true, true, true)
 }
 
-fn boot_areas(url: &str, testing: bool, meta: bool, cache_functions: bool) -> Booted {
+fn boot_areas(
+    url: &str,
+    testing: bool,
+    meta: bool,
+    cache_functions: bool,
+    declared: bool,
+) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let hooks = if testing { hooks.with_testing() } else { hooks };
@@ -128,6 +174,18 @@ fn boot_areas(url: &str, testing: bool, meta: bool, cache_functions: bool) -> Bo
     let object_cache: Rc<dyn speedyspec_wp_object_cache_contracts::ObjectCache> = cache.api();
     let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
     let query = QueryArea::new(container.clone(), hooks.api(), wpdb.api(), options.api());
+    // The stock-class worker is a test hook; the tests that boot it require the feature.
+    #[cfg(feature = "test-hooks")]
+    let query = if declared {
+        query
+    } else {
+        query.without_wp_query()
+    };
+    #[cfg(not(feature = "test-hooks"))]
+    assert!(
+        declared,
+        "a stock-class worker needs the test-hooks feature"
+    );
     let base = ContainerArea::new("tests", container.clone());
     let mut areas: Vec<Rc<dyn NativeArea>> = vec![twins_area()];
     if meta {
@@ -357,93 +415,200 @@ pub fn options_statement(sql: &str) -> Option<String> {
     None
 }
 
-/// The step's own statement log (the top-level `statements` entry of what the step returned) with each statement
-/// the options API ran replaced by its marker ([`options_statement`]). Nothing else is touched: the hook records'
-/// copies, the requests and every other statement stay as they are, compared byte for byte.
-fn without_options_text(json: &mut serde_json::Value) {
+/// How much of a step's statement logs the options mask reaches ([`without_options_text`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OptionsText {
+    /// Every statement compared byte for byte.
+    Kept,
+    /// The step's own log (the top-level `statements` entry of what it returned): query-run's steps.
+    StepLog,
+    /// Every statement log the step reports, outside the hook records: the step's own and each call's (query-loop's
+    /// `calls`, query-functions' nested reports).
+    EveryLog,
+}
+
+/// Each statement of one log (`{"array": [[i, {"array": [["sql", …], …]}], …]}`) the options API ran replaced by its
+/// marker ([`options_statement`]).
+fn mask_log(log: &mut serde_json::Value) {
     use serde_json::Value as J;
-    let Some(J::Array(entries)) = json.get_mut("returned").and_then(|r| r.get_mut("array")) else {
+    let Some(J::Array(statements)) = log.get_mut("array") else {
+        return;
+    };
+    for statement in statements.iter_mut() {
+        let Some(J::Array(fields)) = statement.get_mut(1).and_then(|s| s.get_mut("array")) else {
+            continue;
+        };
+        for field in fields.iter_mut() {
+            let J::Array(kv) = field else { continue };
+            if kv.first().and_then(J::as_str) != Some("sql") {
+                continue;
+            }
+            if let Some(marker) = kv.get(1).and_then(J::as_str).and_then(options_statement) {
+                kv[1] = J::String(marker);
+            }
+        }
+    }
+}
+
+/// Every `statements` log under `json` (a reported array, `{"array": [[key, value], …]}`), the hook records
+/// (`hooks`, `snapshots`) left as they are.
+fn mask_every_log(json: &mut serde_json::Value) {
+    use serde_json::Value as J;
+    let Some(J::Array(entries)) = json.get_mut("array") else {
         return;
     };
     for entry in entries.iter_mut() {
         let J::Array(pair) = entry else { continue };
-        if pair.first().and_then(J::as_str) != Some("statements") {
-            continue;
-        }
-        let Some(J::Array(statements)) = pair.get_mut(1).and_then(|v| v.get_mut("array")) else {
+        let key = pair.first().and_then(J::as_str).map(str::to_owned);
+        let Some(value) = pair.get_mut(1) else {
             continue;
         };
-        for statement in statements.iter_mut() {
-            let Some(J::Array(fields)) = statement.get_mut(1).and_then(|s| s.get_mut("array"))
-            else {
-                continue;
+        match key.as_deref() {
+            Some("statements") => mask_log(value),
+            Some("hooks" | "snapshots") => {}
+            _ => mask_every_log(value),
+        }
+    }
+}
+
+/// The step with each statement the options API ran replaced by its marker ([`options_statement`]), in the logs
+/// `reach` names. Nothing else is touched: the hook records' copies, the requests and every other statement stay as
+/// they are, compared byte for byte.
+fn without_options_text(json: &mut serde_json::Value, reach: OptionsText) {
+    use serde_json::Value as J;
+    let Some(returned) = json.get_mut("returned") else {
+        return;
+    };
+    match reach {
+        OptionsText::Kept => {}
+        OptionsText::EveryLog => mask_every_log(returned),
+        OptionsText::StepLog => {
+            let Some(J::Array(entries)) = returned.get_mut("array") else {
+                return;
             };
-            for field in fields.iter_mut() {
-                let J::Array(kv) = field else { continue };
-                if kv.first().and_then(J::as_str) != Some("sql") {
-                    continue;
-                }
-                if let Some(marker) = kv.get(1).and_then(J::as_str).and_then(options_statement) {
-                    kv[1] = J::String(marker);
+            for entry in entries.iter_mut() {
+                let J::Array(pair) = entry else { continue };
+                if pair.first().and_then(J::as_str) == Some("statements")
+                    && let Some(log) = pair.get_mut(1)
+                {
+                    mask_log(log);
                 }
             }
         }
     }
 }
 
-/// Replays `compat/<area>` (single site) through the native query area, over MySQL database `<database>_<suffix>`:
-/// every recorded step must be equal in every field, its `php_errors` (the engine's own warnings) aside, and those
-/// the native step holds must be within the recording's ([`php_errors_within`]). Exits non-zero when any step
-/// differs; reports a skip without MySQL.
+/// Replays `compat/<area>` (single site) through the declared `WP_Query` ([`boot`]), over MySQL database
+/// `<database>_<suffix>`: every recorded step must be equal in every field, its `php_errors` (the engine's own
+/// warnings) aside, and those the native step holds must be within the recording's ([`php_errors_within`]). Exits
+/// non-zero when any step differs; reports a skip without MySQL.
 pub fn replay(area: &'static str, suffix: &str) {
-    replay_with(area, suffix, false)
+    replay_with(area, suffix, OptionsText::Kept)
 }
 
-/// As [`replay`], the options area's statement text left out where `options_text` holds (see
+/// As [`replay`], the options area's statement text left out of the logs `options_text` names (see
 /// [`without_options_text`]).
-pub fn replay_with(area: &'static str, suffix: &str, options_text: bool) {
-    replay_modes(area, suffix, options_text, &[false])
-}
-
-/// As [`replay_with`], then again with each step's `WP_Query` calls made through the natives on stock WordPress's
-/// own objects (decision 8's stock-object variant, `SPEEDYSPEC_COMPAT_NATIVE_CALLS`), in the same worker: until the
-/// class is declared, only the second pass reaches the natives.
-pub fn replay_and_native_calls(area: &'static str, suffix: &str, options_text: bool) {
-    replay_modes(area, suffix, options_text, &[false, true])
-}
-
-fn replay_modes(area: &'static str, suffix: &str, options_text: bool, modes: &[bool]) {
+pub fn replay_with(area: &'static str, suffix: &str, options_text: OptionsText) {
     let Some(url) = mysql(suffix) else {
         return;
     };
-    let booted = boot(&url);
-    let root = prepared();
-    let native_calls = Rc::new(Cell::new(false));
+    if !replay_in(&url, area, options_text, false) {
+        std::process::exit(1);
+    }
+}
+
+/// The variable that makes a test process the stock-object pass of [`replay_and_native_calls`].
+const STOCK_PASS: &str = "SPEEDYSPEC_QUERY_STOCK_PASS";
+
+/// As [`replay_with`], then decision 8's stock-object variant: each step's `WP_Query` calls made through the natives
+/// on stock WordPress's own objects (`SPEEDYSPEC_COMPAT_NATIVE_CALLS`), in a worker that declares nothing of
+/// `WP_Query` ([`boot_stock_class`] over [`prepared_stock`]). PHP boots once per process, so that pass runs in a
+/// child process of this same test binary (with `SPEEDYSPEC_QUERY_STOCK_PASS` set), its output passed through.
+pub fn replay_and_native_calls(area: &'static str, suffix: &str, options_text: OptionsText) {
+    // The child derives its own database from the URL as given, not from this process's.
+    let given = std::env::var_os("SPEEDYSPEC_TEST_MYSQL_URL");
+    let Some(url) = mysql(suffix) else {
+        return;
+    };
+    if std::env::var_os(STOCK_PASS).is_some() {
+        if !replay_in(&url, area, options_text, true) {
+            std::process::exit(1);
+        }
+        return;
+    }
+    let declared = replay_in(&url, area, options_text, false);
+    let stock = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .env(STOCK_PASS, "1")
+        .env("SPEEDYSPEC_TEST_MYSQL_URL", given.unwrap_or_default())
+        .status()
+        .expect("the stock-object pass runs");
+    if !declared || !stock.success() {
+        std::process::exit(1);
+    }
+}
+
+/// One replay of `area` over `url` in this process: through the declared class, or with `native_calls` through the
+/// natives on stock's objects in a stock-class worker. Whether every step was equal.
+fn replay_in(url: &str, area: &'static str, options_text: OptionsText, native_calls: bool) -> bool {
+    let (booted, root) = if native_calls {
+        (boot_stock_class(url), prepared_stock())
+    } else {
+        (boot(url), prepared())
+    };
+    // The worker is the one the pass names: the area's own WP_Query and have_posts(), or none of either.
+    booted.php.restart_request().expect("a request starts");
+    let declared = booted.php.eval(
+        "speedyspec://query/which-class",
+        "return array(class_exists('WP_Query', false) \
+             ? (string) (new ReflectionClass('WP_Query'))->getFileName() : '', \
+             function_exists('have_posts') ? (string) (new ReflectionFunction('have_posts'))->getFileName() : '');",
+    );
+    let want = if native_calls {
+        "[\"\",\"\"]".to_owned()
+    } else {
+        "[\"speedyspec://wp-query-class\",\"speedyspec://wp-query-functions\"]".to_owned()
+    };
+    let got = declared
+        .as_ref()
+        .map(|v| serde_json::to_string(&json_of(v)).unwrap_or_default())
+        .unwrap_or_else(|e| e.to_string());
+    if got != want {
+        eprintln!("FAIL: {area}: the worker declares {got}, not {want}");
+        return false;
+    }
     let mut runner = runner_with(
         booted.php,
         root,
         Rc::new(Cell::new(area)),
         Rc::new(Cell::new(false)),
-        native_calls.clone(),
+        Rc::new(Cell::new(native_calls)),
     );
-    let mut any_failed = false;
-    for &mode in modes {
-        native_calls.set(mode);
-        any_failed |= !replay_pass(&mut runner, area, options_text, mode);
-    }
-    if any_failed {
-        std::process::exit(1);
+    replay_pass(&mut runner, area, options_text, native_calls)
+}
+
+/// A PHP list of strings as JSON, for [`replay_in`]'s check.
+fn json_of(value: &Value) -> serde_json::Value {
+    match value {
+        Value::Str(text) => serde_json::Value::String(text.clone()),
+        Value::Array(entries) => {
+            serde_json::Value::Array(entries.iter().map(|(_, v)| json_of(v)).collect())
+        }
+        other => serde_json::Value::String(format!("{other:?}")),
     }
 }
 
-/// One pass of [`replay_modes`]: whether every step was equal.
+/// One pass of [`replay_in`]: whether every step was equal.
 fn replay_pass(
     runner: &mut speedyspec_compat::PhpRunner,
     area: &'static str,
-    options_text: bool,
+    options_text: OptionsText,
     native_calls: bool,
 ) -> bool {
-    let label = if native_calls { " (native calls)" } else { "" };
+    let label = if native_calls {
+        " (native calls, stock class)"
+    } else {
+        " (declared class)"
+    };
     let only = std::env::var("SPEEDYSPEC_COMPAT_ONLY").ok();
     let (catalogue, fixture, _breaks) =
         speedyspec_compat::load_for(area, false).expect("the compat files load");
@@ -451,9 +616,7 @@ fn replay_pass(
         let mut json = serde_json::to_value(step).unwrap_or_default();
         let mut errors = Vec::new();
         take_php_errors(&mut json, "", &mut errors);
-        if options_text {
-            without_options_text(&mut json);
-        }
+        without_options_text(&mut json, options_text);
         (json, errors)
     };
     let (mut steps, mut equal, mut failed) = (0, 0, 0);

@@ -102,8 +102,8 @@ fn main() {
     let Some(url) = support::mysql("query_twins") else {
         return;
     };
-    let booted = support::boot(&url);
-    let root = support::prepared();
+    let booted = support::boot_stock_class(&url);
+    let root = support::prepared_stock();
     let setup = support::bare_code(&root);
     let php = &booted.php;
     let mut failures = 0;

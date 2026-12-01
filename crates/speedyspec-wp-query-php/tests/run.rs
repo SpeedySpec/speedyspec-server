@@ -156,5 +156,5 @@ fn php_errors_mask_is_narrow() {
 fn main() {
     options_mask_is_narrow();
     php_errors_mask_is_narrow();
-    support::replay_and_native_calls("query-run", "query_run", true);
+    support::replay_and_native_calls("query-run", "query_run", support::OptionsText::StepLog);
 }

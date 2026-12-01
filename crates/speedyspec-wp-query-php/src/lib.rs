@@ -48,8 +48,8 @@
 //!
 //! **`WP_Query`'s parse side** (`parse_query()` and everything it calls, `get()`, `set()`, `get_queried_object()`)
 //! is exposed as natives under the same namespace with the `query_` prefix (`query_native`), each given a `WP_Query`
-//! object first. The worker does not declare `WP_Query` yet (a class is declared only once the whole of it is
-//! native): the natives run on objects of stock WordPress's class. The object's properties are mapped to the
+//! object first; the declared `WP_Query`'s methods call them (see **The declared `WP_Query`** below). The object's
+//! properties are mapped to the
 //! contract's `QueryState` in `WP_Query`'s scope, private and unset ones included; an array property is written back
 //! entry by entry so the references inside it stay, unless the rules replaced it whole, as PHP's assignment drops
 //! them (`query_state`). The statements that move references between arrays (`$this->query = $this->query_vars`,
@@ -115,6 +115,38 @@
 //! [`RANDOM`]), each decorated by [`Boundary`] where a call can run a callback or a destructor (a global write, the
 //! link filters, `get_random_base()`'s `_x()`, the flush, `nocache_headers`, a pluggable `wp_rand()`). The crossings
 //! of one lend share one read of the object, after the last of them.
+//!
+//! **The declared `WP_Query`, query.php and the `get_posts()` family.** At the start of every request, after
+//! `query-classes.php`, the area evaluates `wp-query-class.php` (`speedyspec://wp-query-class`), `query-functions.php`
+//! (`speedyspec://wp-query-functions`) and `post-query-functions.php` (`speedyspec://wp-post-query-functions`), so
+//! every worker runs the native `WP_Query`. The class has RC2's properties verbatim (names, visibility, types,
+//! defaults, `#[AllowDynamicProperties]`) and its 70 method signatures (by-reference parameters, defaults,
+//! `is_sitemap(): bool` and `is_random(): bool`); the functions have RC2's signatures and return types. Each body is
+//! one line over its native, but for these (decisions 2 and 3):
+//!
+//! - the 18 conditionals that only read a flag keep WordPress's own line (`return (bool) $this->is_home;`,
+//!   `return $this->is_sitemap;`): a native would map the object to read one property, and themes call them many
+//!   times per page. Their query.php functions are native, since the unset-global check is not a property read;
+//! - `parse_tax_query( &$query_vars )`, `parse_search( &$query_vars )` and `parse_search_order( &$query_vars )` are
+//!   one statement each with the by-reference accessor closure `query_native`'s docs give, as a native cannot take a
+//!   reference;
+//! - `wp_old_slug_redirect()` and `wp_random_content_redirect()` are `if ( N\<name>() ) { exit; }`: a native cannot
+//!   end the request, so it answers whether it called `wp_redirect()`.
+//!
+//! The typed parameters do RC2's own checks: `wp_is_random_content_query( WP_Query $query )` and its kin raise PHP's
+//! `TypeError` (with its `called in … on line …` suffix) before the native runs, so the native's own check is reached
+//! only through `wp_random_content_pre_get_posts( $query )`, which is untyped, or by a direct call of the native.
+//!
+//! Then the area does what wp-settings.php (L680-L690) and default-filters.php (L490, L499-L500) do for them
+//! (decision 6): `$GLOBALS['wp_the_query'] = new WP_Query(); $GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];`, and
+//! `wp_old_slug_redirect` on `template_redirect` and `wp_random_content_flush_rewrite_rules_for_post` on
+//! `wp_after_insert_post` (10, 4) and `after_delete_post` (10, 2), registered by name as default-filters.php
+//! registers them, as posts-php's callbacks are (its PHP functions under WordPress's names), so default-filters.php's
+//! own `add_action()` of the same callback and priority, where it runs, leaves one registration. The prepared release
+//! ([`prepare_release`]) stubs `class-wp-query.php` and `query.php` and strips the four functions from `post.php`.
+//!
+//! `QueryArea::without_wp_query()` (`test-hooks` only) declares none of this, for the differential tests that run
+//! stock WordPress's class beside the natives (decision 8).
 //!
 //! Patterns: Facade (the PHP classes), Adapter (the ports over PHP, [`PhpBoundQuery`] over a PHP twin of a port, the
 //! subclass `$this`, [`NativePostQuery`] behind posts-contracts' `PostQuery`), Template Method (the method bodies and
@@ -240,10 +272,34 @@ pub fn is_parked() -> bool {
     adapters::is_parked()
 }
 pub use release::{
-    DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
+    DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, POST_FILE,
+    POST_QUERY_FUNCTIONS, QUERY_CLASS_FILE, QUERY_CLASS_STUB, QUERY_FUNCTIONS_FILE,
+    QUERY_FUNCTIONS_STUB, prepare_release, strip_post_query_functions,
 };
 
 const CLASSES: &str = include_str!("query-classes.php");
+
+/// `WP_Query`, declared over the natives (decisions 2 and 3).
+const QUERY_CLASS: &str = include_str!("wp-query-class.php");
+
+/// query.php's 62 functions, declared over their natives.
+const QUERY_FUNCTIONS: &str = include_str!("query-functions.php");
+
+/// post.php's `get_posts()` family, declared over its natives (decision 1).
+const POST_QUERY_FUNCTIONS_SOURCE: &str = include_str!("post-query-functions.php");
+
+/// What wp-settings.php (L680-L690) and default-filters.php (L490, L499-L500) do for `WP_Query` and query.php, which
+/// the area does at the start of every request (decision 6): the two query globals, then the three default callbacks,
+/// registered by name as default-filters.php registers them (so its own later `add_action()` of the same name and
+/// priority leaves one registration).
+const REQUEST_DEFAULTS: &str = "$GLOBALS['wp_the_query'] = new WP_Query();\n\
+$GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];\n\
+if ( function_exists( 'add_action' ) ) {\n\
+\tadd_action( 'template_redirect', 'wp_old_slug_redirect' );\n\
+\tadd_action( 'wp_after_insert_post', 'wp_random_content_flush_rewrite_rules_for_post', 10, 4 );\n\
+\tadd_action( 'after_delete_post', 'wp_random_content_flush_rewrite_rules_for_post', 10, 2 );\n\
+}\n\
+return true;";
 
 /// What the date query is built over; it is built per call, with the request's `is_multisite()`.
 #[derive(Clone)]
@@ -484,6 +540,9 @@ fn surface_ports(container: &Rc<Container>) -> SurfacePorts {
 /// The native area of WordPress's meta and date query classes, and of `WP_Query`'s parse side.
 pub struct QueryArea {
     shared: Rc<Shared>,
+    /// Whether each request declares `WP_Query`, query.php and the `get_posts()` family (always, but for
+    /// `QueryArea::without_wp_query()`).
+    declares_wp_query: bool,
 }
 
 impl QueryArea {
@@ -586,7 +645,22 @@ impl QueryArea {
             multisite: Cell::new(None),
         });
         SHARED.with(|s| *s.borrow_mut() = Some(shared.clone()));
-        QueryArea { shared }
+        QueryArea {
+            shared,
+            declares_wp_query: true,
+        }
+    }
+
+    /// `self` declaring `WP_Meta_Query`, `WP_Date_Query` and the natives, and nothing of `WP_Query`, query.php or the
+    /// `get_posts()` family (no globals and no default callbacks either): for the differential tests that run stock
+    /// WordPress's class beside the natives on objects of it (decision 8). Under the `test-hooks` feature only; a
+    /// worker never calls it.
+    #[cfg(feature = "test-hooks")]
+    pub fn without_wp_query(self) -> QueryArea {
+        QueryArea {
+            declares_wp_query: false,
+            ..self
+        }
     }
 
     /// `area` with the ports to unported code registered, so a PHP object implementing the `TaxQueryTwin`,
@@ -617,6 +691,27 @@ impl NativeArea for QueryArea {
         let _ = adapters::take_parked();
         if let Err(err) = speedyspec_php::eval("speedyspec://wp-query-classes", CLASSES) {
             eprintln!("speedyspec_wordpress: installing the query classes failed: {err}");
+        }
+        if !self.declares_wp_query {
+            return;
+        }
+        for (label, source) in [
+            ("speedyspec://wp-query-class", QUERY_CLASS),
+            ("speedyspec://wp-query-functions", QUERY_FUNCTIONS),
+            (
+                "speedyspec://wp-post-query-functions",
+                POST_QUERY_FUNCTIONS_SOURCE,
+            ),
+        ] {
+            if let Err(err) = speedyspec_php::eval(label, source) {
+                eprintln!("speedyspec_wordpress: installing {label} failed: {err}");
+                return;
+            }
+        }
+        if let Err(err) = speedyspec_php::eval("speedyspec://wp-query-defaults", REQUEST_DEFAULTS) {
+            eprintln!(
+                "speedyspec_wordpress: the query globals and default callbacks failed: {err}"
+            );
         }
     }
 

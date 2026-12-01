@@ -1,8 +1,11 @@
-//! The release copy the native classes run beside: `class-wp-meta-query.php` and `class-wp-date-query.php` declare
-//! nothing, and every other file is the release's own, `class-wp-query.php` (and its `class WP_Query`) included.
+//! The release copy the native area runs beside: `class-wp-meta-query.php`, `class-wp-date-query.php`,
+//! `class-wp-query.php` and `query.php` declare nothing, `post.php` declares no `get_posts()`-family function, and
+//! every other file is the release's own.
 
 use speedyspec_wp_query_php::{
-    DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
+    DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, POST_FILE,
+    POST_QUERY_FUNCTIONS, QUERY_CLASS_FILE, QUERY_CLASS_STUB, QUERY_FUNCTIONS_FILE,
+    QUERY_FUNCTIONS_STUB, prepare_release, strip_post_query_functions,
 };
 
 fn check(failures: &mut usize, name: &str, ok: bool, detail: impl std::fmt::Debug) {
@@ -22,6 +25,9 @@ fn main() {
     for (file, class) in [
         (META_QUERY_FILE, "class WP_Meta_Query"),
         (DATE_QUERY_FILE, "class WP_Date_Query"),
+        (QUERY_CLASS_FILE, "class WP_Query"),
+        (QUERY_FUNCTIONS_FILE, "function have_posts("),
+        (POST_FILE, "function get_posts("),
     ] {
         let source = std::fs::read_to_string(release.join(file)).expect("the release's file");
         check(
@@ -37,6 +43,8 @@ fn main() {
     for (file, stub, class) in [
         (META_QUERY_FILE, META_QUERY_STUB, "class WP_Meta_Query"),
         (DATE_QUERY_FILE, DATE_QUERY_STUB, "class WP_Date_Query"),
+        (QUERY_CLASS_FILE, QUERY_CLASS_STUB, "class WP_Query"),
+        (QUERY_FUNCTIONS_FILE, QUERY_FUNCTIONS_STUB, "function "),
     ] {
         let text = std::fs::read_to_string(root.join(file)).expect("the stub");
         check(
@@ -58,26 +66,87 @@ fn main() {
             String::from_utf8_lossy(&lint.stdout),
         );
     }
-    // WP_Query is not native yet (phase 4 declares it), so the copy keeps stock's class.
-    let query = std::fs::read_to_string(root.join("wp-includes/class-wp-query.php"))
-        .expect("class-wp-query.php");
+    // post.php without the four, each with its docblock, and nothing else.
+    let original = std::fs::read_to_string(release.join(POST_FILE)).expect("post.php");
+    let post = std::fs::read_to_string(root.join(POST_FILE)).expect("the copy's post.php");
     check(
         &mut failures,
-        "prepare_release_keeps_class_WP_Query",
-        query.contains("class WP_Query")
-            && query
-                == std::fs::read_to_string(release.join("wp-includes/class-wp-query.php")).unwrap(),
-        "class-wp-query.php differs",
+        "prepare_release_strips_the_get_posts_family",
+        POST_QUERY_FUNCTIONS.iter().all(|name| {
+            original.contains(&format!("\nfunction {name}("))
+                && !post.contains(&format!("function {name}("))
+        }) && post.contains("\nfunction get_post(")
+            && post.contains("\nfunction wp_insert_post(")
+            && !post.contains(
+                "Retrieves an array of the latest posts, or posts matching the given criteria.",
+            ),
+        "post.php still declares one of the four, or lost another function",
     );
-    // The run side is not native as a class either: stock's get_posts() and its private set_found_posts() stay, so the
-    // run natives' tests call them on stock's objects.
+    // Only the four functions' lines (and their docblocks) went.
+    let kept: Vec<&str> = post.lines().collect();
+    let mut rest = original.lines();
     check(
         &mut failures,
-        "prepare_release_keeps_stock_get_posts",
-        query.contains("\tpublic function get_posts() {")
-            && query.contains("\tprivate function set_found_posts( $query_vars, $limits ) {")
-            && query.contains("\tpublic function query( $query ) {"),
-        "get_posts(), set_found_posts() or query() is missing",
+        "post.php keeps every other line in order",
+        kept.iter().all(|line| rest.any(|l| l == *line))
+            && original.lines().count() - kept.len() > 200,
+        original.lines().count() - kept.len(),
+    );
+    let php = std::env::var("PHP").unwrap_or_else(|_| "php".into());
+    let lint = std::process::Command::new(&php)
+        .arg("-l")
+        .arg(root.join(POST_FILE))
+        .output()
+        .expect("php -l runs");
+    check(
+        &mut failures,
+        "post.php is valid PHP",
+        lint.status.success(),
+        String::from_utf8_lossy(&lint.stdout),
+    );
+    // A copy already stripped (as a second preparation finds it) is left as it is; a half-stripped one is refused.
+    check(
+        &mut failures,
+        "stripping again changes nothing",
+        strip_post_query_functions(&post).as_deref() == Ok(post.as_str()),
+        "",
+    );
+    let half = original.replacen("\nfunction get_pages(", "\nfunction speedyspec_gone(", 1);
+    check(
+        &mut failures,
+        "a post.php with some of the four is refused",
+        strip_post_query_functions(&half).is_err(),
+        "",
+    );
+    // The post.php stripped is the copy's: a function another area stripped stays stripped.
+    let mirror_post = post.replacen(
+        "\nfunction get_post_ancestors(",
+        "\nfunction speedyspec_kept_ancestors(",
+        1,
+    );
+    // Never written through a link (a copy whose post.php was not rewritten still links to the shared release).
+    let held = root.join(POST_FILE);
+    assert!(
+        !held.symlink_metadata().unwrap().file_type().is_symlink(),
+        "the prepared post.php is a file of the copy's own"
+    );
+    std::fs::remove_file(&held).unwrap();
+    std::fs::write(
+        &held,
+        original.replacen(
+            "\nfunction get_post_ancestors(",
+            "\nfunction speedyspec_kept_ancestors(",
+            1,
+        ),
+    )
+    .unwrap();
+    prepare_release(&release, &out.join("wordpress"))
+        .expect("the copy prepares over another area's post.php");
+    check(
+        &mut failures,
+        "prepare_release_strips_the_copys_post_php",
+        std::fs::read_to_string(root.join(POST_FILE)).unwrap() == mirror_post,
+        "",
     );
     // Every other file is the release's own.
     let settings = std::fs::read_to_string(root.join("wp-settings.php")).expect("wp-settings.php");
@@ -90,6 +159,7 @@ fn main() {
         "wp-settings.php differs",
     );
     // A copy already prepared is reused, its stubs rewritten.
+    std::fs::remove_file(root.join(META_QUERY_FILE)).unwrap();
     std::fs::write(root.join(META_QUERY_FILE), "<?php // stale\n").unwrap();
     prepare_release(&release, &out.join("wordpress")).expect("the copy prepares again");
     check(

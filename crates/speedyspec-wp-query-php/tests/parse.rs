@@ -12,5 +12,5 @@
 mod support;
 
 fn main() {
-    support::replay_and_native_calls("query-parse", "query_parse", false);
+    support::replay_and_native_calls("query-parse", "query_parse", support::OptionsText::Kept);
 }

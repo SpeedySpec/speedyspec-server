@@ -29,11 +29,12 @@
 //!   it (and, given the by-reference accessor above, fills the caller's variable in place too);
 //! - `query_get_search_stopwords( $q )` answers the property as PHP holds it.
 //!
-//! So phase 4's bodies are one call each: `N\query_parse_query( $this, $query );`,
+//! So the declared class's bodies are one call each: `N\query_parse_query( $this, $query );`,
 //! `N\query_set( $this, $query_var, $value );`, `return N\query_get( $this, $query_var, $default_value );` and
 //! `return N\query_fill_query_vars( $this, $query_vars );`.
 //!
-//! `WP_Query` itself is not declared by the worker yet: these are called on objects of stock WordPress's class.
+//! The declared `WP_Query` (`wp-query-class.php`) has exactly these bodies; the stock-object tests call the natives on
+//! objects of stock WordPress's class.
 
 use speedyspec_php::native::{Args, NativeError};
 use speedyspec_php_ext::Value;

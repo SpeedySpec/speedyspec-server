@@ -1,6 +1,7 @@
-//! A WordPress release prepared for the native query classes: `class-wp-meta-query.php` and
-//! `class-wp-date-query.php` replaced by files that declare nothing (the area declares both classes, and
-//! wp-settings.php still requires the files), every other file the release's own.
+//! A WordPress release prepared for the native query area: `class-wp-meta-query.php`, `class-wp-date-query.php`,
+//! `class-wp-query.php` and `query.php` replaced by files that declare nothing (the area declares the three classes
+//! and query.php's functions, and wp-settings.php still requires the files), `post.php` without the `get_posts()`
+//! family (decision 1), every other file the release's own.
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,15 @@ pub const META_QUERY_FILE: &str = "wp-includes/class-wp-meta-query.php";
 /// The release file that declares `WP_Date_Query`.
 pub const DATE_QUERY_FILE: &str = "wp-includes/class-wp-date-query.php";
 
+/// The release file that declares `WP_Query`.
+pub const QUERY_CLASS_FILE: &str = "wp-includes/class-wp-query.php";
+
+/// The release file that declares query.php's functions.
+pub const QUERY_FUNCTIONS_FILE: &str = "wp-includes/query.php";
+
+/// The release file whose `get_posts()` family the area declares.
+pub const POST_FILE: &str = "wp-includes/post.php";
+
 /// What the prepared release holds at [`META_QUERY_FILE`].
 pub const META_QUERY_STUB: &str = "<?php\n\
 // WP_Meta_Query is declared by SpeedySpec's native query area (speedyspec-wp-query-php's query-classes.php) at the\n\
@@ -22,12 +32,78 @@ pub const DATE_QUERY_STUB: &str = "<?php\n\
 // WP_Date_Query is declared by SpeedySpec's native query area (speedyspec-wp-query-php's query-classes.php) at the\n\
 // start of every request, so this file declares nothing.\n";
 
-/// Prepares `release` (a `wordpress/` root) in `out`: links to each of its entries, except the two class files,
-/// written as [`META_QUERY_STUB`] and [`DATE_QUERY_STUB`]. Reuses a copy already prepared (another area's
-/// preparation of the same copy included), rewriting both files when they differ. Returns `out`.
+/// What the prepared release holds at [`QUERY_CLASS_FILE`].
+pub const QUERY_CLASS_STUB: &str = "<?php\n\
+// WP_Query is declared by SpeedySpec's native query area (speedyspec-wp-query-php's wp-query-class.php) at the\n\
+// start of every request, so this file declares nothing.\n";
+
+/// What the prepared release holds at [`QUERY_FUNCTIONS_FILE`].
+pub const QUERY_FUNCTIONS_STUB: &str = "<?php\n\
+// query.php's functions are declared by SpeedySpec's native query area (speedyspec-wp-query-php's\n\
+// query-functions.php) at the start of every request, so this file declares nothing.\n";
+
+/// The `post.php` functions the area declares (post-query-functions.php), in the release's order.
+pub const POST_QUERY_FUNCTIONS: [&str; 4] = [
+    "get_children",
+    "get_posts",
+    "wp_get_recent_posts",
+    "get_pages",
+];
+
+/// `post.php`'s text without [`POST_QUERY_FUNCTIONS`], each with its docblock. A function is a line
+/// `function <name>(` at the start of a line through the next line that is `}` alone, as WordPress formats them.
+/// A text that declares none of them is answered as it is (a copy prepared before); one that declares some of them
+/// only is refused.
+pub fn strip_post_query_functions(source: &str) -> Result<String, String> {
+    let lines: Vec<&str> = source.split_inclusive('\n').collect();
+    let starts: Vec<Option<usize>> = POST_QUERY_FUNCTIONS
+        .iter()
+        .map(|name| {
+            lines
+                .iter()
+                .position(|l| l.starts_with(&format!("function {name}(")))
+        })
+        .collect();
+    if starts.iter().all(Option::is_none) {
+        return Ok(source.to_owned());
+    }
+    let mut keep = vec![true; lines.len()];
+    for (name, start) in POST_QUERY_FUNCTIONS.iter().zip(starts) {
+        let start = start.ok_or_else(|| format!("post.php has no function {name}()"))?;
+        let end = (start..lines.len())
+            .find(|&i| lines[i].trim_end() == "}")
+            .ok_or_else(|| format!("post.php's {name}() has no end"))?;
+        let mut first = start;
+        if first > 0 && lines[first - 1].trim_end() == " */" {
+            while first > 0 && !lines[first - 1].starts_with("/**") {
+                first -= 1;
+            }
+            first = first.saturating_sub(1);
+        }
+        keep[first..=end].iter_mut().for_each(|k| *k = false);
+    }
+    Ok(lines
+        .iter()
+        .zip(keep)
+        .filter(|(_, k)| *k)
+        .map(|(l, _)| *l)
+        .collect())
+}
+
+/// Prepares `release` (a `wordpress/` root) in `out`: links to each of its entries, except the four files the area
+/// declares, written as [`META_QUERY_STUB`], [`DATE_QUERY_STUB`], [`QUERY_CLASS_STUB`] and [`QUERY_FUNCTIONS_STUB`],
+/// and [`POST_FILE`], written without [`POST_QUERY_FUNCTIONS`] ([`strip_post_query_functions`]). The `post.php`
+/// stripped is the one the copy already holds: posts-php's stripped copy when its `prepare_release` ran first
+/// (callers prepare posts first), else the release's own. Reuses a copy already prepared (another area's
+/// preparation of the same copy included), rewriting the files when they differ. Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
     mirror.write(META_QUERY_FILE, META_QUERY_STUB)?;
     mirror.write(DATE_QUERY_FILE, DATE_QUERY_STUB)?;
+    mirror.write(QUERY_CLASS_FILE, QUERY_CLASS_STUB)?;
+    mirror.write(QUERY_FUNCTIONS_FILE, QUERY_FUNCTIONS_STUB)?;
+    let held = out.join(POST_FILE);
+    let post = std::fs::read_to_string(&held).map_err(|e| format!("{}: {e}", held.display()))?;
+    mirror.write(POST_FILE, &strip_post_query_functions(&post)?)?;
     Ok(out.to_path_buf())
 }

@@ -50,6 +50,7 @@ ureq = "3"
 [[test]]
 name = "classes"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "compat"
@@ -58,6 +59,7 @@ harness = false
 [[test]]
 name = "errors"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "release"
@@ -74,26 +76,32 @@ harness = false
 [[test]]
 name = "parse"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "parse_rest"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "query_this"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "fallbacks"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "twins"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "run"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "run_this"
@@ -103,8 +111,21 @@ required-features = ["test-hooks"]
 [[test]]
 name = "cache_undeclared"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "loop_this"
 harness = false
 required-features = ["test-hooks"]
+
+[[test]]
+name = "declared"
+harness = false
+
+[[test]]
+name = "loop"
+harness = false
+
+[[test]]
+name = "functions"
+harness = false
