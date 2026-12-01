@@ -681,6 +681,26 @@ function compat_run_seed(): void
         $wpdb->insert('wp_commentmeta', ['comment_id' => $comment, 'meta_key' => $key, 'meta_value' => $value]);
     }
     $wpdb->suppress_errors(false);
+    compat_run_analyze(array_keys(compat_run_tables()));
+}
+
+/**
+ * Recomputes the InnoDB statistics of `$tables` (`ANALYZE TABLE`), so the optimizer plans the next statements from the
+ *  rows just seeded on both sides. A TRUNCATE leaves the persistent statistics of an empty table until InnoDB's
+ *  background recalculation catches up, and a statement planned before that reads rows in another order where the
+ *  SQL has no ORDER BY (the random-content sample's `ID IN ( … ) GROUP BY ID` scans PRIMARY by ID instead of
+ *  `type_status_date` by date), which then decides what shuffle() picks.
+ *
+ * @param list<string> $tables
+ */
+function compat_run_analyze(array $tables): void
+{
+    global $wpdb;
+    // One table per statement: the port's wpdb parses `ANALYZE TABLE <name>` but not a list.
+    foreach ($tables as $table)
+    {
+        $wpdb->query("ANALYZE TABLE $table");
+    }
 }
 
 if (!function_exists('current_theme_supports'))

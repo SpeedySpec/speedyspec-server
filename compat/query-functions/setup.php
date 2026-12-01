@@ -75,6 +75,7 @@ function compat_fn_seed(): void
         }
     }
     $wpdb->suppress_errors(false);
+    compat_run_analyze(['wp_users', 'wp_usermeta', 'wp_terms', 'wp_term_taxonomy', 'wp_posts', 'wp_term_relationships']);
     wp_cache_flush();
 }
 
