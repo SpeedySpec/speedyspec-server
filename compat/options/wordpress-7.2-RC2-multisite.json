@@ -18,6 +18,29 @@
               4
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT option_name, option_value FROM wp_options WHERE autoload IN ( 'yes', 'on', 'auto-on', 'auto' )"
+                  ],
+                  [
+                    1,
+                    "SELECT option_name, option_value FROM wp_options WHERE option_name IN ('_transient_old','_transient_timeout_old')"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_timeout_old', '{string:time()+60}', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)"
+                  ],
+                  [
+                    3,
+                    "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_old', 'v', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -125,6 +148,25 @@
             [
               "queries",
               3
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT option_name, option_value FROM wp_options WHERE option_name IN ('_transient_fresh','_transient_timeout_fresh')"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_timeout_fresh', '{string:time()+3600}', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_fresh', 'v', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -280,6 +322,29 @@
             [
               "queries",
               4
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('_site_transient_sold','_site_transient_timeout_sold') AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "SHOW FULL COLUMNS FROM `wp_sitemeta`"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_timeout_sold', '{string:time()+60}')"
+                  ],
+                  [
+                    3,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_sold', 'v')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -495,6 +560,25 @@
             [
               "queries",
               3
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('_site_transient_sfresh','_site_transient_timeout_sfresh') AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_timeout_sfresh', '{string:time()+3600}')"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_sfresh', 'v')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -756,6 +840,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = '_site_transient_other' AND site_id = 2"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('2', '_site_transient_other', 'v')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -1046,6 +1145,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = '_site_transient_timeout_other' AND site_id = 2"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('2', '_site_transient_timeout_other', '100')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -1359,6 +1473,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT autoload FROM wp_options WHERE option_name = '_transient_timeout_old' LIMIT 1"
+                  ],
+                  [
+                    1,
+                    "UPDATE `wp_options` SET `option_value` = '{string:time()-10}' WHERE `option_name` = '_transient_timeout_old'"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -1672,6 +1801,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "UPDATE `wp_sitemeta` SET `meta_value` = '{string:time()-10}' WHERE `site_id` = '1' AND `meta_key` = '_site_transient_timeout_sold'"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -1987,6 +2127,21 @@
               2
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "DELETE a, b FROM wp_options a, wp_options b\n\t\t\tWHERE a.option_name LIKE '\\\\_transient\\\\_%'\n\t\t\tAND a.option_name NOT LIKE '\\\\_transient\\\\_timeout\\\\_%'\n\t\t\tAND b.option_name = CONCAT( '_transient_timeout_', SUBSTRING( a.option_name, 12 ) )\n\t\t\tAND b.option_value < {string:time()+0}"
+                  ],
+                  [
+                    1,
+                    "DELETE a, b FROM wp_sitemeta a, wp_sitemeta b\n\t\t\t\tWHERE a.meta_key LIKE '\\\\_site\\\\_transient\\\\_%'\n\t\t\t\tAND a.meta_key NOT LIKE '\\\\_site\\\\_transient\\\\_timeout\\\\_%'\n\t\t\t\tAND b.meta_key = CONCAT( '_site_transient_timeout_', SUBSTRING( a.meta_key, 17 ) )\n\t\t\t\tAND b.meta_value < {string:time()+0}"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -2186,6 +2341,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -2298,6 +2459,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('_site_transient_sold','_site_transient_timeout_sold') AND site_id = 1"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -2434,6 +2606,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('_site_transient_sfresh','_site_transient_timeout_sfresh') AND site_id = 1"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -2582,76 +2765,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -2690,76 +2807,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -2798,76 +2849,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -2906,6 +2891,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -2942,6 +2933,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -2978,6 +2975,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -3012,6 +3015,264 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -3135,6 +3396,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'hk' AND site_id = 1"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -3245,6 +3517,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SHOW FULL COLUMNS FROM `wp_sitemeta`"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'hk', 'v')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -3403,6 +3690,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -3565,6 +3858,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -3796,6 +4095,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "UPDATE `wp_sitemeta` SET `meta_value` = 'a:1:{i:0;s:5:\\\"array\\\";}' WHERE `site_id` = '1' AND `meta_key` = 'hk'"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -3956,6 +4266,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4082,6 +4398,21 @@
               2
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = 'hk' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "DELETE FROM `wp_sitemeta` WHERE `meta_key` = 'hk' AND `site_id` = '1'"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4150,6 +4481,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = 'hk' AND site_id = 1"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -4352,6 +4694,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'hk', 'added')"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4427,6 +4780,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'nope' AND site_id = 1"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4479,6 +4843,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -4535,6 +4905,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'nope2' AND site_id = 1"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4604,6 +4985,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4660,6 +5047,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SHOW FULL COLUMNS FROM `wp_sitemeta`"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'nope', 'now')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -4747,6 +5149,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4825,6 +5233,21 @@
               2
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = 'nope' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "DELETE FROM `wp_sitemeta` WHERE `meta_key` = 'nope' AND `site_id` = '1'"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -4881,6 +5304,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -4941,6 +5370,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'nope2', 'v')"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -5026,6 +5466,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -5102,6 +5548,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT option_name, option_value FROM wp_options WHERE autoload IN ( 'yes', 'on', 'auto-on', 'auto' )"
+                  ],
+                  [
+                    1,
+                    "SELECT option_value FROM wp_options WHERE option_name = 'single_nope' LIMIT 1"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -5220,6 +5681,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -5331,76 +5798,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -5439,76 +5840,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -5547,76 +5882,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -5655,6 +5924,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -5691,6 +5966,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -5727,6 +6008,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -5761,6 +6048,264 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -5941,6 +6486,25 @@
               3
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'per' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "SHOW FULL COLUMNS FROM `wp_sitemeta`"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'per', 'one')"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -6156,6 +6720,21 @@
               2
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'per' AND site_id = 2"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('2', 'per', 'two')"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -6322,6 +6901,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -6492,6 +7077,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -6658,6 +7249,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -6897,6 +7494,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "UPDATE `wp_sitemeta` SET `meta_value` = 'deux' WHERE `site_id` = '2' AND `meta_key` = 'per'"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -7043,6 +7651,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = 'per' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "DELETE FROM `wp_sitemeta` WHERE `meta_key` = 'per' AND `site_id` = '1'"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -7195,6 +7818,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -7345,6 +7974,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -7485,6 +8120,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'per', 'site')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -7674,6 +8320,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'per' AND site_id = 3"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -7789,6 +8446,25 @@
               3
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'pa' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "SHOW FULL COLUMNS FROM `wp_sitemeta`"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'pa', 'a')"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -7860,6 +8536,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'pb' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', 'pb', 'a:1:{i:0;s:1:\\\"b\\\";}')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -7963,6 +8654,21 @@
             [
               "queries",
               2
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'pa' AND site_id = 2"
+                  ],
+                  [
+                    1,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('2', 'pa', 'other')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -8097,6 +8803,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -8189,6 +8901,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('pa','pb','pmissing') AND site_id = 1"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -8316,6 +9039,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -8452,6 +9181,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -8579,6 +9314,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -8706,6 +9447,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -8831,6 +9578,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('pa') AND site_id = 2"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -8962,6 +9720,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -9099,6 +9863,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('pc') AND site_id = 1"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -9240,6 +10015,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -9385,76 +10166,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -9493,76 +10208,10 @@
               0
             ],
             [
-              "cache",
+              "statements",
               {
                 "array": []
               }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
-            ],
-            [
-              "cache",
-              {
-                "array": []
-              }
-            ],
-            [
-              "rows",
-              {
-                "array": []
-              }
-            ],
-            [
-              "sitemeta",
-              {
-                "array": []
-              }
-            ]
-          ]
-        }
-      },
-      {
-        "returned": true,
-        "invocations": [],
-        "globals": {
-          "wp_filter": null,
-          "wp_actions": null,
-          "wp_filters": null,
-          "wp_current_filter": null
-        },
-        "state": {
-          "array": [
-            [
-              "queries",
-              0
             ],
             [
               "cache",
@@ -9601,6 +10250,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -9635,6 +10290,180 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": []
+              }
+            ],
+            [
+              "rows",
+              {
+                "array": []
+              }
+            ],
+            [
+              "sitemeta",
+              {
+                "array": []
+              }
+            ]
+          ]
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              "queries",
+              0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -9744,6 +10573,29 @@
             [
               "queries",
               4
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_key, meta_value FROM wp_sitemeta WHERE meta_key IN ('_site_transient_mst','_site_transient_timeout_mst') AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "SHOW FULL COLUMNS FROM `wp_sitemeta`"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_timeout_mst', '{string:time()+60}')"
+                  ],
+                  [
+                    3,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_mst', 'value')"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -9873,6 +10725,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -9969,6 +10827,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": []
@@ -10063,6 +10927,29 @@
             [
               "queries",
               4
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT option_name, option_value FROM wp_options WHERE autoload IN ( 'yes', 'on', 'auto-on', 'auto' )"
+                  ],
+                  [
+                    1,
+                    "SELECT option_name, option_value FROM wp_options WHERE option_name IN ('_transient_plain','_transient_timeout_plain')"
+                  ],
+                  [
+                    2,
+                    "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_timeout_plain', '{string:time()+60}', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)"
+                  ],
+                  [
+                    3,
+                    "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_plain', 'value', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -10232,6 +11119,17 @@
             [
               "queries",
               1
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "UPDATE `wp_sitemeta` SET `meta_value` = '{string:time()-10}' WHERE `site_id` = '1' AND `meta_key` = '_site_transient_timeout_mst'"
+                  ]
+                ]
+              }
             ],
             [
               "cache",
@@ -10434,6 +11332,29 @@
               4
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = '_site_transient_mst' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "DELETE FROM `wp_sitemeta` WHERE `meta_key` = '_site_transient_mst' AND `site_id` = '1'"
+                  ],
+                  [
+                    2,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = '_site_transient_timeout_mst' AND site_id = 1"
+                  ],
+                  [
+                    3,
+                    "DELETE FROM `wp_sitemeta` WHERE `meta_key` = '_site_transient_timeout_mst' AND `site_id` = '1'"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -10638,6 +11559,17 @@
               1
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "INSERT INTO `wp_sitemeta` (`site_id`, `meta_key`, `meta_value`) VALUES ('1', '_site_transient_mst', 'again')"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -10820,6 +11752,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -10994,6 +11932,25 @@
               3
             ],
             [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = '_site_transient_mst' AND site_id = 1"
+                  ],
+                  [
+                    1,
+                    "DELETE FROM `wp_sitemeta` WHERE `meta_key` = '_site_transient_mst' AND `site_id` = '1'"
+                  ],
+                  [
+                    2,
+                    "SELECT meta_id FROM wp_sitemeta WHERE meta_key = '_site_transient_timeout_mst' AND site_id = 1"
+                  ]
+                ]
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -11156,6 +12113,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -11285,6 +12248,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -11438,6 +12407,12 @@
               0
             ],
             [
+              "statements",
+              {
+                "array": []
+              }
+            ],
+            [
               "cache",
               {
                 "array": [
@@ -11578,6 +12553,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",
@@ -11731,6 +12712,12 @@
             [
               "queries",
               0
+            ],
+            [
+              "statements",
+              {
+                "array": []
+              }
             ],
             [
               "cache",

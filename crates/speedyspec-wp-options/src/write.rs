@@ -319,7 +319,7 @@ impl OptionsApi {
             return Ok(None);
         };
         self.d.protected.protect(option.as_str())?;
-        let Some(autoload) = self.d.repository.autoload_of(&option)? else {
+        let Some(autoload) = self.d.repository.autoload_before_delete(&option)? else {
             return Ok(None);
         };
         let planned = PlannedWrite::Delete {

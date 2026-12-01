@@ -212,6 +212,45 @@ function speedyspec_compat_relative_timeouts($value)
 }
 
 /**
+ * Records each statement `wpdb` sends, as the last `query` callback sees it (after `wpdb`'s placeholder escape is
+ *  removed), for the state each step reports.
+ */
+function speedyspec_compat_record_query($query)
+{
+    $GLOBALS['speedyspec_compat_statements'][] = $query;
+    return $query;
+}
+
+/**
+ * The statements recorded since the last report: each timestamp within ten years of now as its distance from now (as
+ *  {@link speedyspec_compat_relative()} writes it), and a statement that is not UTF-8 as its hex.
+ *
+ * @return array<int, string|array{hex: string}>
+ *   The statements, in the order `wpdb` sent them.
+ */
+function speedyspec_compat_statements(): array
+{
+    $statements = [];
+    foreach ($GLOBALS['speedyspec_compat_statements'] ?? [] as $sql)
+    {
+        $sql = (string) $sql;
+        if (!mb_check_encoding($sql, 'UTF-8'))
+        {
+            $statements[] = ['hex' => bin2hex($sql)];
+            continue;
+        }
+        $statements[] = preg_replace_callback(
+            '/(?<![0-9])[0-9]{10}(?![0-9])/',
+            static fn (array $m): string => abs((int) $m[0] - time()) < 10 * 365 * 86400
+                ? speedyspec_compat_relative($m[0])
+                : $m[0],
+            $sql
+        );
+    }
+    return $statements;
+}
+
+/**
  * Upper-cases a setting's value (a `sanitize_callback` given by name).
  */
 function speedyspec_compat_upper($value)
@@ -367,18 +406,23 @@ function speedyspec_compat_area_setup(): void
         }
         return $args;
     };
+    // Every statement a step sends is reported, so a native statement that differs from WordPress's text fails the
+    // replay (the `query` filter, `$wpdb->last_query` and `$wpdb->queries` see it).
+    add_filter('query', 'speedyspec_compat_record_query', PHP_INT_MAX);
+    $GLOBALS['speedyspec_compat_statements'] = [];
     $last = $wpdb->num_queries;
     SpeedySpecCompat::$state = static function () use (&$last): array
     {
         global $wpdb, $wp_object_cache;
         $queries = $wpdb->num_queries - $last;
+        $statements = speedyspec_compat_statements();
         $cache = $wp_object_cache->cache['options'] ?? [];
         $rows = $wpdb->get_results(
             "SELECT option_name, option_value, autoload FROM wp_options "
             . "WHERE option_name NOT IN ('siteurl', 'home', 'blogname') ORDER BY option_name",
             ARRAY_A
         );
-        $state = ['queries' => $queries, 'cache' => $cache, 'rows' => $rows];
+        $state = ['queries' => $queries, 'statements' => $statements, 'cache' => $cache, 'rows' => $rows];
         // The transient and network groups, when they hold anything (the options scenarios of plan 4 use none).
         foreach (['transient', 'site-transient', 'site-options'] as $group)
         {
@@ -395,6 +439,7 @@ function speedyspec_compat_area_setup(): void
             );
         }
         $last = $wpdb->num_queries;
+        $GLOBALS['speedyspec_compat_statements'] = [];
         return speedyspec_compat_relative_timeouts($state);
     };
 }

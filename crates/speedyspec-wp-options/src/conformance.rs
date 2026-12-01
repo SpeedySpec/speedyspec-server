@@ -54,6 +54,20 @@ pub fn option_repository_suite(repo: &dyn OptionRepository) {
     });
     let missing = repo.autoload_of(&name("missing")).expect("autoload_of");
     ensure("autoload_of", missing.is_none(), || format!("{missing:?}"));
+    let before_delete = repo
+        .autoload_before_delete(&name("a"))
+        .expect("autoload_before_delete");
+    ensure(
+        "autoload_before_delete",
+        before_delete == Some(Autoload::On),
+        || format!("{before_delete:?}"),
+    );
+    let missing = repo
+        .autoload_before_delete(&name("missing"))
+        .expect("autoload_before_delete");
+    ensure("autoload_before_delete", missing.is_none(), || {
+        format!("{missing:?}")
+    });
 
     repo.add(&option("b", "b", Autoload::Off)).expect("add");
     repo.add(&option("c", "c", Autoload::Auto)).expect("add");

@@ -1,19 +1,17 @@
-//! `SqlSitemetaRepository` (Repository) and `SitemetaMapper` (Data Mapper): `wp_sitemeta` through the `wpdb` port,
-//! with the statements `option.php` sends. Writes go through `$wpdb->insert`, `update` and `delete`, so charset
-//! stripping matches WordPress's.
+//! `SqlSitemetaRepository` (Repository, one `$wpdb` statement per method) and `SitemetaMapper` (Data Mapper):
+//! `wp_sitemeta` through the `wpdb` port, with the statements `option.php` sends, byte for byte (the `query` filter
+//! sees their text). Reads go through `wpdb::prepare` with WordPress's templates; writes go through `$wpdb->insert`,
+//! `update` and `delete` with no formats and WordPress's column order, so `$wpdb->field_types` decides each format
+//! (`site_id` is `%d` once `wp_set_wpdb_vars()` has run) and charset stripping matches WordPress's.
 
 use std::rc::Rc;
 
-use speedyspec_data::{DbError, Statement};
-use speedyspec_data_query::Query;
+use speedyspec_data::DbError;
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
 use speedyspec_wp_options::{NetworkMeta, SerializedValue, SitemetaRepository};
 
 /// A `wp_sitemeta` row to a `NetworkMeta` and back; `meta_id` stays the table's.
 pub struct SitemetaMapper;
-
-/// The formats `option.php` gives: `site_id` `%d`, `meta_key` and `meta_value` `%s`.
-const FORMATS: [&str; 3] = ["%d", "%s", "%s"];
 
 fn field(row: &WpRow, name: &str) -> Option<Vec<u8>> {
     row.fields
@@ -31,7 +29,7 @@ impl SitemetaMapper {
         }
     }
 
-    /// `site_id`, `meta_key` and `meta_value`, in `FORMATS`' order.
+    /// `site_id`, `meta_key` and `meta_value`, in `add_network_option()`'s order.
     pub fn to_fields(meta: &NetworkMeta) -> Vec<(String, WpValue)> {
         vec![
             ("site_id".into(), WpValue::Int(meta.network_id)),
@@ -57,10 +55,6 @@ fn hidden(e: WpDbError) -> Result<(), DbError> {
     }
 }
 
-fn formats(n: usize) -> Vec<String> {
-    FORMATS[..n].iter().map(|f| f.to_string()).collect()
-}
-
 impl SqlSitemetaRepository {
     pub fn new(wpdb: Rc<dyn Wpdb>) -> SqlSitemetaRepository {
         SqlSitemetaRepository { wpdb }
@@ -70,8 +64,12 @@ impl SqlSitemetaRepository {
         self.wpdb.table_name("sitemeta")
     }
 
-    fn rows(&self, built: Result<Statement, DbError>) -> Result<Rc<Vec<WpRow>>, DbError> {
-        match self.wpdb.query_statement(built?) {
+    /// `$wpdb->get_results( $wpdb->prepare( $template, ...$args ) )`: no rows where `wpdb` answers null.
+    fn prepared(&self, template: &str, args: &[WpValue]) -> Result<Rc<Vec<WpRow>>, DbError> {
+        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), args) else {
+            return Ok(Rc::new(Vec::new()));
+        };
+        match self.wpdb.query_bytes(&sql) {
             Ok(QueryOutcome::Rows(rows)) => Ok(rows),
             Ok(_) => Ok(Rc::new(Vec::new())),
             Err(e) => hidden(e).map(|()| Rc::new(Vec::new())),
@@ -84,35 +82,30 @@ impl SqlSitemetaRepository {
             Err(e) => hidden(e).map(|()| 0),
         }
     }
-
-    fn condition(network_id: i64, key: &str) -> Vec<(String, WpValue)> {
-        vec![
-            ("meta_key".into(), WpValue::Str(key.to_string())),
-            ("site_id".into(), WpValue::Int(network_id)),
-        ]
-    }
 }
 
 impl SitemetaRepository for SqlSitemetaRepository {
+    /// `get_network_option()`: `SELECT meta_value FROM $wpdb->sitemeta WHERE meta_key = %s AND site_id = %d`.
     fn find(&self, network_id: i64, key: &str) -> Result<Option<NetworkMeta>, DbError> {
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["meta_value"])
-                .where_eq("meta_key", key)
-                .where_eq("site_id", network_id)
-                .build(),
+        let template = format!(
+            "SELECT meta_value FROM {} WHERE meta_key = %s AND site_id = %d",
+            self.table()
+        );
+        let rows = self.prepared(
+            &template,
+            &[WpValue::Str(key.to_string()), WpValue::Int(network_id)],
         )?;
         Ok(rows
             .first()
             .map(|r| SitemetaMapper::to_entity(network_id, key, r)))
     }
 
+    /// `wp_prime_network_option_caches()`: `SELECT meta_key, meta_value FROM $wpdb->sitemeta WHERE meta_key IN
+    /// (%s,%s) AND site_id = %d`.
     fn find_many(&self, network_id: i64, keys: &[String]) -> Result<Vec<NetworkMeta>, DbError> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        // wp_prime_network_option_caches(): prepare( "... IN (%s,%s) AND site_id = %d", ... ), as WordPress writes
-        // the `IN` list (the builder would write `'a', 'b'`), for the `query` filter sees the text.
         let template = format!(
             "SELECT meta_key, meta_value FROM {} WHERE meta_key IN ({}) AND site_id = %d",
             self.table(),
@@ -120,14 +113,7 @@ impl SitemetaRepository for SqlSitemetaRepository {
         );
         let mut args: Vec<WpValue> = keys.iter().map(|k| WpValue::Str(k.clone())).collect();
         args.push(WpValue::Int(network_id));
-        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), &args) else {
-            return Ok(Vec::new());
-        };
-        let rows = match self.wpdb.query_bytes(&sql) {
-            Ok(QueryOutcome::Rows(rows)) => rows,
-            Ok(_) => Rc::new(Vec::new()),
-            Err(e) => hidden(e).map(|()| Rc::new(Vec::new()))?,
-        };
+        let rows = self.prepared(&template, &args)?;
         Ok(rows
             .iter()
             .filter_map(|r| {
@@ -137,13 +123,15 @@ impl SitemetaRepository for SqlSitemetaRepository {
             .collect())
     }
 
+    /// `delete_network_option()`: `SELECT meta_id FROM {$wpdb->sitemeta} WHERE meta_key = %s AND site_id = %d`.
     fn exists(&self, network_id: i64, key: &str) -> Result<bool, DbError> {
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["meta_id"])
-                .where_eq("meta_key", key)
-                .where_eq("site_id", network_id)
-                .build(),
+        let template = format!(
+            "SELECT meta_id FROM {} WHERE meta_key = %s AND site_id = %d",
+            self.table()
+        );
+        let rows = self.prepared(
+            &template,
+            &[WpValue::Str(key.to_string()), WpValue::Int(network_id)],
         )?;
         Ok(rows
             .first()
@@ -151,34 +139,33 @@ impl SitemetaRepository for SqlSitemetaRepository {
             .is_some_and(|id| String::from_utf8_lossy(&id).parse::<u64>().unwrap_or(0) != 0))
     }
 
+    /// `add_network_option()`: `$wpdb->insert( $wpdb->sitemeta, array( 'site_id' => .., 'meta_key' => ..,
+    /// 'meta_value' => .. ) )`.
     fn add(&self, meta: NetworkMeta) -> Result<bool, DbError> {
         let fields = SitemetaMapper::to_fields(&meta);
-        let formats = formats(3);
-        Ok(self.written(self.wpdb.insert(&self.table(), &fields, Some(&formats)))? > 0)
+        Ok(self.written(self.wpdb.insert(&self.table(), &fields, None))? > 0)
     }
 
+    /// `update_network_option()`: `$wpdb->update( $wpdb->sitemeta, array( 'meta_value' => .. ), array( 'site_id' =>
+    /// .., 'meta_key' => .. ) )`.
     fn update(&self, meta: NetworkMeta) -> Result<u64, DbError> {
         let set = vec![("meta_value".to_string(), meta.value.to_value())];
-        let condition = Self::condition(meta.network_id, &meta.key);
-        let (set_format, where_format) = (
-            vec!["%s".to_string()],
-            vec!["%s".to_string(), "%d".to_string()],
-        );
-        self.written(self.wpdb.update(
-            &self.table(),
-            &set,
-            &condition,
-            Some(&set_format),
-            Some(&where_format),
-        ))
-    }
-
-    fn remove(&self, network_id: i64, key: &str) -> Result<u64, DbError> {
-        let condition = Self::condition(network_id, key);
-        let where_format = vec!["%s".to_string(), "%d".to_string()];
+        let condition = vec![
+            ("site_id".to_string(), WpValue::Int(meta.network_id)),
+            ("meta_key".to_string(), WpValue::Str(meta.key.clone())),
+        ];
         self.written(
             self.wpdb
-                .delete(&self.table(), &condition, Some(&where_format)),
+                .update(&self.table(), &set, &condition, None, None),
         )
+    }
+
+    /// `delete_network_option()`: `$wpdb->delete( $wpdb->sitemeta, array( 'meta_key' => .., 'site_id' => .. ) )`.
+    fn remove(&self, network_id: i64, key: &str) -> Result<u64, DbError> {
+        let condition = vec![
+            ("meta_key".to_string(), WpValue::Str(key.to_string())),
+            ("site_id".to_string(), WpValue::Int(network_id)),
+        ];
+        self.written(self.wpdb.delete(&self.table(), &condition, None))
     }
 }

@@ -18,6 +18,7 @@ speedyspec-wp-options = { path = "../speedyspec-wp-options" }
 speedyspec-wp-db-contracts.workspace = true
 
 [dev-dependencies]
+indexmap = "2"
 speedyspec-wp-db = { path = "../speedyspec-wp-db" }
 speedyspec-wp-options-memory = { path = "../speedyspec-wp-options-memory" }
 speedyspec-cache.workspace = true

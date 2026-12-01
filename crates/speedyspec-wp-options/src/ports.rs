@@ -20,8 +20,12 @@ pub trait OptionRepository {
         quiet: bool,
     ) -> Result<Option<SerializedValue>, OptionsError>;
 
-    /// `SELECT autoload ... WHERE option_name = %s`.
+    /// `update_option()`'s `SELECT autoload ... WHERE option_name = %s LIMIT 1`.
     fn autoload_of(&self, name: &OptionName) -> Result<Option<Autoload>, OptionsError>;
+
+    /// `delete_option()`'s `SELECT autoload ... WHERE option_name = %s` (no `LIMIT`): the same answer as
+    /// [`OptionRepository::autoload_of`], through `delete_option()`'s own statement.
+    fn autoload_before_delete(&self, name: &OptionName) -> Result<Option<Autoload>, OptionsError>;
 
     /// `SELECT option_name, option_value ... WHERE option_name IN (..)`.
     fn values_of(&self, names: &[String]) -> Result<Vec<(String, SerializedValue)>, OptionsError>;
@@ -33,7 +37,8 @@ pub trait OptionRepository {
     /// Every option, quietly, in table order (the installing path's fallback).
     fn all(&self) -> Result<Vec<(String, SerializedValue)>, OptionsError>;
 
-    /// The names in each group whose stored autoload differs from the group's value.
+    /// The names in each group whose stored autoload differs from the group's value: `wp_set_option_autoload_values()`'s
+    /// `SELECT option_name ... WHERE autoload != %s AND option_name IN (..) OR ..`, one clause per group.
     fn needing_autoload_change(
         &self,
         groups: &[(Autoload, Vec<String>)],
