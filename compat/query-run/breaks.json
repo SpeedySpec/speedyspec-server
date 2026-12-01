@@ -9,14 +9,6 @@
       "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (the phase-1 ruling, kept by phase 2). WordPress-raised notices (_deprecated_argument, _deprecated_function, _doing_it_wrong) are recorded in notices and compared."
     },
     {
-      "scenario": "query-run:options-statement-text",
-      "category": "technical",
-      "input": "A run whose ports reach the options API inside the step: _get_term_hierarchy()'s update_option( '{taxonomy}_children' ) under a hierarchical tax query (the taxQuery, results-query_cat and results-query_category_name scenarios, the term mutations of cacheResults and lazyLoadTermMeta), the sticky_posts update_option() of the cacheResults sticky scenarios, and the alloptions reload after a mutation",
-      "php": "Stock option.php runs its own statements through $wpdb, with identifier quotes (INSERT INTO `wp_options` (`option_name`, …), UPDATE `wp_options` SET `option_value` = …, DELETE FROM `wp_options` WHERE `option_name` = …), SELECT autoload … without LIMIT 1, and the alloptions IN list spaced ( 'yes', … ).",
-      "port": "The worker's native options area (speedyspec-wp-options-php, booted beside the query area as the runtime boots it) runs the same reads and writes, with the same answers, affected rows and num_queries, through its own SQL text: no identifier quotes, SELECT autoload … LIMIT 1, and IN ('yes', …). The query-run replay compares each such statement of the step's own statement log by its place, its kind (read, autoload, alloptions, add, update, delete), the option it names and, for an add or update, the value and autoload it writes (each SQL literal as written, identifier quotes dropped), and by its answer, not the rest of its text. It recognises them by option.php's and the options area's own statement shapes only, so a WP_Query request that joins wp_options, the hook records' copies and every other statement are compared byte for byte.",
-      "why": "The statements are the options seam's, not WP_Query's, and the text is the options area's own (byte parity with option.php's SQL text is the options seam's to decide); the query natives never build them. No row, answer or count differs."
-    },
-    {
       "scenario": "query-run:null-cache-key",
       "category": "technical",
       "input": "A run in which cache_results was falsy when get_posts() read the query cache (L3286) and a later callback made it truthy before the cache write (L3481): a split_the_query, posts_request_ids, found_posts_query, found_posts or query callback setting $q->query_vars['cache_results'], with the id query cacheable",

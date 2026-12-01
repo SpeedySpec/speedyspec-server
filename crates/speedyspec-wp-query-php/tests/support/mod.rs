@@ -345,180 +345,15 @@ pub fn php_errors_within(native: &PhpErrors, recorded: &PhpErrors) -> bool {
     })
 }
 
-/// A recorded option name or value as option.php and the options area quote it: the SQL string literal at the start
-/// of `text` (`'…'`, a backslash escaping the next byte, `''` a quote), as written, and the text after it.
-fn sql_literal(text: &str) -> Option<(&str, &str)> {
-    let body = text.strip_prefix('\'')?;
-    let bytes = body.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 2,
-            b'\'' if bytes.get(i + 1) == Some(&b'\'') => i += 2,
-            b'\'' => return Some((&body[..i], &body[i + 1..])),
-            _ => i += 1,
-        }
-    }
-    None
-}
-
-/// What the options API itself runs on `wp_options`, told by its shape: option.php's statements (identifier quotes
-/// and all) and the native options area's (`compat/query-run/breaks.json`, `query-run:options-statement-text`), as
-/// `get_option()`, `wp_load_alloptions()`, `add_option()`, `update_option()` and `delete_option()` issue them.
-/// Identifier quotes are dropped; the marker keeps what the statement is, the option it names and, for a write, the
-/// value and autoload it writes, each literal as written. `None` for any other statement, a `WP_Query` request
-/// joining `wp_options` included.
-pub fn options_statement(sql: &str) -> Option<String> {
-    let plain = sql.replace('`', "");
-    if let Some(rest) =
-        plain.strip_prefix("SELECT option_value FROM wp_options WHERE option_name = ")
-    {
-        let (name, rest) = sql_literal(rest)?;
-        return (rest == " LIMIT 1").then(|| format!("{{options read {name}}}"));
-    }
-    if let Some(rest) = plain.strip_prefix("SELECT autoload FROM wp_options WHERE option_name = ") {
-        let (name, rest) = sql_literal(rest)?;
-        return ["", " LIMIT 1"]
-            .contains(&rest)
-            .then(|| format!("{{options autoload {name}}}"));
-    }
-    if plain.starts_with("SELECT option_name, option_value FROM wp_options WHERE autoload IN (")
-        && plain.ends_with(')')
-        && !plain.contains(" JOIN ")
-    {
-        return Some("{options alloptions}".into());
-    }
-    if let Some(rest) =
-        plain.strip_prefix("INSERT INTO wp_options (option_name, option_value, autoload) VALUES (")
-    {
-        let (name, rest) = sql_literal(rest)?;
-        let (value, rest) = sql_literal(rest.strip_prefix(", ")?)?;
-        let (autoload, rest) = sql_literal(rest.strip_prefix(", ")?)?;
-        return (rest
-            == ") ON DUPLICATE KEY UPDATE option_name = VALUES(option_name), option_value = \
-                VALUES(option_value), autoload = VALUES(autoload)")
-            .then(|| format!("{{options add {name} '{value}' '{autoload}'}}"));
-    }
-    if let Some(rest) = plain.strip_prefix("UPDATE wp_options SET option_value = ") {
-        let (value, mut rest) = sql_literal(rest)?;
-        let mut autoload = String::new();
-        if let Some(after) = rest.strip_prefix(", autoload = ") {
-            let (given, after) = sql_literal(after)?;
-            autoload = format!(" '{given}'");
-            rest = after;
-        }
-        let (name, rest) = sql_literal(rest.strip_prefix(" WHERE option_name = ")?)?;
-        return rest
-            .is_empty()
-            .then(|| format!("{{options update {name} '{value}'{autoload}}}"));
-    }
-    if let Some(rest) = plain.strip_prefix("DELETE FROM wp_options WHERE option_name = ") {
-        let (name, rest) = sql_literal(rest)?;
-        return rest
-            .is_empty()
-            .then(|| format!("{{options delete {name}}}"));
-    }
-    None
-}
-
-/// How much of a step's statement logs the options mask reaches ([`without_options_text`]).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum OptionsText {
-    /// Every statement compared byte for byte.
-    Kept,
-    /// The step's own log (the top-level `statements` entry of what it returned): query-run's steps.
-    StepLog,
-    /// Every statement log the step reports, outside the hook records: the step's own and each call's (query-loop's
-    /// `calls`, query-functions' nested reports).
-    EveryLog,
-}
-
-/// Each statement of one log (`{"array": [[i, {"array": [["sql", …], …]}], …]}`) the options API ran replaced by its
-/// marker ([`options_statement`]).
-fn mask_log(log: &mut serde_json::Value) {
-    use serde_json::Value as J;
-    let Some(J::Array(statements)) = log.get_mut("array") else {
-        return;
-    };
-    for statement in statements.iter_mut() {
-        let Some(J::Array(fields)) = statement.get_mut(1).and_then(|s| s.get_mut("array")) else {
-            continue;
-        };
-        for field in fields.iter_mut() {
-            let J::Array(kv) = field else { continue };
-            if kv.first().and_then(J::as_str) != Some("sql") {
-                continue;
-            }
-            if let Some(marker) = kv.get(1).and_then(J::as_str).and_then(options_statement) {
-                kv[1] = J::String(marker);
-            }
-        }
-    }
-}
-
-/// Every `statements` log under `json` (a reported array, `{"array": [[key, value], …]}`), the hook records
-/// (`hooks`, `snapshots`) left as they are.
-fn mask_every_log(json: &mut serde_json::Value) {
-    use serde_json::Value as J;
-    let Some(J::Array(entries)) = json.get_mut("array") else {
-        return;
-    };
-    for entry in entries.iter_mut() {
-        let J::Array(pair) = entry else { continue };
-        let key = pair.first().and_then(J::as_str).map(str::to_owned);
-        let Some(value) = pair.get_mut(1) else {
-            continue;
-        };
-        match key.as_deref() {
-            Some("statements") => mask_log(value),
-            Some("hooks" | "snapshots") => {}
-            _ => mask_every_log(value),
-        }
-    }
-}
-
-/// The step with each statement the options API ran replaced by its marker ([`options_statement`]), in the logs
-/// `reach` names. Nothing else is touched: the hook records' copies, the requests and every other statement stay as
-/// they are, compared byte for byte.
-fn without_options_text(json: &mut serde_json::Value, reach: OptionsText) {
-    use serde_json::Value as J;
-    let Some(returned) = json.get_mut("returned") else {
-        return;
-    };
-    match reach {
-        OptionsText::Kept => {}
-        OptionsText::EveryLog => mask_every_log(returned),
-        OptionsText::StepLog => {
-            let Some(J::Array(entries)) = returned.get_mut("array") else {
-                return;
-            };
-            for entry in entries.iter_mut() {
-                let J::Array(pair) = entry else { continue };
-                if pair.first().and_then(J::as_str) == Some("statements")
-                    && let Some(log) = pair.get_mut(1)
-                {
-                    mask_log(log);
-                }
-            }
-        }
-    }
-}
-
 /// Replays `compat/<area>` (single site) through the declared `WP_Query` ([`boot`]), over MySQL database
 /// `<database>_<suffix>`: every recorded step must be equal in every field, its `php_errors` (the engine's own
 /// warnings) aside, and those the native step holds must be within the recording's ([`php_errors_within`]). Exits
 /// non-zero when any step differs; reports a skip without MySQL.
 pub fn replay(area: &'static str, suffix: &str) {
-    replay_with(area, suffix, OptionsText::Kept)
-}
-
-/// As [`replay`], the options area's statement text left out of the logs `options_text` names (see
-/// [`without_options_text`]).
-pub fn replay_with(area: &'static str, suffix: &str, options_text: OptionsText) {
     let Some(url) = mysql(suffix) else {
         return;
     };
-    if !replay_in(&url, area, options_text, false) {
+    if !replay_in(&url, area, false) {
         std::process::exit(1);
     }
 }
@@ -526,23 +361,23 @@ pub fn replay_with(area: &'static str, suffix: &str, options_text: OptionsText) 
 /// The variable that makes a test process the stock-object pass of [`replay_and_native_calls`].
 const STOCK_PASS: &str = "SPEEDYSPEC_QUERY_STOCK_PASS";
 
-/// As [`replay_with`], then decision 8's stock-object variant: each step's `WP_Query` calls made through the natives
+/// As [`replay`], then decision 8's stock-object variant: each step's `WP_Query` calls made through the natives
 /// on stock WordPress's own objects (`SPEEDYSPEC_COMPAT_NATIVE_CALLS`), in a worker that declares nothing of
 /// `WP_Query` ([`boot_stock_class`] over [`prepared_stock`]). PHP boots once per process, so that pass runs in a
 /// child process of this same test binary (with `SPEEDYSPEC_QUERY_STOCK_PASS` set), its output passed through.
-pub fn replay_and_native_calls(area: &'static str, suffix: &str, options_text: OptionsText) {
+pub fn replay_and_native_calls(area: &'static str, suffix: &str) {
     // The child derives its own database from the URL as given, not from this process's.
     let given = std::env::var_os("SPEEDYSPEC_TEST_MYSQL_URL");
     let Some(url) = mysql(suffix) else {
         return;
     };
     if std::env::var_os(STOCK_PASS).is_some() {
-        if !replay_in(&url, area, options_text, true) {
+        if !replay_in(&url, area, true) {
             std::process::exit(1);
         }
         return;
     }
-    let declared = replay_in(&url, area, options_text, false);
+    let declared = replay_in(&url, area, false);
     let stock = std::process::Command::new(std::env::current_exe().expect("the test binary"))
         .env(STOCK_PASS, "1")
         .env("SPEEDYSPEC_TEST_MYSQL_URL", given.unwrap_or_default())
@@ -555,7 +390,7 @@ pub fn replay_and_native_calls(area: &'static str, suffix: &str, options_text: O
 
 /// One replay of `area` over `url` in this process: through the declared class, or with `native_calls` through the
 /// natives on stock's objects in a stock-class worker. Whether every step was equal.
-fn replay_in(url: &str, area: &'static str, options_text: OptionsText, native_calls: bool) -> bool {
+fn replay_in(url: &str, area: &'static str, native_calls: bool) -> bool {
     let (booted, root) = if native_calls {
         (boot_stock_class(url), prepared_stock())
     } else {
@@ -589,7 +424,7 @@ fn replay_in(url: &str, area: &'static str, options_text: OptionsText, native_ca
         Rc::new(Cell::new(false)),
         Rc::new(Cell::new(native_calls)),
     );
-    replay_pass(&mut runner, area, options_text, native_calls)
+    replay_pass(&mut runner, area, native_calls)
 }
 
 /// A PHP list of strings as JSON, for [`replay_in`]'s check.
@@ -607,7 +442,6 @@ fn json_of(value: &Value) -> serde_json::Value {
 fn replay_pass(
     runner: &mut speedyspec_compat::PhpRunner,
     area: &'static str,
-    options_text: OptionsText,
     native_calls: bool,
 ) -> bool {
     let label = if native_calls {
@@ -622,7 +456,6 @@ fn replay_pass(
         let mut json = serde_json::to_value(step).unwrap_or_default();
         let mut errors = Vec::new();
         take_php_errors(&mut json, "", &mut errors);
-        without_options_text(&mut json, options_text);
         (json, errors)
     };
     let (mut steps, mut equal, mut failed) = (0, 0, 0);

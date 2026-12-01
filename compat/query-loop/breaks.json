@@ -7,14 +7,6 @@
       "php": "PHP raises the E_WARNING and carries on with the value it coerced (null for the missing offset), so the cursor, the post, the globals and the hooks are built from that value; a fatal Error or TypeError (content_pagination answering a non-array) is thrown as itself.",
       "port": "The natives coerce exactly as PHP does and carry on with the same value, and throw the same Error class with the same message, so every other field of the call is the same, but they raise no E_WARNING. The replays compare every field but php_errors for this reason, under the php_errors subset rule (phase 3): each php_errors list the native call holds must be within the recorded one at the same place.",
       "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (the phase-1 ruling). WordPress-raised notices (_deprecated_function, _doing_it_wrong) are recorded in notices and compared."
-    },
-    {
-      "scenario": "query-loop:options-statement-text",
-      "category": "technical",
-      "input": "A call whose step reaches the options API: compat_permalinks()'s rewrite rules written with update_option(), a request's alloptions reload after go_to() flushes the object cache, a scenario's `options`",
-      "php": "Stock option.php runs its own statements through $wpdb, with identifier quotes and its own spacing (as compat/query-run/breaks.json's query-run:options-statement-text records).",
-      "port": "The native options area runs the same reads and writes with the same answers, affected rows and num_queries through its own SQL text. The replay compares each such statement by its place, kind, option and answer (query-run's options mask), and every other statement byte for byte.",
-      "why": "The statements are the options seam's, not WP_Query's (decision 7 keeps options-statement-text); the query natives never build them."
     }
   ],
   "wordpress_tests": []
