@@ -5,7 +5,7 @@
 use speedyspec_wp_query_php::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, POST_FILE,
     POST_QUERY_FUNCTIONS, QUERY_CLASS_FILE, QUERY_CLASS_STUB, QUERY_FUNCTIONS_FILE,
-    QUERY_FUNCTIONS_STUB, prepare_release, strip_post_query_functions,
+    QUERY_FUNCTIONS_STUB, check_prepared_release, prepare_release, strip_post_query_functions,
 };
 
 fn check(failures: &mut usize, name: &str, ok: bool, detail: impl std::fmt::Debug) {
@@ -148,6 +148,30 @@ fn main() {
         std::fs::read_to_string(root.join(POST_FILE)).unwrap() == mirror_post,
         "",
     );
+    // The order check: a copy prepared last by this crate passes; posts-php's preparation after it (which rewrites
+    // post.php from the release's own text, as `ReleaseMirror::read` reads the release) puts the family back and
+    // is refused, naming the order.
+    check(
+        &mut failures,
+        "check_prepared_release_passes_a_copy_prepared_last",
+        check_prepared_release(&root).is_ok(),
+        check_prepared_release(&root),
+    );
+    let mirror = speedyspec_compat::ReleaseMirror::new(&release, &out.join("wordpress")).unwrap();
+    mirror
+        .write(POST_FILE, &mirror.read(POST_FILE).unwrap())
+        .unwrap();
+    let refused = check_prepared_release(&root);
+    check(
+        &mut failures,
+        "check_prepared_release_refuses_posts_prepared_after_query",
+        refused.as_ref().is_err_and(|e| {
+            e.contains("get_children(), get_posts(), wp_get_recent_posts(), get_pages()")
+                && e.contains("prepare posts-php's release before query-php's")
+        }),
+        &refused,
+    );
+    prepare_release(&release, &out.join("wordpress")).expect("the copy prepares again");
     // Every other file is the release's own.
     let settings = std::fs::read_to_string(root.join("wp-settings.php")).expect("wp-settings.php");
     check(

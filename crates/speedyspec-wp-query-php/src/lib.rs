@@ -285,7 +285,8 @@ pub fn is_parked() -> bool {
 pub use release::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, POST_FILE,
     POST_QUERY_FUNCTIONS, QUERY_CLASS_FILE, QUERY_CLASS_STUB, QUERY_FUNCTIONS_FILE,
-    QUERY_FUNCTIONS_STUB, prepare_release, prepare_stock_release, strip_post_query_functions,
+    QUERY_FUNCTIONS_STUB, check_prepared_release, prepare_release, prepare_stock_release,
+    strip_post_query_functions,
 };
 
 const CLASSES: &str = include_str!("query-classes.php");

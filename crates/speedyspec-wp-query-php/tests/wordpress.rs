@@ -239,6 +239,8 @@ fn run_one(run: &Run, url: &str) {
     speedyspec_wp_meta_php::prepare_release(&release, &out).expect("meta.php prepares");
     let prepared = speedyspec_wp_query_php::prepare_release(&release, &out)
         .expect("the query classes prepare");
+    speedyspec_wp_query_php::check_prepared_release(&prepared)
+        .expect("the copy is prepared in order");
     // SAFETY: nothing else runs yet; PHP is not booted and this process has one thread.
     unsafe { std::env::set_var("SPEEDYSPEC_QUERY_WP_ROOT", &prepared) };
     let phar = phpunit();

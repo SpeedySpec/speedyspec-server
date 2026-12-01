@@ -113,6 +113,7 @@ pub fn prepared_with_query(name: &str, native_options: bool) -> (PathBuf, PathBu
     let (release, root) = prepared_with(name, native_options);
     let out = speedyspec_wp_query_php::prepare_release(&release, &root)
         .expect("the query classes prepare");
+    speedyspec_wp_query_php::check_prepared_release(&out).expect("posts prepared before query");
     (release, out)
 }
 

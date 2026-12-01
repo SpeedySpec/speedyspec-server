@@ -82,7 +82,10 @@ pub fn prepared() -> PathBuf {
     let release = release();
     let out = release.with_file_name("wordpress-query-port");
     speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
-    speedyspec_wp_query_php::prepare_release(&release, &out).expect("the query classes prepare")
+    let root = speedyspec_wp_query_php::prepare_release(&release, &out)
+        .expect("the query classes prepare");
+    speedyspec_wp_query_php::check_prepared_release(&root).expect("the copy is prepared in order");
+    root
 }
 
 /// The pinned release, prepared in `<release>-query-stock` for [`boot_stock_class`]: the options area's

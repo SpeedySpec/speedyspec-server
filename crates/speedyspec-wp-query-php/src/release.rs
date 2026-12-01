@@ -107,6 +107,29 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     Ok(out.to_path_buf())
 }
 
+/// Checks a prepared copy (`root`, what [`prepare_release`] answered) after every area's preparation has run: its
+/// `post.php` declares none of [`POST_QUERY_FUNCTIONS`]. The preparations share one copy and depend on their order:
+/// posts-php's `prepare_release` rewrites `post.php` from the release's own text, so running it after this crate's
+/// puts the `get_posts()` family back, and every request then dies redeclaring `get_posts()`. Callers prepare posts
+/// first and call this last; a copy prepared in the wrong order is refused here, naming the order.
+pub fn check_prepared_release(root: &Path) -> Result<(), String> {
+    let held = root.join(POST_FILE);
+    let post = std::fs::read_to_string(&held).map_err(|e| format!("{}: {e}", held.display()))?;
+    let declared: Vec<&str> = POST_QUERY_FUNCTIONS
+        .iter()
+        .copied()
+        .filter(|name| post.contains(&format!("\nfunction {name}(")))
+        .collect();
+    if declared.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} declares {} again: prepare posts-php's release before query-php's, whose preparation must run last",
+        held.display(),
+        declared.join("(), ") + "()"
+    ))
+}
+
 /// Prepares `release` in `out` as [`prepare_release`] does for the meta and date query classes only: stock
 /// WordPress's `class-wp-query.php`, `query.php` and `post.php` stay, for the differential tests that run stock's
 /// `WP_Query` beside the natives. Not for a worker.
