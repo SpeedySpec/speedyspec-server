@@ -112,10 +112,11 @@ impl QueryRunnerApi {
     }
 
     /// `$this->posts[ $i ]`: an array's entry as PHP reads it, a live `ArrayAccess` list's `offsetGet()`.
+    /// The list is read where it is held, not copied.
     fn posts_entry(&self, state: &QueryState, at: &PhpValue) -> Result<PhpValue, QueryError> {
-        match Self::posts_of(state) {
-            posts @ PhpValue::Custom { .. } => self.ports.parser.objects.offset_get(&posts, at),
-            posts => read(&posts, at),
+        match state.posts.as_ref().unwrap_or(&PhpValue::Null) {
+            posts @ PhpValue::Custom { .. } => self.ports.parser.objects.offset_get(posts, at),
+            posts => read(posts, at),
         }
     }
 

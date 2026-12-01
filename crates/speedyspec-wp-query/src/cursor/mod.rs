@@ -26,6 +26,12 @@ mod comments;
 pub(crate) mod postdata;
 mod posts;
 
+pub use comments::{
+    HAVE_COMMENTS_FIELDS, NEXT_COMMENT_FIELDS, REWIND_COMMENTS_FIELDS, THE_COMMENT_FIELDS,
+};
+pub use postdata::{GENERATE_POSTDATA_FIELDS, RESET_POSTDATA_FIELDS, SETUP_POSTDATA_FIELDS};
+pub use posts::{HAVE_POSTS_FIELDS, NEXT_POST_FIELDS, REWIND_POSTS_FIELDS, THE_POST_FIELDS};
+
 use std::rc::Rc;
 
 use speedyspec_php_serialize::{PhpValue, from_hook_value};

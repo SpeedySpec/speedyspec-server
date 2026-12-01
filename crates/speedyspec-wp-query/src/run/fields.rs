@@ -155,32 +155,33 @@ impl QueryRunnerApi {
             _ => Vec::new(),
         };
         for (key, post) in &entries {
-            let id = int_cast(&self.parser.property_of(post, b"ID")?);
-            let parent = if let PhpValue::Custom { .. } = posts {
-                // `$this->posts[ $key ]->ID = …`: the row is the object's `offsetGet()`, asked again for each write,
-                // after the value it is given.
-                let offset = match key {
-                    PhpKey::Int(i) => PhpValue::Int(*i),
-                    PhpKey::Str(s) => PhpValue::Str(s.clone()),
-                };
-                let mut row = objects.offset_get(&posts, &offset)?;
-                objects.set_property(&mut row, b"ID", PhpValue::Int(id))?;
-                let parent = int_cast(&self.parser.property_of(post, b"post_parent")?);
-                let mut row = objects.offset_get(&posts, &offset)?;
-                objects.set_property(&mut row, b"post_parent", PhpValue::Int(parent))?;
-                parent
-            } else {
-                let mut element = post.clone();
-                objects.set_property(&mut element, b"ID", PhpValue::Int(id))?;
-                let parent = int_cast(&self.parser.property_of(post, b"post_parent")?);
-                objects.set_property(&mut element, b"post_parent", PhpValue::Int(parent))?;
-                if let Some(PhpValue::Array(items)) = state.posts.as_mut()
-                    && let Some(slot) = items.iter_mut().find(|(k, _)| k == key)
-                {
-                    slot.1 = element;
-                }
-                parent
+            // `$this->posts[ $key ]->$name = $value`, after the value is read: a live list's row is its
+            // `offsetGet()`, asked again for each write; an array's is its element.
+            let offset = match key {
+                PhpKey::Int(i) => PhpValue::Int(*i),
+                PhpKey::Str(s) => PhpValue::Str(s.clone()),
             };
+            let write = |state: &mut QueryState, name: &[u8], value: i64| {
+                if let PhpValue::Custom { .. } = posts {
+                    let mut row = objects.offset_get(&posts, &offset)?;
+                    return objects.set_property(&mut row, name, PhpValue::Int(value));
+                }
+                match state.posts.as_mut() {
+                    Some(PhpValue::Array(items)) => {
+                        match items.iter_mut().find(|(k, _)| k == key) {
+                            Some(slot) => {
+                                objects.set_property(&mut slot.1, name, PhpValue::Int(value))
+                            }
+                            None => Ok(()),
+                        }
+                    }
+                    _ => Ok(()),
+                }
+            };
+            let id = int_cast(&self.parser.property_of(post, b"ID")?);
+            write(state, b"ID", id)?;
+            let parent = int_cast(&self.parser.property_of(post, b"post_parent")?);
+            write(state, b"post_parent", parent)?;
             match post_parents.iter_mut().find(|(k, _)| *k == PhpKey::Int(id)) {
                 Some(slot) => slot.1 = PhpValue::Int(parent),
                 None => post_parents.push((PhpKey::Int(id), PhpValue::Int(parent))),

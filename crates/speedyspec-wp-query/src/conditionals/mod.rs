@@ -24,6 +24,123 @@ use crate::php::{identical, reset, string, to_array, truthy};
 use crate::walk::interpolate;
 use objects::{listed, strvals};
 
+/// `is_post_type_archive()` (L4217): the flag and the `post_type` var.
+pub const IS_POST_TYPE_ARCHIVE_FIELDS: &[&str] = &["is_post_type_archive", "query_vars"];
+
+/// `is_feed()` (L4486): the flag and the `feed` var.
+pub const IS_FEED_FIELDS: &[&str] = &["is_feed", "query_vars"];
+
+/// `is_author()`, `is_category()`, `is_tag()`, `is_tax()` and `is_singular()` (L4282-L4810): the flag (each is among
+/// them) and `$this->get_queried_object()`'s.
+pub const IS_QUERIED_FIELDS: &[&str] = crate::fields::QUERIED_OBJECT_FIELDS;
+
+/// `is_attachment()` (L4245): the flag and `$this->get_queried_object()`'s.
+pub const IS_ATTACHMENT_FIELDS: &[&str] = &[
+    "is_attachment",
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "post",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+];
+
+/// `is_page()` (L4606) and `is_privacy_policy()` (L4566, through `$this->is_page()`): the flag and
+/// `$this->get_queried_object()`'s.
+pub const IS_PAGE_FIELDS: &[&str] = &[
+    "is_page",
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "post",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+];
+
+/// `is_single()` (L4740): the flag and `$this->get_queried_object()`'s.
+pub const IS_SINGLE_FIELDS: &[&str] = &[
+    "is_single",
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "post",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+];
+
+/// `is_front_page()` (L4523): `$this->is_home()` and `$this->is_page()`'s.
+pub const IS_FRONT_PAGE_FIELDS: &[&str] = &[
+    "is_home",
+    "is_page",
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "post",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+];
+
+/// `is_comments_popup()` (L4459): it reads nothing of the query.
+pub const IS_COMMENTS_POPUP_FIELDS: &[&str] = &[];
+
+/// The fields the conditional `name` reads (one of the 13 that take arguments or read options, or one of the 18
+/// that read a flag, whose list is that flag), or `None` for a name that is neither.
+pub fn conditional_fields(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "is_post_type_archive" => IS_POST_TYPE_ARCHIVE_FIELDS,
+        "is_attachment" => IS_ATTACHMENT_FIELDS,
+        "is_author" | "is_category" | "is_tag" | "is_tax" | "is_singular" => IS_QUERIED_FIELDS,
+        "is_feed" => IS_FEED_FIELDS,
+        "is_front_page" => IS_FRONT_PAGE_FIELDS,
+        "is_privacy_policy" | "is_page" => IS_PAGE_FIELDS,
+        "is_single" => IS_SINGLE_FIELDS,
+        "is_comments_popup" => IS_COMMENTS_POPUP_FIELDS,
+        "is_archive" => &["is_archive"],
+        "is_date" => &["is_date"],
+        "is_day" => &["is_day"],
+        "is_comment_feed" => &["is_comment_feed"],
+        "is_home" => &["is_home"],
+        "is_month" => &["is_month"],
+        "is_paged" => &["is_paged"],
+        "is_preview" => &["is_preview"],
+        "is_robots" => &["is_robots"],
+        "is_favicon" => &["is_favicon"],
+        "is_search" => &["is_search"],
+        "is_time" => &["is_time"],
+        "is_trackback" => &["is_trackback"],
+        "is_year" => &["is_year"],
+        "is_404" => &["is_404"],
+        "is_embed" => &["is_embed"],
+        "is_sitemap" => &["is_sitemap"],
+        "is_random" => &["is_random"],
+        _ => return None,
+    })
+}
+
 /// `(bool) $this->{$name}` of one of the 18 conditionals that only read a flag (`is_archive()` … `is_embed()`), or
 /// `$this->is_sitemap` / `$this->is_random` as their typed `: bool` methods return them (PHP's `Error` where the
 /// typed property is unset); `None` for any other name.
@@ -78,6 +195,8 @@ impl QueryLoopApi {
     /// `$this->{$name}( ...$args )` of a conditional, `is_main_query()` included, as `$this`'s `conditional()`
     /// answers it: the method's answer, a missing argument its default (`''`). A name no conditional has answers
     /// `false`, as `__call()` answers a method it does not know.
+    ///
+    /// Its fields, the properties it reads and writes: [`conditional_fields`].
     pub fn conditional_with(
         &self,
         this: &dyn QueryThis,
@@ -139,6 +258,8 @@ impl QueryLoopApi {
     /// `is_post_type_archive( $post_types )` (L4217): the flag where `post_types` is empty or the flag is off;
     /// otherwise the `post_type` var (its first entry for an array) through `get_post_type_object()`, and its `name`
     /// strictly in `(array) $post_types`.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_POST_TYPE_ARCHIVE_FIELDS`].
     pub fn is_post_type_archive_with(
         &self,
         this: &dyn QueryThis,
@@ -165,6 +286,8 @@ impl QueryLoopApi {
 
     /// `is_attachment( $attachment )` (L4244): the flag; then, for an argument, the queried post's `ID`,
     /// `post_title` or `post_name` (the argument made strings before the object is asked for).
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_ATTACHMENT_FIELDS`].
     pub fn is_attachment_with(
         &self,
         this: &dyn QueryThis,
@@ -295,6 +418,8 @@ impl QueryLoopApi {
 
     /// `is_comments_popup()` (L4451): `_deprecated_function( __FUNCTION__, '4.5.0' )` (a boundary: its actions
     /// fire), then `false`.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_COMMENTS_POPUP_FIELDS`].
     pub fn is_comments_popup_with(
         &self,
         this: &dyn QueryThis,
@@ -309,6 +434,8 @@ impl QueryLoopApi {
 
     /// `is_feed( $feeds )` (L4488): the flag where `feeds` is empty or the flag is off; otherwise the `feed` var
     /// (`'feed'` standing for `get_default_feed()`) strictly in `(array) $feeds`.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_FEED_FIELDS`].
     pub fn is_feed_with(
         &self,
         this: &dyn QueryThis,
@@ -328,6 +455,8 @@ impl QueryLoopApi {
 
     /// `is_front_page()` (L4528): `show_on_front` `'posts'` and `$this->is_home()`; or `show_on_front` `'page'`, a
     /// truthy `page_on_front` and `$this->is_page( page_on_front )`, each option read again where RC2 reads it.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_FRONT_PAGE_FIELDS`].
     pub fn is_front_page_with(
         &self,
         this: &dyn QueryThis,
@@ -353,6 +482,8 @@ impl QueryLoopApi {
     }
 
     /// `is_privacy_policy()` (L4574): a truthy `wp_page_for_privacy_policy` and `$this->is_page()` of it.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_PAGE_FIELDS`].
     pub fn is_privacy_policy_with(
         &self,
         this: &dyn QueryThis,
@@ -411,6 +542,8 @@ impl QueryLoopApi {
 
     /// `is_page( $page )` (L4610): the flag; then, for an argument, the queried post's `ID`, `post_title` or
     /// `post_name`, then the path lookups as `page`.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_PAGE_FIELDS`].
     pub fn is_page_with(
         &self,
         this: &dyn QueryThis,
@@ -435,6 +568,8 @@ impl QueryLoopApi {
     }
 
     /// `is_single( $post )` (L4745): as `is_page()`, the path lookups as the queried post's `post_type`.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_SINGLE_FIELDS`].
     pub fn is_single_with(
         &self,
         this: &dyn QueryThis,
@@ -460,6 +595,8 @@ impl QueryLoopApi {
 
     /// `is_singular( $post_types )` (L4800): the flag where `post_types` is empty or the flag is off; otherwise the
     /// queried post's `post_type` strictly in `(array) $post_types`.
+    ///
+    /// Its fields, the properties it reads and writes: [`IS_QUERIED_FIELDS`].
     pub fn is_singular_with(
         &self,
         this: &dyn QueryThis,

@@ -19,6 +19,23 @@ use crate::hooks::hook_error;
 use crate::php::cast::int_cast;
 use crate::php::{array_key_first, identical, reset, string, truthy};
 
+/// `get_queried_object()` and `get_queried_object_id()` (L4021, L4119): the vars it asks `$this->get()` for, the tax
+/// query's `queried_terms`, the post, and the flags it branches on, with the two properties it writes.
+pub const QUERIED_OBJECT_FIELDS: &[&str] = &[
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "post",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+];
+
 /// A taxonomy name as the term functions take it: an int key (an all-digit name) as its digits.
 fn taxonomy_name(key: &PhpKey) -> Vec<u8> {
     match key {

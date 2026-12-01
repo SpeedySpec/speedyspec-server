@@ -11,6 +11,47 @@ use crate::parse::{QueryThis, across};
 use crate::php::sort::spaceship;
 use crate::php::{identical, increment, list, plus_one, string, truthy, type_error};
 
+/// `next_post()` (L3774).
+pub const NEXT_POST_FIELDS: &[&str] = &["current_post", "posts", "post"];
+
+/// `rewind_posts()` (L3908).
+pub const REWIND_POSTS_FIELDS: &[&str] = &["current_post", "post_count", "posts", "post"];
+
+/// `have_posts()` (L3871): the cursor, the count, `before_loop` and `in_the_loop`, and `$this->rewind_posts()`'s.
+pub const HAVE_POSTS_FIELDS: &[&str] = &[
+    "current_post",
+    "post_count",
+    "posts",
+    "post",
+    "in_the_loop",
+    "before_loop",
+];
+
+/// `the_post()` (L3793): the loop's, `fields` and the cache flags among the vars, then `$this->next_post()`'s and
+/// `$this->setup_postdata()`'s.
+pub const THE_POST_FIELDS: &[&str] = &[
+    "current_post",
+    "post_count",
+    "posts",
+    "post",
+    "in_the_loop",
+    "before_loop",
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+    "is_page",
+    "is_single",
+    "is_feed",
+];
+
 /// `true`, `false` and the ints the loop writes.
 fn bool_value(b: bool) -> Option<PhpValue> {
     Some(PhpValue::Bool(b))
@@ -30,6 +71,8 @@ impl QueryLoopApi {
     /// `next_post()` (L3774): `++$this->current_post`, then `$this->post = $this->posts[ $this->current_post ]`, and
     /// that post. Past the end the offset is undefined, so the post is null (PHP warns). It calls nothing a subclass
     /// can override.
+    ///
+    /// Its fields, the properties it reads and writes: [`NEXT_POST_FIELDS`].
     pub fn next_post_with(
         &self,
         _this: &dyn QueryThis,
@@ -46,6 +89,8 @@ impl QueryLoopApi {
     /// and `before_loop` cleared; `loop_start` with `$this` at `current_post === -1`; the global `$post` set to
     /// `$this->next_post()`'s answer (a full post for `ids` and partial rows, set again); then
     /// `$this->setup_postdata( $post )`.
+    ///
+    /// Its fields, the properties it reads and writes: [`THE_POST_FIELDS`].
     pub fn the_post_with(
         &self,
         this: &dyn QueryThis,
@@ -157,6 +202,8 @@ impl QueryLoopApi {
     /// `current_post + 1 === post_count`, and `post_count > 0`) `loop_end` with `$this`, then
     /// `$this->rewind_posts()`; with `0 === post_count` `before_loop` cleared and `loop_no_results` with `$this`.
     /// Then `in_the_loop` `false`, and `false`.
+    ///
+    /// Its fields, the properties it reads and writes: [`HAVE_POSTS_FIELDS`].
     pub fn have_posts_with(
         &self,
         this: &dyn QueryThis,
@@ -187,6 +234,8 @@ impl QueryLoopApi {
 
     /// `rewind_posts()` (L3908): `current_post` back to `-1`, and `post` to `posts[0]` where `post_count > 0`. It
     /// calls nothing a subclass can override.
+    ///
+    /// Its fields, the properties it reads and writes: [`REWIND_POSTS_FIELDS`].
     pub fn rewind_posts_with(
         &self,
         _this: &dyn QueryThis,

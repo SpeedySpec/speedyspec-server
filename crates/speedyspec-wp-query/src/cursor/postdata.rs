@@ -11,6 +11,32 @@ use crate::php::cast::int_cast;
 use crate::php::strings::str_replace;
 use crate::php::{count_value, identical, list, string, string_arg, truthy, value_name};
 
+/// `generate_postdata()` (L4949): `$this->get( 'page' )`, `$this->is_page()`, `$this->is_single()`,
+/// `$this->is_feed()`, and the global `get_queried_object_id()` where `$wp_query` is this query.
+pub const GENERATE_POSTDATA_FIELDS: &[&str] = &[
+    "query_vars",
+    "tax_query",
+    "queried_object",
+    "queried_object_id",
+    "post",
+    "is_category",
+    "is_tag",
+    "is_tax",
+    "is_post_type_archive",
+    "is_posts_page",
+    "is_singular",
+    "is_author",
+    "is_page",
+    "is_single",
+    "is_feed",
+];
+
+/// `setup_postdata()` (L4901): `$this->generate_postdata()`'s.
+pub const SETUP_POSTDATA_FIELDS: &[&str] = GENERATE_POSTDATA_FIELDS;
+
+/// `reset_postdata()` (L5155): `$this->post`, then `$this->setup_postdata()`'s.
+pub const RESET_POSTDATA_FIELDS: &[&str] = GENERATE_POSTDATA_FIELDS;
+
 /// `<!--nextpage-->`.
 const NEXTPAGE: &[u8] = b"<!--nextpage-->";
 
@@ -123,6 +149,8 @@ impl QueryLoopApi {
     /// for no post, or where `$this->generate_postdata()` answers
     /// `false`; otherwise the nine globals from its elements, in RC2's order, then `the_post` with the post and
     /// `$this`, and `true`.
+    ///
+    /// Its fields, the properties it reads and writes: [`SETUP_POSTDATA_FIELDS`].
     pub fn setup_postdata_with(
         &self,
         this: &dyn QueryThis,
@@ -152,6 +180,8 @@ impl QueryLoopApi {
     /// `generate_postdata( $post )` (L4949), a Composed Method: `None` (WordPress's `false`) for no post; else the
     /// id, `get_userdata()` of the author, the day and month of `post_date`, `$this->get( 'page' )`, `$more`, and the
     /// pages split on `<!--nextpage-->` through `content_pagination`.
+    ///
+    /// Its fields, the properties it reads and writes: [`GENERATE_POSTDATA_FIELDS`].
     pub fn generate_postdata_with(
         &self,
         this: &dyn QueryThis,
@@ -257,6 +287,8 @@ impl QueryLoopApi {
 
     /// `reset_postdata()` (L5155): where `! empty( $this->post )`, the global `$post` set to `$this->post`, then
     /// `$this->setup_postdata( $this->post )`.
+    ///
+    /// Its fields, the properties it reads and writes: [`RESET_POSTDATA_FIELDS`].
     pub fn reset_postdata_with(
         &self,
         this: &dyn QueryThis,

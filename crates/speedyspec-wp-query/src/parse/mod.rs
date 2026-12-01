@@ -42,6 +42,7 @@ use speedyspec_wp_query_contracts::{
 };
 
 pub use hash::query_vars_hash;
+pub use queried::QUERIED_OBJECT_FIELDS;
 pub use this::{NativeQuery, QueryExposure, QueryThis, VarsRef};
 pub(crate) use this::{across, any_hooked, hooked_call, option_hooks};
 
@@ -326,6 +327,8 @@ impl QueryParserApi {
     /// recomputes), else the term, post type, posts page, post or user the query is for, from the ports, with
     /// `queried_object_id` set beside it. Each `$this->get()` and the read of `$this->tax_query->queried_terms` go
     /// through `this`.
+    ///
+    /// Its fields, the properties it reads and writes: [`QUERIED_OBJECT_FIELDS`].
     pub fn get_queried_object_with(
         &self,
         this: &dyn QueryThis,
