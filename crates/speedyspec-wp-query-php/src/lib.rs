@@ -71,8 +71,10 @@
 //! [`QueryArea::new`] also binds at [`speedyspec_wp_query_contracts::QUERY_RUNNER`] for Rust callers, guarded
 //! ([`GuardedRunner`]). Its ports are PHP adapters bound in the container ([`PhpComments`], [`PhpMenuItems`],
 //! [`PhpPostMimeTypes`], [`PhpSqlText`], [`PhpMicrotime`], [`PhpHookRegistry`], [`PhpPostTypes`],
-//! [`PhpPostStatuses`], [`PhpStickyPosts`], [`PhpClock`], [`PhpLocaleStrings`], and the `wp_cache_*()` functions
-//! under [`PhpValueCache`]), each replaceable by a Rust implementation bound at its key. The `$this->meta_query`,
+//! [`PhpPostStatuses`], [`PhpClock`], [`PhpLocaleStrings`], and the `wp_cache_*()` functions under
+//! [`PhpValueCache`]), each replaceable by a Rust implementation bound at its key. The sticky posts' nested query is
+//! the area's own [`NativePostQuery`] at [`STICKY_POSTS`] ([`PhpStickyPosts`], WordPress's own `get_posts()` and
+//! `new WP_Query()` in PHP, stays for a worker that binds it there). The `$this->meta_query`,
 //! `$this->date_query` and `$this->tax_query` steps call the objects the query holds, in PHP, on both paths.
 //!
 //! **Decision 4's boundaries.** A callback that is not given `$this` but reads `$GLOBALS['wp_query']` sees the state
@@ -208,6 +210,7 @@ pub use adapters::{
 pub use boundary::Boundary;
 pub use codec::{Thrown, from_php, to_php};
 pub use family_native::NativePostQuery;
+use family_native::StickyPosts;
 pub use guarded::{
     GuardedConditionals, GuardedDate, GuardedLoop, GuardedMeta, GuardedParser, GuardedRunner,
 };
@@ -433,6 +436,7 @@ fn runner_ports(
     parser: ParserPorts,
     date: DateParts,
     meta: Rc<MetaQueryApi>,
+    post_query: &Rc<NativePostQuery>,
 ) -> RunnerPorts {
     let cache: Rc<dyn ObjectCache> = Rc::new(PhpValueCache::new(Rc::new(PhpObjectCache)));
     let notices = date.notices.clone();
@@ -463,10 +467,16 @@ fn runner_ports(
             CLOCK,
             Rc::new(Boundary::new(Rc::new(PhpClock))),
         )),
-        stickies: Rc::new(Resolved::<dyn PostQuery>::bind(
-            container,
-            STICKY_POSTS,
-            Rc::new(Boundary::new(Rc::new(PhpStickyPosts))),
+        // The sticky posts' nested query: the area's own `NativePostQuery`, bound at the key as its default, run as
+        // a boundary (the outer query's state is lent).
+        stickies: Rc::new(StickyPosts::new(
+            Resolved::<dyn PostQuery>::bind(
+                container,
+                STICKY_POSTS,
+                post_query.clone() as Rc<dyn PostQuery>,
+            ),
+            post_query.clone(),
+            true,
         )),
         l10n: Rc::new(Resolved::<dyn LocaleStrings>::bind(
             container,
@@ -540,6 +550,8 @@ fn surface_ports(container: &Rc<Container>) -> SurfacePorts {
 /// The native area of WordPress's meta and date query classes, and of `WP_Query`'s parse side.
 pub struct QueryArea {
     shared: Rc<Shared>,
+    /// The native `PostQuery`, handed out by [`QueryArea::post_query`].
+    post_query: Rc<NativePostQuery>,
     /// Whether each request declares `WP_Query`, query.php and the `get_posts()` family (always, but for
     /// `QueryArea::without_wp_query()`).
     declares_wp_query: bool,
@@ -606,9 +618,12 @@ impl QueryArea {
         let parser: Rc<dyn QueryParser> = Rc::new(GuardedParser(query.clone()));
         container.bind_port::<dyn QueryParser>(QUERY_PARSER, move |_, _| Ok(parser.clone()));
         let meta = Rc::new(MetaQueryApi::new(hooks, wpdb, tables).with_strings(strings));
+        // posts-contracts' `PostQuery` over a native `WP_Query`: one instance, at `STICKY_POSTS` and handed out by
+        // `post_query()` for posts-php's `POST_QUERY` (decision 1).
+        let post_query = Rc::new(NativePostQuery::new());
         let runner = Rc::new(QueryRunnerApi::new(
             query.clone(),
-            runner_ports(&container, ports, date.clone(), meta.clone()),
+            runner_ports(&container, ports, date.clone(), meta.clone(), &post_query),
         ));
         let bound: Rc<dyn QueryRunner> = Rc::new(GuardedRunner(runner.clone()));
         container.bind_port::<dyn QueryRunner>(QUERY_RUNNER, move |_, _| Ok(bound.clone()));
@@ -621,10 +636,20 @@ impl QueryArea {
             .bind_port::<dyn QueryConditionals>(QUERY_CONDITIONALS, move |_, _| Ok(bound.clone()));
         let redirect = Rc::new(RedirectApi::new(runner.clone(), surface_ports.clone()));
         let random = Rc::new(RandomContentApi::new(runner.clone(), surface_ports.clone()));
+        // The family's query is a `Resolved` at `STICKY_POSTS` (P3), not the instance itself, so the two hold no
+        // `Rc` cycle.
         let family = Rc::new(PostFamilyApi::new(
             runner.clone(),
             surface_ports,
-            Rc::new(family_native::NativePostQuery),
+            Rc::new(StickyPosts::new(
+                Resolved::<dyn PostQuery>::at(
+                    &container,
+                    STICKY_POSTS,
+                    post_query.clone() as Rc<dyn PostQuery>,
+                ),
+                post_query.clone(),
+                false,
+            )),
         ));
         // Rust callers get the rules guarded: each call drains the exception a PHP adapter kept.
         let bound: Rc<dyn MetaQueries> = Rc::new(GuardedMeta(meta.clone()));
@@ -647,8 +672,17 @@ impl QueryArea {
         SHARED.with(|s| *s.borrow_mut() = Some(shared.clone()));
         QueryArea {
             shared,
+            post_query,
             declares_wp_query: true,
         }
+    }
+
+    /// posts-contracts' `PostQuery` over a native `WP_Query` ([`NativePostQuery`]), the instance bound at
+    /// [`STICKY_POSTS`]: the Composition Root binds it at posts-php's `POST_QUERY` once both areas are built
+    /// (decision 1). Its answers are for a caller outside this crate (posts copied, a PHP exception carried whole as
+    /// the `HookError`'s payload).
+    pub fn post_query(&self) -> Rc<dyn PostQuery> {
+        self.post_query.clone()
     }
 
     /// `self` declaring `WP_Meta_Query`, `WP_Date_Query` and the natives, and nothing of `WP_Query`, query.php or the

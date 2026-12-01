@@ -279,6 +279,16 @@ impl<P: ?Sized + 'static> Resolved<P> {
         }
     }
 
+    /// The port bound at `key`, with `fallback` where the container is gone; nothing is bound (the key's default
+    /// is bound where the port is first made).
+    pub(crate) fn at(container: &Rc<Container>, key: &'static str, fallback: Rc<P>) -> Resolved<P> {
+        Resolved {
+            container: Rc::downgrade(container),
+            key,
+            fallback,
+        }
+    }
+
     pub(crate) fn port(&self) -> Result<Rc<P>, QueryError> {
         let Some(container) = self.container.upgrade() else {
             return Ok(self.fallback.clone());

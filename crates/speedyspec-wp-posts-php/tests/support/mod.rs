@@ -26,7 +26,9 @@ use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
-use speedyspec_wp_posts_php::PostsArea;
+use speedyspec_wp_posts_contracts::PostQuery;
+use speedyspec_wp_posts_php::{POST_QUERY, PostsArea};
+use speedyspec_wp_query_php::QueryArea;
 
 /// `url` with its database replaced by `<database>_<suffix>`, which is made when missing.
 fn own_database(url: &str, suffix: &str) -> String {
@@ -100,6 +102,37 @@ pub fn boot(url: &str) -> (Php, Rc<Container>) {
 /// [`prepared_with`] them). Without it the release's own option.php runs, and the options API only backs the post
 /// functions' native option reads and writes over the same wpdb and object cache.
 pub fn boot_with(url: &str, testing: bool, native_options: bool) -> (Php, Rc<Container>) {
+    let (php, container, _) = boot_areas(url, testing, native_options, false);
+    (php, container)
+}
+
+/// As [`prepared_with`], then query-php's preparation over the same copy, after posts-php's (decision 1: callers
+/// prepare posts first): `class-wp-query.php` and `query.php` stubbed, and the `get_posts()` family stripped from the
+/// `post.php` posts-php's preparation left.
+pub fn prepared_with_query(name: &str, native_options: bool) -> (PathBuf, PathBuf) {
+    let (release, root) = prepared_with(name, native_options);
+    let out = speedyspec_wp_query_php::prepare_release(&release, &root)
+        .expect("the query classes prepare");
+    (release, out)
+}
+
+/// As [`boot_with`] (without the testing class), with query-php's [`speedyspec_wp_query_php::QueryArea`] booted
+/// beside the post area and its `post_query()` bound at posts-php's `POST_QUERY` once both areas are built, as the
+/// runtime's Composition Root binds it (decision 1). Answers the binding too.
+pub fn boot_with_native_query(
+    url: &str,
+    native_options: bool,
+) -> (Php, Rc<Container>, Rc<dyn PostQuery>) {
+    let (php, container, query) = boot_areas(url, false, native_options, true);
+    (php, container, query.expect("the query area is booted"))
+}
+
+fn boot_areas(
+    url: &str,
+    testing: bool,
+    native_options: bool,
+    native_query: bool,
+) -> (Php, Rc<Container>, Option<Rc<dyn PostQuery>>) {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let hooks = if testing { hooks.with_testing() } else { hooks };
@@ -140,10 +173,21 @@ pub fn boot_with(url: &str, testing: bool, native_options: bool) -> (Php, Rc<Con
         options.api(),
         Rc::new(speedyspec_wp_posts_php::PhpScheduling),
     );
-    let ports = PostsArea::ports(MetaArea::ports(ContainerArea::new(
-        "tests",
-        container.clone(),
-    )));
+    let query = native_query
+        .then(|| QueryArea::new(container.clone(), hooks.api(), wpdb.api(), options.api()));
+    let post_query = query.as_ref().map(|query| {
+        // The Composition Root: neither php crate depends on the other; the binding is made here.
+        let bound = query.post_query();
+        let handed = bound.clone();
+        container.bind_port::<dyn PostQuery>(POST_QUERY, move |_, _| Ok(handed.clone()));
+        bound
+    });
+    let base = MetaArea::ports(ContainerArea::new("tests", container.clone()));
+    let ports = if native_query {
+        QueryArea::ports(PostsArea::ports(base))
+    } else {
+        PostsArea::ports(base)
+    };
     let mut areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
         Rc::new(ports),
@@ -156,13 +200,16 @@ pub fn boot_with(url: &str, testing: bool, native_options: bool) -> (Php, Rc<Con
     if native_options {
         areas.push(Rc::new(options));
     }
+    if let Some(query) = query {
+        areas.push(Rc::new(query));
+    }
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
     })
     .expect("PHP boots");
-    (php, container)
+    (php, container, post_query)
 }
 
 /// The code that loads compat/posts-read/setup.php (single site) over `root`: WordPress's own files, the seeded

@@ -1178,9 +1178,10 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
-     * `new WP_Query()`, as the `get_posts()` family's `PostQuery` makes one.
+     * `new WP_Query()`, as the native `PostQuery` (`NativePostQuery`, the `get_posts()` family's and posts-php's
+     * `POST_QUERY`) makes one.
      */
-    function query_new_wp_query(): object
+    function new_query(): object
     {
         return new \WP_Query();
     }

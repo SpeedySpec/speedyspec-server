@@ -6900,6 +6900,7 @@ dependencies = [
  "speedyspec-wp-posts",
  "speedyspec-wp-posts-contracts",
  "speedyspec-wp-posts-sql",
+ "speedyspec-wp-query-php",
  "tempfile",
  "ureq",
 ]

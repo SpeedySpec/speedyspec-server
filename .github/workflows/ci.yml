@@ -199,8 +199,9 @@ jobs:
           scripts/linux-php.sh cargo test -p speedyspec-wp-taxonomy-php --test compat --test registry --test errors --test release --test replacement --test consumers --test wordpress
           # <db>_posts_read, as compat/posts-read/setup.php seeds it (the registry and the replay), <db>_posts_write
           # for the post-writing replay, <db>_posts_read_php for the errors and replacement tests (the read and write
-          # seeds in turn), and <db>_posts_wordpress for WordPress's own.
-          scripts/linux-php.sh cargo test -p speedyspec-wp-posts-php --test registry --test compat --test compat_write --test errors --test replacement --test release --test keys --test wordpress
+          # seeds in turn), <db>_posts_wordpress for WordPress's own, and <db>_posts_native_write and
+          # <db>_posts_native_read for both replays with query-php's native PostQuery bound at POST_QUERY.
+          scripts/linux-php.sh cargo test -p speedyspec-wp-posts-php --test registry --test compat --test compat_write --test errors --test replacement --test release --test keys --test wordpress --test native_post_query
           scripts/linux-php.sh cargo test -p speedyspec-wp-options-tests --test conditional
           scripts/linux-php.sh cargo test -p speedyspec-wp-cron -p speedyspec-wp-cron-options -p speedyspec-wp-cron-php
 

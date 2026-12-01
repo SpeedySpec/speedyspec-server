@@ -41,6 +41,8 @@ speedyspec-wp-hooks-php.workspace = true
 speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+# The binding test only (decision 1's Composition Root): query-php never depends on posts-php, so there is no cycle.
+speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 criterion = { version = "0.8", default-features = false }
 serde_json = "1"
 sha2 = "0.11"
@@ -69,6 +71,10 @@ harness = false
 
 [[test]]
 name = "wordpress"
+harness = false
+
+[[test]]
+name = "native_post_query"
 harness = false
 
 [[bench]]

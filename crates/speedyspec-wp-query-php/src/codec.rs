@@ -218,6 +218,44 @@ fn live(data: &[u8]) -> Option<Value> {
     LIVE_VALUES.with(|l| l.borrow().values.get(&id).cloned())
 }
 
+/// A value as a caller outside this crate reads it (posts-contracts' `PostQuery` answering a Rust caller): every
+/// live object the value holds at its top level or in its arrays (a `WP_Post` in `posts`) copied with its class
+/// and its public properties, as `get_object_vars()` gives them from outside, since no other crate can read this
+/// request's live markers. A property's own value stays as [`from_php`] takes it.
+pub(crate) fn copied(value: &PhpValue) -> Result<PhpValue, Thrown> {
+    match value {
+        PhpValue::Array(items) => Ok(PhpValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), copied(v)?)))
+                .collect::<Result<_, Thrown>>()?,
+        )),
+        PhpValue::Custom { class, data } if data.starts_with(LIVE) => {
+            let Some(object) = live(data).filter(|v| speedyspec_php::object_id(v).is_some()) else {
+                return Ok(value.clone());
+            };
+            let properties = match &*php("get_object_vars", std::slice::from_ref(&object))?.read() {
+                Value::Array(items) => items
+                    .iter()
+                    .map(|(k, v)| {
+                        let key = match k {
+                            Key::Int(i) => PhpKey::Int(*i),
+                            Key::Str(s) => PhpKey::Str(s.as_bytes().to_vec()),
+                        };
+                        Ok((key, from_php(v)?))
+                    })
+                    .collect::<Result<_, Thrown>>()?,
+                _ => Vec::new(),
+            };
+            Ok(PhpValue::Object {
+                class: class.clone(),
+                properties,
+            })
+        }
+        other => Ok(other.clone()),
+    }
+}
+
 /// A PHP value as the rules take it (see the module's docs).
 pub fn from_php(value: &Value) -> Result<PhpValue, Thrown> {
     let read = value.read();

@@ -188,7 +188,9 @@ pub(crate) fn crossing<T>(call: impl FnOnce() -> Result<T, QueryError>) -> Resul
 }
 
 /// As [`crossing`], for a port whose errors are posts-contracts'.
-fn crossing_post<T>(call: impl FnOnce() -> Result<T, PostError>) -> Result<T, PostError> {
+pub(crate) fn crossing_post<T>(
+    call: impl FnOnce() -> Result<T, PostError>,
+) -> Result<T, PostError> {
     let mut failed = None;
     let out = crossing(|| {
         call().map_err(|e| {
