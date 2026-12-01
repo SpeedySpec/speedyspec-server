@@ -3,7 +3,10 @@
 
 use speedyspec_wp_hooks_contracts::HookValue;
 
-use crate::{ConditionalOptions, ConditionalWrite, Options, OptionsApi, OptionsError};
+use crate::{
+    ConditionalOptions, ConditionalWrite, NetworkOptions, NetworkOptionsApi, Options, OptionsApi,
+    OptionsError,
+};
 
 impl Options for OptionsApi {
     fn get_option(
@@ -59,5 +62,52 @@ impl ConditionalOptions for OptionsApi {
 
     fn serialized_form(&self, value: &HookValue) -> Result<Vec<u8>, OptionsError> {
         OptionsApi::serialized_form(self, value)
+    }
+}
+
+/// `None` is the current network (PHP's `null`, which `resolve_network_id` maps to it); `Some(id)` is that network.
+fn network(id: Option<u64>) -> HookValue {
+    id.map_or(HookValue::Null, |id| HookValue::Int(id as i64))
+}
+
+impl NetworkOptions for NetworkOptionsApi {
+    fn get_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
+        NetworkOptionsApi::get_network_option(
+            self,
+            &network(network_id),
+            name,
+            default.unwrap_or(HookValue::Bool(false)),
+        )
+    }
+
+    fn add_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: HookValue,
+    ) -> Result<bool, OptionsError> {
+        NetworkOptionsApi::add_network_option(self, &network(network_id), name, value)
+    }
+
+    fn update_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: HookValue,
+    ) -> Result<bool, OptionsError> {
+        NetworkOptionsApi::update_network_option(self, &network(network_id), name, value)
+    }
+
+    fn delete_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+    ) -> Result<bool, OptionsError> {
+        NetworkOptionsApi::delete_network_option(self, &network(network_id), name)
     }
 }

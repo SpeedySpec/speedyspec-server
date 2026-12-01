@@ -6660,9 +6660,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options-contracts"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "692e44d81d158a57a125a08b919babffd1da1197beeaf17bc6ddfe93d651c965"
+version = "0.2.0"
 dependencies = [
  "speedyspec-data",
  "speedyspec-wp-hooks-contracts",

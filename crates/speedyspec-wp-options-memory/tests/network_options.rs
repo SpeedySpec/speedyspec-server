@@ -565,3 +565,26 @@ fn protected_names_refused() {
     assert!(matches!(err, OptionsError::Protected(_)), "{err:?}");
     assert_eq!(*r.protect.0.borrow(), vec!["alloptions".to_string()]);
 }
+
+#[test]
+fn network_options_contract_delegates() {
+    use speedyspec_wp_options::NetworkOptions;
+    let r = rig(true);
+    let api: &dyn NetworkOptions = &r.api;
+    assert!(api.add_network_option(None, "c", s("one")).unwrap());
+    assert!(!api.add_network_option(Some(1), "c", s("dup")).unwrap());
+    assert!(api.update_network_option(Some(2), "c", s("two")).unwrap());
+    let get = |id| {
+        r.api
+            .get_network_option(&HookValue::Int(id), "c", HookValue::Bool(false))
+    };
+    assert_eq!(get(1).unwrap(), s("one"));
+    assert_eq!(get(2).unwrap(), s("two"));
+    assert_eq!(api.get_network_option(None, "c", None).unwrap(), s("one"));
+    assert_eq!(
+        api.get_network_option(Some(3), "c", Some(s("d"))).unwrap(),
+        s("d")
+    );
+    assert!(api.delete_network_option(None, "c").unwrap());
+    assert_eq!(get(1).unwrap(), HookValue::Bool(false));
+}
