@@ -42,14 +42,14 @@ pub struct SecretsConfig {
 }
 
 impl SecretsConfig {
-    /// Reads the configuration; an unset variable takes its default.
+    /// Reads the configuration; an unset or empty variable takes its default.
     ///
     /// # Errors
     ///
     /// [`SecretsError::Invalid`] naming the variable when its value is unknown, or names a backend that isn't
     /// built yet (Vault arrives in phase 3). The message never repeats the value.
     pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Result<SecretsConfig, SecretsError> {
-        let storage = match env(STORAGE_ENV).as_deref() {
+        let storage = match var(env, STORAGE_ENV).as_deref() {
             None | Some("options") => StorageKind::Options,
             Some("memory") => StorageKind::Memory,
             Some("vault") => {
@@ -63,7 +63,7 @@ impl SecretsConfig {
                 )));
             }
         };
-        let keyring = match env(KEYRING_ENV).as_deref() {
+        let keyring = match var(env, KEYRING_ENV).as_deref() {
             None | Some("local") => KeyringKind::Local,
             Some("vault-transit") => {
                 return Err(SecretsError::Invalid(
@@ -78,4 +78,9 @@ impl SecretsConfig {
         };
         Ok(SecretsConfig { storage, keyring })
     }
+}
+
+/// The variable's value, `None` when it is unset or empty.
+fn var(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    env(name).filter(|v| !v.is_empty())
 }

@@ -19,6 +19,7 @@ use crate::ResolvedKeys;
 pub const LOCAL_KEYRING_ID: &str = "local";
 
 const KEY_ID_LABEL: &[u8] = b"speedyspec-secrets-key-id";
+const SITE_NETWORK_CONTEXT: [u8; 8] = *b"sitenet\0";
 const SITE_CONTEXT: [u8; 8] = *b"secrets\0";
 const NETWORK_CONTEXT: [u8; 8] = *b"netsecr\0";
 const FINGERPRINT_CONTEXT: [u8; 8] = *b"fingerpr";
@@ -43,8 +44,9 @@ impl MasterKey {
 ///
 /// - A record names its master key by `key_id`: the hex of the first 8 bytes of
 ///   `keyed_hash(master, "speedyspec-secrets-key-id")`. Unwrapping picks the current or the previous key by it.
-/// - Each scope wraps with its own subkey: `derive(master, blog, "secrets\0")` for a site, and
-///   `derive(master, network, "netsecr\0")` for a network. The scope's label is the associated data, so a key
+/// - Each scope wraps with its own subkey: `derive(derive(master, network, "sitenet\0"), blog, "secrets\0")` for a
+///   site, and `derive(master, network, "netsecr\0")` for a network. A key that derives others (the master, a
+///   network's site key) never encrypts anything itself. The scope's label is the associated data too, so a key
 ///   wrapped for one scope never unwraps under another.
 /// - Fingerprints are keyed hashes under `derive(master, 0, "fingerpr")`, over the scope's label and the value.
 ///
@@ -84,7 +86,10 @@ impl LocalKeyring {
     /// The subkey `scope` wraps with.
     fn wrapping_key(&self, master: &DataKey, scope: &Scope) -> DataKey {
         match *scope {
-            Scope::Site { blog, .. } => self.kdf.derive(master, blog, SITE_CONTEXT),
+            Scope::Site { network, blog } => {
+                let sites = self.kdf.derive(master, network, SITE_NETWORK_CONTEXT);
+                self.kdf.derive(&sites, blog, SITE_CONTEXT)
+            }
             Scope::Network { network } => self.kdf.derive(master, network, NETWORK_CONTEXT),
         }
     }
@@ -177,4 +182,97 @@ fn hex(bytes: &[u8]) -> String {
             let _ = write!(s, "{b:02x}");
             s
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use speedyspec_secrets_contracts::{DataKey, Scope};
+    use speedyspec_secrets_sodium::SodiumCipher;
+
+    use super::LocalKeyring;
+    use crate::ResolvedKeys;
+
+    fn keyring() -> LocalKeyring {
+        let cipher = Rc::new(SodiumCipher::new());
+        let keys = ResolvedKeys {
+            current: DataKey::from_slice(&[7; 32]).unwrap(),
+            previous: None,
+            generated: None,
+        };
+        LocalKeyring::new(keys, cipher.clone(), cipher)
+    }
+
+    fn wrapping_key(ring: &LocalKeyring, scope: &Scope) -> [u8; 32] {
+        *ring.wrapping_key(&ring.current.key, scope).as_bytes()
+    }
+
+    #[test]
+    fn site_subkeys_differ_across_networks() {
+        let ring = keyring();
+        let one = wrapping_key(
+            &ring,
+            &Scope::Site {
+                network: 1,
+                blog: 2,
+            },
+        );
+        let two = wrapping_key(
+            &ring,
+            &Scope::Site {
+                network: 2,
+                blog: 2,
+            },
+        );
+        assert_ne!(one, two);
+        assert_eq!(
+            one,
+            wrapping_key(
+                &ring,
+                &Scope::Site {
+                    network: 1,
+                    blog: 2
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn scopes_get_distinct_wrapping_keys() {
+        let ring = keyring();
+        let scopes = [
+            Scope::Site {
+                network: 1,
+                blog: 1,
+            },
+            Scope::Site {
+                network: 1,
+                blog: 2,
+            },
+            Scope::Site {
+                network: 2,
+                blog: 1,
+            },
+            Scope::Network { network: 1 },
+            Scope::Network { network: 2 },
+        ];
+        let keys: Vec<[u8; 32]> = scopes.iter().map(|s| wrapping_key(&ring, s)).collect();
+        for (i, a) in keys.iter().enumerate() {
+            assert_ne!(
+                a,
+                ring.current.key.as_bytes(),
+                "{:?} is the master",
+                scopes[i]
+            );
+            for (j, b) in keys.iter().enumerate() {
+                assert!(
+                    i == j || a != b,
+                    "{:?} and {:?} share a key",
+                    scopes[i],
+                    scopes[j]
+                );
+            }
+        }
+    }
 }

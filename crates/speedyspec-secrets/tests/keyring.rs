@@ -1,4 +1,5 @@
 //! The dedicated master key's source, the local keyring and the environment configuration.
+#![cfg(unix)]
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -56,11 +57,32 @@ fn key_file(dir: &Path) -> std::path::PathBuf {
     dir.join("secrets").join("master.key")
 }
 
+/// Writes the key file as an operator would: `secrets/` 0700, the file 0600.
+fn write_key_file(site: &Path, contents: &str) -> std::path::PathBuf {
+    let dir = site.join("secrets");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = key_file(site);
+    std::fs::write(&path, contents).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    path
+}
+
+/// The `Invalid` message, which must name `path` and say `reason`.
+fn refused(got: Result<ResolvedKeys, SecretsError>, path: &Path, reason: &str) {
+    match got {
+        Err(SecretsError::Invalid(m)) => {
+            assert!(m.contains(&path.display().to_string()), "{m}");
+            assert!(m.contains(reason), "{m}");
+        }
+        other => panic!("expected Invalid, got {:?}", other.map(|_| ())),
+    }
+}
+
 #[test]
 fn env_key_wins_over_file() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
-    std::fs::write(key_file(dir.path()), format!("{KEY_B}\n")).unwrap();
+    write_key_file(dir.path(), &format!("{KEY_B}\n"));
 
     let got = resolve(&[(KEY_ENV, KEY_A)], dir.path()).unwrap();
     assert_eq!(got.current.as_bytes(), &[7u8; 32]);
@@ -129,17 +151,133 @@ fn concurrent_first_boot_shares_one_key() {
 #[test]
 fn bad_key_file_is_invalid_and_names_path() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
-    let path = key_file(dir.path());
     for bad in ["not base64 at all", "BwcHBwcH", "", &"A".repeat(400)] {
-        std::fs::write(&path, bad).unwrap();
-        match resolve(&[], dir.path()) {
-            Err(SecretsError::Invalid(m)) => {
-                assert!(m.contains(&path.display().to_string()), "{m}");
-            }
-            other => panic!("expected Invalid, got {:?}", other.map(|_| ())),
-        }
+        let path = write_key_file(dir.path(), bad);
+        refused(resolve(&[], dir.path()), &path, "32 bytes of base64");
     }
+}
+
+#[test]
+fn symlinked_key_file_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let real = write_key_file(elsewhere.path(), KEY_A);
+    write_key_file(dir.path(), KEY_B);
+    let path = key_file(dir.path());
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    refused(resolve(&[], dir.path()), &path, "is a symlink");
+}
+
+#[test]
+fn group_readable_key_file_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_key_file(dir.path(), KEY_A);
+    for mode in [0o640, 0o604, 0o660] {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        refused(
+            resolve(&[], dir.path()),
+            &path,
+            "mode allows group or other access",
+        );
+    }
+}
+
+#[test]
+fn symlinked_secrets_dir_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    write_key_file(elsewhere.path(), KEY_A);
+    let secrets = dir.path().join("secrets");
+    std::os::unix::fs::symlink(elsewhere.path().join("secrets"), &secrets).unwrap();
+    refused(resolve(&[], dir.path()), &secrets, "is a symlink");
+}
+
+#[test]
+fn loose_secrets_dir_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    write_key_file(dir.path(), KEY_A);
+    let secrets = dir.path().join("secrets");
+    for mode in [0o770, 0o702, 0o777] {
+        std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(mode)).unwrap();
+        refused(
+            resolve(&[], dir.path()),
+            &secrets,
+            "mode allows group or other write",
+        );
+    }
+}
+
+#[test]
+fn stale_temp_files_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    write_key_file(dir.path(), KEY_A);
+    let secrets = dir.path().join("secrets");
+    let stale = secrets.join(".master.key.0123abcd.42.tmp");
+    let fresh = secrets.join(".master.key.4567ef01.43.tmp");
+    let other = secrets.join("notes.tmp");
+    for p in [&stale, &fresh, &other] {
+        std::fs::write(p, "x").unwrap();
+    }
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    std::fs::File::options()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+
+    assert_eq!(
+        resolve(&[], dir.path()).unwrap().current.as_bytes(),
+        &[7u8; 32]
+    );
+    assert!(!stale.exists());
+    assert!(fresh.exists());
+    assert!(other.exists());
+}
+
+#[test]
+fn same_blog_other_network_is_tampered() {
+    let ring = keyring(keys(7, None));
+    let data = key(0x42);
+    let wrapped = ring
+        .wrap(
+            &Scope::Site {
+                network: 1,
+                blog: 2,
+            },
+            &data,
+        )
+        .unwrap();
+    assert!(matches!(
+        ring.unwrap(
+            &Scope::Site {
+                network: 2,
+                blog: 2
+            },
+            &wrapped
+        ),
+        Err(SecretsError::Tampered)
+    ));
+}
+
+#[test]
+fn empty_env_value_means_default() {
+    let dir = tempfile::tempdir().unwrap();
+    write_key_file(dir.path(), KEY_A);
+    let empty = [
+        (KEY_ENV, ""),
+        (KEY_PREVIOUS_ENV, ""),
+        (STORAGE_ENV, ""),
+        ("SPEEDYSPEC_SECRETS_KEYRING", ""),
+    ];
+    let got = resolve(&empty, dir.path()).unwrap();
+    assert_eq!(got.current.as_bytes(), &[7u8; 32]);
+    assert!(got.previous.is_none());
+    assert_eq!(
+        SecretsConfig::from_env(&env(&empty)).unwrap(),
+        SecretsConfig::default()
+    );
 }
 
 #[test]
@@ -149,7 +287,7 @@ fn keyring_suite_passes_for_local() {
 }
 
 #[test]
-fn scopes_get_distinct_wrapping_keys() {
+fn scopes_refuse_each_other() {
     let ring = keyring(keys(7, None));
     let data = key(0x42);
     let scopes = [
@@ -160,6 +298,10 @@ fn scopes_get_distinct_wrapping_keys() {
         Scope::Site {
             network: 1,
             blog: 2,
+        },
+        Scope::Site {
+            network: 2,
+            blog: 1,
         },
         Scope::Network { network: 1 },
         Scope::Network { network: 2 },

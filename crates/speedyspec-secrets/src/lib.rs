@@ -22,6 +22,11 @@
 //! - **Strategy (keyring):** [`LocalKeyring`] wraps data keys under a dedicated master key, which
 //!   [`MasterKeySource`] reads from the environment or its own key file, or generates; it never comes from salts or
 //!   `wp-config.php`. [`SecretsConfig`] reads every other setting from the environment.
+//!
+//! ## Hosts
+//!
+//! The key file (`{site_dir}/secrets/master.key`) needs a unix host and a filesystem with hard links; elsewhere
+//! (Windows, SMB/CIFS, Azure Files) the key must come from `SPEEDYSPEC_SECRETS_KEY`. See [`MasterKeySource`].
 
 mod envelope;
 mod hooks;
