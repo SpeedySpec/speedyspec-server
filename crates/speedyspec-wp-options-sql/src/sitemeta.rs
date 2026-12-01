@@ -66,6 +66,41 @@ impl SqlSitemetaRepository {
         self.wpdb.table_name("sitemeta")
     }
 
+    /// What the database answers to `SELECT DISTINCT meta_key FROM $wpdb->sitemeta WHERE meta_key LIKE %s AND
+    /// site_id = %d`, with `$wpdb->esc_like( $prefix ) . '%'`: `_` and `%` in `prefix` are literal, and case follows
+    /// the column's collation. A statement `wpdb` refuses or the database fails is an error, never an empty answer.
+    pub fn keys_like_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
+        let template = format!(
+            "SELECT DISTINCT meta_key FROM {} WHERE meta_key LIKE %s AND site_id = %d",
+            self.table()
+        );
+        let refused = |message: String| DbError::Engine {
+            engine: "wpdb".into(),
+            code: None,
+            message,
+        };
+        let sql = self
+            .wpdb
+            .prepare(
+                Some(template.as_bytes()),
+                &[WpValue::Str(like_prefix(prefix)), WpValue::Int(network_id)],
+            )
+            .ok_or_else(|| refused("wpdb refused the network option listing".into()))?;
+        match self.wpdb.query_bytes(&sql) {
+            Ok(QueryOutcome::Rows(rows)) => Ok(rows
+                .iter()
+                .filter_map(|r| field(r, "meta_key"))
+                .map(|k| String::from_utf8_lossy(&k).into_owned())
+                .collect()),
+            Ok(_) => Ok(Vec::new()),
+            Err(WpDbError::Db(e)) => Err(e),
+            Err(e) => Err(refused(format!(
+                "the network option listing failed: {}",
+                e.last_error()
+            ))),
+        }
+    }
+
     /// `$wpdb->get_results( $wpdb->prepare( $template, ...$args ) )`: no rows where `wpdb` answers null.
     fn prepared(&self, template: &str, args: &[WpValue]) -> Result<Rc<Vec<WpRow>>, DbError> {
         let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), args) else {
@@ -171,22 +206,12 @@ impl SitemetaRepository for SqlSitemetaRepository {
         self.written(self.wpdb.delete(&self.table(), &condition, None))
     }
 
-    /// `SELECT DISTINCT meta_key FROM $wpdb->sitemeta WHERE meta_key LIKE %s AND site_id = %d`, with
-    /// `$wpdb->esc_like( $prefix ) . '%'`. The column's collation ignores case, so the keys are filtered again here,
-    /// byte for byte.
+    /// [`SqlSitemetaRepository::keys_like_prefix`], filtered again byte for byte, since the column's collation
+    /// ignores case. A failed statement is an error, never an empty listing.
     fn keys_with_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
-        let template = format!(
-            "SELECT DISTINCT meta_key FROM {} WHERE meta_key LIKE %s AND site_id = %d",
-            self.table()
-        );
-        let rows = self.prepared(
-            &template,
-            &[WpValue::Str(like_prefix(prefix)), WpValue::Int(network_id)],
-        )?;
-        Ok(rows
-            .iter()
-            .filter_map(|r| field(r, "meta_key"))
-            .map(|k| String::from_utf8_lossy(&k).into_owned())
+        Ok(self
+            .keys_like_prefix(network_id, prefix)?
+            .into_iter()
             .filter(|k| k.starts_with(prefix))
             .collect())
     }

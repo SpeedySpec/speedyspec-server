@@ -25,16 +25,20 @@ use speedyspec_secrets_contracts::{
     DataKey, Scope, SealedRecord, SealedSecret, SecretName, SecretStorage, SecretVersion,
     SecretsError, WrappedKey,
 };
-use speedyspec_secrets_options::{NETWORK_PREFIX, OptionNames, OptionsSecretStorage, SITE_PREFIX};
+use speedyspec_secrets_options::{
+    NETWORK_PREFIX, NetworkOptionCache, OptionNames, OptionsSecretStorage, SITE_PREFIX,
+};
 use speedyspec_secrets_sodium::SodiumCipher;
 use speedyspec_wp_db::{MemoryWpdbHost, MemoryWpdbState, NativeWpdb, WpDbConfig, WpDbParts};
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
+use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_object_cache::{CurrentObjectCache, ObjectCachePorts};
+use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options::{
-    Autoload, FixedProtectedOptions, HookSanitizing, InstallingFlag, NetworkOptionsApi,
-    NetworkPorts, OptionName, OptionRepository, OptionsApi, OptionsDeps, OptionsError,
-    SiteConfiguration, SitemetaRepository,
+    Autoload, FixedProtectedOptions, HookSanitizing, InstallingFlag, NetworkMeta,
+    NetworkOptionsApi, NetworkPorts, OptionName, OptionRepository, OptionsApi, OptionsDeps,
+    OptionsError, SerializedValue, SiteConfiguration, SitemetaRepository,
 };
 use speedyspec_wp_options_sql::{SqlOptionRepository, SqlSitemetaRepository};
 
@@ -176,12 +180,27 @@ impl OptionNames for RepositoryNames {
     }
 }
 
-/// A request that is serving one site, as `switch_to_blog()` leaves it.
-struct Serving(u64, u64);
+/// A request that is serving one site, as `switch_to_blog()` leaves it, on a multisite or not.
+struct Serving(u64, u64, bool);
 
 impl CurrentScope for Serving {
     fn current(&self) -> (u64, u64) {
         (self.0, self.1)
+    }
+
+    fn is_multisite(&self) -> bool {
+        self.2
+    }
+}
+
+/// The composition root's binding of [`NetworkOptionCache`] to the options API's network cache eviction.
+struct NetworkCache(Rc<NetworkOptionsApi>);
+
+impl NetworkOptionCache for NetworkCache {
+    fn forget(&self, network: u64, name: &str) -> Result<(), SecretsError> {
+        self.0
+            .forget_cached_network(network, name)
+            .map_err(|e| SecretsError::Storage(e.to_string()))
     }
 }
 
@@ -193,8 +212,11 @@ struct Networks {
 
 /// One site's options stack and its storage.
 struct Site {
+    api: Rc<OptionsApi>,
+    network_api: Rc<NetworkOptionsApi>,
     repo: Rc<SqlOptionRepository>,
     cache: Rc<CurrentObjectCache>,
+    hooks: Rc<WpHookApi>,
     storage: Rc<OptionsSecretStorage>,
 }
 
@@ -202,9 +224,20 @@ struct Site {
 /// when `None`), with `networks`' network options (made over this site's options when `None`).
 fn site(
     registry: &EngineRegistry,
+    at: (u64, u64),
+    networks: Option<&Networks>,
+    persistent: Option<Rc<dyn CachingStore>>,
+) -> (Site, Option<Networks>) {
+    site_on(registry, at, networks, persistent, true)
+}
+
+/// [`site`], on a multisite or a single site.
+fn site_on(
+    registry: &EngineRegistry,
     (network, blog): (u64, u64),
     networks: Option<&Networks>,
     persistent: Option<Rc<dyn CachingStore>>,
+    multisite: bool,
 ) -> (Site, Option<Networks>) {
     let prefix = format!("{BASE}{network}_{blog}_");
     let db = wpdb(registry, &prefix);
@@ -222,6 +255,13 @@ fn site(
         persistent,
     ));
     let repo = Rc::new(SqlOptionRepository::new(db, "default".into()));
+    // An installed site always has autoloaded options; with none, `wp_load_alloptions()` loads every row.
+    repo.add(&speedyspec_wp_options::Option {
+        name: option("siteurl"),
+        value: SerializedValue::new(b"https://example.test".to_vec()),
+        autoload: Autoload::On,
+    })
+    .unwrap();
     let api = Rc::new(OptionsApi::new(OptionsDeps::rust(
         hooks.clone(),
         cache.clone(),
@@ -235,8 +275,8 @@ fn site(
             sitemeta_schema(&format!("{BASE}sitemeta")),
         );
         let sitemeta = Rc::new(SqlSitemetaRepository::new(meta_db));
-        let multisite = Rc::new(SiteConfiguration {
-            multisite: true,
+        let configuration = Rc::new(SiteConfiguration {
+            multisite,
             blog_id: blog,
             network_id: network,
         });
@@ -246,7 +286,7 @@ fn site(
             cache.clone(),
             hooks.clone(),
             NetworkPorts {
-                multisite,
+                multisite: configuration,
                 installing: Rc::new(InstallingFlag::new()),
                 sanitizing: Rc::new(HookSanitizing::new(hooks.clone())),
                 protected: Rc::new(FixedProtectedOptions),
@@ -255,19 +295,24 @@ fn site(
         Networks { api, sitemeta }
     });
     let networks = networks.or(made.as_ref()).unwrap();
+    let network_api = networks.api.clone();
     let storage = Rc::new(OptionsSecretStorage::new(
-        api,
+        api.clone(),
         networks.api.clone(),
+        Rc::new(NetworkCache(networks.api.clone())),
         Rc::new(RepositoryNames {
             options: repo.clone(),
             sitemeta: networks.sitemeta.clone(),
         }),
-        Rc::new(Serving(network, blog)),
+        Rc::new(Serving(network, blog, multisite)),
     ));
     (
         Site {
+            api,
+            network_api,
             repo,
             cache,
+            hooks,
             storage,
         },
         made,
@@ -323,6 +368,12 @@ impl SecretStorage for Switching {
     }
 }
 
+/// Says a test skipped, on stderr itself: the test harness captures `println!`, not a direct write.
+fn skipped(why: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "skipped: {why}");
+}
+
 /// The sites the conformance suite uses, each with empty tables; `None` when the engine's URL is not set.
 fn switching(engine: Engine) -> Option<Rc<dyn SecretStorage>> {
     let registry = registry(engine)?;
@@ -338,7 +389,7 @@ fn switching(engine: Engine) -> Option<Rc<dyn SecretStorage>> {
 fn suite(engine: Engine) {
     let _one = TABLES.lock().unwrap_or_else(|e| e.into_inner());
     if switching(engine).is_none() {
-        println!("skip: the engine's test URL is not set");
+        skipped("the engine's test URL is unset");
         return;
     }
     storage_suite(|| switching(engine).unwrap());
@@ -535,9 +586,7 @@ fn unreadable_row_is_tampered() {
     s.repo
         .update(
             &option(&format!("{SITE_PREFIX}api_key")),
-            Some(&speedyspec_wp_options::SerializedValue::new(
-                b"not base64!".to_vec(),
-            )),
+            Some(&SerializedValue::new(b"not base64!".to_vec())),
             None,
         )
         .unwrap();
@@ -569,7 +618,7 @@ fn valkey_entries(url: &str, prefix: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
 #[test]
 fn object_cache_holds_no_plaintext() {
     let Ok(url) = std::env::var("SPEEDYSPEC_TEST_VALKEY_URL") else {
-        println!("skip: SPEEDYSPEC_TEST_VALKEY_URL is not set");
+        skipped("SPEEDYSPEC_TEST_VALKEY_URL unset");
         return;
     };
     let prefix = format!("ssecopt-{}:", std::process::id());
@@ -599,6 +648,8 @@ fn object_cache_holds_no_plaintext() {
         assert_eq!(got.reveal(), PLAINTEXT);
     }
 
+    // The request's end writes what the reads cached.
+    s.cache.end_request();
     let entries = valkey_entries(&url, &prefix);
     let cached = |option: &str| entries.iter().any(|(k, _)| contains(k, option.as_bytes()));
     assert!(
@@ -617,4 +668,202 @@ fn object_cache_holds_no_plaintext() {
         );
     }
     store.flush().unwrap();
+}
+
+fn encoded(record: &SealedRecord) -> String {
+    STANDARD.encode(record.to_bytes().unwrap())
+}
+
+/// The network compare-and-swap compares against the row: another process's write that this process's cache has
+/// not seen is a conflict, and a retry from the row succeeds.
+#[test]
+fn network_swap_compares_the_row() {
+    let registry = registry(Engine::Sqlite).unwrap();
+    let (s, networks) = site(&registry, (1, 1), None, None);
+    let networks = networks.unwrap();
+    let network = Scope::Network { network: 1 };
+    let key = name("api_key");
+    s.storage
+        .store_if(&network, &key, None, &record(1))
+        .unwrap();
+    assert_eq!(s.storage.load(&network, &key).unwrap(), Some(record(1)));
+
+    // Another process replaces the row; this process's cache still holds record 1.
+    networks
+        .sitemeta
+        .update(NetworkMeta {
+            network_id: 1,
+            key: format!("{NETWORK_PREFIX}api_key"),
+            value: SerializedValue::new(encoded(&record(2)).into_bytes()),
+        })
+        .unwrap();
+    assert_eq!(s.storage.load(&network, &key).unwrap(), Some(record(1)));
+
+    assert!(matches!(
+        s.storage
+            .store_if(&network, &key, Some(&record(1)), &record(3)),
+        Err(SecretsError::Conflict)
+    ));
+    assert_eq!(s.storage.load(&network, &key).unwrap(), Some(record(2)));
+    s.storage
+        .store_if(&network, &key, Some(&record(2)), &record(3))
+        .unwrap();
+    assert_eq!(s.storage.load(&network, &key).unwrap(), Some(record(3)));
+}
+
+/// On a single site network secrets are options, written by the same conditional writes as a site's.
+#[test]
+fn single_site_network_is_conditional() {
+    let registry = registry(Engine::Sqlite).unwrap();
+    let (s, networks) = site_on(&registry, (1, 1), None, None, false);
+    let networks = networks.unwrap();
+    let network = Scope::Network { network: 1 };
+    let key = name("api_key");
+
+    s.storage
+        .store_if(&network, &key, None, &record(1))
+        .unwrap();
+    let row = option(&format!("{NETWORK_PREFIX}api_key"));
+    assert_eq!(s.repo.autoload_of(&row).unwrap(), Some(Autoload::Off));
+    assert!(
+        networks
+            .sitemeta
+            .keys_with_prefix(1, NETWORK_PREFIX)
+            .unwrap()
+            .is_empty(),
+        "a single site writes no wp_sitemeta row"
+    );
+    assert!(matches!(
+        s.storage.store_if(&network, &key, None, &record(2)),
+        Err(SecretsError::Conflict)
+    ));
+    s.storage
+        .store_if(&network, &key, Some(&record(1)), &record(2))
+        .unwrap();
+    assert!(matches!(
+        s.storage
+            .store_if(&network, &key, Some(&record(1)), &record(3)),
+        Err(SecretsError::Conflict)
+    ));
+    assert_eq!(s.storage.load(&network, &key).unwrap(), Some(record(2)));
+    assert_eq!(s.storage.names(&network).unwrap(), vec![key.clone()]);
+    assert!(s.storage.names(&SITE).unwrap().is_empty());
+    assert!(matches!(
+        s.storage.load(&Scope::Network { network: 2 }, &key),
+        Err(SecretsError::Invalid(_))
+    ));
+    assert!(s.storage.delete(&network, &key).unwrap());
+}
+
+/// A listing that fails.
+struct Down;
+
+impl OptionNames for Down {
+    fn site_option_names(&self, _: &str) -> Result<Vec<String>, OptionsError> {
+        Err(OptionsError::Db("the listing failed".into()))
+    }
+
+    fn network_option_names(&self, _: u64, _: &str) -> Result<Vec<String>, OptionsError> {
+        Err(OptionsError::Db("the listing failed".into()))
+    }
+}
+
+/// A failed listing fails `names` and `rotate_master_key`, never an empty success.
+#[test]
+fn failed_listing_fails_closed() {
+    let registry = registry(Engine::Sqlite).unwrap();
+    let (s, _networks) = site(&registry, (1, 1), None, None);
+    let storage = Rc::new(OptionsSecretStorage::new(
+        s.api.clone(),
+        s.network_api.clone(),
+        Rc::new(NetworkCache(s.network_api.clone())),
+        Rc::new(Down),
+        Rc::new(Serving(1, 1, true)),
+    ));
+    for scope in [SITE, Scope::Network { network: 1 }] {
+        assert!(matches!(
+            storage.names(&scope),
+            Err(SecretsError::Storage(_))
+        ));
+    }
+    let api = secrets(storage);
+    api.set(&SITE, &name("api_key"), PLAINTEXT, 1).unwrap();
+    assert!(api.names(&SITE).is_err());
+    assert!(api.rotate_master_key(&SITE).is_err());
+}
+
+/// Adds a filter on `hook` that replaces the value with other text.
+fn rewrite(s: &Site, hook: &str) {
+    s.hooks
+        .add_filter(
+            &HookName::from(hook),
+            Callback::rust("rewrite", |_: &[HookValue]| {
+                Ok(HookValue::Str("rewritten".into()))
+            }),
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+}
+
+fn changed(err: &SecretsError) -> bool {
+    let text = format!("{err} {err:?}");
+    !leaks(text.as_bytes())
+        && !text.contains("rewritten")
+        && matches!(err, SecretsError::Storage(m) if m == "an option filter changed the stored secret")
+}
+
+/// A filter that rewrites the stored value fails the set, and the error carries neither the value nor the row.
+#[test]
+fn filter_rewrite_fails_the_set() {
+    let registry = registry(Engine::Sqlite).unwrap();
+    let (s, _networks) = site(&registry, (1, 1), None, None);
+    rewrite(&s, &format!("pre_update_option_{SITE_PREFIX}api_key"));
+    let api = secrets(s.storage.clone());
+    let err = api.set(&SITE, &name("api_key"), PLAINTEXT, 1).unwrap_err();
+    assert!(changed(&err), "{err:?}");
+
+    // On a multisite network, a create and a swap.
+    let network = Scope::Network { network: 1 };
+    rewrite(&s, &format!("pre_add_site_option_{NETWORK_PREFIX}created"));
+    let err = api
+        .set(&network, &name("created"), PLAINTEXT, 1)
+        .unwrap_err();
+    assert!(changed(&err), "{err:?}");
+    api.set(&network, &name("swapped"), PLAINTEXT, 1).unwrap();
+    rewrite(
+        &s,
+        &format!("pre_update_site_option_{NETWORK_PREFIX}swapped"),
+    );
+    let err = api
+        .set(&network, &name("swapped"), b"second", 1)
+        .unwrap_err();
+    assert!(changed(&err), "{err:?}");
+}
+
+/// A stale cache that already holds the new record makes `update_option` see nothing to write: that is a retryable
+/// conflict, and the retry from the row succeeds.
+#[test]
+fn stale_cache_holding_the_new_record_conflicts() {
+    let registry = registry(Engine::Sqlite).unwrap();
+    let (s, _networks) = site(&registry, (1, 1), None, None);
+    let key = name("api_key");
+    s.storage.store_if(&SITE, &key, None, &record(1)).unwrap();
+    s.cache
+        .set(
+            &HookValue::Str(format!("{SITE_PREFIX}api_key")),
+            HookValue::Str(encoded(&record(2))),
+            &HookValue::Str("options".into()),
+            0,
+        )
+        .unwrap();
+    let got = s
+        .storage
+        .store_if(&SITE, &key, Some(&record(1)), &record(2));
+    assert!(matches!(got, Err(SecretsError::Conflict)), "{got:?}");
+    assert_eq!(s.storage.load(&SITE, &key).unwrap(), Some(record(1)));
+    s.storage
+        .store_if(&SITE, &key, Some(&record(1)), &record(2))
+        .unwrap();
+    assert_eq!(s.storage.load(&SITE, &key).unwrap(), Some(record(2)));
 }

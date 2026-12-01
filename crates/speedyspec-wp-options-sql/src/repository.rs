@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use speedyspec_data::{DbValue, Statement};
+use speedyspec_data::DbValue;
 use speedyspec_data_query::{Partial, Query};
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
 use speedyspec_wp_options::Option as OptionEntity;
@@ -73,13 +73,31 @@ impl SqlOptionRepository {
         self.wpdb.table_name("options")
     }
 
-    fn send(
-        &self,
-        built: Result<Statement, speedyspec_data::DbError>,
-        quiet: bool,
-    ) -> Result<Outcome, OptionsError> {
-        let stmt = built.map_err(|e| OptionsError::Db(e.to_string()))?;
-        self.send_with(quiet, |wpdb| wpdb.query_statement(stmt))
+    /// What the database answers to `SELECT option_name FROM $wpdb->options WHERE option_name LIKE %s`, with
+    /// `$wpdb->esc_like( $prefix ) . '%'` as WordPress writes its own prefix searches: `_` and `%` in `prefix` are
+    /// literal, and case follows the column's collation. A statement `wpdb` refuses or the database fails is an
+    /// error, never an empty answer, so a listing never reports success over a failure.
+    pub fn names_like_prefix(&self, prefix: &str) -> Result<Vec<String>, OptionsError> {
+        let template = format!(
+            "SELECT option_name FROM {} WHERE option_name LIKE %s",
+            self.table()
+        );
+        let sql = self
+            .wpdb
+            .prepare(Some(template.as_bytes()), &[str_arg(&like_prefix(prefix))])
+            .ok_or_else(|| OptionsError::Db("wpdb refused the option listing".into()))?;
+        match self.wpdb.query_bytes(&sql) {
+            Ok(QueryOutcome::Rows(rows)) => Ok(rows
+                .iter()
+                .filter_map(|r| field(r, "option_name").map(text))
+                .collect()),
+            Ok(_) => Ok(Vec::new()),
+            Err(WpDbError::Hook(e)) => Err(OptionsError::Hook(e)),
+            Err(e) => Err(OptionsError::Db(format!(
+                "the option listing failed: {}",
+                e.last_error()
+            ))),
+        }
     }
 
     fn send_with(
@@ -146,16 +164,6 @@ impl SqlOptionRepository {
         Ok(rows
             .first()
             .map(|r| Autoload::parse(&field(r, "autoload").map(text).unwrap_or_default())))
-    }
-
-    fn affected(
-        &self,
-        built: Result<Statement, speedyspec_data::DbError>,
-    ) -> Result<u64, OptionsError> {
-        Ok(match self.send(built, false)? {
-            Outcome::Affected(n) => n,
-            _ => 0,
-        })
     }
 
     fn pairs(rows: &[WpRow]) -> Vec<(String, SerializedValue)> {
@@ -279,18 +287,12 @@ impl OptionRepository for SqlOptionRepository {
         Ok(Self::pairs(&self.raw(sql.as_bytes(), true)?))
     }
 
-    /// `SELECT option_name FROM $wpdb->options WHERE option_name LIKE %s`, with `$wpdb->esc_like( $prefix ) . '%'`
-    /// as WordPress writes its own prefix searches. The column's collation ignores case, so the rows are filtered
-    /// again here, byte for byte.
+    /// [`SqlOptionRepository::names_like_prefix`], filtered again byte for byte, since the column's collation
+    /// ignores case. A failed statement is an error, never an empty listing.
     fn names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, OptionsError> {
-        let template = format!(
-            "SELECT option_name FROM {} WHERE option_name LIKE %s",
-            self.table()
-        );
-        let rows = self.prepared(&template, &[str_arg(&like_prefix(prefix))], false)?;
-        Ok(rows
-            .iter()
-            .filter_map(|r| field(r, "option_name").map(text))
+        Ok(self
+            .names_like_prefix(prefix)?
+            .into_iter()
             .filter(|n| n.starts_with(prefix))
             .collect())
     }
@@ -449,18 +451,29 @@ impl OptionRepository for SqlOptionRepository {
         }
     }
 
-    /// A plain `INSERT`: a duplicate name is 0 rows (MySQL's `INSERT IGNORE`), never an update.
+    /// A plain `INSERT`: a duplicate name is 0 rows (MySQL's `INSERT IGNORE`), never an update. Only the unique
+    /// key's refusal is 0; any other failure (a missing table, a lost connection, text `wpdb` refuses) is an error,
+    /// so a failed insert never looks like a lost race.
     fn add_if_absent(&self, option: &OptionEntity) -> Result<u64, OptionsError> {
         if self.value(&option.name, true)?.is_some() {
             return Ok(0);
         }
-        // A concurrent insert of the same name loses on the unique key: wpdb reports the failure as 0 rows.
         let columns = ["option_name", "option_value", "autoload"];
-        self.affected(
-            Query::insert_into(&self.table(), &columns)
-                .values(crate::OptionMapper::to_values(option))
-                .build(),
-        )
+        let stmt = Query::insert_into(&self.table(), &columns)
+            .values(crate::OptionMapper::to_values(option))
+            .build()
+            .map_err(|e| OptionsError::Db(e.to_string()))?;
+        match self.wpdb.query_statement(stmt) {
+            Ok(QueryOutcome::Affected { rows, .. }) => Ok(rows),
+            Ok(_) => Ok(0),
+            Err(WpDbError::Hook(e)) => Err(OptionsError::Hook(e)),
+            // A concurrent insert of the same name loses on the unique key.
+            Err(WpDbError::Db(speedyspec_data::DbError::Constraint { .. })) => Ok(0),
+            Err(e) => Err(OptionsError::Db(format!(
+                "the insert failed: {}",
+                e.last_error()
+            ))),
+        }
     }
 
     /// `delete_option()`: `$wpdb->delete( $wpdb->options, array( 'option_name' => $option ) )`.

@@ -1,7 +1,7 @@
 //! [`CurrentScope`]: which site this request serves.
 
 /// The network and blog this request serves now, as `get_current_network_id()` and `get_current_blog_id()` answer
-/// (they follow `switch_to_blog()`).
+/// (they follow `switch_to_blog()`), and whether the install is a multisite (`is_multisite()`).
 ///
 /// A storage bound to the current site's tables (the options adapter) refuses any other site through it: reading
 /// another blog's secrets means switching to that blog first, in PHP, as WordPress does for its options. A SpeedySpec
@@ -11,4 +11,6 @@
 pub trait CurrentScope {
     /// `(network, blog)`.
     fn current(&self) -> (u64, u64);
+    /// `is_multisite()`: on a single site, network options are options.
+    fn is_multisite(&self) -> bool;
 }

@@ -5754,6 +5754,7 @@ dependencies = [
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
  "speedyspec-wp-object-cache",
+ "speedyspec-wp-object-cache-contracts",
  "speedyspec-wp-options",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-options-sql",
