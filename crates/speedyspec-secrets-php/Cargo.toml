@@ -37,3 +37,7 @@ harness = false
 [[test]]
 name = "errors"
 harness = false
+
+[[test]]
+name = "rotation"
+harness = false

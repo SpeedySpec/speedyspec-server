@@ -4,7 +4,8 @@
 //! [proposal](https://make.wordpress.org/core/2026/08/25/proposal-a-secrets-api-for-wordpress-7-2/)
 //! ([Trac #66187](https://core.trac.wordpress.org/ticket/66187)) under SpeedySpec's name: `set_secret()` mirrors
 //! `wp_set_secret()`, `get_secret()` `wp_get_secret()`, `delete_secret()` `wp_delete_secret()`, and the network
-//! variants theirs. Each resolves the storage and keyring ports from the container on every call, so a PHP
+//! variants theirs. `rotate_master_key()` and `retire_previous_secrets()` are SpeedySpec's: the proposal rotates a
+//! secret's value, not the key that seals it. Each resolves the storage and keyring ports from the container on every call, so a PHP
 //! replacement bound for the request answers, and runs the Service Layer ([`SecretsApi`]) over them. A failure is a
 //! `WP_Error` whose message never carries a value; a PHP exception (from a hook callback, a port twin,
 //! `get_option()`…) is rethrown as the same object.
@@ -348,6 +349,84 @@ impl Natives {
         )?))
     }
 
+    /// Runs `each` over every scope this install holds: on a multisite, each site of the current network
+    /// (`get_sites()`, switching to it with `switch_to_blog()`), else the current site; then the current network. A
+    /// scope is reached only through the blog it belongs to, since the options storage serves the current blog only.
+    /// A multisite without `get_sites()` or `switch_to_blog()` declared covers the current site only.
+    fn walk(
+        &self,
+        mut each: impl FnMut(&Scope) -> Result<(), SecretsError>,
+    ) -> Result<(), SecretsError> {
+        let walk_sites = self.current.is_multisite()?
+            && exists("get_sites")
+            && exists("switch_to_blog")
+            && exists("restore_current_blog");
+        if walk_sites {
+            let (network, _) = self.current.current()?;
+            let query = Value::Array(vec![
+                (Key::Str("fields".into()), Value::Str("ids".into())),
+                (
+                    Key::Str("network_id".into()),
+                    Value::Int(i64::try_from(network).unwrap_or(0)),
+                ),
+                (Key::Str("number".into()), Value::Int(0)),
+            ]);
+            let ids = call_function("get_sites", &[query])?;
+            let Value::Array(ids) = ids.read().into_owned() else {
+                return Err(SecretsError::Storage(
+                    "get_sites() must return an array".into(),
+                ));
+            };
+            for (_, id) in ids {
+                call_function("switch_to_blog", &[id])?;
+                let done = self.scope(false).and_then(|scope| each(&scope));
+                let restored = call_function("restore_current_blog", &[]);
+                done?;
+                restored?;
+            }
+        } else {
+            each(&self.scope(false)?)?;
+        }
+        each(&self.scope(true)?)
+    }
+
+    /// `rotate_master_key()` and `retire_previous_secrets()`: `step` on every secret of every scope ([`Natives::walk`]),
+    /// as `[$counted => n, 'failed' => n]`. Needs `speedyspec_manage_network_secrets`. A secret that fails (a master
+    /// key the keyring no longer holds, a tampered record) is counted and the walk goes on; a scope whose names
+    /// can't be listed counts once. A PHP exception (a storage twin's) stops the walk and is rethrown whole.
+    fn each_secret(
+        &self,
+        counted: &str,
+        step: impl Fn(&SecretsApi, &Scope, &SecretName) -> Result<bool, SecretsError>,
+    ) -> Result<Value, SecretsError> {
+        caps::require(true)?;
+        let api = self.api()?;
+        let (mut done, mut failed) = (0i64, 0i64);
+        self.walk(|scope| {
+            let names = match api.names(scope) {
+                Ok(names) => names,
+                Err(SecretsError::Hook(e)) => return Err(SecretsError::Hook(e)),
+                Err(_) => {
+                    failed += 1;
+                    return Ok(());
+                }
+            };
+            for name in names {
+                match step(&api, scope, &name) {
+                    Ok(true) => done += 1,
+                    Ok(false) => {}
+                    Err(SecretsError::Hook(e)) => return Err(SecretsError::Hook(e)),
+                    Err(_) => failed += 1,
+                }
+            }
+            Ok(())
+        })?;
+        Ok(Value::Array(vec![
+            (Key::Str(counted.into()), Value::Int(done)),
+            (Key::Str("failed".into()), Value::Int(failed)),
+        ]))
+    }
+
     /// `import_option( $option, $name )`: reads the option, sets the secret, and only then deletes the option, so
     /// any failure before the delete leaves the option as it was. A non-string option is refused untouched; a
     /// missing one is `secrets_not_found`.
@@ -417,6 +496,16 @@ const DELETE_NETWORK: Signature = Signature {
     function: "delete_network_secret",
     ..DELETE
 };
+const ROTATE: Signature = Signature {
+    function: "rotate_master_key",
+    params: &[],
+    sensitive: None,
+    required: 0,
+};
+const RETIRE: Signature = Signature {
+    function: "retire_previous_secrets",
+    ..ROTATE
+};
 const IMPORT: Signature = Signature {
     function: "import_option",
     params: &["option", "name"],
@@ -456,6 +545,18 @@ pub(crate) fn functions(natives: &Rc<Natives>) -> Vec<FunctionBuilder<'static>> 
     functions.push(IMPORT.function(move |args| {
         let a = IMPORT.strings(args)?;
         answer(n.import_option(&a[0], &a[1]))
+    }));
+    let n = natives.clone();
+    functions.push(ROTATE.function(move |args| {
+        ROTATE.strings(args)?;
+        answer(n.each_secret("rotated", |api, scope, name| api.rotate_secret(scope, name)))
+    }));
+    let n = natives.clone();
+    functions.push(RETIRE.function(move |args| {
+        RETIRE.strings(args)?;
+        answer(n.each_secret("retired", |api, scope, name| {
+            api.retire_previous(scope, name)
+        }))
     }));
     functions
 }

@@ -10,14 +10,13 @@
 
 use std::collections::HashMap;
 
-use ext_php_rs::binary::Binary;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::builders::ClassBuilder;
 use ext_php_rs::class::RegisteredClass;
 use ext_php_rs::exception::{PhpException, PhpResult};
 use ext_php_rs::flags::ClassFlags;
 use ext_php_rs::prelude::*;
-use ext_php_rs::types::{ZendClassObject, ZendHashTable};
+use ext_php_rs::types::{ZendClassObject, ZendHashTable, ZendStr, Zval};
 use ext_php_rs::zend::ClassEntry;
 use speedyspec_secrets_contracts::Zeroizing;
 
@@ -55,9 +54,11 @@ impl PhpSecret {
 
 #[php_impl]
 impl PhpSecret {
-    /// The plaintext.
-    pub fn reveal(&self) -> Binary<u8> {
-        Binary::from(self.value.to_vec())
+    /// The plaintext, copied once, straight from the zeroizing buffer into a PHP string.
+    pub fn reveal(&self) -> Zval {
+        let mut zv = Zval::new();
+        zv.set_zend_string(ZendStr::new(self.value.as_slice(), false));
+        zv
     }
 
     /// A keyed hash of the value (16 hex characters), safe to log or compare.

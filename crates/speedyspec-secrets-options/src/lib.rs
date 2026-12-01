@@ -64,9 +64,9 @@ const FILTER_REFUSED: &str = "an option filter refused the write";
 /// `names_with_prefix` and the sitemeta repository's `keys_with_prefix`. Names compare byte for byte. A failed
 /// listing is an error, never an empty list.
 ///
-/// For Task 8's worker: on a single site network secrets are options, so the storage lists them with
-/// [`OptionNames::site_option_names`] and never calls [`OptionNames::network_option_names`]; a binding must still
-/// list a single site's network names from the options table, never `wp_sitemeta`, if it is ever called there.
+/// On a single site, network secrets are options: the storage lists them with [`OptionNames::site_option_names`] and
+/// never calls [`OptionNames::network_option_names`]. A binding called there anyway lists the options table, never
+/// `wp_sitemeta`.
 pub trait OptionNames {
     /// The current site's options whose names start with `prefix`.
     fn site_option_names(&self, prefix: &str) -> Result<Vec<String>, OptionsError>;

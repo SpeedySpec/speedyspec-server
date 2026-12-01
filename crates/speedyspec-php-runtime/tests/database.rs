@@ -361,16 +361,15 @@ async fn delete_option_then_get_option_misses() {
 }
 
 /// WordPress's own behaviour, kept by the port: with no autoloaded row at all, `wp_load_alloptions()` falls back to
-/// every row (`SELECT option_name, option_value FROM $wpdb->options`), so a non-autoloaded option written in the
-/// request sits in `alloptions`, and `delete_option()`, which clears only the option's own cache entry for a
-/// non-autoloaded row, leaves it there: the next `get_option()` answers the deleted value. A real site always has
-/// autoloaded rows; only a bare test table hits this. Ignored: it fails, as WordPress does.
+/// every row (`SELECT option_name, option_value FROM $wpdb->options`), so non-autoloaded options sit in
+/// `alloptions`. `delete_option()` clears only a non-autoloaded option's own cache entry, so the next `get_option()`
+/// in the request still answers the deleted value from `alloptions`. A real site always has autoloaded rows; only a
+/// bare table meets this. The port must answer as WordPress does, stale value included.
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "WordPress's wp_load_alloptions() all-rows fallback, not a port defect"]
 async fn delete_option_with_no_autoloaded_rows_is_stale_as_in_wordpress() {
     let Some(body) = delete_then_get("seed-bare", "optbare_").await else {
         println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
         return;
     };
-    assert_eq!(body, "'stale'/true/false|'v'/true/false");
+    assert_eq!(body, "'stale'/true/'stale'|'v'/true/'v'");
 }

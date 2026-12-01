@@ -190,6 +190,19 @@ impl SecretsApi {
     /// stay as they were, the ones already rewritten stay rewritten, and a rerun (once the key is back) is safe,
     /// since it skips records already under the current master key.
     pub fn rotate_master_key(&self, scope: &Scope) -> Result<u64, SecretsError> {
+        let mut count = 0u64;
+        for name in self.storage.names(scope)? {
+            if self.rotate_secret(scope, &name)? {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// [`SecretsApi::rotate_master_key`] for one secret: re-wraps its data keys that are not under the keyring's
+    /// current master key. `true` when the record was rewritten; `false` when it was already current, or is gone.
+    /// A caller walking many secrets uses this to go on past one that fails ([`SecretsError::KeyMismatch`]).
+    pub fn rotate_secret(&self, scope: &Scope, name: &SecretName) -> Result<bool, SecretsError> {
         // The keyring and key id a fresh wrap names: what a rotated record carries.
         let probe = self.keyring.wrap(scope, &self.cipher.random_key())?;
         let rotated =
@@ -201,30 +214,24 @@ impl SecretsApi {
             Ok(s.clone()
                 .with_wrapped(self.keyring.rewrap(scope, s.wrapped())?))
         };
-        let mut count = 0u64;
-        for name in self.storage.names(scope)? {
-            let mut rewrote = false;
-            self.swap(scope, &name, |existing| {
-                rewrote = false;
-                let Some(record) = existing else {
-                    return Ok(None);
-                };
-                if rotated(record.current().wrapped())
-                    && record.previous().is_none_or(|p| rotated(p.wrapped()))
-                {
-                    return Ok(None);
-                }
-                rewrote = true;
-                Ok(Some(SealedRecord::new(
-                    rewrap(record.current())?,
-                    record.previous().map(rewrap).transpose()?,
-                )))
-            })?;
-            if rewrote {
-                count += 1;
+        let mut rewrote = false;
+        self.swap(scope, name, |existing| {
+            rewrote = false;
+            let Some(record) = existing else {
+                return Ok(None);
+            };
+            if rotated(record.current().wrapped())
+                && record.previous().is_none_or(|p| rotated(p.wrapped()))
+            {
+                return Ok(None);
             }
-        }
-        Ok(count)
+            rewrote = true;
+            Ok(Some(SealedRecord::new(
+                rewrap(record.current())?,
+                record.previous().map(rewrap).transpose()?,
+            )))
+        })?;
+        Ok(rewrote)
     }
 
     /// Every secret's name in `scope`.

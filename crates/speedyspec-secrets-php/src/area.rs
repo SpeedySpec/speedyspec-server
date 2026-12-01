@@ -19,6 +19,9 @@ pub const SECRET_STORAGE: &str = "SpeedySpec\\Secrets\\SecretStorage";
 /// The keyring port's container key, and its PHP twin interface.
 pub const KEYRING: &str = "SpeedySpec\\Secrets\\Keyring";
 
+/// Writes one log line, `(event, message)`.
+type Log = dyn Fn(&str, &str);
+
 /// The native area of the Secrets API.
 ///
 /// The functions, `Secret` and `SecretVersion` mirror the
@@ -30,6 +33,12 @@ pub const KEYRING: &str = "SpeedySpec\\Secrets\\Keyring";
 /// replaces one for a request.
 pub struct SecretsArea {
     natives: Rc<Natives>,
+    log: Rc<Log>,
+}
+
+/// A log line, `(event, message)`: the worker passes its own JSON log; standalone, it goes to stderr.
+fn stderr_log(event: &str, message: &str) {
+    eprintln!("speedyspec_wordpress: {event}: {message}");
 }
 
 impl SecretsArea {
@@ -47,7 +56,14 @@ impl SecretsArea {
                 cipher,
                 current: Rc::new(PhpCurrentScope),
             }),
+            log: Rc::new(stderr_log),
         }
+    }
+
+    /// Logs through `log( $event, $message )` (the worker's JSON log line) instead of stderr.
+    pub fn with_log(mut self, log: impl Fn(&str, &str) + 'static) -> SecretsArea {
+        self.log = Rc::new(log);
+        self
     }
 
     /// Binds `storage` and `keyring` under their ports, for the life of the worker.
@@ -79,7 +95,10 @@ impl NativeArea for SecretsArea {
     /// Adds the `map_meta_cap` filter before any PHP code of the request runs.
     fn request_start(&self) {
         if let Err(err) = caps::add_filter(&self.natives.hooks) {
-            eprintln!("speedyspec_wordpress: adding the secrets capabilities failed: {err}");
+            (self.log)(
+                "php_worker_secrets_capabilities_failed",
+                &format!("adding the secrets capabilities failed: {err}"),
+            );
         }
     }
 }

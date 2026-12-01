@@ -16,8 +16,9 @@ use speedyspec_secrets_contracts::{
 pub(crate) const SEAL_FORMAT: u8 = 1;
 
 /// The associated data for one version:
-/// `speedyspec-secret:{format}:{scope}:{name}:{current|previous}:{created_at}:{fingerprint}`. Names, scope labels
-/// and fingerprints hold no `:`, so the layout is unambiguous.
+/// `speedyspec-secret:{format}:{scope}:{name}:{current|previous}:{created_at}:{fingerprint}`. The scope label has
+/// `:`s of its own (`site:{network}:{blog}`, `network:{network}`), but its tag (`site` or `network`) fixes how many
+/// fields it spans, and names, slots, times and fingerprints hold no `:`, so the layout is still unambiguous.
 pub(crate) fn associated_data(
     format: u8,
     scope: &Scope,

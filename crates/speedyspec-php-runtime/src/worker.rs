@@ -377,7 +377,10 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     for why in &secrets.unavailable {
         log("php_worker_secrets_unavailable", &spec, why);
     }
-    areas.push(Rc::new(secrets.area));
+    let (app, socket) = (spec.app.clone(), spec.socket.clone());
+    areas.push(Rc::new(secrets.area.with_log(move |event, message| {
+        log_line(event, &app, &socket, message);
+    })));
     // The text, content and transport ports: WordPress never runs here, so every worker declares them.
     areas.extend(crate::ports::text_areas(&container, &hook_api));
     // The admin route API: its PHP functions in every app (plugins call them anywhere), its routes served only by the
@@ -543,7 +546,13 @@ fn sodium_problem(loaded: bool) -> Option<String> {
 }
 
 fn log(event: &str, spec: &WorkerSpec, message: &str) {
-    let line = serde_json::json!({ "event": event, "app": spec.app, "socket": spec.socket, "message": message });
+    log_line(event, &spec.app, &spec.socket, message);
+}
+
+/// The worker's JSON log line on stderr.
+fn log_line(event: &str, app: &str, socket: &std::path::Path, message: &str) {
+    let line =
+        serde_json::json!({ "event": event, "app": app, "socket": socket, "message": message });
     eprintln!("{line}");
 }
 

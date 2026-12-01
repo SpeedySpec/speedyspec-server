@@ -8,7 +8,7 @@ use speedyspec_container_php::ContainerArea;
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php};
 use speedyspec_secrets::{LocalKeyring, MemorySecretStorage, ResolvedKeys};
-use speedyspec_secrets_contracts::{Cipher, Keyring, SecretStorage};
+use speedyspec_secrets_contracts::{DataKey, Keyring, SecretStorage};
 use speedyspec_secrets_php::SecretsArea;
 use speedyspec_secrets_sodium::SodiumCipher;
 use speedyspec_wp_hooks_contracts::HookValue;
@@ -38,12 +38,28 @@ if (!class_exists('WP_Error', false)) {
     }
     function get_current_blog_id() { return $GLOBALS['t_blog'] ?? 1; }
     function get_current_network_id() { return 1; }
+    function get_sites($args = []) { return $GLOBALS['t_sites'] ?? [1]; }
     function switch_to_blog($id) { $GLOBALS['t_stack'][] = get_current_blog_id(); $GLOBALS['t_blog'] = $id; return true; }
     function restore_current_blog() { $GLOBALS['t_blog'] = array_pop($GLOBALS['t_stack']); return true; }
     function get_option($o, $default = false) { return array_key_exists($o, $GLOBALS['t_options'] ?? []) ? $GLOBALS['t_options'][$o] : $default; }
     function delete_option($o) { if (!array_key_exists($o, $GLOBALS['t_options'] ?? [])) { return false; } unset($GLOBALS['t_options'][$o]); return true; }
 }
 "#;
+
+/// The master key the site boots with.
+pub const KEY_A: [u8; 32] = [0xa1; 32];
+
+/// A local keyring holding `current` and, during a rotation, `previous`.
+pub fn keyring(current: &[u8; 32], previous: Option<&[u8; 32]>) -> Rc<dyn Keyring> {
+    let cipher = Rc::new(SodiumCipher::new());
+    let key = |k: &[u8; 32]| DataKey::from_slice(k).expect("32 bytes");
+    let keys = ResolvedKeys {
+        current: key(current),
+        previous: previous.map(key),
+        generated: None,
+    };
+    Rc::new(LocalKeyring::new(keys, cipher.clone(), cipher))
+}
 
 #[allow(dead_code)] // each test binary uses its own part
 pub struct Site {
@@ -58,12 +74,7 @@ pub fn boot() -> Site {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let cipher = Rc::new(SodiumCipher::new());
-    let keys = ResolvedKeys {
-        current: cipher.random_key(),
-        previous: None,
-        generated: None,
-    };
-    let keyring: Rc<dyn Keyring> = Rc::new(LocalKeyring::new(keys, cipher.clone(), cipher.clone()));
+    let keyring = keyring(&KEY_A, None);
     let storage: Rc<dyn SecretStorage> = Rc::new(MemorySecretStorage::new());
     let area = Rc::new(SecretsArea::new(hooks.api(), container.clone(), cipher));
     area.bind_defaults(storage.clone(), keyring.clone());
