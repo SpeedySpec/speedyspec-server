@@ -276,14 +276,17 @@ impl<'a> QuerySync<'a> {
     }
 
     /// The state lent by [`lend`](Self::lend), back, with what the object holds now (read once where PHP ran on it
-    /// meanwhile; a failed read keeps its exception for the native to rethrow).
-    pub(crate) fn reclaim(&self, state: &mut QueryState) {
-        if let Some(mut lent) = boundary::reclaim() {
-            let _ = lent.settle();
-            *state = lent.state;
-            *self.last.borrow_mut() = lent.last;
-            *self.whole.borrow_mut() = lent.whole;
-        }
+    /// meanwhile). A failed read is the error, its exception kept for the native to rethrow, and the state is the
+    /// one lent.
+    pub(crate) fn reclaim(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        let Some(mut lent) = boundary::reclaim() else {
+            return Ok(());
+        };
+        let settled = lent.settle();
+        *state = lent.state;
+        *self.last.borrow_mut() = lent.last;
+        *self.whole.borrow_mut() = lent.whole;
+        settled
     }
 
     /// `call`, a port call or a PHP step that may run a callback, with `state` lent for it.
@@ -294,8 +297,9 @@ impl<'a> QuerySync<'a> {
     ) -> Result<T, QueryError> {
         self.lend(state);
         let out = call();
-        self.reclaim(state);
-        out
+        let back = self.reclaim(state);
+        // The call's own failure comes first; a failed read-back fails a call that answered.
+        out.and_then(|answer| back.map(|()| answer))
     }
 
     /// `$this->$method( ...$args )` from `WP_Query`'s scope, the state written first and read back after (also when
@@ -679,8 +683,8 @@ impl QueryThis for ExactQuery<'_> {
         self.sync.lend(state);
     }
 
-    fn reclaim_state(&self, state: &mut QueryState) {
-        self.sync.reclaim(state);
+    fn reclaim_state(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.sync.reclaim(state)
     }
 
     fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
@@ -1142,8 +1146,8 @@ impl QueryThis for PhpQueryThis<'_> {
         self.sync.lend(state);
     }
 
-    fn reclaim_state(&self, state: &mut QueryState) {
-        self.sync.reclaim(state);
+    fn reclaim_state(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.sync.reclaim(state)
     }
 
     fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {

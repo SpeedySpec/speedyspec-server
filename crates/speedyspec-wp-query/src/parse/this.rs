@@ -134,9 +134,11 @@ pub trait QueryThis {
         let _ = state;
     }
 
-    /// After that call: `state` back, as the call left it.
-    fn reclaim_state(&self, state: &mut QueryState) {
+    /// After that call: `state` back, as the call left it. An error where the object could not be read back: the
+    /// state is then the one lent, and the call that crossed fails with it.
+    fn reclaim_state(&self, state: &mut QueryState) -> Result<(), QueryError> {
         let _ = state;
+        Ok(())
     }
 
     /// `$this->init()` (L559), as `parse_query()` calls it (L829).
@@ -472,7 +474,7 @@ pub trait QueryThis {
 
 /// A port call that may run PHP, as a decision-4 boundary: `this` holds `state` for the call
 /// ([`QueryThis::lend_state`]) and gives it back after, whatever the call answered. `call` must not need `state`:
-/// the arguments it passes are read before.
+/// the arguments it passes are read before. A failed read-back fails a call that answered.
 pub(crate) fn across<T>(
     this: &dyn QueryThis,
     state: &mut QueryState,
@@ -480,8 +482,8 @@ pub(crate) fn across<T>(
 ) -> Result<T, QueryError> {
     this.lend_state(state);
     let out = call();
-    this.reclaim_state(state);
-    out
+    let back = this.reclaim_state(state);
+    out.and_then(|answer| back.map(|()| answer))
 }
 
 /// Whether any of `names` (or `all`) has a callback, as `has_filter()` answers it: nothing is counted as fired.

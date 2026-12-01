@@ -558,8 +558,8 @@ mod changes_request {
         fn lend_state(&self, state: &mut QueryState) {
             self.inner.lend_state(state);
         }
-        fn reclaim_state(&self, state: &mut QueryState) {
-            self.inner.reclaim_state(state);
+        fn reclaim_state(&self, state: &mut QueryState) -> Result<(), QueryError> {
+            self.inner.reclaim_state(state)
         }
         fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
             self.inner.init(state)

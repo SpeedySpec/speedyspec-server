@@ -624,6 +624,69 @@ fn main() {
         "#,
     );
 
+    // As RC2 calls `$wp_query->method()`: an object of another class from the global scope (its private method is
+    // PHP's `Error` "from global scope"), a subclass's `setup_postdata()` answer as is, and the random-content
+    // functions' typed `WP_Query $query` (PHP's own `TypeError`; stock's `called in` suffix is a user function's).
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "query_functions_dispatch_like_rc2",
+        r#"
+        class Speedyspec_Private_Conditionals {
+            private function is_page($page = '') { return 'private'; }
+            private function is_home() { return 'private'; }
+            public function is_single($post = '') { return array('mine', $post); }
+        }
+        class Speedyspec_Postdata_Null extends WP_Query {
+            public function setup_postdata($post) { parent::setup_postdata($post); return null; }
+        }
+        class Speedyspec_Postdata_Int extends WP_Query {
+            public function setup_postdata($post) { return 7; }
+        }
+        update_option('sticky_posts', array());
+        $error = static function (callable $run) {
+            try { return $run(); } catch (Throwable $e) {
+                return array(get_class($e), preg_replace('/, called in .* on line \d+$/', '', $e->getMessage()));
+            }
+        };
+        $out = array();
+        foreach (array('stock', 'native') as $side) {
+            $f = static fn ($name, ...$args) => 'stock' === $side ? $name(...$args) : ('SpeedySpec\\WpQuery\\Native\\' . $name)(...$args);
+            $answers = array();
+            $GLOBALS['wp_query'] = new Speedyspec_Private_Conditionals();
+            $answers[] = $error(fn () => $f('is_page', 2));
+            $answers[] = $error(fn () => $f('is_home'));
+            $answers[] = $error(fn () => $f('is_single', 4));
+            $answers[] = $error(fn () => $f('is_tax', 'category', 'a'));
+            speedyspec_clear_globals();
+            $GLOBALS['wp_query'] = new Speedyspec_Postdata_Null(array('p' => 1));
+            $answers[] = array($f('setup_postdata', get_post(2)), speedyspec_globals());
+            $GLOBALS['wp_query'] = new Speedyspec_Postdata_Int(array('p' => 1));
+            $answers[] = $f('setup_postdata', get_post(2));
+            $q = new WP_Query(array('posts_per_page' => 1));
+            foreach (array(5, 'x', null, 1.5, true, false, array(1), new stdClass(), $q) as $value) {
+                $answers[] = array(
+                    $error(fn () => $f('wp_is_random_content_query', $value)),
+                    $error(fn () => $f('wp_get_random_content_post_types', $value)),
+                    $error(fn () => $f('wp_random_content_pre_get_posts', $value)),
+                    $error(fn () => $f('wp_random_content_posts_where', ' AND 1=1', $value)),
+                    $error(fn () => $f('wp_random_content_posts_orderby', 'x', $value)),
+                    $error(fn () => $f('wp_random_content_post_limits', 'LIMIT 1', $value)),
+                    $error(fn () => $f('wp_random_content_posts_fields', 'x', $value)),
+                    $error(fn () => $f('wp_random_content_posts_pre_query', null, $value)),
+                );
+            }
+            $out[$side] = $answers;
+        }
+        $ok = $out['stock'] === $out['native']
+            && array('Error', 'Call to private method Speedyspec_Private_Conditionals::is_page() from global scope')
+                === $out['native'][0]
+            && null === $out['native'][4][0] && 7 === $out['native'][5];
+        return $ok ?: var_export(array(speedyspec_diff($out['stock'], $out['native']), $out['native']), true);
+        "#,
+    );
+
     case(
         php,
         &setup,
@@ -750,7 +813,127 @@ fn main() {
         &postdata,
     );
 
+    rust_callers_resolve_loop_and_conditionals(&booted, &setup, &mut failures);
+
+    // A read-back that fails after a crossing: the other query's get_queried_object_id() resets this query as a lazy
+    // ghost whose initializer throws, so the object cannot be read back. Stock throws it at its next `$this->` read;
+    // the native's crossing fails with it, and nothing after it runs on the stale state.
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "read_back_failure_is_the_exception",
+        r#"
+        class Speedyspec_Lazy_Other extends WP_Query {
+            public $target;
+            public function get_queried_object_id() {
+                (new ReflectionClass(WP_Query::class))->resetAsLazyGhost($this->target, static function () {
+                    throw new RuntimeException('lazy');
+                });
+                return 0;
+            }
+        }
+        update_option('sticky_posts', array());
+        $out = array();
+        foreach (array('stock', 'native') as $side) {
+            speedyspec_clear_globals();
+            $q = new WP_Query(array('p' => 1));
+            $other = new Speedyspec_Lazy_Other();
+            $other->target = $q;
+            $GLOBALS['wp_query'] = $other;
+            try {
+                speedyspec_call($side, $q, 'generate_postdata', get_post(1));
+                $out[$side] = 'no exception';
+            } catch (Throwable $e) {
+                $out[$side] = array(get_class($e), $e->getMessage());
+            }
+            $out[$side . ' next'] = N\query_have_posts(new WP_Query(array('p' => 1)));
+        }
+        return array(array('RuntimeException', 'lazy'), array('RuntimeException', 'lazy'), true, true)
+            === array($out['stock'], $out['native'], $out['stock next'], $out['native next'])
+            ?: var_export($out, true);
+        "#,
+    );
+
     support::finish(failures);
+}
+
+/// A Rust caller resolves the loop and conditionals at their contract keys, each guarded: a throwing hook's exception
+/// is the call's `QueryError::Thrown`, nothing stays kept, and a PHP query in the same request then runs normally.
+fn rust_callers_resolve_loop_and_conditionals(
+    booted: &support::Booted,
+    setup: &str,
+    failures: &mut usize,
+) {
+    use std::rc::Rc;
+
+    use speedyspec_wp_hooks_contracts::HookValue;
+    use speedyspec_wp_query_contracts::{
+        QUERY_CONDITIONALS, QUERY_LOOP, QueryConditionals, QueryError, QueryLoop, QueryState,
+    };
+
+    let php = &booted.php;
+    let prepare = |hook: &str| -> Result<(), String> {
+        php.restart_request().map_err(|e| e.to_string())?;
+        php.eval("speedyspec://loop-this/setup", setup)
+            .map_err(|e| e.to_string())?;
+        php.eval(
+            "speedyspec://loop-this/throw",
+            &format!(
+                "add_filter('{hook}', static function () {{ throw new RuntimeException('from {hook}'); }}); \
+                 return true;"
+            ),
+        )
+        .map_err(|e| e.to_string())
+        .map(|_| ())
+    };
+    let thrown = |met: &Result<bool, QueryError>, hook: &str| {
+        matches!(met, Err(QueryError::Thrown { class, message })
+            if class == "RuntimeException" && *message == format!("from {hook}"))
+    };
+    let after = || {
+        php.eval(
+            "speedyspec://loop-this/after",
+            "remove_all_filters('loop_no_results'); remove_all_filters('pre_option_show_on_front'); \
+             $q = new WP_Query(array('p' => 1)); return $q->have_posts() && 1 === $q->post_count;",
+        )
+    };
+
+    // have_posts() on a query with no posts fires loop_no_results.
+    let looped = prepare("loop_no_results").and_then(|_| {
+        let rules: Rc<dyn QueryLoop> = booted
+            .container
+            .make_port(QUERY_LOOP)
+            .map_err(|e| format!("{e:?}"))?;
+        let met = rules.have_posts(&mut QueryState::default(), &HookValue::Null);
+        let ok = thrown(&met, "loop_no_results") && !speedyspec_wp_query_php::is_parked();
+        let after = after();
+        Ok((ok && matches!(after, Ok(Value::Bool(true))), met, after))
+    });
+    support::check(
+        failures,
+        "rust_caller_query_loop_is_guarded",
+        matches!(looped, Ok((true, _, _))),
+        &looped,
+    );
+
+    // is_front_page() reads show_on_front.
+    let conditional = prepare("pre_option_show_on_front").and_then(|_| {
+        let rules: Rc<dyn QueryConditionals> = booted
+            .container
+            .make_port(QUERY_CONDITIONALS)
+            .map_err(|e| format!("{e:?}"))?;
+        let met = rules.is_front_page(&mut QueryState::default());
+        let ok = thrown(&met, "pre_option_show_on_front") && !speedyspec_wp_query_php::is_parked();
+        let after = after();
+        Ok((ok && matches!(after, Ok(Value::Bool(true))), met, after))
+    });
+    support::check(
+        failures,
+        "rust_caller_query_conditionals_is_guarded",
+        matches!(conditional, Ok((true, _, _))),
+        &conditional,
+    );
 }
 
 /// The crossings from Rust into PHP `parse_query( array( 'p' => 1, 'post_type' => 'post', 'posts_per_page' => 3 ) )`

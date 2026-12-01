@@ -98,6 +98,9 @@
 //! `is_paged()`, `is_preview()`, `is_robots()`, `is_favicon()`, `is_sitemap()`, `is_random()`, `is_search()`,
 //! `is_time()`, `is_trackback()`, `is_year()`, `is_404()`, `is_embed()`) have no method native: the class keeps
 //! WordPress's one-line body, since a native would map the object to read one property.
+//! [`QueryArea::new`] binds the same rules at [`speedyspec_wp_query_contracts::QUERY_LOOP`] and
+//! [`speedyspec_wp_query_contracts::QUERY_CONDITIONALS`] for Rust callers, guarded ([`GuardedLoop`],
+//! [`GuardedConditionals`]).
 //!
 //! **query.php's 62 functions** are natives under their own names (`function_native`, a Proxy over
 //! `$GLOBALS['wp_query']` and `$GLOBALS['wp_the_query']`): the unset-global notice through `__()` and
@@ -161,8 +164,9 @@ use speedyspec_wp_query::{
 use speedyspec_wp_query_contracts::{
     Comments, DATE_QUERIES, DateParser, DateQueries, Escaper, Formatting, Globals, HookRegistry,
     Links, META_QUERIES, MenuItems, MetaQueries, MetaTables, Notices, ObjectStrings, ObjectValues,
-    PostMimeTypes, PostObjects, QUERY_PARSER, QUERY_RUNNER, QueryClock, QueryParser, QueryRunner,
-    Random, Request, Responses, RewriteRules, SqlText, TaxQuery, Terms, Translator, Users,
+    PostMimeTypes, PostObjects, QUERY_CONDITIONALS, QUERY_LOOP, QUERY_PARSER, QUERY_RUNNER,
+    QueryClock, QueryConditionals, QueryLoop, QueryParser, QueryRunner, Random, Request, Responses,
+    RewriteRules, SqlText, TaxQuery, Terms, Translator, Users,
 };
 
 pub use adapters::{
@@ -172,7 +176,9 @@ pub use adapters::{
 pub use boundary::Boundary;
 pub use codec::{Thrown, from_php, to_php};
 pub use family_native::NativePostQuery;
-pub use guarded::{GuardedDate, GuardedMeta, GuardedParser, GuardedRunner};
+pub use guarded::{
+    GuardedConditionals, GuardedDate, GuardedLoop, GuardedMeta, GuardedParser, GuardedRunner,
+};
 pub use hooks::{ParkingOptions, PhpValueHooks};
 pub use loop_adapters::{
     GLOBALS, LINKS, PhpGlobals, PhpLinks, PhpRandom, PhpResponses, PhpRewriteRules, RANDOM,
@@ -225,6 +231,13 @@ pub fn field_names() -> (Vec<String>, Vec<String>) {
 #[cfg(feature = "test-hooks")]
 pub fn php_calls() -> Vec<String> {
     codec::take_calls()
+}
+
+/// Whether a PHP exception is kept that no native function or guarded call has taken yet: for the tests. Under the
+/// `test-hooks` feature only; not an API.
+#[cfg(feature = "test-hooks")]
+pub fn is_parked() -> bool {
+    adapters::is_parked()
 }
 pub use release::{
     DATE_QUERY_FILE, DATE_QUERY_STUB, META_QUERY_FILE, META_QUERY_STUB, prepare_release,
@@ -542,6 +555,11 @@ impl QueryArea {
         container.bind_port::<dyn QueryRunner>(QUERY_RUNNER, move |_, _| Ok(bound.clone()));
         let surface_ports = surface_ports(&container);
         let surface = Rc::new(QueryLoopApi::new(runner.clone(), surface_ports.clone()));
+        let bound: Rc<dyn QueryLoop> = Rc::new(GuardedLoop(surface.clone()));
+        container.bind_port::<dyn QueryLoop>(QUERY_LOOP, move |_, _| Ok(bound.clone()));
+        let bound: Rc<dyn QueryConditionals> = Rc::new(GuardedConditionals(surface.clone()));
+        container
+            .bind_port::<dyn QueryConditionals>(QUERY_CONDITIONALS, move |_, _| Ok(bound.clone()));
         let redirect = Rc::new(RedirectApi::new(runner.clone(), surface_ports.clone()));
         let random = Rc::new(RandomContentApi::new(runner.clone(), surface_ports.clone()));
         let family = Rc::new(PostFamilyApi::new(

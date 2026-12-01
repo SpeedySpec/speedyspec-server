@@ -8,9 +8,13 @@
 //!   (its `gettext` filters and the notice's action run through the boundary-decorated ports) and answers `false`;
 //!   the loop functions answer `false` or nothing;
 //! - an object of exactly `WP_Query` runs the method's body in Rust over the properties the method's mask maps
-//!   ([`crate::field_mask`]), and a subclass's object through its `$this` (each `$this->` step called on it);
-//! - anything else goes through PHP's own dispatch (`$wp_query->is_home()`), as RC2 calls the method whatever the
-//!   class: an object of another class answers its own method or PHP's `Error`, and a value that is no object
+//!   ([`crate::field_mask`]); a subclass's object runs it through its `$this` (each `$this->` step called on it)
+//!   for the conditionals and `generate_postdata()`, and through PHP's own dispatch for the loop functions,
+//!   `setup_postdata()` and `wp_reset_postdata()`, so its override of the called method runs and its answer is
+//!   returned as is;
+//! - anything else goes through PHP's own dispatch (`$wp_query->is_home()`, the helper `query_method_on`, from no
+//!   class's scope), as RC2 calls the method whatever the class: an object of another class answers its own method
+//!   or PHP's `Error` (`Call to private method Foo::is_home() from global scope`), and a value that is no object
 //!   PHP's `Error` (`Call to a member function is_home() on int`).
 //!
 //! `get_query_var()`, `set_query_var()`, `get_queried_object()` and `get_queried_object_id()` run the phase-2
@@ -18,6 +22,11 @@
 //! query and the postdata reset, and the old-slug and random-content functions run their rules over the query they
 //! are given or the global they read, its whole state mapped. Every function takes its arguments unconverted, so a
 //! method dispatched in PHP gets the caller's own values.
+//!
+//! The random-content functions that take a `WP_Query $query` raise PHP's own `TypeError` for anything else
+//! (`wp_is_random_content_query(): Argument #1 ($query) must be of type WP_Query, int given`), without the
+//! `called in` suffix PHP adds for a user function; `wp_random_content_pre_get_posts( $query )` is untyped and raises
+//! its first callee's, `wp_is_random_content_query()`'s.
 //!
 //! `wp_old_slug_redirect()` and `wp_random_content_redirect()` answer whether they called `wp_redirect()`: a native
 //! cannot `exit`, so the shim does (decision 3).
@@ -168,6 +177,41 @@ fn dispatched(value: Value, method: &str, args: Vec<Value>) -> R {
         &[value, Value::Str(method.into()), list(args)],
     )
     .map_err(thrown)
+}
+
+/// Whether `value` is an object that is `instanceof WP_Query`; `exact` where its class is known to be `WP_Query`.
+fn is_query(value: &Value, exact: bool) -> Result<bool, NativeError> {
+    if exact {
+        return Ok(true);
+    }
+    if speedyspec_php::object_id(&value.read()).is_none() {
+        return Ok(false);
+    }
+    let answer = helper_untouched(
+        "query_instance_of",
+        &[value.clone(), Value::Str(QUERY_CLASS.into())],
+    )
+    .map_err(thrown)?;
+    Ok(matches!(answer.read().into_owned(), Value::Bool(true)))
+}
+
+/// A value's type as PHP's `TypeError` names it: its class for an object, `true` or `false` for a bool.
+fn given_type(value: &Value) -> Result<String, NativeError> {
+    let shown = value.read().into_owned();
+    Ok(match shown {
+        Value::Null => "null".into(),
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::Int(_) => "int".into(),
+        Value::Float(_) => "float".into(),
+        Value::Str(_) | Value::Bytes(_) => "string".into(),
+        Value::Array(_) => "array".into(),
+        _ if speedyspec_php::object_id(&shown).is_some() => {
+            let class = php("get_class", std::slice::from_ref(value)).map_err(thrown)?;
+            String::from_utf8_lossy(&bytes_or_text(&php_in(&class)?).map_err(fail)?).into_owned()
+        }
+        _ => "resource".into(),
+    })
 }
 
 /// Argument `i` as the caller passed it, or `default` where it was left out.
@@ -354,7 +398,7 @@ fn conditional(args: &Args<'_>, name: &str, arity: usize) -> R {
         .map(|i| passed_or(args, i, Value::Str(String::new())))
         .collect();
     match held {
-        Held::Object(object, _) => {
+        Held::Object(object, exact) if is_query(&object, exact)? => {
             let given = (0..arity)
                 .map(|i| match x.get(i) {
                     Some(value) => php_in(value),
@@ -367,7 +411,7 @@ fn conditional(args: &Args<'_>, name: &str, arity: usize) -> R {
             })?;
             php_out(&answer)
         }
-        Held::Scalar(value) => dispatched(value, name, raw),
+        Held::Object(value, _) | Held::Scalar(value) => dispatched(value, name, raw),
         Held::Unset => Ok(Value::Bool(false)),
     }
 }
@@ -528,25 +572,21 @@ fn the_comment(_args: &Args<'_>) -> R {
 }
 
 /// `setup_postdata()` and `generate_postdata()` (L1945, L1965): `$wp_query->$method( $post )` where `$wp_query` is a
-/// `WP_Query`, else `false`.
+/// `WP_Query`, else `false`. A subclass's `setup_postdata()` is PHP's dispatch, its answer returned as is.
 fn postdata(args: &Args<'_>, generate: bool) -> R {
     let x = converted(args, 1)?;
     let Held::Object(object, exact) = declared("wp_query")? else {
         return Ok(Value::Bool(false));
     };
-    let is_query = exact
-        || matches!(
-            helper_untouched(
-                "query_instance_of",
-                &[object.clone(), Value::Str(QUERY_CLASS.into())]
-            )
-            .map_err(thrown)?
-            .read()
-            .into_owned(),
-            Value::Bool(true)
-        );
-    if !is_query {
+    if !is_query(&object, exact)? {
         return Ok(Value::Bool(false));
+    }
+    if !generate && !exact {
+        return dispatched(
+            object,
+            "setup_postdata",
+            vec![passed_or(args, 0, Value::Null)],
+        );
     }
     let post = php_in(&a(&x, 0))?;
     if generate {
@@ -624,22 +664,26 @@ fn wp_is_random_content_redirect_enabled(_args: &Args<'_>) -> R {
     Ok(Value::Bool(enabled))
 }
 
-/// The query a random-content function is given, as its first or `i`th argument: an object (its typed parameter
-/// takes a `WP_Query`; the shim's signature checks it).
-fn query_arg(x: &[Value], i: usize) -> Result<Value, NativeError> {
+/// The query a random-content function is given as its `i`th argument (from 0), checked as `function`'s typed
+/// parameter `WP_Query $query` checks it: PHP's own `TypeError` for anything that is not `instanceof WP_Query`.
+fn query_arg(x: &[Value], i: usize, function: &str) -> Result<Value, NativeError> {
     let value = a(x, i);
-    if speedyspec_php::object_id(&value.read()).is_none() {
-        return Err(NativeError::throw(
-            "TypeError",
-            "the random-content functions take a WP_Query",
-        ));
+    if is_query(&value, false)? {
+        return Ok(value);
     }
-    Ok(value)
+    Err(NativeError::throw(
+        "TypeError",
+        format!(
+            "{function}(): Argument #{} ($query) must be of type WP_Query, {} given",
+            i + 1,
+            given_type(&value)?
+        ),
+    ))
 }
 
 fn wp_is_random_content_query(args: &Args<'_>) -> R {
     let x = converted(args, 1)?;
-    let query = query_arg(&x, 0)?;
+    let query = query_arg(&x, 0, "wp_is_random_content_query")?;
     let random = shared()?.random.clone();
     let answer = over(&query, None, None, |_, this, state| {
         random.is_random_content_query(this, state)
@@ -649,7 +693,7 @@ fn wp_is_random_content_query(args: &Args<'_>) -> R {
 
 fn wp_get_random_content_post_types(args: &Args<'_>) -> R {
     let x = converted(args, 1)?;
-    let query = query_arg(&x, 0)?;
+    let query = query_arg(&x, 0, "wp_get_random_content_post_types")?;
     let random = shared()?.random.clone();
     let types = over(&query, None, None, |_, this, state| {
         random.post_types(this, state)
@@ -663,9 +707,11 @@ fn wp_get_random_content_post_types(args: &Args<'_>) -> R {
     ))
 }
 
+/// `wp_random_content_pre_get_posts( $query )` (L1413): untyped, so a value that is no `WP_Query` meets its first
+/// callee's typed parameter, `wp_is_random_content_query( WP_Query $query )`.
 fn wp_random_content_pre_get_posts(args: &Args<'_>) -> R {
     let x = converted(args, 1)?;
-    let query = query_arg(&x, 0)?;
+    let query = query_arg(&x, 0, "wp_is_random_content_query")?;
     let random = shared()?.random.clone();
     over(&query, None, None, |_, this, state| {
         random.pre_get_posts(this, state)
@@ -693,11 +739,11 @@ type ClauseFilter = fn(
     &mut QueryState,
 ) -> Result<Vec<u8>, QueryError>;
 
-/// One of the four clause filters, `( $value, WP_Query $query )`: its string answer.
-fn clause_filter(args: &Args<'_>, body: ClauseFilter) -> R {
+/// One of the four clause filters, `function( $value, WP_Query $query )`: its string answer.
+fn clause_filter(args: &Args<'_>, function: &str, body: ClauseFilter) -> R {
     let x = converted(args, 2)?;
+    let query = query_arg(&x, 1, function)?;
     let value = php_in(&a(&x, 0))?;
-    let query = query_arg(&x, 1)?;
     let random = shared()?.random.clone();
     let clause = over(&query, None, None, |_, this, state| {
         body(&random, &value, this, state)
@@ -706,33 +752,41 @@ fn clause_filter(args: &Args<'_>, body: ClauseFilter) -> R {
 }
 
 fn wp_random_content_posts_where(args: &Args<'_>) -> R {
-    clause_filter(args, |api, value, this, state| {
-        api.posts_where(value, this, state)
-    })
+    clause_filter(
+        args,
+        "wp_random_content_posts_where",
+        |api, value, this, state| api.posts_where(value, this, state),
+    )
 }
 
 fn wp_random_content_posts_orderby(args: &Args<'_>) -> R {
-    clause_filter(args, |api, value, this, state| {
-        api.posts_orderby(value, this, state)
-    })
+    clause_filter(
+        args,
+        "wp_random_content_posts_orderby",
+        |api, value, this, state| api.posts_orderby(value, this, state),
+    )
 }
 
 fn wp_random_content_post_limits(args: &Args<'_>) -> R {
-    clause_filter(args, |api, value, this, state| {
-        api.post_limits(value, this, state)
-    })
+    clause_filter(
+        args,
+        "wp_random_content_post_limits",
+        |api, value, this, state| api.post_limits(value, this, state),
+    )
 }
 
 fn wp_random_content_posts_fields(args: &Args<'_>) -> R {
-    clause_filter(args, |api, value, this, state| {
-        api.posts_fields(value, this, state)
-    })
+    clause_filter(
+        args,
+        "wp_random_content_posts_fields",
+        |api, value, this, state| api.posts_fields(value, this, state),
+    )
 }
 
 fn wp_random_content_posts_pre_query(args: &Args<'_>) -> R {
     let x = converted(args, 2)?;
+    let query = query_arg(&x, 1, "wp_random_content_posts_pre_query")?;
     let posts = php_in(&a(&x, 0))?;
-    let query = query_arg(&x, 1)?;
     let random = shared()?.random.clone();
     let answer = over(&query, None, None, |_, this, state| {
         random.posts_pre_query(posts, this, state)
@@ -744,20 +798,7 @@ fn wp_random_content_posts_pre_query(args: &Args<'_>) -> R {
 fn wp_random_content_redirect(_args: &Args<'_>) -> R {
     let random = shared()?.random.clone();
     let held = match declared("wp_the_query")? {
-        Held::Object(object, exact) => {
-            let is_query = exact
-                || matches!(
-                    helper_untouched(
-                        "query_instance_of",
-                        &[object.clone(), Value::Str(QUERY_CLASS.into())]
-                    )
-                    .map_err(thrown)?
-                    .read()
-                    .into_owned(),
-                    Value::Bool(true)
-                );
-            is_query.then_some(object)
-        }
+        Held::Object(object, exact) => is_query(&object, exact)?.then_some(object),
         _ => None,
     };
     let redirected = match held {

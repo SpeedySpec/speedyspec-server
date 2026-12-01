@@ -340,6 +340,8 @@ struct OverridesQueriedId<'a> {
     api: &'a speedyspec_wp_query::QueryLoopApi,
     answer: PhpValue,
     calls: std::cell::Cell<usize>,
+    /// The error the next read-back of a lent state gives (an object that cannot be read back), once.
+    read_back: std::cell::RefCell<Option<QueryError>>,
 }
 
 impl QueryThis for OverridesQueriedId<'_> {
@@ -358,6 +360,10 @@ impl QueryThis for OverridesQueriedId<'_> {
     }
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
         self.inner.init(state)
+    }
+    fn reclaim_state(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.inner.reclaim_state(state)?;
+        self.read_back.borrow_mut().take().map_or(Ok(()), Err)
     }
     fn fill_query_vars(
         &self,
@@ -487,6 +493,7 @@ fn subclass_queried_id_reaches_postdata() {
         api: &api,
         answer: PhpValue::Int(2),
         calls: std::cell::Cell::new(0),
+        read_back: std::cell::RefCell::new(None),
     };
     under.globals.write_global("wp_query", s("sub")).unwrap();
     let more = |id: i64| {
@@ -532,6 +539,51 @@ fn subclass_queried_id_reaches_postdata() {
     assert!(
         error.contains("Call to undefined method stdClass::get_queried_object_id()"),
         "{error}"
+    );
+}
+
+/// A decision-4 boundary whose object cannot be read back after the port call (fix round 1 of task 7): the step
+/// that crossed fails with the read's error, though the port call itself answered, and nothing after it runs.
+#[test]
+fn a_failed_read_back_fails_the_crossing() {
+    let under = support::cursor::neutral_loop(&LoopWorld::default());
+    let api = support::cursor::LAST_API
+        .with(|last| last.borrow().clone())
+        .unwrap();
+    let post = object(
+        "WP_Post",
+        vec![
+            ("ID", PhpValue::Int(1)),
+            ("post_author", s("1")),
+            ("post_date", s("2026-11-30 10:20:30")),
+            ("post_content", s("A")),
+        ],
+    );
+    let unread = || QueryError::Thrown {
+        class: "RuntimeException".into(),
+        message: "the object could not be read back".into(),
+    };
+    let this = OverridesQueriedId {
+        inner: api.native(HookValue::Str("sub".into())),
+        api: &api,
+        answer: PhpValue::Int(1),
+        calls: std::cell::Cell::new(0),
+        read_back: std::cell::RefCell::new(Some(unread())),
+    };
+    under.globals.write_global("wp_query", s("sub")).unwrap();
+    // generate_postdata()'s first crossing is get_userdata(): its read-back fails, so the override is never asked.
+    let made = api.generate_postdata_with(&this, &mut QueryState::default(), &post);
+    assert_eq!(format!("{made:?}"), format!("{:?}", Err::<(), _>(unread())));
+    assert_eq!(
+        this.calls.get(),
+        0,
+        "nothing ran after the failed read-back"
+    );
+    // The next crossing reads back: the same call answers.
+    assert!(
+        api.generate_postdata_with(&this, &mut QueryState::default(), &post)
+            .unwrap()
+            .is_some()
     );
 }
 
