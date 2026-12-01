@@ -107,13 +107,18 @@ impl QueryRunnerApi {
         ))
     }
 
-    /// `$wpdb->get_results( $query )`: each row a `stdClass`, as a list.
+    /// `$wpdb->get_results( $query )`: each row a `stdClass`, as a list; null where the statement is falsy (wpdb's
+    /// `if ( $query ) { … } else { return null; }`), so a `posts_request` filter that empties the request leaves
+    /// `$this->posts` null, which `set_found_posts()` does not take for an empty result.
     pub(super) fn get_results_of(
         &self,
         this: &dyn QueryThis,
         state: &mut QueryState,
         query: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
+        if !truthy(query) {
+            return Ok(PhpValue::Null);
+        }
         Ok(list(
             self.rows_of(this, state, query)?
                 .iter()
