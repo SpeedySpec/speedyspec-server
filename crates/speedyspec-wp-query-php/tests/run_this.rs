@@ -671,6 +671,68 @@ fn main() {
         ),
     );
 
+    // id=>parent over a posts_pre_query ArrayObject whose rows are arrays, not objects: `$post->ID` reads null with
+    // PHP's warning, and `$this->posts[ $key ]->ID = …` is the assignment's Error, on both sides.
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "array_access_posts_non_object_rows",
+        r#"
+        function speedyspec_pre_array_rows($posts, $q) {
+            return new ArrayObject(array(array('ID' => '3', 'post_parent' => '0')));
+        }
+        update_option('sticky_posts', array());
+        $out = array();
+        foreach (array('stock', 'native') as $side) {
+            $stock = 'stock' === $side;
+            $q = new WP_Query();
+            add_filter('posts_pre_query', 'speedyspec_pre_array_rows', 10, 2);
+            wp_cache_flush();
+            $args = array('fields' => 'id=>parent', 'posts_per_page' => 2);
+            try {
+                $answer = $stock ? $q->query($args) : N\query_query($q, $args);
+                $out[$side] = array('answer', $answer);
+            } catch (Throwable $e) {
+                $out[$side] = array(get_class($e), $e->getMessage());
+            }
+            remove_filter('posts_pre_query', 'speedyspec_pre_array_rows', 10);
+            $out[$side][] = $q->post_count;
+        }
+        $ok = $out['stock'] === $out['native'] && 'Error' === $out['native'][0];
+        return $ok ?: var_export($out, true);
+        "#,
+    );
+
+    // array_access_parse_body_break: compat/query-parse/breaks.json's `query-parse:array-access-parse-body`, pinned.
+    // parse_query() over query vars that are an ArrayObject fills the object in place through its offsets, then
+    // raises PHP's Error at the body's first read of the vars; stock goes on through the whole body.
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "array_access_parse_body_break",
+        r#"
+        $q = new WP_Query();
+        $vars = new ArrayObject(array('p' => 3));
+        $q->query_vars = $vars;
+        try {
+            N\query_parse_query($q);
+            $thrown = 'nothing';
+        } catch (Throwable $e) {
+            $thrown = array(get_class($e), $e->getMessage());
+        }
+        $stock = new WP_Query();
+        $stock->query_vars = new ArrayObject(array('p' => 3));
+        $stock->parse_query();
+        $ok = array('Error', 'Cannot use object of type ArrayObject as array') === $thrown
+            && $q->query_vars === $vars
+            && 3 === $vars['p'] && '' === $vars['name'] && array() === $vars['post__in']
+            && $stock->query_vars instanceof ArrayObject;
+        return $ok ?: var_export(array($thrown, $vars->getArrayCopy()), true);
+        "#,
+    );
+
     // exact_path_never_dispatches_run: an exact WP_Query runs every step in Rust, so no `$this->` call reaches PHP.
     php.restart_request().unwrap();
     let dispatched = php

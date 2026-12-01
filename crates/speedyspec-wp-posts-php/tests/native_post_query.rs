@@ -46,11 +46,12 @@ fn main() {
     let Some(ok) = write_pass() else {
         return;
     };
-    let read = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-        .env(PASS, "read")
-        .env("SPEEDYSPEC_TEST_MYSQL_URL", given.unwrap_or_default())
-        .status()
-        .expect("the read pass runs");
+    let mut read = std::process::Command::new(std::env::current_exe().expect("the test binary"));
+    read.env(PASS, "read");
+    if let Some(given) = given {
+        read.env("SPEEDYSPEC_TEST_MYSQL_URL", given);
+    }
+    let read = read.status().expect("the read pass runs");
     if !ok || !read.success() {
         std::process::exit(1);
     }
