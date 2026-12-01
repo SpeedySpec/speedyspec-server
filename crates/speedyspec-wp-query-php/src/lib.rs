@@ -1,5 +1,6 @@
-//! WordPress's `WP_Meta_Query` and `WP_Date_Query` in PHP, native over the Rust meta and date query rules
-//! (`speedyspec-wp-query`), with SQL byte for byte WordPress 7.2-RC2's.
+//! WordPress's `WP_Query`, query.php's functions, post.php's `get_posts()` family, `WP_Meta_Query` and
+//! `WP_Date_Query` in PHP, native over the Rust query rules (`speedyspec-wp-query`), with SQL byte for byte
+//! WordPress 7.2-RC2's. The meta and date query classes come first below; `WP_Query` and the functions follow.
 //!
 //! [`QueryArea`] declares both classes at the start of every request, from `query-classes.php`, with WordPress's
 //! properties, visibility, defaults and `#[AllowDynamicProperties]`. Each method is one line calling a native
@@ -556,7 +557,8 @@ fn surface_ports(container: &Rc<Container>) -> SurfacePorts {
     }
 }
 
-/// The native area of WordPress's meta and date query classes, and of `WP_Query`'s parse side.
+/// The native area of `WP_Query`, query.php's functions, post.php's `get_posts()` family and the meta and date query
+/// classes.
 pub struct QueryArea {
     shared: Rc<Shared>,
     /// The native `PostQuery`, handed out by [`QueryArea::post_query`].
