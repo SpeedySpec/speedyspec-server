@@ -13,5 +13,20 @@ Tests_Query_VerbosePageRules.php require_onces Tests_Query_Conditionals.php by i
 Tests_Query_ParseQuery.php the two @runInSeparateProcess tests are `@group documented-break` (see
 compat/query-parse/breaks.json's wordpress_tests).
 
+tests/phpunit/tests/query/{results,search,searchColumns,postStatus,stickies,fieldsClause,noFoundRows,cacheResults,
+commentFeed,commentCount,taxQuery,lazyLoadTermMeta,lazyLoadCommentMeta}.php under the class names as file names:
+Tests_Query_Results.php, Tests_Query_Search.php, Tests_Query_SearchColumns.php, Tests_Query_PostStatus.php,
+Tests_Query_Stickies.php, Tests_Query_FieldsClause.php, Tests_Query_NoFoundRows.php, Test_Query_CacheResults.php,
+Tests_Query_CommentFeed.php, Tests_Query_CommentCount.php, Tests_Query_TaxQuery.php, Test_Lazy_Load_Term_Meta.php
+and Tests_Lazy_Load_Comment_Meta.php. Unchanged but for: in Test_Query_CacheResults.php, data_query_cache_duplicate()'s
+data sets from 'cat different order (array)' on key their arguments 'query_vars1' and 'query_vars2', as
+test_generate_cache_key_normalize() names its parameters, where RC2 has 'query_vars_1' and 'query_vars_2'. WordPress's
+PHPUnit (9) passes a data set's values in order and ignores its keys; PHPUnit 11 passes string keys as named
+arguments, so RC2's keys fail every one of those data sets with "Unknown named parameter $query_vars_1".
+
+taxQuery.php runs over WordPress's own WP_Tax_Query (class-wp-tax-query.php, unchanged), which the native WP_Query
+reaches through the query area's PhpTaxQuery adapter: main has the taxonomy port's phase 1 only (WP_Taxonomy and the
+registry), not a native tax query.
+
 Every query test builds the native WP_Query, and query.php's functions are the native ones, as the worker declares
 them; WP_Meta_Query and WP_Date_Query are the native classes, and the rewrite API is the native one.

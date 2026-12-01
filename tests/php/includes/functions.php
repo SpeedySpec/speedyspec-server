@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * WordPress's test helpers that `WP_UnitTestCase::go_to()` calls, copied from WordPress 7.2-RC2's
+ * WordPress's test helpers that `WP_UnitTestCase::go_to()` and the query tests call, copied from WordPress 7.2-RC2's
  *  tests/phpunit/includes (GPL-2.0 or later).
  */
 
@@ -37,6 +37,33 @@ function _cleanup_query_vars()
         if (is_post_type_viewable($t) && !empty($t->query_var))
         {
             $GLOBALS['wp']->add_query_var($t->query_var);
+        }
+    }
+}
+
+/**
+ * Deletes every post, attachments through `wp_delete_attachment()`, as WordPress's tests/phpunit/includes/functions.php
+ *  `_delete_all_posts()` does.
+ */
+function _delete_all_posts()
+{
+    global $wpdb;
+
+    $all_posts = $wpdb->get_results("SELECT ID, post_type from {$wpdb->posts}", ARRAY_A);
+    if (!$all_posts)
+    {
+        return;
+    }
+
+    foreach ($all_posts as $data)
+    {
+        if ('attachment' === $data['post_type'])
+        {
+            wp_delete_attachment($data['ID'], true);
+        }
+        else
+        {
+            wp_delete_post($data['ID'], true);
         }
     }
 }

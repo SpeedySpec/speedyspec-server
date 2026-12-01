@@ -14,9 +14,14 @@ declare(strict_types=1);
  *  structure, the front page, the default category and role, and default-filters.php's `init` callbacks that add
  *  public query vars.
  *
- *  The factory stores the posts, users and comments the tests make as rows (`SPEEDYSPEC_FACTORY_ROWS`, see
- *  includes/factory.php), with the default category, the given user fields and the default role as WordPress's
- *  insert functions give them; terms are made with WordPress's `wp_insert_term()` (`SPEEDYSPEC_FACTORY_TERMS`).
+ *  For the query running tests, which read what WordPress's writers store: the install's other default options and
+ *  roles, the posts' and comments' indexes, the core taxonomies as WordPress's test case resets them, and
+ *  default-filters.php's callbacks the writers and the queries reach.
+ *
+ *  The factory makes posts with WordPress's own `wp_insert_post()` (`SPEEDYSPEC_FACTORY_POSTS_INSERT`), comments with
+ *  `wp_insert_comment()` (`SPEEDYSPEC_FACTORY_COMMENTS_INSERT`) and terms with `wp_insert_term()`
+ *  (`SPEEDYSPEC_FACTORY_TERMS`), as WordPress's own factory does; users are rows (`SPEEDYSPEC_FACTORY_ROWS`, see
+ *  includes/factory.php) with the given user fields and the default role as `wp_insert_user()` gives them.
  *  `WP_TESTS_MULTISITE=1` makes the install a multisite one, as WordPress's own bootstrap does.
  */
 
@@ -39,7 +44,8 @@ define('SPEEDYSPEC_COMPAT_PORT', true);
 define('SPEEDYSPEC_COMPAT_MULTISITE', '1' === getenv('WP_TESTS_MULTISITE'));
 define('SPEEDYSPEC_FACTORY_ROWS', true);
 define('SPEEDYSPEC_FACTORY_TERMS', true);
-define('SPEEDYSPEC_FACTORY_POST_CATEGORIES', true);
+define('SPEEDYSPEC_FACTORY_POSTS_INSERT', true);
+define('SPEEDYSPEC_FACTORY_COMMENTS_INSERT', true);
 define('SPEEDYSPEC_FACTORY_USER_FIELDS', true);
 define('DIR_TESTDATA', __DIR__ . '/data');
 require dirname(__DIR__, 2) . '/compat/metadata/setup.php';
@@ -134,6 +140,33 @@ require_once ABSPATH . WPINC . '/query.php';
 // weeks starting on Monday (the `w` and `week` date queries).
 update_option('posts_per_page', 10);
 update_option('start_of_week', 1);
+// The other install defaults (wp-admin's populate_options()) the query running tests read, so that reading them asks
+// the database nothing, as on an installed site.
+foreach ([
+    'posts_per_rss' => 10,
+    'blog_charset' => 'UTF-8',
+    'default_pingback_flag' => 1,
+    'category_base' => '',
+    'gmt_offset' => 0,
+    'html_type' => 'text/html',
+    'uploads_use_yearmonth_folders' => 1,
+    'upload_path' => '',
+    'blog_public' => '1',
+    'tag_base' => '',
+    'upload_url_path' => '',
+    'close_comments_for_old_posts' => 0,
+    'comments_per_page' => 50,
+    'sticky_posts' => array(),
+    'timezone_string' => '',
+    'page_for_posts' => 0,
+    'page_on_front' => 0,
+    'finished_splitting_shared_terms' => 1,
+    'wp_page_for_privacy_policy' => 0,
+    'wp_attachment_pages_enabled' => 0,
+] as $speedyspec_option => $speedyspec_value)
+{
+    update_option($speedyspec_option, $speedyspec_value);
+}
 $GLOBALS['wp_rewrite'] = new WP_Rewrite();
 $GLOBALS['wp'] = new WP();
 // The core post types and statuses (`publish` and the rest), which a query's status clauses read.
@@ -143,8 +176,9 @@ create_initial_post_types();
  * What WordPress's query parsing and conditionals tests visit URLs with (`go_to()`): the links they build
  * (link-template.php, author-template.php, category.php's term links and `_make_cat_compat()`), the templates they
  * ask about (post-template.php's `is_page_template()`), the feeds and the general template tags `WP::main()` reaches,
- * all WordPress's own; and the install WordPress's test bootstrap makes: the test domain, its home and site URLs,
- * and the default permalink structure (tests/phpunit/includes/functions.php).
+ * the sitemaps (core classes and providers, enabled on a public site), all WordPress's own; and the install
+ * WordPress's test bootstrap makes: the test domain, its home and site URLs, and the default permalink structure
+ * (tests/phpunit/includes/functions.php).
  */
 require_once __DIR__ . '/includes/functions.php';
 require_once ABSPATH . WPINC . '/category.php';
@@ -162,6 +196,11 @@ require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps.php';
 require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps-registry.php';
 require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps-renderer.php';
 require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps-index.php';
+require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps-provider.php';
+require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps-stylesheet.php';
+require_once ABSPATH . WPINC . '/sitemaps/providers/class-wp-sitemaps-posts.php';
+require_once ABSPATH . WPINC . '/sitemaps/providers/class-wp-sitemaps-taxonomies.php';
+require_once ABSPATH . WPINC . '/sitemaps/providers/class-wp-sitemaps-users.php';
 
 if (!function_exists('switch_to_locale'))
 {
@@ -282,6 +321,14 @@ function _delete_all_data()
     $wpdb->query("DELETE FROM {$wpdb->usermeta} WHERE user_id != 1");
 }
 
+// The taxonomies as WordPress's test case resets them (`reset_taxonomies()`): every one unregistered, then the core
+// ones (`create_initial_taxonomies()`, built in), in place of the two the metadata setup registered for its seeds.
+foreach (get_taxonomies() as $speedyspec_taxonomy)
+{
+    _unregister_taxonomy($speedyspec_taxonomy);
+}
+create_initial_taxonomies();
+
 /** @var array<string, WP_Taxonomy> The taxonomies as the bootstrap registered them, restored before each test. */
 $GLOBALS['speedyspec_taxonomies'] = array_map(static fn ($taxonomy) => clone $taxonomy, $GLOBALS['wp_taxonomies']);
 
@@ -336,6 +383,79 @@ function speedyspec_doubles_restore(): void
     }
 }
 
+/*
+ * What WordPress's own post and comment writers (post.php's `wp_insert_post()` and the rest, comment.php's
+ * `wp_insert_comment()`), which the factory makes posts and comments with, call and read: scheduled-hook clean-up
+ * (cron.php), default-constants.php's time units, trash lifetimes and revisions, the HTML API and block parser kses
+ * filters through, wp-admin's default roles (populate_roles(), as the install makes them), and the install's options
+ * and default-filters.php's callbacks for the writers (includes/post-write-filters.php).
+ */
+require_once ABSPATH . WPINC . '/cron.php';
+foreach ([
+    'MINUTE_IN_SECONDS' => 60,
+    'HOUR_IN_SECONDS' => 3600,
+    'DAY_IN_SECONDS' => 86400,
+    'WEEK_IN_SECONDS' => 604800,
+    'MONTH_IN_SECONDS' => 2592000,
+    'YEAR_IN_SECONDS' => 31536000,
+    'EMPTY_TRASH_DAYS' => 30,
+    'MEDIA_TRASH' => false,
+    'WP_POST_REVISIONS' => true,
+] as $speedyspec_name => $speedyspec_value)
+{
+    if (!defined($speedyspec_name))
+    {
+        define($speedyspec_name, $speedyspec_value);
+    }
+}
+require_once ABSPATH . WPINC . '/class-wp-token-map.php';
+foreach ([
+    'html5-named-character-references', 'class-wp-html-attribute-token', 'class-wp-html-span',
+    'class-wp-html-doctype-info', 'class-wp-html-text-replacement', 'class-wp-html-decoder',
+    'class-wp-html-tag-processor', 'class-wp-html-unsupported-exception', 'class-wp-html-active-formatting-elements',
+    'class-wp-html-open-elements', 'class-wp-html-token', 'class-wp-html-stack-event',
+    'class-wp-html-processor-state', 'class-wp-html-processor',
+] as $speedyspec_file)
+{
+    require_once ABSPATH . WPINC . "/html-api/{$speedyspec_file}.php";
+}
+require_once ABSPATH . WPINC . '/class-wp-block-processor.php';
+require_once ABSPATH . WPINC . '/class-wp-block-parser.php';
+require_once ABSPATH . 'wp-admin/includes/schema.php';
+delete_option('wp_user_roles');
+$GLOBALS['wp_roles'] = null;
+populate_roles();
+wp_roles()->for_site();
+require __DIR__ . '/includes/post-write-filters.php';
+// The install's database version, which the term meta support check reads (version.php's `$wp_db_version`).
+require ABSPATH . WPINC . '/version.php';
+update_option('db_version', $wp_db_version);
+// default-filters.php's callbacks beside the writers' that the query running tests reach, in its order: term slugs
+// sanitized as titles, the users' and terms' `last_changed` actions, the term meta support check, titles sanitized
+// with dashes, and the comments closed on old posts.
+add_filter('pre_term_slug', 'sanitize_title');
+foreach (['added_user_meta', 'updated_user_meta', 'deleted_user_meta', 'add_user_role', 'set_user_role',
+    'remove_user_role'] as $speedyspec_action)
+{
+    add_action($speedyspec_action, 'wp_cache_set_users_last_changed');
+}
+add_action('added_term_meta', 'wp_cache_set_terms_last_changed');
+add_action('updated_term_meta', 'wp_cache_set_terms_last_changed');
+add_action('deleted_term_meta', 'wp_cache_set_terms_last_changed');
+foreach (['get_term_metadata', 'add_term_metadata', 'update_term_metadata', 'delete_term_metadata',
+    'get_term_metadata_by_mid', 'update_term_metadata_by_mid', 'delete_term_metadata_by_mid',
+    'update_term_metadata_cache'] as $speedyspec_filter)
+{
+    add_filter($speedyspec_filter, 'wp_check_term_meta_support_prefilter');
+}
+add_filter('sanitize_title', 'sanitize_title_with_dashes', 10, 3);
+add_filter('the_posts', '_close_comments_for_old_posts', 10, 2);
+// What the query running tests call from wp-admin, as WordPress's test bootstrap loads it: `tag_exists()` and
+// `category_exists()` (taxonomy.php), and `set_current_screen()` (screen.php, class-wp-screen.php).
+require_once ABSPATH . 'wp-admin/includes/taxonomy.php';
+require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+require_once ABSPATH . 'wp-admin/includes/screen.php';
+
 // The term relationships table, which the taxonomy queries join (the metadata setup has no use for it).
 $GLOBALS['wpdb']->query(
     "CREATE TABLE IF NOT EXISTS {$GLOBALS['wpdb']->term_relationships} (object_id bigint(20) unsigned NOT NULL default '0', "
@@ -344,6 +464,32 @@ $GLOBALS['wpdb']->query(
     . "DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci"
 );
 $GLOBALS['wpdb']->query("DELETE FROM {$GLOBALS['wpdb']->term_relationships}");
+// The posts' and comments' indexes, as wp-admin's schema.php makes them (the metadata setup's tables have only their
+// primary keys): MySQL reads equal dates in the order an index gives them, newest id first for a descending date.
+foreach ([
+    $GLOBALS['wpdb']->posts => [
+        'post_name' => 'post_name(191)',
+        'type_status_date' => 'post_type,post_status,post_date,ID',
+        'post_parent' => 'post_parent',
+        'post_author' => 'post_author',
+    ],
+    $GLOBALS['wpdb']->comments => [
+        'comment_post_ID' => 'comment_post_ID',
+        'comment_approved_date_gmt' => 'comment_approved,comment_date_gmt',
+        'comment_date_gmt' => 'comment_date_gmt',
+        'comment_parent' => 'comment_parent',
+        'comment_author_email' => 'comment_author_email(10)',
+    ],
+] as $speedyspec_table => $speedyspec_keys)
+{
+    foreach ($speedyspec_keys as $speedyspec_key => $speedyspec_columns)
+    {
+        if (!$GLOBALS['wpdb']->get_var("SHOW INDEX FROM {$speedyspec_table} WHERE Key_name = '{$speedyspec_key}'"))
+        {
+            $GLOBALS['wpdb']->query("ALTER TABLE {$speedyspec_table} ADD KEY {$speedyspec_key} ({$speedyspec_columns})");
+        }
+    }
+}
 
 // WordPress's own bootstrap deletes the posts the install made; the run starts with none.
 _delete_all_data();

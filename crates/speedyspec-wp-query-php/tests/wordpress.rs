@@ -3,9 +3,12 @@
 //! `WP_Meta_Query` and `WP_Date_Query`, and the query parsing and conditionals tests (parseQuery, conditionals,
 //! verboseRewriteRules, isTerm, invalidQueries and vars) against the native `WP_Query` and query.php functions the
 //! worker declares, visiting URLs (`go_to()`) through the native rewrite API and `class-wp.php` with
-//! compat/rewrite/class-wp.patch applied. Tests marked `@group documented-break` are excluded, and each must be listed
-//! in compat/meta-query/breaks.json's, compat/date-query/breaks.json's or compat/query-parse/breaks.json's
-//! `wordpress_tests`.
+//! compat/rewrite/class-wp.patch applied; and the query running tests (results, search, searchColumns, postStatus,
+//! stickies, fieldsClause, noFoundRows, cacheResults, commentFeed, commentCount, taxQuery, lazyLoadTermMeta and
+//! lazyLoadCommentMeta) against the same natives, with WordPress's own `WP_Tax_Query` behind the query's tax query
+//! adapter, over posts and comments WordPress's own writers make. Tests marked `@group documented-break` are
+//! excluded, and each must be listed in compat/meta-query/breaks.json's, compat/date-query/breaks.json's,
+//! compat/query-parse/breaks.json's or compat/query-run/breaks.json's `wordpress_tests`.
 //!
 //! Two runs, each in its own process (PHP boots once per process): single site, and multisite
 //! (`WP_TESTS_MULTISITE=1`, `ms-required` included and `ms-excluded` left out).
@@ -107,13 +110,13 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 438,
+        min_tests: 787,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 438,
+        min_tests: 787,
     },
 ];
 
@@ -152,7 +155,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Debug) {
 
 fn main() {
     let mut listed: Vec<String> = Vec::new();
-    for area in ["meta-query", "date-query", "query-parse"] {
+    for area in ["meta-query", "date-query", "query-parse", "query-run"] {
         let breaks: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(root().join(format!("compat/{area}/breaks.json"))).unwrap(),
         )
@@ -249,6 +252,11 @@ fn run_one(run: &Run, url: &str) {
     ];
     for group in run.exclude_groups {
         argv.extend(["--exclude-group".to_string(), group.to_string()]);
+    }
+    // SPEEDYSPEC_WORDPRESS_QUERY_FILTER=<pattern> runs only the matching tests (PHPUnit's `--filter`), for working on
+    // one suite; the run then fails the test count and warning checks.
+    if let Ok(filter) = std::env::var("SPEEDYSPEC_WORDPRESS_QUERY_FILTER") {
+        argv.extend(["--filter".to_string(), filter]);
     }
     let status = booted.php.run_file(&phar, &argv);
     let log = std::fs::read_to_string(&junit).unwrap_or_default();

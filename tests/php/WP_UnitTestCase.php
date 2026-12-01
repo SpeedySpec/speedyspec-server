@@ -371,10 +371,25 @@ abstract class WP_UnitTestCase extends TestCase
             speedyspec_doubles_restore();
         }
         $this->_restore_hooks();
+        if (function_exists('wp_metadata_lazyloader'))
+        {
+            $this->reset_lazyload_queue();
+        }
         $this->expected_deprecated = array();
         $this->caught_deprecated = array();
         $this->expected_doing_it_wrong = array();
         $this->caught_doing_it_wrong = array();
+    }
+
+    /**
+     * Empties the term, comment and blog meta lazy-loading queues, as WordPress's test case does after each test.
+     */
+    protected function reset_lazyload_queue()
+    {
+        $lazyloader = wp_metadata_lazyloader();
+        $lazyloader->reset_queue('term');
+        $lazyloader->reset_queue('comment');
+        $lazyloader->reset_queue('blog');
     }
 
     /**

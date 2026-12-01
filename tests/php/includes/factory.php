@@ -259,13 +259,6 @@ final class WP_UnitTest_Factory_For_Post
             unset($row['ID'], $row['filter']);
         }
         $id = WP_UnitTest_Factory::insert($wpdb->posts, $row);
-        // With `SPEEDYSPEC_FACTORY_POST_CATEGORIES` (the query tests' bootstrap), the post gets its categories as
-        // wp_insert_post() gives them: the ones given, or the default category for a post that has none.
-        if (defined('SPEEDYSPEC_FACTORY_POST_CATEGORIES') && SPEEDYSPEC_FACTORY_POST_CATEGORIES
-            && is_object_in_taxonomy($row['post_type'], 'category'))
-        {
-            wp_set_post_categories($id, $args['post_category'] ?? array());
-        }
         // wp_insert_post() cleans the post's caches (bumping `last_changed`) and reads the post back, which caches it.
         if (function_exists('clean_post_cache'))
         {
@@ -539,21 +532,58 @@ final class WP_UnitTest_Factory_For_Attachment
 
 /**
  * Makes comments as `wp_comments` rows (the post, the type and the content), for the meta tests.
+ *
+ * With `SPEEDYSPEC_FACTORY_COMMENTS_INSERT` defined (the query tests' bootstrap), comments are made through
+ *  `wp_insert_comment()` and updated through `wp_update_comment()`, as WordPress's own comment factory does
+ *  (tests/phpunit/includes/factory/class-wp-unittest-factory-for-comment.php, GPL-2.0 or later): the same defaults
+ *  (the numbered author and author URL, approved, `This is a comment`), slashed, and the same exceptions for a comment
+ *  that cannot be made. The numbers come from the post factory's sequence.
  */
 final class WP_UnitTest_Factory_For_Comment
 {
+    /** @var array<string, string|int> WordPress's comment factory's defaults, a `%s` taking the object's number. */
+    public $default_generation_definitions = array(
+        'comment_author' => 'Commenter %s',
+        'comment_author_url' => 'http://example.com/%s/',
+        'comment_approved' => 1,
+        'comment_content' => 'This is a comment',
+    );
+
+    /**
+     * Whether comments are made through `wp_insert_comment()` (`SPEEDYSPEC_FACTORY_COMMENTS_INSERT`).
+     */
+    private static function inserts_comments(): bool
+    {
+        return defined('SPEEDYSPEC_FACTORY_COMMENTS_INSERT') && SPEEDYSPEC_FACTORY_COMMENTS_INSERT;
+    }
+
     /**
      * Creates a comment and returns its id.
      *
      * @param array $args
      *   `comment_post_ID`, `comment_type` and `comment_content`, as WordPress's factory takes them.
+     * @param array|null $generation_definitions
+     *   With `SPEEDYSPEC_FACTORY_COMMENTS_INSERT`, defaults in place of the factory's.
      *
      * @return int
      *   The new comment's id.
      */
-    public function create($args = array())
+    public function create($args = array(), $generation_definitions = null)
     {
         global $wpdb;
+        if (self::inserts_comments())
+        {
+            $args = (new WP_UnitTest_Factory_For_Inserted_Post())->generate_args(
+                $args,
+                $generation_definitions ?? $this->default_generation_definitions
+            );
+            $id = wp_insert_comment(wp_slash($args));
+            if (false === $id || !is_int($id) || $id <= 0)
+            {
+                throw new RuntimeException("Unable to create the comment: {$wpdb->last_error}");
+            }
+            return $id;
+        }
         return WP_UnitTest_Factory::insert($wpdb->comments, array(
             'comment_post_ID' => (int) ($args['comment_post_ID'] ?? 0),
             'comment_author' => 'Commenter',
@@ -575,12 +605,12 @@ final class WP_UnitTest_Factory_For_Comment
      * @return int[]
      *   The new comments' ids.
      */
-    public function create_many($count, $args = array())
+    public function create_many($count, $args = array(), $generation_definitions = null)
     {
         $ids = array();
         for ($i = 0; $i < $count; $i++)
         {
-            $ids[] = $this->create($args);
+            $ids[] = $this->create($args, $generation_definitions);
         }
         return $ids;
     }
@@ -595,19 +625,55 @@ final class WP_UnitTest_Factory_For_Comment
      *   How many.
      * @param array $args
      *   As for {@see create()}.
+     * @param array|null $generation_definitions
+     *   As for {@see create()}.
      *
      * @return int[]
      *   The new comments' ids.
      */
-    public function create_post_comments($post_id, $count = 1, $args = array())
+    public function create_post_comments($post_id, $count = 1, $args = array(), $generation_definitions = null)
     {
         $args['comment_post_ID'] = $post_id;
-        $ids = $this->create_many($count, $args);
-        if (function_exists('wp_update_comment_count'))
+        $ids = $this->create_many($count, $args, $generation_definitions);
+        if (!self::inserts_comments() && function_exists('wp_update_comment_count'))
         {
             wp_update_comment_count($post_id);
         }
         return $ids;
+    }
+
+    /**
+     * Creates a comment and reads it back with {@link get_comment()}, as WordPress's factory does.
+     *
+     * @return WP_Comment
+     *   The new comment.
+     */
+    public function create_and_get($args = array(), $generation_definitions = null)
+    {
+        $id = $this->create($args, $generation_definitions);
+        $comment = get_comment($id);
+        if (!$comment instanceof WP_Comment)
+        {
+            throw new RuntimeException("Unable to retrieve the object with ID $id.");
+        }
+        return $comment;
+    }
+
+    /**
+     * Updates a comment through `wp_update_comment()`, as WordPress's factory does.
+     *
+     * @return int
+     *   The comment's id.
+     */
+    public function update_object($comment_id, $fields)
+    {
+        $fields['comment_ID'] = $comment_id;
+        $result = wp_update_comment(wp_slash($fields), true);
+        if (is_wp_error($result))
+        {
+            throw new RuntimeException('Unable to update the comment: ' . $result->get_error_message());
+        }
+        return $comment_id;
     }
 }
 
