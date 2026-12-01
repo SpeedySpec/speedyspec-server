@@ -1,0 +1,37 @@
+[package]
+name = "speedyspec-secrets-php"
+version = "0.1.0"
+publish = false
+description = "The Secrets API in PHP: the SpeedySpec\\Secrets functions, the Secret and SecretVersion classes, the capabilities that gate writes, and the #[php_port] twins of the storage and keyring ports."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "secrets"
+role = "php"
+
+[dependencies]
+speedyspec-container.workspace = true
+speedyspec-container-php.workspace = true
+speedyspec-hooks.workspace = true
+speedyspec-php.workspace = true
+speedyspec-php-ext.workspace = true
+speedyspec-secrets = { path = "../speedyspec-secrets" }
+speedyspec-secrets-contracts = "0.1.0"
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-hooks-memory.workspace = true
+speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-hooks-php.workspace = true
+
+[[test]]
+name = "php"
+harness = false
+
+[[test]]
+name = "errors"
+harness = false

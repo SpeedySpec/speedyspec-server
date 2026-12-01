@@ -194,6 +194,26 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-secrets": {
+      "component": "speedyspec-secrets",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-secrets-options": {
+      "component": "speedyspec-secrets-options",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-secrets-php": {
+      "component": "speedyspec-secrets-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-secrets-sodium": {
+      "component": "speedyspec-secrets-sodium",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-data-mysql": {
       "component": "speedyspec-data-mysql",
       "skip-github-release": true,

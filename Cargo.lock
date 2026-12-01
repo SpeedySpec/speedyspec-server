@@ -5521,6 +5521,11 @@ dependencies = [
  "speedyspec-php-ext",
  "speedyspec-rest-php",
  "speedyspec-runtime-contract",
+ "speedyspec-secrets",
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-options",
+ "speedyspec-secrets-php",
+ "speedyspec-secrets-sodium",
  "speedyspec-transport",
  "speedyspec-transport-contracts",
  "speedyspec-wp-cron",
@@ -5542,6 +5547,7 @@ dependencies = [
  "speedyspec-wp-media-php",
  "speedyspec-wp-meta-php",
  "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-options-php",
  "speedyspec-wp-password-contracts",
@@ -5758,6 +5764,25 @@ dependencies = [
  "speedyspec-wp-options",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-options-sql",
+]
+
+[[package]]
+name = "speedyspec-secrets-php"
+version = "0.1.0"
+dependencies = [
+ "speedyspec-container",
+ "speedyspec-container-php",
+ "speedyspec-hooks",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-secrets",
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-sodium",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
 ]
 
 [[package]]

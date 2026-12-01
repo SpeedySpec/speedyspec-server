@@ -19,9 +19,13 @@ use speedyspec_wp_taxonomy_php::TaxonomyArea;
 
 use crate::scheduling::CronScheduling;
 
-/// What a worker with a database keeps for its life: the engines, reset at each request end.
+/// What a worker with a database keeps for its life: the engines, reset at each request end, and the options APIs
+/// other areas build on (the Secrets API's options storage).
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
+    pub options: Rc<speedyspec_wp_options::OptionsApi>,
+    pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
+    pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
 }
 
 /// Why a worker with database credentials cannot boot.
@@ -107,7 +111,12 @@ pub fn boot_database(
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // The rewrite API reads its options through the options contracts.
     let rewrite = crate::ports::rewrite_area(container, hook_api, Some(options.api()));
-    let database = WorkerDatabase { registry };
+    let database = WorkerDatabase {
+        registry,
+        options: options.api(),
+        network_options: options.network_api(),
+        sitemeta: options.sitemeta(),
+    };
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(wpdb),
         Rc::new(cache),

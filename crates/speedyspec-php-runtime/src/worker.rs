@@ -10,6 +10,7 @@ use speedyspec_fastcgi::Responder;
 use speedyspec_hooks::Value;
 use speedyspec_php::{BootOptions, NativeArea, Php, WebRequest};
 use speedyspec_runtime_contract::{WorkerReport, WorkerSpec};
+use speedyspec_secrets_php::SecretsArea;
 use speedyspec_wp_crypto_php::CryptoArea;
 use speedyspec_wp_crypto_sodium::Sodium;
 use speedyspec_wp_hooks::{HookStore, WpHookApi};
@@ -313,7 +314,9 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     let hook_api = hooks.api();
     let media = media_area(hook_api.clone(), &container, &spec);
     let container_area = TaxonomyArea::ports(QueryArea::ports(PostsArea::ports(MetaArea::ports(
-        media.ports(TextDiffArea::ports(PasswordArea::ports(container_area))),
+        media.ports(TextDiffArea::ports(PasswordArea::ports(
+            SecretsArea::ports(container_area),
+        ))),
     ))));
     // When the app wants its scheduled call next: reported to the server after each request.
     let next_wake = crate::wake::NextWake::new();
@@ -350,6 +353,31 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             &container, &hook_api, None,
         )));
     }
+    // The Secrets API: its storage and keyring from the environment, over the options when there is a database.
+    let secrets = match crate::secrets::secrets_area(
+        &|key| std::env::var(key).ok(),
+        spec.site_dir.as_deref(),
+        hook_api.clone(),
+        container.clone(),
+        database.as_ref(),
+    ) {
+        Ok(secrets) => secrets,
+        Err(err) => {
+            log("php_worker_boot_failed", &spec, &err);
+            return 1;
+        }
+    };
+    if let Some(path) = &secrets.generated {
+        let message = format!(
+            "generated the Secrets API's master key at {}",
+            path.display()
+        );
+        log("php_worker_secrets_key_generated", &spec, &message);
+    }
+    for why in &secrets.unavailable {
+        log("php_worker_secrets_unavailable", &spec, why);
+    }
+    areas.push(Rc::new(secrets.area));
     // The text, content and transport ports: WordPress never runs here, so every worker declares them.
     areas.extend(crate::ports::text_areas(&container, &hook_api));
     // The admin route API: its PHP functions in every app (plugins call them anywhere), its routes served only by the

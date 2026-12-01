@@ -283,3 +283,44 @@ async fn query_run_natives_declared_without_wp_query() {
         serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
     assert_eq!(state, serde_json::json!(true), "{}", answer.stdout);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn worker_serves_secrets_over_options() {
+    let Some(env) = mysql_env("secretsworker_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path().join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    let app = fixture("secrets-app");
+    let mut worker = spawn(dir.path(), &app, Some(&site), &env);
+    worker.ready().await;
+    let cleanup = worker
+        .get_with(
+            &app.join("index.php"),
+            "/",
+            &[("QUERY_STRING", "step=cleanup")],
+        )
+        .await;
+    assert_eq!(cleanup.status(), 200, "{}", cleanup.stdout);
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let stderr = worker.stderr_text();
+    assert_eq!(
+        answer.body(),
+        "set|sealed|off|e2e-plaintext|imported|smtp-plaintext",
+        "{}\n{:?}\n{stderr}",
+        answer.stdout,
+        answer.stderr
+    );
+    let key_file = site.join("secrets/master.key");
+    let key = std::fs::read_to_string(&key_file).unwrap();
+    assert!(
+        stderr.contains("php_worker_secrets_key_generated")
+            && stderr.contains(&key_file.display().to_string()),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(key.trim()), "the key was logged");
+}
