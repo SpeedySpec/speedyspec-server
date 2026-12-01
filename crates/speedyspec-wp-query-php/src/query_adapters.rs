@@ -22,7 +22,7 @@
 //! one is kept no more PHP runs through them.
 
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_php_serialize::semantics::{is_empty, to_php_int};
+use speedyspec_php_serialize::semantics::{is_empty, to_array_key, to_php_int};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query_contracts::{
@@ -595,15 +595,17 @@ impl ObjectValues for PhpObjectValues {
         )
     }
 
-    /// `serialize( $value )`: in Rust for a value of nulls, bools, ints, strings and arrays of them, whose bytes
-    /// PHP's and the crate's agree on; through PHP for anything else (a float's precision, an object's own
-    /// `__serialize()`).
+    /// `serialize( $value )`: in Rust for a value of nulls, bools, ints, strings and arrays of them, as PHP holds it
+    /// once built (`as_php_holds`), whose bytes PHP's and the crate's then agree on; through PHP for anything else
+    /// (a float's precision, an object's own `__serialize()`).
     fn serialize(&self, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
         if is_parked() {
             return Err(stopped());
         }
         if plain(value) {
-            return Ok(speedyspec_php_serialize::serialize(value));
+            // `speedyspec_php_serialize::serialize()` writes keys as given (`"5"` as `s:1:"5";`), so the array PHP
+            // would build from the value is made first.
+            return Ok(speedyspec_php_serialize::serialize(&as_php_holds(value)));
         }
         let given = arg(value)?;
         let text = php("serialize", &[given]).map_err(thrown_error)?;
@@ -722,6 +724,35 @@ fn plain(value: &PhpValue) -> bool {
         PhpValue::Array(items) => items.iter().all(|(_, v)| plain(v)),
         _ => false,
     }
+}
+
+/// `value` as PHP holds it once built from the Rust value (each entry assigned in order, `$a[ $k ] = $v`): an
+/// integer-like string key is an int (`"5"` is `5`; `"05"`, `"-0"` and `"9223372036854775808"` stay strings), and a
+/// key given twice keeps its first place and its last value.
+fn as_php_holds(value: &PhpValue) -> PhpValue {
+    let PhpValue::Array(items) = value else {
+        return value.clone();
+    };
+    let mut out: Vec<(PhpKey, PhpValue)> = Vec::with_capacity(items.len());
+    let mut at = std::collections::HashMap::with_capacity(items.len());
+    for (k, v) in items {
+        let k = match k {
+            PhpKey::Str(s) => to_array_key(&PhpValue::Str(s.clone())).unwrap_or_else(|| k.clone()),
+            PhpKey::Int(_) => k.clone(),
+        };
+        let v = as_php_holds(v);
+        match at.get(&k) {
+            Some(&i) => {
+                let entry: &mut (PhpKey, PhpValue) = &mut out[i];
+                entry.1 = v;
+            }
+            None => {
+                at.insert(k.clone(), out.len());
+                out.push((k, v));
+            }
+        }
+    }
+    PhpValue::Array(out)
 }
 
 /// The contract's own `set_property()` and offsets for a plain value.
