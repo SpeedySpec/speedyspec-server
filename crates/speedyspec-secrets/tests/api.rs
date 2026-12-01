@@ -3,12 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use speedyspec_secrets::hooks::SECRET_CHANGED;
-use speedyspec_secrets::{Clock, MemorySecretStorage, SecretsApi, WRITE_ATTEMPTS};
+use speedyspec_secrets::{Clock, MemorySecretStorage, SECRET_CHANGED, SecretsApi, WRITE_ATTEMPTS};
 use speedyspec_secrets_contracts::conformance::storage_suite;
 use speedyspec_secrets_contracts::{
-    Cipher, DataKey, KeyDerivation, Keyring, Scope, SealedRecord, SecretName, SecretStorage,
-    SecretVersion, SecretsError, WrappedKey,
+    Cipher, DataKey, KeyDerivation, Keyring, Scope, SealedRecord, SealedSecret, SecretName,
+    SecretStorage, SecretVersion, SecretsError, WrappedKey,
 };
 use speedyspec_secrets_sodium::SodiumCipher;
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
@@ -577,4 +576,115 @@ fn endless_conflict_gives_up() {
     assert_eq!(WRITE_ATTEMPTS, 3);
     assert!(calls.borrow().is_empty());
     assert!(value(&api, &SITE, "api_key", SecretVersion::Current).is_none());
+}
+
+#[test]
+fn set_after_key_retired_needs_delete() {
+    let storage = Rc::new(MemorySecretStorage::new());
+    let under_a = api(storage.clone(), TestKeyring::new(1, None));
+    under_a.set(&SITE, &name("x"), b"old", 1).unwrap();
+
+    let b_only = api(storage.clone(), TestKeyring::new(2, None));
+    assert!(is(b_only.set(&SITE, &name("x"), b"new", 1), "KeyMismatch"));
+    // Nothing was overwritten: the old key still reads it.
+    assert_eq!(
+        value(&under_a, &SITE, "x", SecretVersion::Current).as_deref(),
+        Some(&b"old"[..])
+    );
+    assert!(b_only.delete(&SITE, &name("x"), 1).unwrap());
+    b_only.set(&SITE, &name("x"), b"new", 1).unwrap();
+    assert_eq!(
+        value(&b_only, &SITE, "x", SecretVersion::Current).as_deref(),
+        Some(&b"new"[..])
+    );
+    assert!(value(&b_only, &SITE, "x", SecretVersion::Previous).is_none());
+}
+
+#[test]
+fn hook_error_after_delete_keeps_delete() {
+    let storage = Rc::new(MemorySecretStorage::new());
+    api(storage.clone(), TestKeyring::new(1, None))
+        .set(&SITE, &name("x"), b"value", 1)
+        .unwrap();
+    let hooks = hooks();
+    let calls = listen(&hooks, true);
+    let api = api_with(storage, TestKeyring::new(1, None), hooks);
+    assert!(is(api.delete(&SITE, &name("x"), 1), "Hook"));
+    assert_eq!(calls.borrow().len(), 1);
+    assert!(value(&api, &SITE, "x", SecretVersion::Current).is_none());
+}
+
+#[test]
+fn retire_previous_races_set() {
+    let inner = Rc::new(MemorySecretStorage::new());
+    let racing = Rc::new(RacingStorage::new(inner.clone()));
+    let api = api(racing.clone(), TestKeyring::new(1, None));
+    api.set(&SITE, &name("x"), b"first", 1).unwrap();
+    api.set(&SITE, &name("x"), b"second", 1).unwrap();
+
+    let replica = Rc::new(api_with(inner, TestKeyring::new(1, None), hooks()));
+    racing.arm(move || replica.set(&SITE, &name("x"), b"third", 2).unwrap());
+    assert!(api.retire_previous(&SITE, &name("x")).unwrap());
+
+    assert_eq!(racing.conflicts.get(), 1);
+    assert_eq!(
+        value(&api, &SITE, "x", SecretVersion::Current).as_deref(),
+        Some(&b"third"[..])
+    );
+    assert!(value(&api, &SITE, "x", SecretVersion::Previous).is_none());
+}
+
+/// Stores the record of `x` with its CURRENT rebuilt by `change`.
+fn tamper(storage: &MemorySecretStorage, change: impl FnOnce(&SealedSecret) -> SealedSecret) {
+    let record = storage.load(&SITE, &name("x")).unwrap().unwrap();
+    let (current, previous) = record.into_parts();
+    let changed = SealedRecord::new(change(&current), previous);
+    storage.store(&SITE, &name("x"), &changed).unwrap();
+}
+
+fn tampered_with(change: impl FnOnce(&SealedSecret) -> SealedSecret) -> bool {
+    let storage = Rc::new(MemorySecretStorage::new());
+    let api = api(storage.clone(), TestKeyring::new(1, None));
+    api.set(&SITE, &name("x"), b"value", 1).unwrap();
+    tamper(&storage, change);
+    is(
+        api.get(&SITE, &name("x"), SecretVersion::Current),
+        "Tampered",
+    )
+}
+
+#[test]
+fn tampered_fingerprint_fails() {
+    assert!(tampered_with(|s| SealedSecret::new(
+        s.format(),
+        s.wrapped().clone(),
+        s.nonce().to_vec(),
+        s.ciphertext().to_vec(),
+        s.created_at(),
+        "0000000000000000",
+    )));
+}
+
+#[test]
+fn tampered_created_at_fails() {
+    assert!(tampered_with(|s| SealedSecret::new(
+        s.format(),
+        s.wrapped().clone(),
+        s.nonce().to_vec(),
+        s.ciphertext().to_vec(),
+        s.created_at() + 1,
+        s.fingerprint(),
+    )));
+}
+
+#[test]
+fn tampered_format_fails() {
+    assert!(tampered_with(|s| SealedSecret::new(
+        s.format() ^ 1,
+        s.wrapped().clone(),
+        s.nonce().to_vec(),
+        s.ciphertext().to_vec(),
+        s.created_at(),
+        s.fingerprint(),
+    )));
 }

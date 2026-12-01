@@ -18,13 +18,14 @@
 //!   of times, so replicas never coordinate.
 //! - **Strategy:** the [`Cipher`](speedyspec_secrets_contracts::Cipher) and
 //!   [`Keyring`](speedyspec_secrets_contracts::Keyring) ports, chosen at construction.
-//! - **Observer:** the `speedyspec_secret_changed` action ([`hooks`]).
+//! - **Observer:** the [`SECRET_CHANGED`] action, `speedyspec_secret_changed`.
 
-pub mod envelope;
-pub mod hooks;
+mod envelope;
+mod hooks;
 mod memory;
 
 mod api;
 
 pub use api::{Clock, SecretsApi, SystemClock, WRITE_ATTEMPTS};
+pub use hooks::SECRET_CHANGED;
 pub use memory::MemorySecretStorage;

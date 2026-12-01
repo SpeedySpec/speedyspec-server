@@ -74,7 +74,9 @@ impl SecretsApi {
     /// [`SecretsError::Hook`] after the write is done.
     ///
     /// Fails closed: when the CURRENT it replaces cannot be opened (a retired master key, tampering), nothing is
-    /// written.
+    /// written and the error ([`SecretsError::KeyMismatch`], [`SecretsError::Tampered`]) is returned. It never
+    /// overwrites a value it cannot read, since a mistyped key would destroy values that are still recoverable. To
+    /// replace such a secret on purpose, [`SecretsApi::delete`] it, then set it.
     pub fn set(
         &self,
         scope: &Scope,
@@ -135,7 +137,12 @@ impl SecretsApi {
     }
 
     /// Deletes the secret, both versions; `false` when there was none. A delete that removed a secret fires
-    /// `speedyspec_secret_changed` with an empty new fingerprint.
+    /// `speedyspec_secret_changed` with an empty new fingerprint; a hook failure is [`SecretsError::Hook`] after
+    /// the delete is done.
+    ///
+    /// It never opens the record, so it removes one sealed under a retired master key too: delete, then set, is how
+    /// a secret [`SecretsApi::set`] refuses to overwrite is replaced. It is not compare-and-swap: under a racing
+    /// set, the old fingerprint the hook carries may be the one that set replaced.
     pub fn delete(
         &self,
         scope: &Scope,
@@ -179,7 +186,9 @@ impl SecretsApi {
 
     /// Re-wraps every data key in `scope` that is not under the keyring's current master key; the ciphertexts,
     /// times and fingerprints stay. Returns how many records were rewritten. A record sealed under a master key the
-    /// keyring no longer holds fails the rotation with [`SecretsError::KeyMismatch`].
+    /// keyring no longer holds fails the rotation with [`SecretsError::KeyMismatch`]: the scope's remaining records
+    /// stay as they were, the ones already rewritten stay rewritten, and a rerun (once the key is back) is safe,
+    /// since it skips records already under the current master key.
     pub fn rotate_master_key(&self, scope: &Scope) -> Result<u64, SecretsError> {
         // The keyring and key id a fresh wrap names: what a rotated record carries.
         let probe = self.keyring.wrap(scope, &self.cipher.random_key())?;

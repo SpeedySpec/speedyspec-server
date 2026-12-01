@@ -12,18 +12,18 @@ pub const SECRET_CHANGED: &str = "speedyspec_secret_changed";
 
 /// What changed, as the action's arguments: `name, scope_label, old_fingerprint, new_fingerprint, actor,
 /// timestamp`. A missing fingerprint (no secret before, or none after) is the empty string.
-pub struct Change<'a> {
-    pub name: &'a SecretName,
-    pub scope: &'a Scope,
-    pub old_fingerprint: Option<&'a str>,
-    pub new_fingerprint: Option<&'a str>,
-    pub actor: i64,
-    pub timestamp: i64,
+pub(crate) struct Change<'a> {
+    pub(crate) name: &'a SecretName,
+    pub(crate) scope: &'a Scope,
+    pub(crate) old_fingerprint: Option<&'a str>,
+    pub(crate) new_fingerprint: Option<&'a str>,
+    pub(crate) actor: i64,
+    pub(crate) timestamp: i64,
 }
 
 /// `do_action( 'speedyspec_secret_changed', ... )`, through the fast path when nothing listens. A callback's
 /// failure is [`SecretsError::Hook`].
-pub fn secret_changed(hooks: &dyn HookApi, change: &Change<'_>) -> Result<(), SecretsError> {
+pub(crate) fn secret_changed(hooks: &dyn HookApi, change: &Change<'_>) -> Result<(), SecretsError> {
     let hook = HookName::from(SECRET_CHANGED);
     if hooks.skip_if_empty(&hook, Count::Actions)? {
         return Ok(());

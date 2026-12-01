@@ -81,7 +81,7 @@ fn derive_is_deterministic_and_distinct() {
     assert_ne!(h, c.keyed_hash(&a, b"v"));
 }
 
-/// draft-irtf-cfrg-xchacha-03, appendix A.3.1, the vector libsodium's own tests use.
+/// The test vector of draft-irtf-cfrg-xchacha-03, section A.3.1.
 #[test]
 fn libsodium_vector() {
     let c = SodiumCipher::new();

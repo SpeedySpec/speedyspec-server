@@ -9,7 +9,7 @@ license.workspace = true
 
 [package.metadata.speedyspec]
 seam = "secrets"
-role = "domain"
+role = "implementation"
 
 [dependencies]
 speedyspec-secrets-contracts = "0.1.0"
