@@ -16,14 +16,17 @@
 //!
 //! Each case is the main query as `WP::query_posts()` runs it, `$wp_the_query->query( $vars )` on a new `WP_Query`
 //! that is also the global `$wp_query`, with the vars `WP::parse_request()` gives (`new WP_Query( $vars )` would run
-//! nothing for `home`: the constructor queries only non-empty vars), then the full loop (`while ( have_posts() ) { the_post(); }`): `home` (`array()`), `category`
+//! nothing for `home`: the constructor queries only non-empty vars), then the full loop
+//! (`while ( have_posts() ) { the_post(); }`): `home` (`array()`), `category`
 //! (`array( 'category_name' => 'news' )`) and `single` (`array( 'name' => 'post-17' )`). Each runs cold
 //! (`wp_cache_flush()` before each run, the flush not timed) and warm (the query cache and the post caches primed).
 //! The loops run inside PHP and PHP times them (`hrtime`), so nothing of the Rust-to-PHP call is measured.
 //!
 //! With the `test-hooks` feature the native side also prints, per case, how often one run reads and writes the
-//! `WP_Query` object's state (`property_reads_are_counted`'s counter, `sync_counts()`), and it drains the
-//! feature's name logs after each timed batch. Both sides print the statements one run issues (`$wpdb->num_queries`).
+//! `WP_Query` object's state (`property_reads_are_counted`'s counter, `sync_counts()`), and it turns the feature's
+//! name logs off before anything is timed (`log_names( false )`), so they do not grow inside a timed run. Both sides
+//! print the statements one run issues (`$wpdb->num_queries`), and each must issue the count [`CASES`] pins, so the
+//! two sides run the same SQL.
 //!
 //! Needs MySQL: `SPEEDYSPEC_TEST_MYSQL_URL=mysql://user@host:port/` plus a database name; the bench uses
 //! `<database>_query_bench`, made when missing, whose tables the seed empties.
@@ -122,11 +125,31 @@ function bench_once($case) {
 return true;
 "#;
 
-/// The cases, the IDs each one's loop must set up on both sides.
-const CASES: [(&str, &str); 3] = [
-    ("home", "200,199,198,197,196,195,194,193,192,191"),
-    ("category", "197,193,189,185,181,177,173,169,165,161"),
-    ("single", "17"),
+/// The statements one run of each case issues on either side (Task 14's table): a cold run reads the options, the
+/// request and the posts; a warm one is answered from the caches.
+const COLD_HOME: u32 = 9;
+const WARM_HOME: u32 = 0;
+const COLD_CATEGORY: u32 = 16;
+const WARM_CATEGORY: u32 = 0;
+const COLD_SINGLE: u32 = 7;
+const WARM_SINGLE: u32 = 0;
+
+/// The cases: the IDs each one's loop must set up, and the statements one cold and one warm run issue, on both
+/// sides.
+const CASES: [(&str, &str, u32, u32); 3] = [
+    (
+        "home",
+        "200,199,198,197,196,195,194,193,192,191",
+        COLD_HOME,
+        WARM_HOME,
+    ),
+    (
+        "category",
+        "197,193,189,185,181,177,173,169,165,161",
+        COLD_CATEGORY,
+        WARM_CATEGORY,
+    ),
+    ("single", "17", COLD_SINGLE, WARM_SINGLE),
 ];
 
 fn boot(side: &str) -> Php {
@@ -168,7 +191,7 @@ fn boot(side: &str) -> Php {
         "{side}: {seeded:?}"
     );
     // Both sides must answer the same before anything is timed; each case's counts are printed.
-    for (case, ids) in CASES {
+    for (case, ids, cold_statements, warm_statements) in CASES {
         for cold in [true, false] {
             let temperature = if cold { "cold" } else { "warm" };
             let ready = php.call(
@@ -197,8 +220,19 @@ fn boot(side: &str) -> Php {
                 _ => "reads - writes -".to_owned(),
             };
             println!("main_query {side} {case}_{temperature}: {state}, {queries} statements");
+            let expected = if cold {
+                cold_statements
+            } else {
+                warm_statements
+            };
+            assert_eq!(
+                queries,
+                expected.to_string(),
+                "{side} {case}_{temperature}: the statements one run issues"
+            );
         }
     }
+    quiet_logs();
     php
 }
 
@@ -210,10 +244,12 @@ fn counts() -> Option<(u64, u64)> {
     None
 }
 
-/// Empties the `test-hooks` feature's logs of names read, written and called, which grow with every run.
-fn drain() {
+/// Turns the `test-hooks` feature's logs of names read, written and called off and empties them: they would grow
+/// with every timed run.
+fn quiet_logs() {
     #[cfg(feature = "test-hooks")]
     {
+        speedyspec_wp_query_php::log_names(false);
         let _ = speedyspec_wp_query_php::field_names();
         let _ = speedyspec_wp_query_php::php_calls();
     }
@@ -224,7 +260,6 @@ fn timed(php: &Php, function: &str, case: &str, n: u64) -> Duration {
         &Value::Str(function.into()),
         &[Value::Str(case.into()), Value::Int(n as i64)],
     );
-    drain();
     match ran {
         Ok(Value::Int(ns)) => Duration::from_nanos(ns as u64),
         other => panic!("{function} {case}: {other:?}"),
@@ -236,7 +271,7 @@ fn run(side: &str) {
     let mut c = Criterion::default()
         .measurement_time(Duration::from_secs(8))
         .configure_from_args();
-    for (case, _) in CASES {
+    for (case, ..) in CASES {
         for (temperature, function) in [("cold", "bench_cold"), ("warm", "bench_warm")] {
             let mut group = c.benchmark_group(format!("{case}_{temperature}"));
             group.bench_function(side, |b| b.iter_custom(|n| timed(&php, function, case, n)));

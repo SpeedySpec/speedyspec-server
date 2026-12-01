@@ -106,13 +106,15 @@ thread_local! {
 /// Notes a call from Rust into PHP, for the tests (`test-hooks` only).
 fn crossed(callable: &Value) {
     #[cfg(feature = "test-hooks")]
-    CALLS.with(|c| {
-        let name = match &*callable.read() {
-            Value::Str(s) => s.trim_start_matches(HELPERS).to_owned(),
-            _ => "<callable>".to_owned(),
-        };
-        c.borrow_mut().push(name);
-    });
+    if crate::query_state::names_logged() {
+        CALLS.with(|c| {
+            let name = match &*callable.read() {
+                Value::Str(s) => s.trim_start_matches(HELPERS).to_owned(),
+                _ => "<callable>".to_owned(),
+            };
+            c.borrow_mut().push(name);
+        });
+    }
     #[cfg(not(feature = "test-hooks"))]
     let _ = callable;
 }

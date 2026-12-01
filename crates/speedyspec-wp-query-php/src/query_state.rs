@@ -267,11 +267,24 @@ thread_local! {
     /// The property names read and written since the tests last took them.
     static FIELDS: std::cell::RefCell<(Vec<String>, Vec<String>)> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    /// Whether the names read, written and called are noted (`test-hooks` only; on unless a bench turns it off).
+    static NAMES_LOGGED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether the `test-hooks` name logs are kept on this thread: never without the feature.
+pub(crate) fn names_logged() -> bool {
+    cfg!(feature = "test-hooks") && NAMES_LOGGED.with(std::cell::Cell::get)
+}
+
+/// Turns this thread's `test-hooks` name logs on or off.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn log_names(on: bool) {
+    NAMES_LOGGED.with(|l| l.set(on));
 }
 
 /// Notes the names read, for the tests (`test-hooks` only).
 fn fields_read(vars: &[(Key, Value)]) {
-    if cfg!(feature = "test-hooks") {
+    if names_logged() {
         FIELDS.with(|f| {
             let mut f = f.borrow_mut();
             for (key, _) in vars {
@@ -285,7 +298,7 @@ fn fields_read(vars: &[(Key, Value)]) {
 
 /// Notes the names written, for the tests (`test-hooks` only).
 fn fields_written(names: impl Iterator<Item = String>) {
-    if cfg!(feature = "test-hooks") {
+    if names_logged() {
         FIELDS.with(|f| f.borrow_mut().1.extend(names));
     }
 }

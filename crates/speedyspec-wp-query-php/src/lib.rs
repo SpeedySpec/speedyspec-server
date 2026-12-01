@@ -261,6 +261,14 @@ pub fn field_names() -> (Vec<String>, Vec<String>) {
     query_state::take_fields()
 }
 
+/// Turns this thread's logs of the names read, written and called ([`field_names`], [`php_calls`]) on or off: on by
+/// default; a bench turns them off so they do not grow inside a timed run. Under the `test-hooks` feature only; not
+/// an API.
+#[cfg(feature = "test-hooks")]
+pub fn log_names(on: bool) {
+    query_state::log_names(on);
+}
+
 /// The calls this thread has made from Rust into PHP since the last call, by function or helper name, in order: for
 /// the tests that list a native's crossings. Under the `test-hooks` feature only; not an API.
 #[cfg(feature = "test-hooks")]
