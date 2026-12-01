@@ -5708,6 +5708,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-secrets-contracts"
+version = "0.1.0"
+dependencies = [
+ "speedyspec-wp-hooks-contracts",
+ "zeroize",
+]
+
+[[package]]
+name = "speedyspec-secrets-sodium"
+version = "0.1.0"
+dependencies = [
+ "libsodium-sys-stable",
+ "speedyspec-secrets-contracts",
+]
+
+[[package]]
 name = "speedyspec-server"
 version = "0.4.4"
 dependencies = [

@@ -74,4 +74,5 @@ codegen-units = 1
 pcre2-sys = { path = "vendor/pcre2-sys" }
 # TEMPORARY: removed once the platform releases
 speedyspec-wp-options-contracts = { path = "target/platform-patch/speedyspec-wp-options-contracts" }
+speedyspec-secrets-contracts = { path = "target/platform-patch/speedyspec-secrets-contracts" }
 
