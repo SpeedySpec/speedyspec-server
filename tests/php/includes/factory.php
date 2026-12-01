@@ -575,7 +575,9 @@ final class WP_UnitTest_Factory_For_Attachment
  *  `wp_insert_comment()` and updated through `wp_update_comment()`, as WordPress's own comment factory does
  *  (tests/phpunit/includes/factory/class-wp-unittest-factory-for-comment.php, GPL-2.0 or later): the same defaults
  *  (the numbered author and author URL, approved, `This is a comment`), slashed, and the same exceptions for a comment
- *  that cannot be made. The numbers come from the post factory's sequence.
+ *  that cannot be made. The numbers come from the post factory's sequence: RC2's generate_args() numbers every
+ *  object of every factory from `WP_UnitTest_Generator_Sequence::$incr`, one static counter, zero-padded to 7
+ *  (class-wp-unittest-factory-for-thing.php L188-L191), so a comment factory of its own would not be RC2's.
  */
 final class WP_UnitTest_Factory_For_Comment
 {

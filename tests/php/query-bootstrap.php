@@ -20,8 +20,8 @@ declare(strict_types=1);
  *
  *  For the loop, postdata, random-content and post query tests: canonical.php (`redirect_canonical()`), http.php
  *  (`wp_parse_url()`), wp-admin's post.php (`wp_create_post_autosave()`), default-constants.php's plugin directory
- *  and cookie constants, and `wp_loaded` fired once the bootstrap ends, as wp-settings.php fires it, so rewrite rule
- *  flushes run when asked rather than wait for it.
+ *  and cookie constants, and `init` then `wp_loaded` fired once the bootstrap ends, as wp-settings.php fires them, so
+ *  rewrite rule flushes run when asked rather than wait for `wp_loaded`.
  *
  *  The factory makes posts with WordPress's own `wp_insert_post()` (`SPEEDYSPEC_FACTORY_POSTS_INSERT`), comments with
  *  `wp_insert_comment()` (`SPEEDYSPEC_FACTORY_COMMENTS_INSERT`) and terms with `wp_insert_term()`
@@ -361,6 +361,9 @@ function speedyspec_doubles_snapshot(): void
     }
     $GLOBALS['wp_taxonomies'] = array_map(static fn ($taxonomy) => clone $taxonomy, $GLOBALS['speedyspec_taxonomies']);
     tests_reset__SERVER();
+    // The rewrite object's structure, not get_option( 'permalink_structure' ), as RC2's set_up() compares it
+    // (tests/phpunit/includes/abstract-testcase.php L274): the option and the object agree here, since
+    // set_permalink_structure() writes both.
     if (WP_TESTS_DEFAULT_PERMALINK_STRUCTURE !== $GLOBALS['wp_rewrite']->permalink_structure)
     {
         $GLOBALS['wp_rewrite']->init();
@@ -487,6 +490,7 @@ foreach ([
         'type_status_date' => 'post_type,post_status,post_date,ID',
         'post_parent' => 'post_parent',
         'post_author' => 'post_author',
+        'type_status_author' => 'post_type,post_status,post_author',
     ],
     $GLOBALS['wpdb']->comments => [
         'comment_post_ID' => 'comment_post_ID',
@@ -510,6 +514,7 @@ foreach ([
 _delete_all_data();
 wp_cache_flush();
 
-// WordPress has loaded, as wp-settings.php ends: rewrite rule flushes (`WP_Rewrite::flush_rules()`) run now rather
-// than wait for `wp_loaded`.
+// WordPress has loaded, as wp-settings.php ends: `init` (default-filters.php's callbacks above), then `wp_loaded`, so
+// rewrite rule flushes (`WP_Rewrite::flush_rules()`) run now rather than wait for it.
+do_action('init');
 do_action('wp_loaded');

@@ -174,7 +174,9 @@ abstract class WP_UnitTestCase extends TestCase
     }
 
     /**
-     * Expects a deprecation notice from the named function in the running test.
+     * Expects a deprecation notice from the named function in the running test. It feeds the same
+     *  `$expected_deprecated` the `@expectedDeprecated` annotations do (expectDeprecated()), as RC2's
+     *  (tests/phpunit/includes/abstract-testcase.php L1017-L1019).
      */
     public function setExpectedDeprecated($deprecated)
     {
@@ -244,7 +246,7 @@ abstract class WP_UnitTestCase extends TestCase
 
     /**
      * Asserts that the main query's conditionals named are true and every other one false, as WordPress's test case
-     *  does.
+     *  does (tests/phpunit/includes/abstract-testcase.php, 7.2-RC2, L1487-1548).
      *
      * @param string ...$prop
      *   The conditionals expected to be true.

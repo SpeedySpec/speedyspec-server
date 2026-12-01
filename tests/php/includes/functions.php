@@ -9,7 +9,8 @@ declare(strict_types=1);
 
 /**
  * Clears the query var globals, so they do not pollute `WP` and `WP_Query`, and adds the query vars of the public
- *  taxonomies and viewable post types, as WordPress's tests/phpunit/includes/utils.php `_cleanup_query_vars()` does.
+ *  taxonomies and viewable post types, as WordPress's tests/phpunit/includes/utils.php `_cleanup_query_vars()` does
+ *  (7.2-RC2, L596-617).
  */
 function _cleanup_query_vars()
 {
