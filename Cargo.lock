@@ -5724,6 +5724,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-secrets-contracts"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "042d8cf076655edf80f171e47b600f65eab9c3da01f938ef7542c123ef076aca"
 dependencies = [
  "speedyspec-wp-hooks-contracts",
  "zeroize",
@@ -6691,6 +6693,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-options-contracts"
 version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2338288e330086a71a59a0916efa6e59acd89b0be2d5444ef231364ae67372ee"
 dependencies = [
  "speedyspec-data",
  "speedyspec-wp-hooks-contracts",

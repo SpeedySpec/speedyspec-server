@@ -72,7 +72,4 @@ codegen-units = 1
 # renamed so it links into the same binary as PHP's copy. See vendor/pcre2-sys/README.md.
 [patch.crates-io]
 pcre2-sys = { path = "vendor/pcre2-sys" }
-# TEMPORARY: removed once the platform releases
-speedyspec-wp-options-contracts = { path = "target/platform-patch/speedyspec-wp-options-contracts" }
-speedyspec-secrets-contracts = { path = "target/platform-patch/speedyspec-secrets-contracts" }
 
