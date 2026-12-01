@@ -426,13 +426,18 @@ fn query_get(args: &Args<'_>) -> R {
     let object = object(&x)?;
     let query_var = php_in(&a(&x, 1))?;
     // An entry that is there is never null (`??`), so null is the miss.
-    let found = on_query(&object, |api, this, state| {
-        api.get_with(this, state, &query_var, &PhpValue::Null)
+    let (found, live) = on_query(&object, |api, this, state| {
+        let live = matches!(state.query_vars, Some(PhpValue::Custom { .. }));
+        Ok((
+            api.get_with(this, state, &query_var, &PhpValue::Null)?,
+            live,
+        ))
     })?;
     match found {
         PhpValue::Null if args.len() > 2 => Ok(args.pass(2)),
         PhpValue::Null => Ok(Value::Str(String::new())),
-        PhpValue::Array(_) => untouched("query_var_of", &[object, args.pass(1)]),
+        // An `ArrayAccess` object's `offsetGet()` answered it, once: it is not read again.
+        PhpValue::Array(_) if !live => untouched("query_var_of", &[object, args.pass(1)]),
         other => php_out(&other),
     }
 }

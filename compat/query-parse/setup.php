@@ -499,7 +499,7 @@ final class Compat_Stringable
 
 /**
  * The scenario JSON's markers as PHP values: `{"compat_object": fields}` a `stdClass`, `{"compat_stringable": text}`
- *  a {@link Compat_Stringable}, anywhere in an array.
+ *  a {@link Compat_Stringable}, `{"compat_array_object": entries}` an `ArrayObject`, anywhere in an array.
  *
  * @return mixed
  */
@@ -517,6 +517,10 @@ function compat_value($value)
     {
         return new Compat_Stringable((string) $value['compat_stringable']);
     }
+    if (1 === count($value) && array_key_exists('compat_array_object', $value))
+    {
+        return new ArrayObject(compat_value($value['compat_array_object']));
+    }
     $out = array();
     foreach ($value as $key => $item)
     {
@@ -527,7 +531,7 @@ function compat_value($value)
 
 /**
  * A value as plain data the driver can report: an object becomes its class and properties (a `WP_Tax_Query` its
- *  class, `queries`, `relation` and `queried_terms`), never its object ID, and wpdb's placeholder escape in a string
+ *  class, `queries`, `relation` and `queried_terms`; an `ArrayObject` its class and entries), never its object ID, and wpdb's placeholder escape in a string
  *  becomes `{placeholder}`.
  *
  * @return mixed
@@ -571,6 +575,11 @@ function compat_plain($value, int $depth = 0)
     {
         // A query inside a reported value (a hook's argument) is reported by its class alone; its state is the step's.
         return ['class' => get_class($value)];
+    }
+    if ($value instanceof ArrayObject)
+    {
+        // An ArrayAccess list or query: its entries, which get_object_vars() does not show.
+        return ['class' => get_class($value), 'storage' => compat_plain($value->getArrayCopy(), $depth + 1)];
     }
     if (is_object($value))
     {

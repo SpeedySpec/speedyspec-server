@@ -13,9 +13,12 @@ use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use super::{Scenario, decode, php_key, s, scenarios};
 
-/// The scenarios of compat/query-parse, in `scenarios.json` order.
+/// The scenarios of compat/query-parse, in `scenarios.json` order, but `arrayAccess-*`: their query vars are a live
+/// `ArrayObject`, whose offsets only PHP can run, so speedyspec-wp-query-php's parse replay (both passes) replays them.
 pub fn parse_scenarios() -> Vec<Scenario> {
-    scenarios("query-parse", false)
+    let mut scenarios = scenarios("query-parse", false);
+    scenarios.retain(|scenario| !scenario.name.starts_with("arrayAccess-"));
+    scenarios
 }
 
 /// The scenarios of compat/query-parse-rest, in `scenarios.json` order.

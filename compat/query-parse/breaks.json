@@ -17,12 +17,12 @@
       "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (ruled in Task 2)."
     },
     {
-      "scenario": "query-parse:array-access-query-vars",
+      "scenario": "query-parse:array-access-parse-body",
       "category": "technical",
-      "input": "new WP_Query() with an ArrayAccess object (an ArrayObject) as the query, or as $query_vars reaching fill_query_vars(), parse_query() or the getters that read it",
-      "php": "The object is read with $array['p'], isset( $array['p'] ) and written with $array['p'] = …: an ArrayAccess object answers offsetGet(), offsetExists() and offsetSet(), so such a query works.",
-      "port": "vars.rs reads and writes the query as a PHP value: an object used as an array is PHP's Error 'Cannot use object of type ArrayObject as array', at the point WordPress reads it.",
-      "why": "Expressible; not yet fixed. The ObjectValues port has no offset operation today (property(), instance_of(), serialize(), public_properties(), first_property() and the array cast only), so lifting it takes a provided offset method on ObjectValues, with a neutral answer, and its PHP implementation calling offsetGet(), offsetExists() and offsetSet(). WordPress's own callers pass arrays or strings, and no plugin is known to pass an ArrayAccess object as a query."
+      "input": "parse_query() or get_posts() over query vars that are a live ArrayAccess object (an ArrayObject): $q->query_vars set to one and parse_query() called with no query (the `! isset( $this->query )` branch), or a parse_query or pre_get_posts callback setting one before get_posts() reads the vars. new WP_Query() with one as the query is not this: wp_parse_args() takes the object's properties.",
+      "php": "fill_query_vars() fills the object in place (L836), and the body reads and writes it with offsetExists(), offsetGet() and offsetSet(), unsets with offsetUnset() (L1090, L1310), and appends to its entries ($query_vars['category__in'][] = …, L1309, L1360, L1367, L1371, L1538, L2418), which an ArrayObject writes through its storage and a user ArrayAccess loses with an 'Indirect modification of overloaded element' notice. get_posts() then throws WP_Query::generate_cache_key()'s TypeError (L3288).",
+      "port": "fill_query_vars(), get() and set() address the object through ObjectValues::offset_exists(), offset_get() and offset_set(), as PHP does (the arrayAccess-query_vars steps). The rest of parse_query() and get_posts() reads the vars as a PHP value: their first read of the object is PHP's Error 'Cannot use object of type ArrayObject as array'.",
+      "why": "Not expressible with the 0.2.x query contracts as a whole: ObjectValues has no offsetUnset() and no by-reference offset, so the unsets and the nested appends, whose effect depends on whether the class hands out its storage (ArrayObject) or a copy (a user ArrayAccess), have nothing to call; the reads and plain writes between them could be ported, but that would leave the body half on the object. WordPress's own callers never put an object in query_vars, no plugin is known to, and stock get_posts() over one throws anyway."
     }
   ],
   "wordpress_tests": []

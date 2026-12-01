@@ -132,6 +132,28 @@ function speedyspec_both($args, $class = 'WP_Query') {
 }
 "#;
 
+/// A user `ArrayAccess` list that logs each call PHP makes of it, so a case can compare the calls with stock's;
+/// `offsetGet( 'throw' )` throws, keeping the exception in `$GLOBALS['speedyspec_thrown']`.
+const LOGGED_ACCESS: &str = r#"
+class Speedyspec_Logged_Access implements ArrayAccess, Countable, IteratorAggregate {
+    public $data;
+    public $log = array();
+    public function __construct($data) { $this->data = $data; }
+    public function offsetExists($key): bool { $this->log[] = "offsetExists($key)"; return isset($this->data[$key]); }
+    public function offsetGet($key): mixed {
+        $this->log[] = "offsetGet($key)";
+        if ('throw' === $key) {
+            throw $GLOBALS['speedyspec_thrown'] = new LogicException("offsetGet($key)");
+        }
+        return $this->data[$key] ?? null;
+    }
+    public function offsetSet($key, $value): void { $this->log[] = "offsetSet($key)"; $this->data[$key] = $value; }
+    public function offsetUnset($key): void { $this->log[] = "offsetUnset($key)"; unset($this->data[$key]); }
+    public function count(): int { $this->log[] = 'count'; return count($this->data); }
+    public function getIterator(): Iterator { $this->log[] = 'getIterator'; return new ArrayIterator($this->data); }
+}
+"#;
+
 /// Runs `code` in a fresh request over the query-run setup and [`MARKED`]; passes when it returns `true`.
 fn case(php: &Php, setup: &str, failures: &mut usize, name: &str, code: &str) {
     let code = format!("{USE}\n{MARKED}\n{code}");
@@ -503,6 +525,150 @@ fn main() {
         );
         return $ok ?: var_export($report, true);
         "#,
+    );
+
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "array_access_query_works",
+        &format!(
+            r#"
+        {LOGGED_ACCESS}
+        update_option('sticky_posts', array());
+        $out = array();
+        foreach (array('stock', 'native') as $side) {{
+            $stock = 'stock' === $side;
+            $row = array();
+            // new WP_Query( new ArrayObject( array( 'p' => 3 ) ) ): wp_parse_args() reads its (no) properties.
+            wp_cache_flush();
+            $q = new WP_Query();
+            $stock ? $q->__construct(new ArrayObject(array('p' => 3))) : N\query_construct($q, new ArrayObject(array('p' => 3)));
+            $row['construct'] = array($q->request, $q->post_count, $q->query);
+            // fill_query_vars() of an ArrayObject and of a logged ArrayAccess: each offset read as `??=` reads it.
+            $object = new ArrayObject(array('p' => 3, 'm' => null));
+            $filled = $stock ? $q->fill_query_vars($object) : N\query_fill_query_vars($q, $object);
+            $row['fill'] = array($filled === $object, $object->getArrayCopy());
+            $logged = new Speedyspec_Logged_Access(array('p' => 3, 'm' => null));
+            $filled = $stock ? $q->fill_query_vars($logged) : N\query_fill_query_vars($q, $logged);
+            $row['fill_logged'] = array($filled === $logged, $logged->data, $logged->log);
+            // get() and set() of query vars held as an ArrayAccess object.
+            $q->query_vars = new Speedyspec_Logged_Access(array('p' => 3, 'n' => null, 'z' => 0));
+            $get = static fn ($var, $default) => $stock ? $q->get($var, $default) : N\query_get($q, $var, $default);
+            $set = static fn ($var, $value) => $stock ? $q->set($var, $value) : N\query_set($q, $var, $value);
+            $row['get'] = array($get('p', 'd'), $get('n', 'd'), $get('z', 'd'), $get('missing', 'd'), $get(7, 'd'));
+            $set('x', 5);
+            $set('list', array(1, 2));
+            $row['set'] = array($q->query_vars->data, $q->query_vars->log);
+            $q->query_vars = new ArrayObject(array('p' => 3));
+            $row['array_object'] = array($get('p', 'd'), $get('q', 'd'));
+            $set('q', 'v');
+            $row['array_object'][] = $q->query_vars->getArrayCopy();
+            // An offsetGet() that throws: the very exception, as stock lets it through.
+            $q->query_vars = new Speedyspec_Logged_Access(array('throw' => 1));
+            try {{
+                $get('throw', 'd');
+                $row['thrown'] = 'nothing';
+            }} catch (Throwable $e) {{
+                $row['thrown'] = array(get_class($e), $e->getMessage(), $e === $GLOBALS['speedyspec_thrown']);
+            }}
+            $out[$side] = $row;
+        }}
+        $ok = $out['stock'] === $out['native']
+            && array(true, array('p' => 3, 'm' => '')) === array($out['native']['fill'][0],
+                array_intersect_key($out['native']['fill'][1], array('p' => 1, 'm' => 1)))
+            && array(3, 'd', 0, 'd', 'd') === $out['native']['get']
+            && array('LogicException', 'offsetGet(throw)', true) === $out['native']['thrown'];
+        return $ok ?: var_export(array(speedyspec_diff($out['stock'], $out['native']), $out['native']), true);
+        "#
+        ),
+    );
+
+    case(
+        php,
+        &setup,
+        &mut failures,
+        "array_access_posts_id_parent",
+        &format!(
+            r#"
+        {LOGGED_ACCESS}
+        function speedyspec_rows() {{
+            return array(
+                (object) array('ID' => '3', 'post_parent' => '0'),
+                (object) array('ID' => '31', 'post_parent' => '30'),
+            );
+        }}
+        function speedyspec_pre_array_object($posts, $q) {{
+            $GLOBALS['rows'] = speedyspec_rows();
+            return new ArrayObject($GLOBALS['rows']);
+        }}
+        function speedyspec_pre_logged($posts, $q) {{
+            $GLOBALS['rows'] = speedyspec_rows();
+            return $GLOBALS['logged'] = new Speedyspec_Logged_Access($GLOBALS['rows']);
+        }}
+        /** The outer query's posts as a logged ArrayAccess; the nested sticky get_posts() keeps its array. */
+        function speedyspec_results_logged($posts, $q) {{
+            if ($q->get('ignore_sticky_posts')) {{
+                return $posts;
+            }}
+            return $GLOBALS['logged'] = new Speedyspec_Logged_Access($posts);
+        }}
+        $attempt = static function (callable $call) {{
+            try {{
+                $answer = $call();
+                return is_array($answer) ? $answer : array('answer' => gettype($answer));
+            }} catch (Throwable $e) {{
+                return array(get_class($e), $e->getMessage());
+            }}
+        }};
+        $out = array();
+        foreach (array('stock', 'native') as $side) {{
+            $stock = 'stock' === $side;
+            $run = static function ($args) use ($stock) {{
+                $q = new WP_Query();
+                $GLOBALS['q'] = $q;
+                return $stock ? $q->query($args) : N\query_query($q, $args);
+            }};
+            $row = array();
+            // id=>parent over a posts_pre_query answer of an ArrayObject and of a logged ArrayAccess.
+            update_option('sticky_posts', array());
+            $args = array('fields' => 'id=>parent', 'posts_per_page' => 2);
+            foreach (array('speedyspec_pre_array_object', 'speedyspec_pre_logged') as $filter) {{
+                $GLOBALS['logged'] = null;
+                add_filter('posts_pre_query', $filter, 10, 2);
+                wp_cache_flush();
+                $map = $attempt(static fn () => $run($args));
+                remove_filter('posts_pre_query', $filter, 10);
+                $q = $GLOBALS['q'];
+                $row[$filter] = array($map, $GLOBALS['rows'][0]->ID, $GLOBALS['rows'][1]->post_parent,
+                    $q->post_count, $q->found_posts, $GLOBALS['logged'] ? $GLOBALS['logged']->log : null);
+            }}
+            // The sticky loop over a posts_results answer of a logged ArrayAccess: a sticky post on the page
+            // reaches array_splice()'s TypeError; with no sticky post on the page and none to fetch, the list
+            // passes through to array_map()'s TypeError at L3670.
+            $page = wp_list_pluck(get_posts(array('posts_per_page' => 3, 'ignore_sticky_posts' => true)), 'ID');
+            $later = wp_list_pluck(get_posts(array('posts_per_page' => 1, 'offset' => 3)), 'ID');
+            add_filter('posts_results', 'speedyspec_results_logged', 10, 2);
+            foreach (array('on_page' => array($page[1]), 'fetched' => $later, 'none' => array(999999)) as $name => $sticky) {{
+                $GLOBALS['logged'] = null;
+                update_option('sticky_posts', $sticky);
+                wp_cache_flush();
+                $answer = $attempt(static fn () => $run(array('posts_per_page' => 3)));
+                $row['sticky_' . $name] = array($answer, $GLOBALS['logged'] ? $GLOBALS['logged']->log : null);
+            }}
+            remove_filter('posts_results', 'speedyspec_results_logged', 10);
+            $out[$side] = $row;
+        }}
+        $ok = $out['stock'] === $out['native']
+            && array(3 => 0, 31 => 30) === $out['native']['speedyspec_pre_array_object'][0]
+            && 3 === $out['native']['speedyspec_pre_array_object'][1]
+            && 30 === $out['native']['speedyspec_pre_logged'][2]
+            && 'TypeError' === $out['native']['sticky_on_page'][0][0]
+            && str_starts_with($out['native']['sticky_fetched'][0][1], 'array_splice()')
+            && str_starts_with($out['native']['sticky_none'][0][1], 'array_map()');
+        return $ok ?: var_export(array(speedyspec_diff($out['stock'], $out['native']), $out['native']), true);
+        "#
+        ),
     );
 
     // exact_path_never_dispatches_run: an exact WP_Query runs every step in Rust, so no `$this->` call reaches PHP.

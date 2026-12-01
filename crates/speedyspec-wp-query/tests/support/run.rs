@@ -41,9 +41,13 @@ use super::{Scenario, TestWpdb, scenarios};
 
 // ---- the recording ----
 
-/// The scenarios of compat/query-run, in `scenarios.json` order.
+/// The scenarios of compat/query-run, in `scenarios.json` order, but `arrayAccess-*`: their `posts` are a live
+/// `ArrayObject`, whose `count()` and offsets only PHP can run, so speedyspec-wp-query-php's run replay (both passes)
+/// replays them.
 pub fn run_scenarios() -> Vec<Scenario> {
-    scenarios("query-run", false)
+    let mut scenarios = scenarios("query-run", false);
+    scenarios.retain(|scenario| !scenario.name.starts_with("arrayAccess-"));
+    scenarios
 }
 
 /// The run's baselines: a fresh query's properties, and `run_query_vars` (compat_run_vars_baseline()), the

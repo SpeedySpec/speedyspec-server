@@ -15274,6 +15274,106 @@
           ]
         }
       ]
+    },
+    {
+      "name": "arrayAccess-posts_id_parent",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_query_run",
+          "args": [
+            {
+              "fields": "id=>parent"
+            },
+            {
+              "options": {
+                "sticky_posts": []
+              },
+              "filters": [
+                [
+                  "posts_pre_query",
+                  "compat_filter_pre_query_array_object",
+                  10,
+                  1
+                ]
+              ]
+            }
+          ],
+          "comment": "L3365 count() and L3374 $this->posts[ $key ]->ID = … over the object's rows"
+        }
+      ]
+    },
+    {
+      "name": "arrayAccess-posts_stickies",
+      "clock": 1767312000,
+      "steps": [
+        {
+          "call": "compat_query_run",
+          "args": [
+            [],
+            {
+              "options": {
+                "sticky_posts": [
+                  11
+                ]
+              },
+              "filters": [
+                [
+                  "posts_results",
+                  "compat_filter_posts_array_object",
+                  10,
+                  2
+                ]
+              ]
+            }
+          ],
+          "comment": "L3606: sticky post 11 is on the page: offsetGet() until array_splice()'s TypeError"
+        },
+        {
+          "call": "compat_query_run",
+          "args": [
+            [],
+            {
+              "options": {
+                "sticky_posts": [
+                  3
+                ]
+              },
+              "filters": [
+                [
+                  "posts_results",
+                  "compat_filter_posts_array_object",
+                  10,
+                  2
+                ]
+              ]
+            }
+          ],
+          "comment": "sticky post 3 is not on the page: fetched, then array_splice()'s TypeError"
+        },
+        {
+          "call": "compat_query_run",
+          "args": [
+            [],
+            {
+              "options": {
+                "sticky_posts": [
+                  999999
+                ]
+              },
+              "filters": [
+                [
+                  "posts_results",
+                  "compat_filter_posts_array_object",
+                  10,
+                  2
+                ]
+              ]
+            }
+          ],
+          "comment": "no sticky post on the page or to fetch: the list passes to L3670's count() and array_map()'s TypeError"
+        }
+      ]
     }
   ]
 }

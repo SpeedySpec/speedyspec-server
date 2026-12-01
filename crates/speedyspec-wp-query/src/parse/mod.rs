@@ -172,7 +172,7 @@ impl QueryParserApi {
         _this: &dyn QueryThis,
         query_vars: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        vars::fill_query_vars(query_vars)
+        vars::fill_query_vars(&*self.ports.objects, query_vars)
     }
 
     /// `parse_query( $query )` (L827): `query` parsed (or, when it is empty and `state.query` is not set, the vars
@@ -292,7 +292,12 @@ impl QueryParserApi {
         query_var: &PhpValue,
         default_value: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        vars::offset_get(&state.query_vars, query_var, default_value)
+        vars::offset_get(
+            &*self.ports.objects,
+            &state.query_vars,
+            query_var,
+            default_value,
+        )
     }
 
     /// `set( $query_var, $value )` (L1907): `$this->query_vars[ $query_var ] = $value`, written as PHP writes an
@@ -309,6 +314,7 @@ impl QueryParserApi {
             return Ok(());
         }
         vars::offset_set(
+            &*self.ports.objects,
             &*self.ports.strings,
             &mut state.query_vars,
             query_var,

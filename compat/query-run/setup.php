@@ -768,7 +768,8 @@ final class Compat_Stringable
 
 /**
  * The scenario JSON's markers as PHP values: `{"compat_object": fields}` a `stdClass`, `{"compat_stringable": text}`
- *  a {@link Compat_Stringable}, anywhere in an array (the query-parse area's).
+ *  a {@link Compat_Stringable}, `{"compat_array_object": entries}` an `ArrayObject`, anywhere in an array (the
+ *  query-parse area's).
  *
  * @return mixed
  */
@@ -786,6 +787,10 @@ function compat_value($value)
     {
         return new Compat_Stringable((string) $value['compat_stringable']);
     }
+    if (1 === count($value) && array_key_exists('compat_array_object', $value))
+    {
+        return new ArrayObject(compat_value($value['compat_array_object']));
+    }
     $out = array();
     foreach ($value as $key => $item)
     {
@@ -797,7 +802,7 @@ function compat_value($value)
 /**
  * A value as plain data the driver can report (the query-parse area's, plus posts and comments as class and ID): an
  *  object becomes its class and properties (a `WP_Tax_Query` its class, `queries`, `relation` and `queried_terms`; a
- *  `WP_Post` or `WP_Comment` `"<class>:<ID>"`; a query its class), never its object ID, and wpdb's placeholder escape
+ *  `WP_Post` or `WP_Comment` `"<class>:<ID>"`; a query its class; an `ArrayObject` its class and entries), never its object ID, and wpdb's placeholder escape
  *  in a string becomes `{placeholder}`.
  *
  * @return mixed
@@ -846,6 +851,11 @@ function compat_plain($value, int $depth = 0)
     if ($value instanceof WP_Query)
     {
         return ['class' => get_class($value)];
+    }
+    if ($value instanceof ArrayObject)
+    {
+        // An ArrayAccess list or query: its entries, which get_object_vars() does not show.
+        return ['class' => get_class($value), 'storage' => compat_plain($value->getArrayCopy(), $depth + 1)];
     }
     if (is_object($value))
     {
@@ -2709,6 +2719,21 @@ function compat_filter_pre_query_rows($posts)
     $two->ID = '30';
     $two->post_parent = '0';
     return [$one, $two];
+}
+
+/** On `posts_pre_query`: answers the rows of {@link compat_filter_pre_query_rows()} in an `ArrayObject`. */
+function compat_filter_pre_query_array_object($posts)
+{
+    return new ArrayObject(compat_filter_pre_query_rows($posts));
+}
+
+/**
+ * On `posts_results`: answers the posts in an `ArrayObject`, except to the sticky posts' nested `get_posts()` (which
+ *  ignores sticky posts), so the outer query's sticky loop meets the object.
+ */
+function compat_filter_posts_array_object($posts, $q)
+{
+    return $q->get('ignore_sticky_posts') ? $posts : new ArrayObject($posts);
 }
 
 /** On `posts_pre_query`: answers ids no post has, so `get_post()` gives null for each. */

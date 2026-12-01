@@ -1,9 +1,11 @@
 //! The query vars as `WP_Query` reads and writes them: `fill_query_vars()` (L600), and the offset read of `get()`
-//! (L1895) and write of `set()` (L1907), over whatever value `$this->query_vars` holds.
+//! (L1895) and write of `set()` (L1907), over whatever value `$this->query_vars` holds. A live `ArrayAccess` object
+//! (an `ArrayObject`) there is read and written through [`ObjectValues`]' offsets, as PHP asks its `offsetExists()`,
+//! `offsetGet()` and `offsetSet()`.
 
 use speedyspec_php_serialize::semantics::{get, is_empty, set, to_array_key};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_query_contracts::{ObjectStrings, QueryError, QueryState, Slot};
+use speedyspec_wp_query_contracts::{ObjectStrings, ObjectValues, QueryError, QueryState, Slot};
 
 use crate::php::value_name;
 use crate::walk::interpolate;
@@ -98,9 +100,23 @@ fn bad_offset(offset: &PhpValue, container: &str) -> QueryError {
 
 /// `fill_query_vars( $query_vars )` (L600): each of [`FILLED_KEYS`] that is missing or null set to `''` and each
 /// of [`ARRAY_KEYS`] to `array()` (`??=`: in place when the key holds null, appended when it is missing). Null and
-/// `false` become an array (PHP only deprecates `false`); a string is PHP's `TypeError`, any other scalar or an
-/// object its `Error`.
-pub(crate) fn fill_query_vars(query_vars: &PhpValue) -> Result<PhpValue, QueryError> {
+/// `false` become an array (PHP only deprecates `false`); a live object is filled in place through its offsets
+/// ([`coalesce_assign`]) and answered as itself; a string is PHP's `TypeError`, any other scalar or a plain object
+/// its `Error`.
+pub(crate) fn fill_query_vars(
+    objects: &dyn ObjectValues,
+    query_vars: &PhpValue,
+) -> Result<PhpValue, QueryError> {
+    if let PhpValue::Custom { .. } = query_vars {
+        let mut object = query_vars.clone();
+        for key in FILLED_KEYS {
+            coalesce_assign(objects, &mut object, key, PhpValue::Str(Vec::new()))?;
+        }
+        for key in ARRAY_KEYS {
+            coalesce_assign(objects, &mut object, key, PhpValue::Array(Vec::new()))?;
+        }
+        return Ok(object);
+    }
     let mut items = match query_vars {
         PhpValue::Null | PhpValue::Bool(false) => Vec::new(),
         PhpValue::Array(items) => items.clone(),
@@ -123,6 +139,34 @@ pub(crate) fn fill_query_vars(query_vars: &PhpValue) -> Result<PhpValue, QueryEr
         fill(&mut items, key, PhpValue::Array(Vec::new()));
     }
     Ok(PhpValue::Array(items))
+}
+
+/// `$object[ $key ] ?? null` of a live `ArrayAccess` object, as PHP reads it: `offsetExists()`, then `offsetGet()`
+/// only where that holds; `None` where the entry is missing or null.
+fn offset_coalesce(
+    objects: &dyn ObjectValues,
+    object: &PhpValue,
+    key: &PhpValue,
+) -> Result<Option<PhpValue>, QueryError> {
+    if !objects.offset_exists(object, key)? {
+        return Ok(None);
+    }
+    Ok(Some(objects.offset_get(object, key)?).filter(|v| !matches!(v, PhpValue::Null)))
+}
+
+/// `$object[ $key ] ??= $value` of a live `ArrayAccess` object: read as [`offset_coalesce`] reads it, then
+/// `offsetSet()` where the entry is missing or null.
+fn coalesce_assign(
+    objects: &dyn ObjectValues,
+    object: &mut PhpValue,
+    key: &str,
+    value: PhpValue,
+) -> Result<(), QueryError> {
+    let key = PhpValue::Str(key.as_bytes().to_vec());
+    if offset_coalesce(objects, object, &key)?.is_none() {
+        objects.offset_set(object, &key, value)?;
+    }
+    Ok(())
 }
 
 /// The int a string offset is: a string is one when it starts (after white space) with an integer that no fraction
@@ -183,9 +227,10 @@ fn byte_index(len: usize, offset: i64) -> Option<usize> {
 
 /// `$query_vars[ $query_var ] ?? $default_value` (`get()`, L1895), as PHP reads it from whatever the property holds:
 /// an array's entry (the key converted as PHP converts one, an array or object key PHP's `TypeError`), a string's
-/// byte at an int offset, PHP's `Error` for an object; `default` where the entry is missing or null, and for an
-/// unset property, null or any other scalar.
+/// byte at an int offset, a live object's through its offsets ([`offset_coalesce`]), PHP's `Error` for a plain
+/// object; `default` where the entry is missing or null, and for an unset property, null or any other scalar.
 pub(crate) fn offset_get(
+    objects: &dyn ObjectValues,
     query_vars: &Slot,
     query_var: &PhpValue,
     default: &PhpValue,
@@ -194,6 +239,9 @@ pub(crate) fn offset_get(
         return Ok(default.clone());
     };
     match vars {
+        PhpValue::Custom { .. } => {
+            Ok(offset_coalesce(objects, vars, query_var)?.unwrap_or_else(|| default.clone()))
+        }
         PhpValue::Array(items) => {
             let key = to_array_key(query_var).ok_or_else(|| bad_offset(query_var, "array"))?;
             Ok(items
@@ -219,9 +267,7 @@ pub(crate) fn offset_get(
                 .and_then(|i| bytes.get(i))
                 .map_or_else(|| default.clone(), |b| PhpValue::Str(vec![*b])))
         }
-        PhpValue::Object { class, .. }
-        | PhpValue::Custom { class, .. }
-        | PhpValue::Enum { class, .. } => {
+        PhpValue::Object { class, .. } | PhpValue::Enum { class, .. } => {
             Err(error(format!("Cannot use object of type {class} as array")))
         }
         _ => Ok(default.clone()),
@@ -232,13 +278,18 @@ pub(crate) fn offset_get(
 /// unset property, null or `false` becomes an array (PHP only deprecates `false`); an array's entry replaced in
 /// place or appended (the key converted as PHP converts one, an array or object key PHP's `TypeError`); a string's
 /// byte at an int offset (padded with spaces past its end, the value's first byte, an empty value PHP's `Error`, a
-/// string offset without a leading integer its `TypeError`, as for a read); PHP's `Error` for any other scalar or an object.
+/// string offset without a leading integer its `TypeError`, as for a read); a live object's `offsetSet()`; PHP's
+/// `Error` for any other scalar or a plain object.
 pub(crate) fn offset_set(
+    objects: &dyn ObjectValues,
     strings: &dyn ObjectStrings,
     query_vars: &mut Slot,
     query_var: &PhpValue,
     value: PhpValue,
 ) -> Result<(), QueryError> {
+    if let Some(object @ PhpValue::Custom { .. }) = query_vars {
+        return objects.offset_set(object, query_var, value);
+    }
     write(
         strings,
         query_vars.get_or_insert(PhpValue::Null),
@@ -454,13 +505,165 @@ pub(crate) fn entry_mut<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parse::neutral::PlainObjects;
     use crate::php::{list, string};
     use crate::walk::NoObjectStrings;
+
+    /// A live `ArrayAccess` object's offsets, as a double: its entries, and each call made of them.
+    #[derive(Default)]
+    struct LiveOffsets {
+        entries: std::cell::RefCell<Vec<(PhpKey, PhpValue)>>,
+        log: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl LiveOffsets {
+        fn with(entries: Vec<(PhpKey, PhpValue)>) -> Self {
+            Self {
+                entries: std::cell::RefCell::new(entries),
+                ..Self::default()
+            }
+        }
+
+        fn entry(&self, key: &PhpKey) -> Option<PhpValue> {
+            let entries = self.entries.borrow();
+            entries
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        }
+
+        fn key(&self, call: &str, key: &PhpValue) -> PhpKey {
+            let key = to_array_key(key).unwrap();
+            let name = match &key {
+                PhpKey::Int(i) => i.to_string(),
+                PhpKey::Str(s) => String::from_utf8_lossy(s).into_owned(),
+            };
+            self.log.borrow_mut().push(format!("{call}({name})"));
+            key
+        }
+    }
+
+    impl ObjectValues for LiveOffsets {
+        fn property(&self, _: &PhpValue, _: &[u8]) -> Result<Option<PhpValue>, QueryError> {
+            Ok(None)
+        }
+
+        fn instance_of(&self, _: &PhpValue, _: &str) -> bool {
+            false
+        }
+
+        fn serialize(&self, _: &PhpValue) -> Result<Vec<u8>, QueryError> {
+            Ok(Vec::new())
+        }
+
+        fn offset_get(&self, _: &PhpValue, key: &PhpValue) -> Result<PhpValue, QueryError> {
+            let key = self.key("offsetGet", key);
+            Ok(self.entry(&key).unwrap_or(PhpValue::Null))
+        }
+
+        fn offset_exists(&self, _: &PhpValue, key: &PhpValue) -> Result<bool, QueryError> {
+            let key = self.key("offsetExists", key);
+            Ok(self
+                .entry(&key)
+                .is_some_and(|v| !matches!(v, PhpValue::Null)))
+        }
+
+        fn offset_set(
+            &self,
+            _: &mut PhpValue,
+            key: &PhpValue,
+            value: PhpValue,
+        ) -> Result<(), QueryError> {
+            let key = self.key("offsetSet", key);
+            let mut entries = self.entries.borrow_mut();
+            match entries.iter_mut().find(|(k, _)| *k == key) {
+                Some(slot) => slot.1 = value,
+                None => entries.push((key, value)),
+            }
+            Ok(())
+        }
+    }
+
+    fn live() -> PhpValue {
+        PhpValue::Custom {
+            class: "ArrayObject".into(),
+            data: b"live".to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_live_query_is_read_and_written_through_its_offsets() {
+        let key = |k: &str| PhpKey::Str(k.as_bytes().to_vec());
+        // `fill_query_vars()`: `??=` asks offsetExists(), offsetGet() where it holds, offsetSet() where the entry is
+        // missing or null, and answers the object itself.
+        let objects = LiveOffsets::with(vec![
+            (key("p"), PhpValue::Int(3)),
+            (key("m"), PhpValue::Null),
+        ]);
+        assert_eq!(fill_query_vars(&objects, &live()).unwrap(), live());
+        let log = objects.log.borrow();
+        assert_eq!(
+            log[..5],
+            [
+                "offsetExists(error)",
+                "offsetSet(error)",
+                "offsetExists(m)",
+                "offsetSet(m)",
+                "offsetExists(p)",
+            ]
+        );
+        assert_eq!(log[5], "offsetGet(p)");
+        assert_eq!(log.len(), 2 * (FILLED_KEYS.len() + ARRAY_KEYS.len()));
+        let entries = objects.entries.borrow();
+        assert_eq!(entries.len(), FILLED_KEYS.len() + ARRAY_KEYS.len());
+        assert_eq!(get(&entries, "p"), Some(&PhpValue::Int(3)));
+        assert_eq!(get(&entries, "m"), Some(&string("")));
+        assert_eq!(
+            get(&entries, "post__in"),
+            Some(&PhpValue::Array(Vec::new()))
+        );
+        drop((log, entries));
+
+        // `get()`: the default where offsetExists() says no or offsetGet() answers null.
+        let objects = LiveOffsets::with(vec![
+            (key("p"), PhpValue::Int(3)),
+            (PhpKey::Int(7), PhpValue::Int(0)),
+        ]);
+        let vars = Some(live());
+        let read = |k: PhpValue| offset_get(&objects, &vars, &k, &string("d")).unwrap();
+        assert_eq!(read(string("p")), PhpValue::Int(3));
+        assert_eq!(read(string("7")), PhpValue::Int(0));
+        assert_eq!(read(string("x")), string("d"));
+        assert_eq!(
+            *objects.log.borrow(),
+            [
+                "offsetExists(p)",
+                "offsetGet(p)",
+                "offsetExists(7)",
+                "offsetGet(7)",
+                "offsetExists(x)",
+            ]
+        );
+
+        // `set()`: offsetSet(), the object kept.
+        let mut vars = Some(live());
+        offset_set(
+            &objects,
+            &NoObjectStrings,
+            &mut vars,
+            &string("x"),
+            string("v"),
+        )
+        .unwrap();
+        assert_eq!(vars, Some(live()));
+        assert_eq!(get(&objects.entries.borrow(), "x"), Some(&string("v")));
+        assert_eq!(objects.log.borrow().last().unwrap(), "offsetSet(x)");
+    }
 
     #[test]
     fn offsets_read_and_write_as_php_does() {
         let vars = Some(string("abc"));
-        let read = |key: PhpValue| offset_get(&vars, &key, &string("d")).unwrap();
+        let read = |key: PhpValue| offset_get(&PlainObjects, &vars, &key, &string("d")).unwrap();
         assert_eq!(read(string("1")), string("b"));
         assert_eq!(read(string(" 1")), string("b"));
         assert_eq!(read(string("1x")), string("b"));
@@ -469,15 +672,22 @@ mod tests {
         assert_eq!(read(PhpValue::Null), string("a"));
         assert_eq!(read(string("cat")), string("d"));
         assert!(matches!(
-            offset_get(&Some(PhpValue::Array(Vec::new())), &list(vec![]), &PhpValue::Null),
+            offset_get(&PlainObjects, &Some(PhpValue::Array(Vec::new())), &list(vec![]), &PhpValue::Null),
             Err(QueryError::Type(m)) if m == "Cannot access offset of type array on array"
         ));
 
         let mut vars = Some(string("abc"));
-        offset_set(&NoObjectStrings, &mut vars, &PhpValue::Int(5), string("ZY")).unwrap();
+        offset_set(
+            &PlainObjects,
+            &NoObjectStrings,
+            &mut vars,
+            &PhpValue::Int(5),
+            string("ZY"),
+        )
+        .unwrap();
         assert_eq!(vars, Some(string("abc  Z")));
         assert!(matches!(
-            offset_set(&NoObjectStrings, &mut vars, &string("k"), string("v")),
+            offset_set(&PlainObjects, &NoObjectStrings, &mut vars, &string("k"), string("v")),
             Err(QueryError::Type(m)) if m == "Cannot access offset of type string on string"
         ));
         // PHP 8.5.12: `$s = "abc"; $s[ $offset ] = "Z";`.
@@ -497,7 +707,13 @@ mod tests {
             ("", None),
         ] {
             let mut vars = Some(string("abc"));
-            let outcome = offset_set(&NoObjectStrings, &mut vars, &string(offset), string("Z"));
+            let outcome = offset_set(
+                &PlainObjects,
+                &NoObjectStrings,
+                &mut vars,
+                &string(offset),
+                string("Z"),
+            );
             match written {
                 Some(text) => {
                     assert!(outcome.is_ok(), "{offset:?}");
@@ -511,11 +727,18 @@ mod tests {
         }
         let mut vars = Some(PhpValue::Int(5));
         assert!(matches!(
-            offset_set(&NoObjectStrings, &mut vars, &string("k"), string("v")),
+            offset_set(&PlainObjects, &NoObjectStrings, &mut vars, &string("k"), string("v")),
             Err(QueryError::Thrown { message, .. }) if message == "Cannot use a scalar value as an array"
         ));
         let mut vars = None;
-        offset_set(&NoObjectStrings, &mut vars, &string("7"), string("v")).unwrap();
+        offset_set(
+            &PlainObjects,
+            &NoObjectStrings,
+            &mut vars,
+            &string("7"),
+            string("v"),
+        )
+        .unwrap();
         assert_eq!(
             vars,
             Some(PhpValue::Array(vec![(PhpKey::Int(7), string("v"))]))
@@ -559,10 +782,22 @@ mod tests {
                     "read {offset:?}"
                 ),
             }
-            let fallback = offset_get(&Some(string("abc")), &string(offset), &string("d")).unwrap();
+            let fallback = offset_get(
+                &PlainObjects,
+                &Some(string("abc")),
+                &string(offset),
+                &string("d"),
+            )
+            .unwrap();
             assert_eq!(fallback, string(read.unwrap_or("d")), "?? {offset:?}");
             let mut vars = Some(string("abc"));
-            let outcome = offset_set(&NoObjectStrings, &mut vars, &string(offset), string("Z"));
+            let outcome = offset_set(
+                &PlainObjects,
+                &NoObjectStrings,
+                &mut vars,
+                &string(offset),
+                string("Z"),
+            );
             match written {
                 Some(text) => {
                     assert!(outcome.is_ok(), "write {offset:?}");
