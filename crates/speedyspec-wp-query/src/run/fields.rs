@@ -5,7 +5,8 @@
 //! modes of a query that missed: the column or the rows (unless `posts_pre_query` answered), the count,
 //! `set_found_posts()`, the `id=>parent` rows' `ID` and `post_parent` cast to int in place (through
 //! [`ObjectValues::set_property`](speedyspec_wp_query_contracts::ObjectValues::set_property)) with the `post_parent:N`
-//! keys added, and the cache write.
+//! keys added, and the cache write. A live `Countable` and `ArrayAccess` list of rows (a filter's `ArrayObject`) is
+//! counted by its `count()`, walked by `foreach` and each row reached by its `offsetGet()`, as PHP does.
 
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
@@ -16,7 +17,7 @@ use super::execute::Execution;
 use crate::parse::vars::read;
 use crate::parse::{QueryThis, across};
 use crate::php::cast::int_cast;
-use crate::php::{count, list, string, type_error};
+use crate::php::{count, count_value, foreach_pairs, list, string, type_error};
 
 /// `new stdClass()` with `ID` and `post_parent` set, in that order.
 fn id_parent_row(id: i64, parent: i64) -> PhpValue {
@@ -131,16 +132,18 @@ impl QueryRunnerApi {
             let rows = self.get_results_of(this, state, &request)?;
             Self::set_posts(this, state, rows);
         }
-        // An array's count: a live `Countable` is `count()`'s `TypeError` here, as the offset writes after it have
-        // no port (compat/query-run/breaks.json, `query-run:array-access-posts`).
-        state.post_count = Some(PhpValue::Int(count(&Self::posts_of(state))? as i64));
+        let objects = &*self.ports.parser.objects;
+        let posts = Self::posts_of(state);
+        state.post_count = Some(PhpValue::Int(count_value(objects, &posts)?));
         self.found_posts_now(this, state, build)?;
 
         let mut post_parents: Vec<(PhpKey, PhpValue)> = Vec::new();
         let mut post_ids = Vec::new();
         let mut parents_cache: Vec<(PhpKey, PhpValue)> = Vec::new();
-        let entries = match Self::posts_of(state) {
-            PhpValue::Array(items) => items,
+        let posts = Self::posts_of(state);
+        let entries = match &posts {
+            PhpValue::Array(items) => items.clone(),
+            PhpValue::Custom { .. } => foreach_pairs(objects, &posts)?,
             // `foreach` over anything else visits nothing (PHP only warns); an object's own `[ $key ]` write would
             // be PHP's `Error`, and its properties are what `foreach` visits.
             PhpValue::Object { class, properties } if !properties.is_empty() => {
@@ -151,18 +154,34 @@ impl QueryRunnerApi {
             }
             _ => Vec::new(),
         };
-        let objects = &*self.ports.parser.objects;
         for (key, post) in &entries {
+            // `$this->posts[ $key ]->$name = $value`, after the value is read: a live list's row is its
+            // `offsetGet()`, asked again for each write; an array's is its element.
+            let offset = match key {
+                PhpKey::Int(i) => PhpValue::Int(*i),
+                PhpKey::Str(s) => PhpValue::Str(s.clone()),
+            };
+            let write = |state: &mut QueryState, name: &[u8], value: i64| {
+                if let PhpValue::Custom { .. } = posts {
+                    let mut row = objects.offset_get(&posts, &offset)?;
+                    return objects.set_property(&mut row, name, PhpValue::Int(value));
+                }
+                match state.posts.as_mut() {
+                    Some(PhpValue::Array(items)) => {
+                        match items.iter_mut().find(|(k, _)| k == key) {
+                            Some(slot) => {
+                                objects.set_property(&mut slot.1, name, PhpValue::Int(value))
+                            }
+                            None => Ok(()),
+                        }
+                    }
+                    _ => Ok(()),
+                }
+            };
             let id = int_cast(&self.parser.property_of(post, b"ID")?);
-            let mut element = post.clone();
-            objects.set_property(&mut element, b"ID", PhpValue::Int(id))?;
+            write(state, b"ID", id)?;
             let parent = int_cast(&self.parser.property_of(post, b"post_parent")?);
-            objects.set_property(&mut element, b"post_parent", PhpValue::Int(parent))?;
-            if let Some(PhpValue::Array(items)) = state.posts.as_mut()
-                && let Some(slot) = items.iter_mut().find(|(k, _)| k == key)
-            {
-                slot.1 = element;
-            }
+            write(state, b"post_parent", parent)?;
             match post_parents.iter_mut().find(|(k, _)| *k == PhpKey::Int(id)) {
                 Some(slot) => slot.1 = PhpValue::Int(parent),
                 None => post_parents.push((PhpKey::Int(id), PhpValue::Int(parent))),

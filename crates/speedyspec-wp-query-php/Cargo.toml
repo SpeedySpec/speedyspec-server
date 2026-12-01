@@ -2,7 +2,7 @@
 name = "speedyspec-wp-query-php"
 version = "0.5.0"
 publish = false
-description = "WordPress's WP_Meta_Query and WP_Date_Query classes as native PHP over the Rust meta and date query rules, and WP_Query's parse side as natives."
+description = "WordPress's WP_Query, query.php's functions, post.php's get_posts() family, WP_Meta_Query and WP_Date_Query as native PHP over the Rust query rules."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -43,6 +43,8 @@ speedyspec-wp-hooks-php.workspace = true
 speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-rewrite-php = { path = "../speedyspec-wp-rewrite-php" }
+criterion = { version = "0.8", default-features = false }
 serde_json = "1"
 sha2 = "0.11"
 ureq = "3"
@@ -50,6 +52,7 @@ ureq = "3"
 [[test]]
 name = "classes"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "compat"
@@ -58,6 +61,7 @@ harness = false
 [[test]]
 name = "errors"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "release"
@@ -74,26 +78,32 @@ harness = false
 [[test]]
 name = "parse"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "parse_rest"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "query_this"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "fallbacks"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "twins"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "run"
 harness = false
+required-features = ["test-hooks"]
 
 [[test]]
 name = "run_this"
@@ -102,4 +112,26 @@ required-features = ["test-hooks"]
 
 [[test]]
 name = "cache_undeclared"
+harness = false
+required-features = ["test-hooks"]
+
+[[test]]
+name = "loop_this"
+harness = false
+required-features = ["test-hooks"]
+
+[[test]]
+name = "declared"
+harness = false
+
+[[test]]
+name = "loop"
+harness = false
+
+[[test]]
+name = "functions"
+harness = false
+
+[[bench]]
+name = "main_query"
 harness = false

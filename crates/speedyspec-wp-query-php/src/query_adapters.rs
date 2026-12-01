@@ -22,7 +22,7 @@
 //! one is kept no more PHP runs through them.
 
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_php_serialize::semantics::{is_empty, to_php_int};
+use speedyspec_php_serialize::semantics::{is_empty, to_array_key, to_php_int};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query_contracts::{
@@ -86,7 +86,11 @@ pub(crate) fn bytes_or_text(value: &PhpValue) -> Result<Vec<u8>, QueryError> {
 }
 
 /// `$name( ...$args )`, or `neutral` where the function is not declared.
-fn function_or(name: &str, args: &[Value], neutral: PhpValue) -> Result<PhpValue, QueryError> {
+pub(crate) fn function_or(
+    name: &str,
+    args: &[Value],
+    neutral: PhpValue,
+) -> Result<PhpValue, QueryError> {
     if is_parked() {
         return Err(stopped());
     }
@@ -265,6 +269,12 @@ impl Terms for PhpTerms {
             PhpValue::Array(Vec::new()),
         )
     }
+
+    /// `array_keys( $wp_taxonomies )`, none where it is not an array.
+    fn taxonomy_names(&self) -> Result<Vec<PhpValue>, QueryError> {
+        let names = ran(|| helper("query_taxonomy_names", &[]))?;
+        Ok(values(entries(names)).collect())
+    }
 }
 
 /// WordPress's user functions.
@@ -407,6 +417,30 @@ impl PostObjects for PhpPostObjects {
         )
         .map(|_| ())
     }
+
+    fn update_post_author_caches(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        function_or("update_post_author_caches", &[arg(posts)?], PhpValue::Null).map(|_| ())
+    }
+
+    fn page_children(&self, page_id: &PhpValue, pages: &PhpValue) -> Result<PhpValue, QueryError> {
+        function_or(
+            "get_page_children",
+            &[arg(page_id)?, arg(pages)?],
+            PhpValue::Array(Vec::new()),
+        )
+    }
+
+    /// Through a helper: `update_post_cache()` takes `$posts` by reference.
+    fn update_post_cache(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        if is_parked() {
+            return Err(stopped());
+        }
+        if !exists("update_post_cache") {
+            return Ok(());
+        }
+        let given = arg(posts)?;
+        ran(|| helper("query_update_post_cache", &[given])).map(|_| ())
+    }
 }
 
 /// The request as PHP holds it.
@@ -446,6 +480,25 @@ impl Request for PhpRequest {
         )?))
     }
 
+    /// `$_SERVER['REQUEST_METHOD']`, where it is a string.
+    fn request_method(&self) -> Option<Vec<u8>> {
+        if is_parked() {
+            return None;
+        }
+        match helper("query_request_method", &[]) {
+            Ok(answer) => bytes_of(&answer),
+            Err(thrown) => {
+                thrown_error(thrown);
+                None
+            }
+        }
+    }
+
+    /// `get_default_feed()`, its `default_feed` filter included (a boundary where it is decorated).
+    fn default_feed(&self) -> Result<PhpValue, QueryError> {
+        function_or("get_default_feed", &[], PhpValue::Str(b"rss2".to_vec()))
+    }
+
     fn is_main_query(&self, query: &HookValue) -> bool {
         // Only an object can be the main query; a Rust caller's null `$this` never is.
         if is_parked() || speedyspec_php::object_id(&query.read()).is_none() {
@@ -465,7 +518,12 @@ impl Request for PhpRequest {
 pub struct PhpFormatting;
 
 impl Formatting for PhpFormatting {
+    /// An array is handed on as it is (`$parsed_args =& $args`, no defaults), as `wp_parse_args()` does, with no
+    /// call into PHP; an object and a query string go through PHP.
     fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
+        if matches!(args, PhpValue::Array(_)) {
+            return Ok(args.clone());
+        }
         let given = arg(args)?;
         ran(|| helper("query_parse_args", &[given]))
     }
@@ -537,9 +595,17 @@ impl ObjectValues for PhpObjectValues {
         )
     }
 
+    /// `serialize( $value )`: in Rust for a value of nulls, bools, ints, strings and arrays of them, as PHP holds it
+    /// once built (`as_php_holds`), whose bytes PHP's and the crate's then agree on; through PHP for anything else
+    /// (a float's precision, an object's own `__serialize()`).
     fn serialize(&self, value: &PhpValue) -> Result<Vec<u8>, QueryError> {
         if is_parked() {
             return Err(stopped());
+        }
+        if plain(value) {
+            // `speedyspec_php_serialize::serialize()` writes keys as given (`"5"` as `s:1:"5";`), so the array PHP
+            // would build from the value is made first.
+            return Ok(speedyspec_php_serialize::serialize(&as_php_holds(value)));
         }
         let given = arg(value)?;
         let text = php("serialize", &[given]).map_err(thrown_error)?;
@@ -607,9 +673,89 @@ impl ObjectValues for PhpObjectValues {
             _ => PlainSet.set_property(object, name, value),
         }
     }
+
+    fn offset_get(&self, object: &PhpValue, key: &PhpValue) -> Result<PhpValue, QueryError> {
+        match object {
+            PhpValue::Custom { .. } => {
+                Self::live_offset("query_offset_get", &[arg(object)?, arg(key)?])
+            }
+            _ => PlainSet.offset_get(object, key),
+        }
+    }
+
+    fn offset_exists(&self, object: &PhpValue, key: &PhpValue) -> Result<bool, QueryError> {
+        match object {
+            PhpValue::Custom { .. } => Ok(yes(&Self::live_offset(
+                "query_offset_exists",
+                &[arg(object)?, arg(key)?],
+            )?)),
+            _ => PlainSet.offset_exists(object, key),
+        }
+    }
+
+    fn offset_set(
+        &self,
+        object: &mut PhpValue,
+        key: &PhpValue,
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        match object {
+            PhpValue::Custom { .. } => {
+                let args = [arg(object)?, arg(key)?, arg(&value)?];
+                Self::live_offset("query_offset_set", &args).map(|_| ())
+            }
+            _ => PlainSet.offset_set(object, key, value),
+        }
+    }
 }
 
-/// The contract's own `set_property()` for a plain value.
+impl PhpObjectValues {
+    /// `$object[ $key ]` and the like on a live object, in PHP: an `ArrayAccess`'s own `offsetGet()`,
+    /// `offsetExists()` or `offsetSet()`, and PHP's own `Error` for any other object.
+    fn live_offset(name: &str, args: &[Value]) -> Result<PhpValue, QueryError> {
+        ran(|| helper(name, args))
+    }
+}
+
+/// Whether `value` holds only nulls, bools, ints, strings and arrays of them.
+fn plain(value: &PhpValue) -> bool {
+    match value {
+        PhpValue::Null | PhpValue::Bool(_) | PhpValue::Int(_) | PhpValue::Str(_) => true,
+        PhpValue::Array(items) => items.iter().all(|(_, v)| plain(v)),
+        _ => false,
+    }
+}
+
+/// `value` as PHP holds it once built from the Rust value (each entry assigned in order, `$a[ $k ] = $v`): an
+/// integer-like string key is an int (`"5"` is `5`; `"05"`, `"-0"` and `"9223372036854775808"` stay strings), and a
+/// key given twice keeps its first place and its last value.
+fn as_php_holds(value: &PhpValue) -> PhpValue {
+    let PhpValue::Array(items) = value else {
+        return value.clone();
+    };
+    let mut out: Vec<(PhpKey, PhpValue)> = Vec::with_capacity(items.len());
+    let mut at = std::collections::HashMap::with_capacity(items.len());
+    for (k, v) in items {
+        let k = match k {
+            PhpKey::Str(s) => to_array_key(&PhpValue::Str(s.clone())).unwrap_or_else(|| k.clone()),
+            PhpKey::Int(_) => k.clone(),
+        };
+        let v = as_php_holds(v);
+        match at.get(&k) {
+            Some(&i) => {
+                let entry: &mut (PhpKey, PhpValue) = &mut out[i];
+                entry.1 = v;
+            }
+            None => {
+                at.insert(k.clone(), out.len());
+                out.push((k, v));
+            }
+        }
+    }
+    PhpValue::Array(out)
+}
+
+/// The contract's own `set_property()` and offsets for a plain value.
 struct PlainSet;
 
 impl ObjectValues for PlainSet {
@@ -678,6 +824,10 @@ impl Terms for Resolved<dyn Terms> {
 
     fn object_taxonomies(&self, object_type: &PhpValue) -> Result<PhpValue, QueryError> {
         self.port()?.object_taxonomies(object_type)
+    }
+
+    fn taxonomy_names(&self) -> Result<Vec<PhpValue>, QueryError> {
+        self.port()?.taxonomy_names()
     }
 }
 
@@ -755,6 +905,18 @@ impl PostObjects for Resolved<dyn PostObjects> {
     fn queue_term_meta_lazyload(&self, posts: &PhpValue) -> Result<(), QueryError> {
         self.port()?.queue_term_meta_lazyload(posts)
     }
+
+    fn update_post_author_caches(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        self.port()?.update_post_author_caches(posts)
+    }
+
+    fn page_children(&self, page_id: &PhpValue, pages: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.port()?.page_children(page_id, pages)
+    }
+
+    fn update_post_cache(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        self.port()?.update_post_cache(posts)
+    }
 }
 
 impl Request for Resolved<dyn Request> {
@@ -778,6 +940,15 @@ impl Request for Resolved<dyn Request> {
 
     fn using_ext_object_cache(&self) -> Result<bool, QueryError> {
         self.port()?.using_ext_object_cache()
+    }
+
+    fn request_method(&self) -> Option<Vec<u8>> {
+        let port = self.port().unwrap_or_else(|_| self.fallback.clone());
+        port.request_method()
+    }
+
+    fn default_feed(&self) -> Result<PhpValue, QueryError> {
+        self.port()?.default_feed()
     }
 }
 
@@ -842,6 +1013,23 @@ impl ObjectValues for Resolved<dyn ObjectValues> {
 
     fn count_of(&self, value: &PhpValue) -> Result<Option<i64>, QueryError> {
         self.port()?.count_of(value)
+    }
+
+    fn offset_get(&self, object: &PhpValue, key: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.port()?.offset_get(object, key)
+    }
+
+    fn offset_exists(&self, object: &PhpValue, key: &PhpValue) -> Result<bool, QueryError> {
+        self.port()?.offset_exists(object, key)
+    }
+
+    fn offset_set(
+        &self,
+        object: &mut PhpValue,
+        key: &PhpValue,
+        value: PhpValue,
+    ) -> Result<(), QueryError> {
+        self.port()?.offset_set(object, key, value)
     }
 }
 

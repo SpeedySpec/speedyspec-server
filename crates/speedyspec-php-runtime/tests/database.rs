@@ -246,42 +246,61 @@ async fn query_classes_declared() {
     );
 }
 
-/// The query area's parse natives: every worker declares `SpeedySpec\WpQuery\Native\query_parse_query` and the
-/// `TaxQuery` twin, and still declares no `WP_Query` (the class waits for phase 4).
+/// The query area's class: every worker declares the native `WP_Query` (no gate), query.php's functions and the
+/// `get_posts()` family, beside the parse and run natives and their twins (`TaxQuery`, `Comments`), and starts each
+/// request with `$wp_query` and `$wp_the_query` set to one new `WP_Query`, as wp-settings.php sets them.
 #[tokio::test(flavor = "current_thread")]
-async fn query_parse_natives_declared_without_wp_query() {
+async fn query_class_declared() {
     let Some(env) = mysql_env("wp_") else {
         println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    let app = fixture("query-natives-app");
+    let app = fixture("query-class-app");
     let mut worker = spawn(dir.path(), &app, None, &env);
     worker.ready().await;
     let answer = worker.get(&app.join("index.php"), "/").await;
     let state: serde_json::Value =
         serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
-    assert_eq!(state, serde_json::json!(true), "{}", answer.stdout);
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "class": true,
+            "functions": true,
+            "globals": true,
+            "natives": true,
+        }),
+        "{}",
+        answer.stdout
+    );
 }
 
-/// The query area's run natives: every worker declares all six (`SpeedySpec\WpQuery\Native\query_get_posts`,
-/// `query_query`, `query_set_found_posts`, `query_generate_cache_key`, `query_lazyload_term_meta` and
-/// `query_lazyload_comment_meta`) and the `Comments` twin, and still declares no `WP_Query` (the class waits for
-/// phase 4).
+/// `get_posts()` is native: on an empty posts table it answers `array()`, and the query it ran is the native
+/// `WP_Query` (the declared class, not the request's main query), which a `posts_request` filter sees. The prefix is
+/// the test's own, so the table it truncates is no other test's.
 #[tokio::test(flavor = "current_thread")]
-async fn query_run_natives_declared_without_wp_query() {
-    let Some(env) = mysql_env("wp_") else {
+async fn get_posts_is_native() {
+    let Some(env) = mysql_env("querygetposts_") else {
         println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    let app = fixture("query-run-natives-app");
+    let app = fixture("query-get-posts-app");
     let mut worker = spawn(dir.path(), &app, None, &env);
     worker.ready().await;
     let answer = worker.get(&app.join("index.php"), "/").await;
     let state: serde_json::Value =
         serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
-    assert_eq!(state, serde_json::json!(true), "{}", answer.stdout);
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "posts": [],
+            "seen": [["WP_Query", "speedyspec://wp-query-class", false, true]],
+            "native": "speedyspec://wp-post-query-functions",
+        }),
+        "{}",
+        answer.stdout
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]

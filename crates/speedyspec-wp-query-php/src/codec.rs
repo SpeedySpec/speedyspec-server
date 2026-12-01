@@ -97,8 +97,37 @@ pub(crate) fn reset_depth() {
 #[derive(Debug)]
 pub struct Thrown(pub Option<Value>);
 
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    /// Every call from Rust into PHP, by name, for the tests that list them.
+    static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes a call from Rust into PHP, for the tests (`test-hooks` only).
+fn crossed(callable: &Value) {
+    #[cfg(feature = "test-hooks")]
+    if crate::query_state::names_logged() {
+        CALLS.with(|c| {
+            let name = match &*callable.read() {
+                Value::Str(s) => s.trim_start_matches(HELPERS).to_owned(),
+                _ => "<callable>".to_owned(),
+            };
+            c.borrow_mut().push(name);
+        });
+    }
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = callable;
+}
+
+/// The calls from Rust into PHP since the last call, by name, in order.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn take_calls() -> Vec<String> {
+    CALLS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+}
+
 /// Calls a PHP callable, keeping the exception it throws.
 pub(crate) fn call(callable: &Value, args: &[Value]) -> Result<Value, Thrown> {
+    crossed(callable);
     speedyspec_php::call_catching(callable, args).map_err(|failure| Thrown(failure.exception))
 }
 
@@ -115,6 +144,7 @@ pub(crate) fn helper(name: &str, args: &[Value]) -> Result<Value, Thrown> {
 /// Calls one of the classes' file's helpers, its answer passed through unconverted: the very value PHP returned,
 /// so an array keeps the references inside it when it goes back to PHP.
 pub(crate) fn helper_untouched(name: &str, args: &[Value]) -> Result<Value, Thrown> {
+    crossed(&Value::Str(name.into()));
     speedyspec_php::Callable::new(Value::Str(format!("{HELPERS}{name}")))
         .call(args)
         .map_err(|failure| Thrown(failure.exception))
@@ -188,6 +218,45 @@ fn live(data: &[u8]) -> Option<Value> {
         .parse()
         .ok()?;
     LIVE_VALUES.with(|l| l.borrow().values.get(&id).cloned())
+}
+
+/// A value as a caller outside this crate reads it (posts-contracts' `PostQuery` answering a Rust caller): every
+/// live object the value holds at its top level or in its arrays (a `WP_Post` in `posts`) copied with its class
+/// and its public properties, as `get_object_vars()` gives them from outside, since no other crate can read this
+/// request's live markers. A property's own value stays as [`from_php`] takes it (a nested object is still a live
+/// marker), and a marker no longer readable as an object passes through unchanged.
+pub(crate) fn copied(value: &PhpValue) -> Result<PhpValue, Thrown> {
+    match value {
+        PhpValue::Array(items) => Ok(PhpValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), copied(v)?)))
+                .collect::<Result<_, Thrown>>()?,
+        )),
+        PhpValue::Custom { class, data } if data.starts_with(LIVE) => {
+            let Some(object) = live(data).filter(|v| speedyspec_php::object_id(v).is_some()) else {
+                return Ok(value.clone());
+            };
+            let properties = match &*php("get_object_vars", std::slice::from_ref(&object))?.read() {
+                Value::Array(items) => items
+                    .iter()
+                    .map(|(k, v)| {
+                        let key = match k {
+                            Key::Int(i) => PhpKey::Int(*i),
+                            Key::Str(s) => PhpKey::Str(s.as_bytes().to_vec()),
+                        };
+                        Ok((key, from_php(v)?))
+                    })
+                    .collect::<Result<_, Thrown>>()?,
+                _ => Vec::new(),
+            };
+            Ok(PhpValue::Object {
+                class: class.clone(),
+                properties,
+            })
+        }
+        other => Ok(other.clone()),
+    }
 }
 
 /// A PHP value as the rules take it (see the module's docs).

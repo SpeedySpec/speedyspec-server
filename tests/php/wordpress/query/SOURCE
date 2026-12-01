@@ -6,5 +6,43 @@ query/dateQuery.php (Tests_Query_DateQuery) and query/date.php (Tests_Query_Date
 file names (PHPUnit 11 finds a test class by its file name): Tests_Meta_Query.php, Tests_Query_MetaQuery.php,
 Tests_Query_DateQuery.php and Tests_Query_Date.php.
 
-query/metaQuery.php and query/date.php build WordPress's own WP_Query, which is its PHP in the prepared release until
-the WP_Query port; WP_Meta_Query and WP_Date_Query are the native classes.
+tests/phpunit/tests/query/{parseQuery,conditionals,vars,isTerm,invalidQueries,verboseRewriteRules}.php under the
+class names as file names: Tests_Query_ParseQuery.php, Tests_Query_Conditionals.php, Tests_Query_Vars.php,
+Tests_Query_IsTerm.php, Tests_Query_InvalidQueries.php and Tests_Query_VerbosePageRules.php. Unchanged but for:
+Tests_Query_VerbosePageRules.php require_onces Tests_Query_Conditionals.php by its new name; and in
+Tests_Query_ParseQuery.php the two @runInSeparateProcess tests are `@group documented-break` (see
+compat/query-parse/breaks.json's wordpress_tests).
+
+tests/phpunit/tests/query/{results,search,searchColumns,postStatus,stickies,fieldsClause,noFoundRows,cacheResults,
+commentFeed,commentCount,taxQuery,lazyLoadTermMeta,lazyLoadCommentMeta}.php under the class names as file names:
+Tests_Query_Results.php, Tests_Query_Search.php, Tests_Query_SearchColumns.php, Tests_Query_PostStatus.php,
+Tests_Query_Stickies.php, Tests_Query_FieldsClause.php, Tests_Query_NoFoundRows.php, Test_Query_CacheResults.php,
+Tests_Query_CommentFeed.php, Tests_Query_CommentCount.php, Tests_Query_TaxQuery.php, Test_Lazy_Load_Term_Meta.php
+and Tests_Lazy_Load_Comment_Meta.php. Unchanged but for: in Test_Query_CacheResults.php, data_query_cache_duplicate()'s
+data sets from 'cat different order (array)' on key their arguments 'query_vars1' and 'query_vars2', as
+test_generate_cache_key_normalize() names its parameters, where RC2 has 'query_vars_1' and 'query_vars_2'. WordPress's
+PHPUnit (9) passes a data set's values in order and ignores its keys; PHPUnit 11 passes string keys as named
+arguments, so RC2's keys fail every one of those data sets with "Unknown named parameter $query_vars_1".
+
+taxQuery.php runs over WordPress's own WP_Tax_Query (class-wp-tax-query.php, unchanged), which the native WP_Query
+reaches through the query area's PhpTaxQuery adapter: main has the taxonomy port's phase 1 only (WP_Taxonomy and the
+registry), not a native tax query.
+
+tests/phpunit/tests/query/{thePost,setupPostdata,generatePostdata,isSitemap,randomContentRedirect,
+randomContentRedirectHeaders}.php, and tests/phpunit/tests/post/{query,getPosts,getPages}.php (getPages.php holds the
+get_children() test), unchanged, under the class names as file names: Tests_Query_ThePost.php,
+Tests_Query_SetupPostdata.php, Tests_Query_GeneratePostdata.php, Tests_Query_IsSitemap.php,
+Tests_Query_RandomContentRedirect.php, Tests_Query_RandomContentRedirectHeaders.php, Tests_Post_Query.php,
+Tests_Post_GetPosts.php and Tests_Post_GetPages.php. The three post/ files run only here: the posts area's copies
+(tests/php/wordpress/posts and posts/write) do not include them.
+
+Tests_Query_RandomContentRedirectHeaders.php is @runTestsInSeparateProcesses and @group xdebug, and its one test
+@requires function xdebug_get_headers. The embedded PHP cannot fork a CLI PHP with the native areas, and has no
+Xdebug, so PHPUnit skips the test, as a stock run without Xdebug does. This is a limit of the harness, not a
+documented break: the headers it checks (Cache-Control from wp_get_nocache_headers() and X-Robots-Tag: noindex,
+follow) are pinned by compat/query-functions' header() recording.
+
+So every one of RC2's 28 tests/phpunit/tests/query/ files, and tests/phpunit/tests/meta/query.php, is here.
+
+Every query test builds the native WP_Query, and query.php's functions are the native ones, as the worker declares
+them; WP_Meta_Query and WP_Date_Query are the native classes, and the rewrite API is the native one.

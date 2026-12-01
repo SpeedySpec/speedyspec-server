@@ -13,8 +13,8 @@ fn main() {
     let Some(url) = support::mysql("query_classes") else {
         return;
     };
-    let booted = support::boot(&url);
-    let root = support::prepared();
+    let booted = support::boot_stock_class(&url);
+    let root = support::prepared_stock();
     let setup = format!(
         "{} {PREPARE}",
         support::setup_code("date-query", &root, false)

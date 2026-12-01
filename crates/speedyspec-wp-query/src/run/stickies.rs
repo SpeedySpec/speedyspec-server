@@ -16,7 +16,7 @@ use crate::parse::vars::read;
 use crate::parse::{QueryThis, across};
 use crate::php::array::{array_diff, array_search_strict, array_splice, in_array_strict};
 use crate::php::sort::spaceship;
-use crate::php::{count, foreach_values, key, string, truthy};
+use crate::php::{count_value, foreach_values, key, string, truthy, type_error};
 
 impl QueryRunnerApi {
     /// L3602-L3649.
@@ -39,21 +39,21 @@ impl QueryRunnerApi {
         if sticky_posts.is_empty() || truthy(&self.qv(state, "ignore_sticky_posts")?) {
             return Ok(());
         }
-        // An array's count: a live `Countable` is `count()`'s `TypeError` here, as the offset reads after it have no
-        // port (compat/query-run/breaks.json, `query-run:array-access-posts`).
-        let num_posts = count(&Self::posts_of(state))?;
+        let objects = &*self.ports.parser.objects;
+        let num_posts = count_value(objects, &Self::posts_of(state))?;
         let mut sticky_offset: i64 = 0;
         for i in 0..num_posts {
-            let post = read(&Self::posts_of(state), &PhpValue::Int(i as i64))?;
+            let at = PhpValue::Int(i);
+            let post = self.posts_entry(state, &at)?;
             let id = self.parser.property_of(&post, b"ID")?;
             if !in_array_strict(&id, &sticky_posts) {
                 continue;
             }
-            let sticky_post = post;
-            if let Some(PhpValue::Array(posts)) = state.posts.as_mut() {
-                array_splice(posts, i as i64, Some(1), Vec::new());
-                array_splice(posts, sticky_offset, Some(0), vec![sticky_post.clone()]);
-            }
+            // `$sticky_post = $this->posts[ $i ];`, read again.
+            let sticky_post = self.posts_entry(state, &at)?;
+            let posts = Self::spliced(state)?;
+            array_splice(posts, i, Some(1), Vec::new());
+            array_splice(posts, sticky_offset, Some(0), vec![sticky_post.clone()]);
             this.replaced("posts");
             sticky_offset += 1;
             let id = self.parser.property_of(&sticky_post, b"ID")?;
@@ -99,12 +99,36 @@ impl QueryRunnerApi {
                 .map_err(post_error)
         })?;
         for sticky_post in foreach_values(&*self.ports.parser.objects, &stickies)? {
-            if let Some(PhpValue::Array(posts)) = state.posts.as_mut() {
-                array_splice(posts, sticky_offset, Some(0), vec![sticky_post]);
-            }
+            array_splice(
+                Self::spliced(state)?,
+                sticky_offset,
+                Some(0),
+                vec![sticky_post],
+            );
             this.replaced("posts");
             sticky_offset += 1;
         }
         Ok(())
+    }
+
+    /// `$this->posts[ $i ]`: an array's entry as PHP reads it, a live `ArrayAccess` list's `offsetGet()`.
+    /// The list is read where it is held, not copied.
+    fn posts_entry(&self, state: &QueryState, at: &PhpValue) -> Result<PhpValue, QueryError> {
+        match state.posts.as_ref().unwrap_or(&PhpValue::Null) {
+            posts @ PhpValue::Custom { .. } => self.ports.parser.objects.offset_get(posts, at),
+            posts => read(posts, at),
+        }
+    }
+
+    /// `$this->posts` as `array_splice()`'s by-reference `array` argument: anything but an array (a live `Countable`
+    /// list the count took) is its `TypeError`.
+    fn spliced(state: &mut QueryState) -> Result<&mut Vec<(PhpKey, PhpValue)>, QueryError> {
+        match state.posts.as_mut() {
+            Some(PhpValue::Array(posts)) => Ok(posts),
+            other => {
+                let given = other.map_or(PhpValue::Null, |v| v.clone());
+                Err(type_error("array_splice", 1, "array", "array", &given))
+            }
+        }
     }
 }

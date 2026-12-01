@@ -15,6 +15,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_query_contracts::{QueryFlags, QueryState, Slot};
 
 use crate::codec::{Thrown, from_php, helper, string, to_php};
+use crate::field_mask::FieldMask;
 use crate::state::read as read_vars;
 
 /// The class that declares `WP_Query`'s properties, whose scope reads and writes them.
@@ -196,12 +197,116 @@ fn state_of(vars: &[(Key, Value)]) -> Result<QueryState, Thrown> {
 pub(crate) fn read_classed(object: &Value) -> Result<(String, QueryState), Thrown> {
     count(1, 0);
     let (class, vars) = read_vars(object, QUERY_CLASS)?;
+    fields_read(&vars);
     Ok((class, state_of(&vars)?))
 }
 
 /// A `WP_Query`'s properties as the state, read in `WP_Query`'s scope.
 pub(crate) fn read(object: &Value) -> Result<QueryState, Thrown> {
     read_classed(object).map(|(_, state)| state)
+}
+
+/// A `WP_Query`'s class and the properties `mask` maps, as the state (every other property unset to the rules),
+/// read in `WP_Query`'s scope: only those cross from PHP.
+pub(crate) fn read_masked(
+    object: &Value,
+    mask: &FieldMask,
+) -> Result<(String, QueryState), Thrown> {
+    count(1, 0);
+    let names = Value::Array(
+        mask.0
+            .iter()
+            .map(|name| (Key::Str((*name).into()), Value::Bool(true)))
+            .collect(),
+    );
+    let answer = helper("query_read_fields", &[object.clone(), names])?;
+    let Value::Array(pair) = answer.read().into_owned() else {
+        return Err(Thrown(None));
+    };
+    let mut pair = pair.into_iter().map(|(_, v)| v);
+    let class = match pair.next().map(|v| v.read().into_owned()) {
+        Some(Value::Str(s)) => s,
+        _ => String::new(),
+    };
+    let vars = match pair.next().map(|v| v.read().into_owned()) {
+        Some(Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    fields_read(&vars);
+    Ok((class, state_of(&vars)?))
+}
+
+/// As [`read_masked`], or a whole read where there is no mask.
+pub(crate) fn read_with(object: &Value, mask: Option<&FieldMask>) -> Result<QueryState, Thrown> {
+    match mask {
+        Some(mask) => read_masked(object, mask).map(|(_, state)| state),
+        None => read(object),
+    }
+}
+
+/// Writes what changed from `before` to `after`, as [`write`] does, for a state read through `mask`: a debug build
+/// checks that nothing outside the mask changed, since it was never read and must never be written.
+pub(crate) fn write_masked(
+    object: &Value,
+    before: &QueryState,
+    after: &QueryState,
+    whole: &[&str],
+    mask: Option<&FieldMask>,
+) -> Result<(), Thrown> {
+    if let Some(mask) = mask {
+        debug_assert!(
+            crate::field_mask::untouched_outside(mask, before, after),
+            "a masked native changed a property outside its mask {:?}",
+            mask.0
+        );
+    }
+    write(object, before, after, whole)
+}
+
+thread_local! {
+    /// The property names read and written since the tests last took them.
+    static FIELDS: std::cell::RefCell<(Vec<String>, Vec<String>)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    /// Whether the names read, written and called are noted (`test-hooks` only; on unless a bench turns it off).
+    static NAMES_LOGGED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether the `test-hooks` name logs are kept on this thread: never without the feature.
+pub(crate) fn names_logged() -> bool {
+    cfg!(feature = "test-hooks") && NAMES_LOGGED.with(std::cell::Cell::get)
+}
+
+/// Turns this thread's `test-hooks` name logs on or off.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn log_names(on: bool) {
+    NAMES_LOGGED.with(|l| l.set(on));
+}
+
+/// Notes the names read, for the tests (`test-hooks` only).
+fn fields_read(vars: &[(Key, Value)]) {
+    if names_logged() {
+        FIELDS.with(|f| {
+            let mut f = f.borrow_mut();
+            for (key, _) in vars {
+                if let Key::Str(name) = key {
+                    f.0.push(name.clone());
+                }
+            }
+        });
+    }
+}
+
+/// Notes the names written, for the tests (`test-hooks` only).
+fn fields_written(names: impl Iterator<Item = String>) {
+    if names_logged() {
+        FIELDS.with(|f| f.borrow_mut().1.extend(names));
+    }
+}
+
+/// The property names read and written since the last call, `(read, written)`, each in order with repeats.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn take_fields() -> (Vec<String>, Vec<String>) {
+    FIELDS.with(|f| std::mem::take(&mut *f.borrow_mut()))
 }
 
 /// One change inside an array: an entry at `path` (the keys from the array down) assigned, or unset (`None`).
@@ -358,6 +463,25 @@ pub(crate) fn write(
         return Ok(());
     }
     count(0, 1);
+    fields_written(
+        assign
+            .iter()
+            .filter_map(|(k, _)| match k {
+                Key::Str(name) => Some(name.clone()),
+                Key::Int(_) => None,
+            })
+            .chain(unset.iter().filter_map(|v| match v {
+                Value::Str(name) => Some(name.clone()),
+                _ => None,
+            }))
+            .chain(entries.iter().filter_map(|e| match e {
+                Value::Array(parts) => match parts.first().map(|(_, v)| v) {
+                    Some(Value::Str(name)) => Some(name.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })),
+    );
     helper(
         "query_write",
         &[

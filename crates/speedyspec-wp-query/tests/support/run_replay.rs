@@ -705,8 +705,8 @@ impl QueryThis for Answering<'_> {
         self.inner.before_hook(state, None).unwrap();
     }
 
-    fn reclaim_state(&self, state: &mut QueryState) {
-        self.inner.after_hook(state, None).unwrap();
+    fn reclaim_state(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        self.inner.after_hook(state, None)
     }
 
     fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {

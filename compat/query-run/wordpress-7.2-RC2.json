@@ -1,6 +1,1304 @@
 {
   "wordpress": "7.2-RC2",
   "results": {
+    "arrayAccess-posts_id_parent": [
+      {
+        "returned": {
+          "array": [
+            [
+              "request",
+              "SELECT SQL_CALC_FOUND_ROWS  wp_posts.ID, wp_posts.post_parent\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT FOUND_ROWS()"
+                        ],
+                        [
+                          "ids",
+                          "0"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "num_queries",
+              1
+            ],
+            [
+              "hooks",
+              {
+                "array": []
+              }
+            ],
+            [
+              "snapshots",
+              {
+                "array": [
+                  [
+                    "search",
+                    ""
+                  ],
+                  [
+                    "where",
+                    " AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))"
+                  ],
+                  [
+                    "query_vars_at_where",
+                    "=state.query_vars"
+                  ],
+                  [
+                    "join",
+                    ""
+                  ],
+                  [
+                    "groupby",
+                    ""
+                  ],
+                  [
+                    "orderby",
+                    "wp_posts.post_date DESC"
+                  ],
+                  [
+                    "request_at_pre_query",
+                    "=request"
+                  ],
+                  [
+                    "cache_key_input",
+                    {
+                      "array": [
+                        [
+                          "args",
+                          "=state.query_vars"
+                        ],
+                        [
+                          "sql",
+                          "SELECT SQL_CALC_FOUND_ROWS  wp_posts.*\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "result",
+              {
+                "array": [
+                  [
+                    31,
+                    30
+                  ],
+                  [
+                    30,
+                    0
+                  ]
+                ]
+              }
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "ArrayObject"
+                              ],
+                              [
+                                "storage",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "stdClass"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "ID",
+                                                  31
+                                                ],
+                                                [
+                                                  "post_parent",
+                                                  30
+                                                ]
+                                              ]
+                                            }
+                                          ]
+                                        ]
+                                      }
+                                    ],
+                                    [
+                                      1,
+                                      {
+                                        "array": [
+                                          [
+                                            "class",
+                                            "stdClass"
+                                          ],
+                                          [
+                                            "props",
+                                            {
+                                              "array": [
+                                                [
+                                                  "ID",
+                                                  30
+                                                ],
+                                                [
+                                                  "post_parent",
+                                                  0
+                                                ]
+                                              ]
+                                            }
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "post_count",
+                          2
+                        ],
+                        [
+                          "request",
+                          "=request"
+                        ],
+                        [
+                          "query_cache_key",
+                          "wp_query:6603731d214b4ffb213300236c4a32c8"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ],
+                        [
+                          "query_vars_hash",
+                          "4d04c3a10e4f8bc8217bd653b6670885"
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": [
+                        [
+                          "leading",
+                          "fields"
+                        ],
+                        [
+                          "changed",
+                          {
+                            "array": [
+                              [
+                                "fields",
+                                "id=>parent"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "unset",
+                    "post,comments"
+                  ]
+                ]
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": [
+                  [
+                    "post_queries",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          "int:31,30"
+                        ],
+                        [
+                          "found_posts",
+                          0
+                        ],
+                        [
+                          "max_num_pages",
+                          0
+                        ],
+                        [
+                          "salt",
+                          "posts"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "comment_queries",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_parents",
+                    "30:0,31:30"
+                  ],
+                  [
+                    "outcome",
+                    "miss"
+                  ]
+                ]
+              }
+            ],
+            [
+              "lazy",
+              null
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "arrayAccess-posts_stickies": [
+      {
+        "returned": {
+          "array": [
+            [
+              "request",
+              "SELECT SQL_CALC_FOUND_ROWS  wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT SQL_CALC_FOUND_ROWS  wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+                        ],
+                        [
+                          "ids",
+                          "12,11,10,9,8"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT FOUND_ROWS()"
+                        ],
+                        [
+                          "ids",
+                          "17"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT wp_posts.* FROM wp_posts WHERE ID IN (12,11,10,9,8)"
+                        ],
+                        [
+                          "posts",
+                          "8,9,10,11,12"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (12,11,10,9,8) ORDER BY meta_id ASC"
+                        ],
+                        [
+                          "columns",
+                          ""
+                        ],
+                        [
+                          "count",
+                          0
+                        ],
+                        [
+                          "md5",
+                          "d41d8cd98f00b204e9800998ecf8427e"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT DISTINCT t.term_id, tr.object_id\n\t\t\t FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id\n\t\t\t WHERE tt.taxonomy IN ('category', 'post_tag', 'post_format', 'testtax', 'wptests_tax', 'noqv') AND tr.object_id IN (12, 11, 10, 9, 8)\n\t\t\t ORDER BY t.name ASC\n\t\t\t "
+                        ],
+                        [
+                          "columns",
+                          "term_id,object_id"
+                        ],
+                        [
+                          "count",
+                          5
+                        ],
+                        [
+                          "md5",
+                          "b9d33b5b62a0443eb8eda718d72ace2b"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    5,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT t.*, tt.* FROM wp_terms AS t INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id WHERE t.term_id IN (1)"
+                        ],
+                        [
+                          "columns",
+                          "term_id,name,slug,term_group,term_taxonomy_id,taxonomy,description,parent,count"
+                        ],
+                        [
+                          "count",
+                          1
+                        ],
+                        [
+                          "md5",
+                          "9144273131b5a330db09ed8bbfaf4cf9"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "num_queries",
+              6
+            ],
+            [
+              "hooks",
+              {
+                "array": []
+              }
+            ],
+            [
+              "snapshots",
+              {
+                "array": [
+                  [
+                    "search",
+                    ""
+                  ],
+                  [
+                    "where",
+                    " AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))"
+                  ],
+                  [
+                    "query_vars_at_where",
+                    "=state.query_vars"
+                  ],
+                  [
+                    "join",
+                    ""
+                  ],
+                  [
+                    "groupby",
+                    ""
+                  ],
+                  [
+                    "orderby",
+                    "wp_posts.post_date DESC"
+                  ],
+                  [
+                    "request_at_pre_query",
+                    "SELECT SQL_CALC_FOUND_ROWS  wp_posts.*\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+                  ],
+                  [
+                    "cache_key_input",
+                    {
+                      "array": [
+                        [
+                          "args",
+                          "=state.query_vars"
+                        ],
+                        [
+                          "sql",
+                          "=snapshots.request_at_pre_query"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "threw",
+              "TypeError"
+            ],
+            [
+              "message",
+              "array_splice(): Argument #1 ($array) must be of type array, ArrayObject given"
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "ArrayObject"
+                              ],
+                              [
+                                "storage",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "WP_Post:12"
+                                    ],
+                                    [
+                                      1,
+                                      "WP_Post:11"
+                                    ],
+                                    [
+                                      2,
+                                      "WP_Post:10"
+                                    ],
+                                    [
+                                      3,
+                                      "WP_Post:9"
+                                    ],
+                                    [
+                                      4,
+                                      "WP_Post:8"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "found_posts",
+                          17
+                        ],
+                        [
+                          "max_num_pages",
+                          4
+                        ],
+                        [
+                          "request",
+                          "=request"
+                        ],
+                        [
+                          "query_cache_key",
+                          "wp_query:6603731d214b4ffb213300236c4a32c8"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "unset",
+                    "post,comments"
+                  ]
+                ]
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": [
+                  [
+                    "post_queries",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          "int:12,11,10,9,8"
+                        ],
+                        [
+                          "found_posts",
+                          17
+                        ],
+                        [
+                          "max_num_pages",
+                          4
+                        ],
+                        [
+                          "salt",
+                          "posts"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "comment_queries",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_parents",
+                    ""
+                  ],
+                  [
+                    "outcome",
+                    "miss"
+                  ]
+                ]
+              }
+            ],
+            [
+              "lazy",
+              null
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "request",
+              "SELECT SQL_CALC_FOUND_ROWS  wp_posts.*\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT   wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND wp_posts.ID IN (3) AND wp_posts.post_type = 'post' AND ((wp_posts.post_status = 'publish'))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 1"
+                        ],
+                        [
+                          "ids",
+                          "3"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT wp_posts.* FROM wp_posts WHERE ID IN (3)"
+                        ],
+                        [
+                          "posts",
+                          "3"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (3) ORDER BY meta_id ASC"
+                        ],
+                        [
+                          "columns",
+                          "post_id,meta_key,meta_value"
+                        ],
+                        [
+                          "count",
+                          1
+                        ],
+                        [
+                          "md5",
+                          "59d8dc9b77f81f6479eb49ad17c11e0e"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT DISTINCT t.term_id, tr.object_id\n\t\t\t FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id\n\t\t\t WHERE tt.taxonomy IN ('category', 'post_tag', 'post_format', 'testtax', 'wptests_tax', 'noqv') AND tr.object_id IN (3)\n\t\t\t ORDER BY t.name ASC\n\t\t\t "
+                        ],
+                        [
+                          "columns",
+                          "term_id,object_id"
+                        ],
+                        [
+                          "count",
+                          1
+                        ],
+                        [
+                          "md5",
+                          "c7977d7557fc4b01066b36bf6283a310"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT t.*, tt.* FROM wp_terms AS t INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id WHERE t.term_id IN (6)"
+                        ],
+                        [
+                          "columns",
+                          "term_id,name,slug,term_group,term_taxonomy_id,taxonomy,description,parent,count"
+                        ],
+                        [
+                          "count",
+                          1
+                        ],
+                        [
+                          "md5",
+                          "775c7f80921d9647f26b4e48506742c4"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "num_queries",
+              5
+            ],
+            [
+              "hooks",
+              {
+                "array": []
+              }
+            ],
+            [
+              "snapshots",
+              {
+                "array": [
+                  [
+                    "search",
+                    ""
+                  ],
+                  [
+                    "where",
+                    " AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))"
+                  ],
+                  [
+                    "query_vars_at_where",
+                    "=state.query_vars"
+                  ],
+                  [
+                    "join",
+                    ""
+                  ],
+                  [
+                    "groupby",
+                    ""
+                  ],
+                  [
+                    "orderby",
+                    "wp_posts.post_date DESC"
+                  ],
+                  [
+                    "request_at_pre_query",
+                    "=request"
+                  ],
+                  [
+                    "cache_key_input",
+                    {
+                      "array": [
+                        [
+                          "args",
+                          "=state.query_vars"
+                        ],
+                        [
+                          "sql",
+                          "=snapshots.request_at_pre_query"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "threw",
+              "TypeError"
+            ],
+            [
+              "message",
+              "array_splice(): Argument #1 ($array) must be of type array, ArrayObject given"
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "ArrayObject"
+                              ],
+                              [
+                                "storage",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "WP_Post:12"
+                                    ],
+                                    [
+                                      1,
+                                      "WP_Post:11"
+                                    ],
+                                    [
+                                      2,
+                                      "WP_Post:10"
+                                    ],
+                                    [
+                                      3,
+                                      "WP_Post:9"
+                                    ],
+                                    [
+                                      4,
+                                      "WP_Post:8"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "post_count",
+                          5
+                        ],
+                        [
+                          "found_posts",
+                          17
+                        ],
+                        [
+                          "max_num_pages",
+                          4
+                        ],
+                        [
+                          "request",
+                          "=request"
+                        ],
+                        [
+                          "query_cache_key",
+                          "wp_query:6603731d214b4ffb213300236c4a32c8"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "unset",
+                    "post,comments"
+                  ]
+                ]
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": [
+                  [
+                    "post_queries",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          "int:12,11,10,9,8"
+                        ],
+                        [
+                          "found_posts",
+                          17
+                        ],
+                        [
+                          "max_num_pages",
+                          4
+                        ],
+                        [
+                          "salt",
+                          "posts"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "comment_queries",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_parents",
+                    ""
+                  ],
+                  [
+                    "outcome",
+                    "miss"
+                  ]
+                ]
+              }
+            ],
+            [
+              "lazy",
+              null
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "request",
+              "SELECT SQL_CALC_FOUND_ROWS  wp_posts.*\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 5"
+            ],
+            [
+              "statements",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "sql",
+                          "SELECT   wp_posts.ID\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1  AND wp_posts.ID IN (999999) AND wp_posts.post_type = 'post' AND ((wp_posts.post_status = 'publish'))\n\t\t\t\t\t \n\t\t\t\t\t ORDER BY wp_posts.post_date DESC\n\t\t\t\t\t LIMIT 0, 1"
+                        ],
+                        [
+                          "columns",
+                          ""
+                        ],
+                        [
+                          "count",
+                          0
+                        ],
+                        [
+                          "md5",
+                          "d41d8cd98f00b204e9800998ecf8427e"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "num_queries",
+              1
+            ],
+            [
+              "hooks",
+              {
+                "array": []
+              }
+            ],
+            [
+              "snapshots",
+              {
+                "array": [
+                  [
+                    "search",
+                    ""
+                  ],
+                  [
+                    "where",
+                    " AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))"
+                  ],
+                  [
+                    "query_vars_at_where",
+                    "=state.query_vars"
+                  ],
+                  [
+                    "join",
+                    ""
+                  ],
+                  [
+                    "groupby",
+                    ""
+                  ],
+                  [
+                    "orderby",
+                    "wp_posts.post_date DESC"
+                  ],
+                  [
+                    "request_at_pre_query",
+                    "=request"
+                  ],
+                  [
+                    "cache_key_input",
+                    {
+                      "array": [
+                        [
+                          "args",
+                          "=state.query_vars"
+                        ],
+                        [
+                          "sql",
+                          "=snapshots.request_at_pre_query"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "threw",
+              "TypeError"
+            ],
+            [
+              "message",
+              "array_map(): Argument #2 ($array) must be of type array, ArrayObject given"
+            ],
+            [
+              "state",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_Query"
+                  ],
+                  [
+                    "props",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          {
+                            "array": [
+                              [
+                                "class",
+                                "ArrayObject"
+                              ],
+                              [
+                                "storage",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "WP_Post:12"
+                                    ],
+                                    [
+                                      1,
+                                      "WP_Post:11"
+                                    ],
+                                    [
+                                      2,
+                                      "WP_Post:10"
+                                    ],
+                                    [
+                                      3,
+                                      "WP_Post:9"
+                                    ],
+                                    [
+                                      4,
+                                      "WP_Post:8"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "post_count",
+                          5
+                        ],
+                        [
+                          "found_posts",
+                          17
+                        ],
+                        [
+                          "max_num_pages",
+                          4
+                        ],
+                        [
+                          "request",
+                          "=request"
+                        ],
+                        [
+                          "query_cache_key",
+                          "wp_query:6603731d214b4ffb213300236c4a32c8"
+                        ],
+                        [
+                          "query_vars_changed",
+                          false
+                        ],
+                        [
+                          "query_vars_hash",
+                          "45635d3cea93698ff2d79b70d2aa8a30"
+                        ],
+                        [
+                          "is_home",
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "query_vars",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "unset",
+                    "post,comments"
+                  ]
+                ]
+              }
+            ],
+            [
+              "cache",
+              {
+                "array": [
+                  [
+                    "post_queries",
+                    {
+                      "array": [
+                        [
+                          "posts",
+                          "int:12,11,10,9,8"
+                        ],
+                        [
+                          "found_posts",
+                          17
+                        ],
+                        [
+                          "max_num_pages",
+                          4
+                        ],
+                        [
+                          "salt",
+                          "posts"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "comment_queries",
+                    {
+                      "array": []
+                    }
+                  ],
+                  [
+                    "post_parents",
+                    ""
+                  ],
+                  [
+                    "outcome",
+                    "miss"
+                  ]
+                ]
+              }
+            ],
+            [
+              "lazy",
+              null
+            ],
+            [
+              "notices",
+              {
+                "array": []
+              }
+            ],
+            [
+              "php_errors",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "cacheResults-author_cache_warmed_by_the_loop": [
       {
         "returned": {

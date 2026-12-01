@@ -5553,6 +5553,7 @@ dependencies = [
  "speedyspec-wp-password-contracts",
  "speedyspec-wp-password-php",
  "speedyspec-wp-posts",
+ "speedyspec-wp-posts-contracts",
  "speedyspec-wp-posts-php",
  "speedyspec-wp-query-php",
  "speedyspec-wp-rewrite",
@@ -6988,6 +6989,7 @@ dependencies = [
  "speedyspec-wp-posts",
  "speedyspec-wp-posts-contracts",
  "speedyspec-wp-posts-sql",
+ "speedyspec-wp-query-php",
  "tempfile",
  "ureq",
 ]
@@ -7066,9 +7068,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-query-contracts"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f17c63147ae42ed1ed4c946bb6e7128c79c4adb2b31528e8b8bd7d039e3d967"
+checksum = "c0fd6f6b78740d9c94a4d31df7793265ea8336b8631c34442983ee061fd50a5b"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
@@ -7078,6 +7080,7 @@ dependencies = [
 name = "speedyspec-wp-query-php"
 version = "0.5.0"
 dependencies = [
+ "criterion",
  "serde_json",
  "sha2 0.11.1",
  "speedyspec-compat",
@@ -7105,6 +7108,7 @@ dependencies = [
  "speedyspec-wp-posts-contracts",
  "speedyspec-wp-query",
  "speedyspec-wp-query-contracts",
+ "speedyspec-wp-rewrite-php",
  "ureq",
 ]
 

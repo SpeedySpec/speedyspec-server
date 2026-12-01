@@ -173,6 +173,155 @@ abstract class WP_UnitTestCase extends TestCase
         $this->expected_doing_it_wrong[] = $doing_it_wrong;
     }
 
+    /**
+     * Expects a deprecation notice from the named function in the running test. It feeds the same
+     *  `$expected_deprecated` the `@expectedDeprecated` annotations do (expectDeprecated()), as RC2's
+     *  (tests/phpunit/includes/abstract-testcase.php L1017-L1019).
+     */
+    public function setExpectedDeprecated($deprecated)
+    {
+        $this->expected_deprecated[] = $deprecated;
+    }
+
+    /**
+     * Sets the global state as if a request for `$url` were made: the super globals, the globals, the query
+     *  variables and the main query, as WordPress's test case does (tests/phpunit/includes/abstract-testcase.php,
+     *  7.2-RC2, L1651-1695; it needs `WP`, `WP_Query` and includes/functions.php's `_cleanup_query_vars()`).
+     *
+     * @param string $url
+     *   The URL for the request.
+     */
+    public function go_to($url)
+    {
+        /*
+         * Note: the WP and WP_Query classes like to silently fetch parameters
+         * from all over the place (globals, GET, etc), which makes it tricky
+         * to run them more than once without very carefully clearing everything.
+         */
+        $_GET = array();
+        $_POST = array();
+        foreach (array('query_string', 'id', 'postdata', 'authordata', 'day', 'currentmonth', 'page', 'pages', 'multipage', 'more', 'numpages', 'pagenow', 'current_screen') as $v)
+        {
+            if (isset($GLOBALS[$v]))
+            {
+                unset($GLOBALS[$v]);
+            }
+        }
+        $parts = parse_url($url);
+        if (isset($parts['scheme']))
+        {
+            $req = $parts['path'] ?? '';
+            if (isset($parts['query']))
+            {
+                $req .= '?' . $parts['query'];
+                // Parse the URL query vars into $_GET.
+                parse_str($parts['query'], $_GET);
+            }
+        }
+        else
+        {
+            $req = $url;
+        }
+        $parts['query'] ??= '';
+
+        $_SERVER['REQUEST_URI'] = $req;
+        unset($_SERVER['PATH_INFO']);
+
+        self::flush_cache();
+        unset($GLOBALS['wp_query'], $GLOBALS['wp_the_query']);
+        $GLOBALS['wp_the_query'] = new WP_Query();
+        $GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];
+
+        $public_query_vars = $GLOBALS['wp']->public_query_vars;
+        $private_query_vars = $GLOBALS['wp']->private_query_vars;
+
+        $GLOBALS['wp'] = new WP();
+        $GLOBALS['wp']->public_query_vars = $public_query_vars;
+        $GLOBALS['wp']->private_query_vars = $private_query_vars;
+
+        _cleanup_query_vars();
+
+        $GLOBALS['wp']->main($parts['query']);
+    }
+
+    /**
+     * Asserts that the main query's conditionals named are true and every other one false, as WordPress's test case
+     *  does (tests/phpunit/includes/abstract-testcase.php, 7.2-RC2, L1487-1548).
+     *
+     * @param string ...$prop
+     *   The conditionals expected to be true.
+     */
+    public function assertQueryTrue(...$prop)
+    {
+        global $wp_query;
+
+        $all = array(
+            'is_404',
+            'is_admin',
+            'is_archive',
+            'is_attachment',
+            'is_author',
+            'is_category',
+            'is_comment_feed',
+            'is_date',
+            'is_day',
+            'is_embed',
+            'is_feed',
+            'is_front_page',
+            'is_home',
+            'is_privacy_policy',
+            'is_month',
+            'is_page',
+            'is_paged',
+            'is_post_type_archive',
+            'is_posts_page',
+            'is_preview',
+            'is_robots',
+            'is_favicon',
+            'is_sitemap',
+            'is_search',
+            'is_single',
+            'is_singular',
+            'is_tag',
+            'is_tax',
+            'is_time',
+            'is_trackback',
+            'is_year',
+        );
+
+        foreach ($prop as $true_thing)
+        {
+            $this->assertContains($true_thing, $all, "Unknown conditional: {$true_thing}.");
+        }
+
+        $passed = true;
+        $message = '';
+
+        foreach ($all as $query_thing)
+        {
+            $result = is_callable($query_thing) ? call_user_func($query_thing) : $wp_query->$query_thing;
+
+            if (in_array($query_thing, $prop, true))
+            {
+                if (!$result)
+                {
+                    $message .= $query_thing . ' is false but is expected to be true. ' . PHP_EOL;
+                    $passed = false;
+                }
+            }
+            elseif ($result)
+            {
+                $message .= $query_thing . ' is true but is expected to be false. ' . PHP_EOL;
+                $passed = false;
+            }
+        }
+
+        if (!$passed)
+        {
+            $this->fail($message);
+        }
+    }
+
     public function doing_it_wrong_run($function_name, $message, $version)
     {
         if (!isset($this->caught_doing_it_wrong[$function_name]))
@@ -224,10 +373,25 @@ abstract class WP_UnitTestCase extends TestCase
             speedyspec_doubles_restore();
         }
         $this->_restore_hooks();
+        if (function_exists('wp_metadata_lazyloader'))
+        {
+            $this->reset_lazyload_queue();
+        }
         $this->expected_deprecated = array();
         $this->caught_deprecated = array();
         $this->expected_doing_it_wrong = array();
         $this->caught_doing_it_wrong = array();
+    }
+
+    /**
+     * Empties the term, comment and blog meta lazy-loading queues, as WordPress's test case does after each test.
+     */
+    protected function reset_lazyload_queue()
+    {
+        $lazyloader = wp_metadata_lazyloader();
+        $lazyloader->reset_queue('term');
+        $lazyloader->reset_queue('comment');
+        $lazyloader->reset_queue('blog');
     }
 
     /**
@@ -595,6 +759,15 @@ abstract class WP_UnitTestCase extends TestCase
         ksort($expected);
         ksort($actual);
         $this->assertSame($expected, $actual, $message);
+    }
+
+    /**
+     * Converts `microtime()` output to a float, as WordPress's test case does.
+     */
+    protected function _microtime_to_float($microtime)
+    {
+        $time_array = explode(' ', $microtime);
+        return array_sum($time_array);
     }
 
     /**

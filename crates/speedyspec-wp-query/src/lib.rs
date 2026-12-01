@@ -13,6 +13,29 @@
 //! the same state, reaching everything around it through [`RunnerPorts`]; [`NativeQuery::with_runner`] is the `$this`
 //! that runs both sides in Rust. Its query cache is a Gateway over the object-cache contract, and its post types,
 //! statuses, clock, nested query and `__()` come from posts-contracts and i18n-contracts.
+//! [`QueryLoopApi`] is its loop, comment loop, postdata and the `is_*()` methods that take arguments or read options
+//! (L3774-L3983, L4204-L4864, L4901-L5160) as the [`QueryLoop`](speedyspec_wp_query_contracts::QueryLoop) and
+//! [`QueryConditionals`](speedyspec_wp_query_contracts::QueryConditionals) operations over the same state, reaching
+//! the PHP globals, links, rewrite rules, response headers and random numbers through [`SurfacePorts`]; its
+//! [`native`](QueryLoopApi::native) `$this` ([`NativeQuery::with_loop`]) runs every step in Rust. The 18
+//! conditionals that only read a flag (`is_archive()`, `is_date()`, `is_day()`, `is_comment_feed()`, `is_home()`,
+//! `is_month()`, `is_paged()`, `is_preview()`, `is_robots()`, `is_favicon()`, `is_sitemap()`, `is_random()`,
+//! `is_search()`, `is_time()`, `is_trackback()`, `is_year()`, `is_404()`, `is_embed()`) keep WordPress's one-line
+//! bodies in the declared class (decision 2): a native would map the object to read one property, and themes call
+//! them many times a page. `$this`'s `conditional()` answers them in Rust for query.php's functions.
+//! [`RedirectApi`] is query.php's old-slug redirect (`wp_old_slug_redirect()`, `_find_post_by_old_slug()` and
+//! `_find_post_by_old_date()`, L1104-L1270) over `$wp_query` as a [`QueryThis`] with its state ([`GlobalQuery`]): the
+//! lookups' statements through wpdb, their answers through the salted query cache, and the link and `wp_redirect()`
+//! through the [`Links`](speedyspec_wp_query_contracts::Links) port. A native cannot `exit`, so
+//! [`RedirectApi::old_slug_redirect`] answers whether it called `wp_redirect()` and the PHP shim exits (decision 3).
+//! [`RandomContentApi`] is query.php's 13 random-content functions (L1274-L1930): the check and the post types,
+//! `pre_get_posts`, the sample, the four clause filters, `posts_pre_query`'s pool in the `random-content` cache group,
+//! the redirect and the rewrite flush, each `$query->…()` through the query's [`QueryThis`], `wp_rand()` and
+//! `shuffle()` through the [`Random`](speedyspec_wp_query_contracts::Random) port. `php_builtins::Mt19937` is PHP 8.5's
+//! MT19937 with its `shuffle()` and `mt_rand()`, for a Rust world that must draw as PHP's seeded state draws.
+//! [`PostFamilyApi`] is post.php's four `WP_Query` callers (`get_posts()`, `get_children()`, `get_pages()` and
+//! `wp_get_recent_posts()`): their arguments shaped as RC2 shapes them, and each query run through posts-contracts'
+//! `PostQuery`, which the worker binds to the native `WP_Query` (decision 1).
 //! [`DateQueryApi`] is `WP_Date_Query` (class-wp-date-query.php) as the
 //! [`DateQueries`](speedyspec_wp_query_contracts::DateQueries) operations over a plain
 //! [`DateQueryState`](speedyspec_wp_query_contracts::DateQueryState), and [`wp_timezone_string`] is
@@ -64,8 +87,27 @@
 //!   [`SystemMicrotime`], [`NoHookRegistry`], [`NoPostTypes`], [`NoPostStatuses`], [`NoStickies`], [`UtcClock`] and
 //!   [`PlainStrings`] each run-side port. `PlainFormatting`'s `sanitize_title_for_query()` fails closed
 //!   ([`sanitize_title_for_query_neutral`]).
-//! - **Parameter Object**: [`ParserPorts`] and [`RunnerPorts`].
+//! - **Parameter Object**: [`ParserPorts`], [`RunnerPorts`] and [`SurfacePorts`].
 //! - **Gateway**: the query cache over the object-cache contract.
+//! - **Iterator**: [`QueryLoopApi`]'s loop and comment loop over the posts and comments the query holds, the cursor
+//!   (`current_post`, `current_comment`) being the object's own properties.
+//! - **Proxy**: `generate_postdata()` reaches the global `get_queried_object_id()` through a crate-private
+//!   `GlobalQuery` over `$GLOBALS['wp_query']`: `$this` where the global holds it, else a dispatch on that object
+//!   ([`QueryThis::global_queried_object_id`]).
+//! - **Composed Method** (phase 4): [`RedirectApi`]'s functions in RC2's order (the guess of the post type, the
+//!   hierarchical check, the old-slug then old-date lookup, the two filters, the link, the redirect).
+//! - **Gateway** (phase 4): the old-slug and old-date answers in `post-queries`, salted with the `posts`
+//!   `last_changed`, and the random-content pool, its lock and `max_post_id` in `random-content` with RC2's expiries,
+//!   over the same query cache.
+//! - **Composed Method** (phase 4): [`RandomContentApi::posts_pre_query`] as the lookup, the cached pool (fresh,
+//!   stale or empty), the three sampled attempts and the new pool under its lock, in RC2's order.
+//! - **Composed Method** (phase 4): [`PostFamilyApi`]'s functions as the defaults under the arguments
+//!   (`wp_parse_args()`), then each of RC2's rules in order, then the query; `get_pages()` as the checks, the
+//!   arguments (`include`, `authors`, `parent`, the sort columns), the filter, the query and the page tree.
+//! - **Ports and Adapters** (phase 4): the family reaches `new WP_Query()` only through posts-contracts' `PostQuery`
+//!   port, so the worker (the Composition Root) decides which `WP_Query` runs.
+//! - **Null Object** (phase 4): [`MemoryGlobals`], [`NoLinks`], [`NoRewriteRules`], [`NoResponses`] and
+//!   [`SeededRandom`] answer each [`SurfacePorts`] port as its contract documents.
 //!
 //! The crate depends on contracts only: the hooks contract for the filters WordPress fires, the wpdb contract for
 //! `prepare()` and the table names, the options contract for the date query's `start_of_week` and time zone, and
@@ -73,15 +115,23 @@
 //! out through (Ports and Adapters: the clock and PHP's date parser stay behind `DateParser`, `esc_html()` behind
 //! `Escaper`).
 
+mod conditionals;
+mod cursor;
 mod date;
+mod family;
+pub mod fields;
 mod hooks;
 mod meta;
 mod parse;
 mod php;
+mod random;
+mod redirect;
 mod run;
 mod walk;
 
+pub use cursor::QueryLoopApi;
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
+pub use family::PostFamilyApi;
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
 pub use parse::neutral::{
     NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
@@ -90,11 +140,14 @@ pub use parse::neutral::{
 pub use parse::{
     NativeQuery, ParserPorts, QueryExposure, QueryParserApi, QueryThis, VarsRef, query_vars_hash,
 };
+pub use random::RandomContentApi;
+pub use redirect::{GlobalQuery, RedirectApi, conditional_notice};
 pub use run::neutral::{
-    NoComments, NoHookRegistry, NoMenuItems, NoMimeTypes, NoPostStatuses, NoPostTypes, NoStickies,
-    PlainSqlText, PlainStrings, SystemMicrotime, UtcClock,
+    MemoryGlobals, NoComments, NoHookRegistry, NoLinks, NoMenuItems, NoMimeTypes, NoPostStatuses,
+    NoPostTypes, NoResponses, NoRewriteRules, NoStickies, PlainSqlText, PlainStrings, SeededRandom,
+    SystemMicrotime, UtcClock,
 };
-pub use run::{QueryRunnerApi, RunnerPorts};
+pub use run::{QueryRunnerApi, RunnerPorts, SurfacePorts};
 pub use walk::NoObjectStrings;
 
 /// The crate's ports of PHP's built-ins and the query cache, for its own tests against PHP's recorded answers. Not
@@ -102,6 +155,7 @@ pub use walk::NoObjectStrings;
 #[doc(hidden)]
 pub mod php_builtins {
     pub use crate::php::call_builtin as call;
+    pub use crate::php::mt::Mt19937;
     pub use crate::run::{Build, QueryCache};
 
     use speedyspec_php_serialize::PhpValue;

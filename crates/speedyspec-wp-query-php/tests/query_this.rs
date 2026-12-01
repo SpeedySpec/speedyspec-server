@@ -20,8 +20,8 @@ fn main() {
     let Some(url) = support::mysql("query_this") else {
         return;
     };
-    let booted = support::boot(&url);
-    let root = support::prepared();
+    let booted = support::boot_stock_class(&url);
+    let root = support::prepared_stock();
     let setup = support::setup_code("query-parse", &root, false);
     let php = &booted.php;
     let mut failures = 0;

@@ -36,15 +36,22 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::{
-    NativeQuery, QueryExposure, QueryParserApi, QueryRunnerApi, QueryThis, VarsRef,
+    NativeQuery, QueryExposure, QueryLoopApi, QueryParserApi, QueryRunnerApi, QueryThis, VarsRef,
 };
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
 use crate::adapters::thrown_error;
 use crate::boundary::{self, Lent};
-use crate::codec::{call, helper, string};
+use crate::codec::{call, helper, string, to_php};
+use crate::field_mask::FieldMask;
 use crate::query_adapters::{arg, bytes_or_text, list, ran};
 use crate::query_state::{self, QUERY_CLASS};
+
+mod exact;
+mod php;
+
+pub(crate) use exact::ExactQuery;
+pub(crate) use php::PhpQueryThis;
 
 /// The caller's by-value argument (`parse_query()`'s `$query`, `set()`'s `$value`) as PHP holds it, for the
 /// assignment PHP makes from it.
@@ -87,6 +94,9 @@ pub(crate) fn forget_overrides() {
     FILL_OVERRIDES.with(|known| known.borrow_mut().clear());
 }
 
+/// The two properties `parse_query()` assigns from the caller's own value.
+const KEPT: FieldMask = FieldMask(&["query", "query_vars"]);
+
 /// A `WP_Query` object, the state last written to it or read from it, and a by-reference native's accessor.
 pub(crate) struct QuerySync<'a> {
     object: &'a Value,
@@ -104,6 +114,8 @@ pub(crate) struct QuerySync<'a> {
     argument: Option<Argument>,
     /// The object's class.
     class: String,
+    /// The properties the native maps; all of them where `None` ([`crate::field_mask`]).
+    mask: Option<FieldMask>,
 }
 
 impl<'a> QuerySync<'a> {
@@ -123,7 +135,14 @@ impl<'a> QuerySync<'a> {
             whole: RefCell::new(Vec::new()),
             argument: None,
             class: String::new(),
+            mask: None,
         }
+    }
+
+    /// The same, mapping only the properties `mask` names.
+    pub(crate) fn masked(mut self, mask: Option<FieldMask>) -> Self {
+        self.mask = mask;
+        self
     }
 
     /// The same, with the caller's by-value argument (see the module's docs).
@@ -148,11 +167,12 @@ impl<'a> QuerySync<'a> {
 
     /// Writes what `state` changed since the state was last written or read, the marked properties whole.
     pub(crate) fn write_back(&self, state: &QueryState) -> Result<(), crate::codec::Thrown> {
-        query_state::write(
+        query_state::write_masked(
             self.object,
             &self.last.borrow(),
             state,
             &self.whole.borrow(),
+            self.mask.as_ref(),
         )?;
         self.whole.borrow_mut().clear();
         *self.last.borrow_mut() = state.clone();
@@ -170,7 +190,7 @@ impl<'a> QuerySync<'a> {
 
     /// Reads the object back into `state`.
     fn pull(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        let now = query_state::read(self.object).map_err(thrown_error)?;
+        let now = query_state::read_with(self.object, self.mask.as_ref()).map_err(thrown_error)?;
         *state = now.clone();
         *self.last.borrow_mut() = now;
         Ok(())
@@ -257,16 +277,22 @@ impl<'a> QuerySync<'a> {
             std::mem::take(state),
             std::mem::take(&mut *self.last.borrow_mut()),
             std::mem::take(&mut *self.whole.borrow_mut()),
+            self.mask,
         ));
     }
 
-    /// The state lent by [`lend`](Self::lend), back, with what the object holds now.
-    pub(crate) fn reclaim(&self, state: &mut QueryState) {
-        if let Some(lent) = boundary::reclaim() {
-            *state = lent.state;
-            *self.last.borrow_mut() = lent.last;
-            *self.whole.borrow_mut() = lent.whole;
-        }
+    /// The state lent by [`lend`](Self::lend), back, with what the object holds now (read once where PHP ran on it
+    /// meanwhile). A failed read is the error, its exception kept for the native to rethrow, and the state is the
+    /// one lent.
+    pub(crate) fn reclaim(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        let Some(mut lent) = boundary::reclaim() else {
+            return Ok(());
+        };
+        let settled = lent.settle();
+        *state = lent.state;
+        *self.last.borrow_mut() = lent.last;
+        *self.whole.borrow_mut() = lent.whole;
+        settled
     }
 
     /// `call`, a port call or a PHP step that may run a callback, with `state` lent for it.
@@ -277,8 +303,9 @@ impl<'a> QuerySync<'a> {
     ) -> Result<T, QueryError> {
         self.lend(state);
         let out = call();
-        self.reclaim(state);
-        out
+        let back = self.reclaim(state);
+        // The call's own failure comes first; a failed read-back fails a call that answered.
+        out.and_then(|answer| back.map(|()| answer))
     }
 
     /// `$this->$method( ...$args )` from `WP_Query`'s scope, the state written first and read back after (also when
@@ -327,15 +354,39 @@ impl<'a> QuerySync<'a> {
             .map(|_| ())
     }
 
+    /// The caller's by-value argument itself, where the native took it unconverted.
+    pub(crate) fn passed(&self) -> Option<Value> {
+        match &self.argument {
+            Some(Argument::Passed(value)) => Some(value.clone()),
+            _ => None,
+        }
+    }
+
     /// `$this->query = wp_parse_args( $query ); $this->query_vars = $this->query;` made on the object from the
     /// caller's own array or object, when the native kept it ([`QueryThis::kept_argument`]).
+    ///
+    /// The assignment is the only PHP that runs here (no hook, no callback), so the state is not written first: the
+    /// rest of the native's changes reach the object at its end. An array argument is the parsed value itself, which
+    /// the state already holds; for an object or an accessor's variable the two properties are read back.
     fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
         let Some(argument) = &self.argument else {
             return Ok(false);
         };
         let [value, accessor] = argument.values();
+        let array =
+            matches!(argument, Argument::Passed(v) if matches!(&*v.read(), Value::Array(_)));
         let args = [self.object.clone(), value, accessor];
-        self.on_object(state, "query_keep_argument", &args)?;
+        ran(|| helper("query_keep_argument", &args))?;
+        if !array {
+            let (_, held) = query_state::read_masked(self.object, &KEPT).map_err(thrown_error)?;
+            state.query = held.query;
+            state.query_vars = held.query_vars;
+        }
+        let mut last = self.last.borrow_mut();
+        last.query = state.query.clone();
+        last.query_vars = state.query_vars.clone();
+        let mut whole = self.whole.borrow_mut();
+        whole.retain(|name| !matches!(*name, "query" | "query_vars"));
         Ok(true)
     }
 
@@ -492,559 +543,34 @@ impl Held<'_> {
     }
 }
 
-/// The `$this` of an object whose class is exactly `WP_Query` (see the module's docs).
-pub(crate) struct ExactQuery<'a> {
-    api: &'a QueryParserApi,
-    runner: &'a QueryRunnerApi,
-    native: NativeQuery<'a>,
-    sync: &'a QuerySync<'a>,
+/// Whether `value` is `object` itself, by PHP's object identity (`===`).
+fn is_object_of(object: &Value, value: &PhpValue) -> bool {
+    if !matches!(value, PhpValue::Custom { .. }) {
+        return false;
+    }
+    let Ok(held) = to_php(value) else {
+        return false;
+    };
+    let id = speedyspec_php::object_id(&object.read());
+    id.is_some() && id == speedyspec_php::object_id(&held.read())
 }
 
-impl<'a> ExactQuery<'a> {
-    /// The rules over `sync`'s object.
-    pub(crate) fn new(runner: &'a QueryRunnerApi, sync: &'a QuerySync<'a>) -> Self {
-        ExactQuery {
-            api: runner.parser(),
-            runner,
-            native: runner.native(sync.object().clone()).exposed(sync),
-            sync,
-        }
-    }
-
-    fn held(&self) -> Held<'_> {
-        Held {
-            runner: self.runner,
-            sync: self.sync,
-        }
-    }
-}
-
-impl QueryThis for ExactQuery<'_> {
-    fn owner(&self) -> HookValue {
-        self.native.owner()
-    }
-
-    fn replaced(&self, property: &'static str) {
-        self.sync.mark(property);
-    }
-
-    fn copied(
-        &self,
-        state: &mut QueryState,
-        to: &'static str,
-        from: &'static str,
-    ) -> Result<(), QueryError> {
-        self.sync.copied(state, to, from)
-    }
-
-    fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        self.sync.kept_argument(state)
-    }
-
-    fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
-        self.sync.kept_value(state, query_var)
-    }
-
-    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
-        self.native.before_hook(state, given)
-    }
-
-    fn after_hook(
-        &self,
-        state: &mut QueryState,
-        given: Option<&mut PhpValue>,
-    ) -> Result<(), QueryError> {
-        self.native.after_hook(state, given)
-    }
-
-    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.api.init_with(self, state);
-        Ok(())
-    }
-
-    fn fill_query_vars(
-        &self,
-        _state: &mut QueryState,
-        query_vars: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        self.api.fill_query_vars_with(self, query_vars)
-    }
-
-    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
-        self.api.parse_tax_query_with(self, state, vars)
-    }
-
-    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        Ok(self.api.is_main_query_with(self, state))
-    }
-
-    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.api.set_404_with(self, state)
-    }
-
-    fn get(
-        &self,
-        state: &mut QueryState,
-        query_var: &PhpValue,
-        default_value: Option<&PhpValue>,
-    ) -> Result<PhpValue, QueryError> {
-        let blank = PhpValue::Str(Vec::new());
-        self.api
-            .get_with(self, state, query_var, default_value.unwrap_or(&blank))
-    }
-
-    fn parse_search_terms(
-        &self,
-        state: &mut QueryState,
-        terms: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        self.api.parse_search_terms_with(self, state, terms)
-    }
-
-    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.api.get_search_stopwords_with(self, state)
-    }
-
-    fn parse_query(
-        &self,
-        state: &mut QueryState,
-        query: Option<&PhpValue>,
-    ) -> Result<(), QueryError> {
-        let blank = PhpValue::Str(Vec::new());
-        self.api
-            .parse_query_with(self, state, query.unwrap_or(&blank))
-    }
-
-    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.api.get_queried_object_with(self, state)
-    }
-
-    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        meta_clauses_of(state)
-    }
-
-    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        tax_property_of(state, "queries")
-    }
-
-    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        tax_property_of(state, "queried_terms")
-    }
-
-    fn lend_state(&self, state: &mut QueryState) {
-        self.sync.lend(state);
-    }
-
-    fn reclaim_state(&self, state: &mut QueryState) {
-        self.sync.reclaim(state);
-    }
-
-    fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.runner.get_posts_with(self, state)
-    }
-
-    fn parse_search(
-        &self,
-        state: &mut QueryState,
-        vars: VarsRef<'_>,
-    ) -> Result<Vec<u8>, QueryError> {
-        self.api.parse_search_with(self, state, vars)
-    }
-
-    fn parse_search_order(
-        &self,
-        state: &mut QueryState,
-        vars: VarsRef<'_>,
-    ) -> Result<Vec<u8>, QueryError> {
-        self.api.parse_search_order_with(self, state, vars)
-    }
-
-    fn parse_orderby(
-        &self,
-        state: &mut QueryState,
-        orderby: &PhpValue,
-    ) -> Result<Option<Vec<u8>>, QueryError> {
-        self.api.parse_orderby_with(self, state, orderby)
-    }
-
-    fn parse_order(
-        &self,
-        _state: &mut QueryState,
-        order: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        Ok(PhpValue::Str(
-            self.api.parse_order_with(self, order).as_bytes().to_vec(),
-        ))
-    }
-
-    fn set(
-        &self,
-        state: &mut QueryState,
-        query_var: &PhpValue,
-        value: PhpValue,
-    ) -> Result<(), QueryError> {
-        self.api.set_with(self, state, query_var, value)
-    }
-
-    fn generate_cache_key(
-        &self,
-        state: &mut QueryState,
-        args: &PhpValue,
-        sql: &[u8],
-    ) -> Result<Vec<u8>, QueryError> {
-        self.runner.generate_cache_key_with(self, state, args, sql)
-    }
-
-    fn new_meta_query(&self, state: &mut QueryState, vars: &PhpValue) -> Result<(), QueryError> {
-        self.held().new_meta_query(state, vars)
-    }
-
-    fn meta_sql(&self, state: &mut QueryState, table: &[u8]) -> Result<PhpValue, QueryError> {
-        self.held().meta_sql(state, table)
-    }
-
-    fn meta_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.held().meta_queries(state)
-    }
-
-    fn new_date_query(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
-        self.held().new_date_query(args)
-    }
-
-    fn date_sql(&self, date_query: &PhpValue) -> Result<Vec<u8>, QueryError> {
-        self.held().date_sql(date_query)
-    }
-
-    fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.held().tax_sql(state)
-    }
-}
-
-/// The `$this` of a `WP_Query` subclass's object (see the module's docs).
-pub(crate) struct PhpQueryThis<'a> {
-    runner: &'a QueryRunnerApi,
-    sync: &'a QuerySync<'a>,
-}
-
-impl<'a> PhpQueryThis<'a> {
-    pub(crate) fn new(runner: &'a QueryRunnerApi, sync: &'a QuerySync<'a>) -> Self {
-        PhpQueryThis { runner, sync }
-    }
-
-    fn held(&self) -> Held<'_> {
-        Held {
-            runner: self.runner,
-            sync: self.sync,
-        }
-    }
-
-    /// `$this->$method( $this->query_vars )` (the property itself, by reference, as `get_posts()`'s alias passes
-    /// it) or `$this->$method( $vars )` by reference, the state written first and read back after; its answer.
-    fn by_reference(
-        &self,
-        state: &mut QueryState,
-        method: &str,
-        vars: VarsRef<'_>,
-    ) -> Result<PhpValue, QueryError> {
-        dispatched();
-        let object = self.sync.object().clone();
-        self.sync.push(state)?;
-        let called = match vars {
-            VarsRef::Property => ran(|| {
-                helper(
-                    "query_call_with_property",
-                    &[object, Value::Str(method.into())],
-                )
-            }),
-            VarsRef::Given(given) => {
-                let first = arg(given)?;
-                ran(|| {
-                    helper(
-                        "call_by_reference",
-                        &[
-                            object,
-                            Value::Str(QUERY_CLASS.into()),
-                            Value::Str(method.into()),
-                            first,
-                            list(Vec::new()),
-                        ],
-                    )
-                })
-                .map(|pair| {
-                    let PhpValue::Array(mut pair) = pair else {
-                        return PhpValue::Null;
-                    };
-                    if let Some((_, changed)) = pair.pop() {
-                        *given = changed;
-                    }
-                    pair.pop().map_or(PhpValue::Null, |(_, answer)| answer)
-                })
-            }
-        };
-        let pulled = self.sync.pull(state);
-        let answer = called?;
-        pulled?;
-        Ok(answer)
-    }
-}
-
-impl QueryThis for PhpQueryThis<'_> {
-    fn owner(&self) -> HookValue {
-        self.sync.object().clone()
-    }
-
-    fn replaced(&self, property: &'static str) {
-        self.sync.mark(property);
-    }
-
-    fn copied(
-        &self,
-        state: &mut QueryState,
-        to: &'static str,
-        from: &'static str,
-    ) -> Result<(), QueryError> {
-        self.sync.copied(state, to, from)
-    }
-
-    fn kept_argument(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        self.sync.kept_argument(state)
-    }
-
-    fn kept_value(&self, state: &mut QueryState, query_var: &PhpValue) -> Result<bool, QueryError> {
-        self.sync.kept_value(state, query_var)
-    }
-
-    fn refilled(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        self.sync.refilled(state)
-    }
-
-    /// The caller's variable gets the vars before an override runs, as WordPress's reference would hold them.
-    fn lend_vars(&self, given: &PhpValue) -> Result<(), QueryError> {
-        self.sync.publish(Some(given))
-    }
-
-    /// What an override changed through the caller's variable is what the method goes on with.
-    fn reclaim_vars(&self, given: &mut PhpValue) -> Result<(), QueryError> {
-        self.sync.adopt(Some(given))
-    }
-
-    fn before_hook(&self, state: &QueryState, given: Option<&PhpValue>) -> Result<(), QueryError> {
-        self.sync.write(state, given)
-    }
-
-    fn after_hook(
-        &self,
-        state: &mut QueryState,
-        given: Option<&mut PhpValue>,
-    ) -> Result<(), QueryError> {
-        self.sync.read(state, given)
-    }
-
-    fn init(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.sync.call(state, "init", Vec::new()).map(|_| ())
-    }
-
-    fn fill_query_vars(
-        &self,
-        state: &mut QueryState,
-        query_vars: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        self.sync
-            .call(state, "fill_query_vars", vec![arg(query_vars)?])
-    }
-
-    fn parse_tax_query(&self, state: &mut QueryState, vars: VarsRef<'_>) -> Result<(), QueryError> {
-        dispatched();
-        let object = self.sync.object().clone();
-        self.sync.push(state)?;
-        let called = match vars {
-            VarsRef::Property => {
-                ran(|| helper("query_parse_tax_query_of_property", &[object])).map(|_| ())
-            }
-            VarsRef::Given(given) => {
-                let first = arg(given)?;
-                ran(|| {
-                    helper(
-                        "call_by_reference",
-                        &[
-                            object,
-                            Value::Str(QUERY_CLASS.into()),
-                            Value::Str("parse_tax_query".into()),
-                            first,
-                            list(Vec::new()),
-                        ],
-                    )
-                })
-                .map(|pair| {
-                    if let PhpValue::Array(mut pair) = pair
-                        && let Some((_, changed)) = pair.pop()
-                    {
-                        *given = changed;
-                    }
-                })
-            }
-        };
-        let pulled = self.sync.pull(state);
-        called?;
-        pulled
-    }
-
-    fn is_main_query(&self, state: &mut QueryState) -> Result<bool, QueryError> {
-        let answer = self.sync.call(state, "is_main_query", Vec::new())?;
-        Ok(!is_empty(&answer))
-    }
-
-    fn set_404(&self, state: &mut QueryState) -> Result<(), QueryError> {
-        self.sync.call(state, "set_404", Vec::new()).map(|_| ())
-    }
-
-    fn get(
-        &self,
-        state: &mut QueryState,
-        query_var: &PhpValue,
-        default_value: Option<&PhpValue>,
-    ) -> Result<PhpValue, QueryError> {
-        // Only the arguments WordPress passes, so an override's own default applies.
-        let mut args = vec![arg(query_var)?];
-        if let Some(default_value) = default_value {
-            args.push(arg(default_value)?);
-        }
-        self.sync.call(state, "get", args)
-    }
-
-    fn parse_search_terms(
-        &self,
-        state: &mut QueryState,
-        terms: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        self.sync
-            .call(state, "parse_search_terms", vec![arg(terms)?])
-    }
-
-    fn get_search_stopwords(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.sync.call(state, "get_search_stopwords", Vec::new())
-    }
-
-    fn parse_query(
-        &self,
-        state: &mut QueryState,
-        query: Option<&PhpValue>,
-    ) -> Result<(), QueryError> {
-        let args = query.map(arg).transpose()?.into_iter().collect();
-        self.sync.call(state, "parse_query", args).map(|_| ())
-    }
-
-    fn get_queried_object(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.sync.call(state, "get_queried_object", Vec::new())
-    }
-
-    fn meta_clauses(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        meta_clauses_of(state)
-    }
-
-    fn tax_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        tax_property_of(state, "queries")
-    }
-
-    fn tax_queried_terms(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        tax_property_of(state, "queried_terms")
-    }
-
-    fn lend_state(&self, state: &mut QueryState) {
-        self.sync.lend(state);
-    }
-
-    fn reclaim_state(&self, state: &mut QueryState) {
-        self.sync.reclaim(state);
-    }
-
-    fn get_posts(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.sync.call(state, "get_posts", Vec::new())
-    }
-
-    fn parse_search(
-        &self,
-        state: &mut QueryState,
-        vars: VarsRef<'_>,
-    ) -> Result<Vec<u8>, QueryError> {
-        bytes_or_text(&self.by_reference(state, "parse_search", vars)?)
-    }
-
-    fn parse_search_order(
-        &self,
-        state: &mut QueryState,
-        vars: VarsRef<'_>,
-    ) -> Result<Vec<u8>, QueryError> {
-        bytes_or_text(&self.by_reference(state, "parse_search_order", vars)?)
-    }
-
-    fn parse_orderby(
-        &self,
-        state: &mut QueryState,
-        orderby: &PhpValue,
-    ) -> Result<Option<Vec<u8>>, QueryError> {
-        let answer = self
-            .sync
-            .call(state, "parse_orderby", vec![arg(orderby)?])?;
-        // `if ( ! $parsed ) continue;`: a falsy answer is WordPress's `false`.
-        if is_empty(&answer) {
-            return Ok(None);
-        }
-        bytes_or_text(&answer).map(Some)
-    }
-
-    fn parse_order(
-        &self,
-        state: &mut QueryState,
-        order: &PhpValue,
-    ) -> Result<PhpValue, QueryError> {
-        self.sync.call(state, "parse_order", vec![arg(order)?])
-    }
-
-    fn set(
-        &self,
-        state: &mut QueryState,
-        query_var: &PhpValue,
-        value: PhpValue,
-    ) -> Result<(), QueryError> {
-        self.sync
-            .call(state, "set", vec![arg(query_var)?, arg(&value)?])
-            .map(|_| ())
-    }
-
-    fn generate_cache_key(
-        &self,
-        state: &mut QueryState,
-        args: &PhpValue,
-        sql: &[u8],
-    ) -> Result<Vec<u8>, QueryError> {
-        let key = self
-            .sync
-            .call(state, "generate_cache_key", vec![arg(args)?, string(sql)])?;
-        bytes_or_text(&key)
-    }
-
-    fn new_meta_query(&self, state: &mut QueryState, vars: &PhpValue) -> Result<(), QueryError> {
-        self.held().new_meta_query(state, vars)
-    }
-
-    fn meta_sql(&self, state: &mut QueryState, table: &[u8]) -> Result<PhpValue, QueryError> {
-        self.held().meta_sql(state, table)
-    }
-
-    fn meta_queries(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.held().meta_queries(state)
-    }
-
-    fn new_date_query(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
-        self.held().new_date_query(args)
-    }
-
-    fn date_sql(&self, date_query: &PhpValue) -> Result<Vec<u8>, QueryError> {
-        self.held().date_sql(date_query)
-    }
-
-    fn tax_sql(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
-        self.held().tax_sql(state)
-    }
+/// `$wp_query->get_queried_object_id()` on a query that is not `$this` (query.php L59-L62), dispatched in PHP as
+/// the global function calls it, so its class's override runs and an object without the method throws PHP's own
+/// `Error`; a decision-4 boundary over the running query's state, since the call reaches the hooks
+/// `get_queried_object()` fires.
+fn other_queried_object_id(query: &PhpValue) -> Result<PhpValue, QueryError> {
+    let held = arg(query)?;
+    boundary::crossing(|| {
+        ran(|| {
+            helper(
+                "query_method_on",
+                &[
+                    held,
+                    Value::Str("get_queried_object_id".into()),
+                    list(Vec::new()),
+                ],
+            )
+        })
+    })
 }

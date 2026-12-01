@@ -36,10 +36,11 @@ use speedyspec_wp_i18n_contracts::{LocaleStrings, PortError};
 use speedyspec_wp_posts_contracts::{Clock, PostError, PostQuery};
 use speedyspec_wp_query_contracts::{
     Comments, Formatting, MenuItems, Notices, ParsedTaxQuery, PostObjects, QueryError, QueryState,
-    QueryVarTaxonomy, TaxQuery, Terms, Translator, Users,
+    QueryVarTaxonomy, Request, TaxQuery, Terms, Translator, Users,
 };
 
 use crate::adapters::thrown_error;
+use crate::field_mask::FieldMask;
 use crate::query_state;
 
 /// A state lent for one port call.
@@ -52,8 +53,13 @@ pub(crate) struct Lent {
     pub(crate) last: QueryState,
     /// The properties the rules assigned whole since the object last held the state.
     pub(crate) whole: Vec<&'static str>,
+    /// The properties the running native maps; all of them where `None`.
+    pub(crate) mask: Option<FieldMask>,
     /// Whether the object holds `state` now.
     synced: bool,
+    /// Whether PHP ran on the object since it was last read: the object holds the truth, read back when the state is
+    /// reclaimed ([`Lent::settle`]).
+    dirty: bool,
 }
 
 impl Lent {
@@ -62,14 +68,32 @@ impl Lent {
         state: QueryState,
         last: QueryState,
         whole: Vec<&'static str>,
+        mask: Option<FieldMask>,
     ) -> Lent {
         Lent {
             object,
             state,
             last,
             whole,
+            mask,
             synced: false,
+            dirty: false,
         }
+    }
+
+    /// Reads the object back where PHP ran on it while the state was lent (once, however many crossings there
+    /// were: the rules cannot read or change a lent state, so the crossings of one lend need one read after the
+    /// last of them).
+    pub(crate) fn settle(&mut self) -> Result<(), QueryError> {
+        if !self.dirty {
+            return Ok(());
+        }
+        self.dirty = false;
+        let now = query_state::read_with(&self.object, self.mask.as_ref()).map_err(thrown_error)?;
+        self.state = now.clone();
+        self.last = now;
+        self.whole = Vec::new();
+        Ok(())
     }
 }
 
@@ -140,25 +164,22 @@ fn before() -> Result<(), QueryError> {
     written.map_err(thrown_error)
 }
 
-/// After a crossing: reads the lent state back from its object.
+/// After a crossing: the lent state is marked as the object's to read back, which happens once, when the state is
+/// reclaimed ([`Lent::settle`]); a crossing that follows within the same lend writes nothing, as the object holds
+/// the truth.
 fn after() -> Result<(), QueryError> {
-    let object = LENT.with(|l| l.borrow().last().map(|top| top.object.clone()));
-    let Some(object) = object else {
-        return Ok(());
-    };
-    let now = query_state::read(&object).map_err(thrown_error)?;
     LENT.with(|l| {
         if let Some(top) = l.borrow_mut().last_mut() {
-            top.state = now.clone();
-            top.last = now;
-            top.whole = Vec::new();
             top.synced = true;
+            top.dirty = true;
         }
     });
     Ok(())
 }
 
-/// `call` as a boundary: the lent state written to its object first and read back after, also when `call` fails.
+/// `call` as a boundary: the lent state written to its object first (unless the object holds it already, from an
+/// earlier crossing of the same lend), and the state marked as the object's, also when `call` fails, so it is read
+/// back once, when the lend is reclaimed ([`Lent::settle`]), not after each crossing.
 pub(crate) fn crossing<T>(call: impl FnOnce() -> Result<T, QueryError>) -> Result<T, QueryError> {
     before()?;
     let out = call();
@@ -169,7 +190,9 @@ pub(crate) fn crossing<T>(call: impl FnOnce() -> Result<T, QueryError>) -> Resul
 }
 
 /// As [`crossing`], for a port whose errors are posts-contracts'.
-fn crossing_post<T>(call: impl FnOnce() -> Result<T, PostError>) -> Result<T, PostError> {
+pub(crate) fn crossing_post<T>(
+    call: impl FnOnce() -> Result<T, PostError>,
+) -> Result<T, PostError> {
     let mut failed = None;
     let out = crossing(|| {
         call().map_err(|e| {
@@ -203,7 +226,7 @@ fn crossing_port<T>(call: impl FnOnce() -> Result<T, PortError>) -> Result<T, Po
 }
 
 /// A PHP adapter whose calls are decision-4 boundaries (Decorator): around a call that may run a callback, the
-/// state lent by the running native is written to its object, and the object read back after.
+/// state lent by the running native is written to its object, and the object read back when the lend ends.
 ///
 /// Not every PHP adapter is decorated. [`PhpObjectStrings`](crate::PhpObjectStrings) and
 /// [`PhpObjectValues`](crate::PhpObjectValues) may run a live object's own `__toString()`, `count()` or `__get()`,
@@ -217,6 +240,11 @@ impl<P: ?Sized> Boundary<P> {
     /// `inner`, its calls made boundaries.
     pub fn new(inner: Rc<P>) -> Boundary<P> {
         Boundary { inner }
+    }
+
+    /// The adapter it decorates.
+    pub(crate) fn inner(&self) -> &P {
+        &self.inner
     }
 }
 
@@ -274,6 +302,11 @@ impl<P: Terms + ?Sized> Terms for Boundary<P> {
 
     fn object_taxonomies(&self, object_type: &PhpValue) -> Result<PhpValue, QueryError> {
         self.inner.object_taxonomies(object_type)
+    }
+
+    /// It reads the registry only.
+    fn taxonomy_names(&self) -> Result<Vec<PhpValue>, QueryError> {
+        self.inner.taxonomy_names()
     }
 }
 
@@ -351,11 +384,65 @@ impl<P: PostObjects + ?Sized> PostObjects for Boundary<P> {
     fn queue_term_meta_lazyload(&self, posts: &PhpValue) -> Result<(), QueryError> {
         crossing(|| self.inner.queue_term_meta_lazyload(posts))
     }
+
+    /// `cache_users()` reads the users not cached through wpdb, whose `query` filter runs callbacks.
+    fn update_post_author_caches(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        crossing(|| self.inner.update_post_author_caches(posts))
+    }
+
+    /// It walks the pages given, running no hook.
+    fn page_children(&self, page_id: &PhpValue, pages: &PhpValue) -> Result<PhpValue, QueryError> {
+        self.inner.page_children(page_id, pages)
+    }
+
+    /// It writes the object cache only (whose drop-in's own filters are exempt, see [`Boundary`]).
+    fn update_post_cache(&self, posts: &PhpValue) -> Result<(), QueryError> {
+        self.inner.update_post_cache(posts)
+    }
+}
+
+impl<P: Request + ?Sized> Request for Boundary<P> {
+    fn is_admin(&self) -> Result<bool, QueryError> {
+        self.inner.is_admin()
+    }
+
+    fn is_serving_rest_request(&self) -> Result<bool, QueryError> {
+        self.inner.is_serving_rest_request()
+    }
+
+    fn get_param_is_empty(&self, name: &[u8]) -> bool {
+        self.inner.get_param_is_empty(name)
+    }
+
+    fn using_ext_object_cache(&self) -> Result<bool, QueryError> {
+        self.inner.using_ext_object_cache()
+    }
+
+    fn is_main_query(&self, query: &HookValue) -> bool {
+        self.inner.is_main_query(query)
+    }
+
+    fn request_method(&self) -> Option<Vec<u8>> {
+        self.inner.request_method()
+    }
+
+    /// Its `default_feed` filter runs callbacks.
+    fn default_feed(&self) -> Result<PhpValue, QueryError> {
+        crossing(|| self.inner.default_feed())
+    }
 }
 
 impl<P: Formatting + ?Sized> Formatting for Boundary<P> {
+    /// Only a query string reaches a hook (`wp_parse_str`); an array or an object is handed on by
+    /// `wp_parse_args()` without one, so it does not cross.
     fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, QueryError> {
-        crossing(|| self.inner.parse_args(args))
+        match args {
+            PhpValue::Array(_)
+            | PhpValue::Object { .. }
+            | PhpValue::Custom { .. }
+            | PhpValue::Enum { .. } => self.inner.parse_args(args),
+            _ => crossing(|| self.inner.parse_args(args)),
+        }
     }
 
     fn sanitize_title_for_query(&self, title: &PhpValue) -> Result<PhpValue, QueryError> {

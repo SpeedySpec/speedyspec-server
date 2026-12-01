@@ -33268,6 +33268,185 @@
           ]
         }
       ]
+    },
+    {
+      "name": "arrayAccess-query_vars",
+      "clock": 1795953600,
+      "steps": [
+        {
+          "call": "compat_parse_query",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ]
+                ]
+              }
+            }
+          ],
+          "comment": "new WP_Query( new ArrayObject( array( 'p' => 3 ) ) ): wp_parse_args() takes the object's properties, none"
+        },
+        {
+          "call": "compat_fill_query_vars",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ],
+                  [
+                    "m",
+                    null
+                  ]
+                ]
+              }
+            }
+          ],
+          "comment": "$query_vars[ $key ] ??= '': offsetExists(), offsetGet() where it holds, offsetSet() where missing or null"
+        },
+        {
+          "call": "compat_get",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ],
+                  [
+                    "n",
+                    null
+                  ],
+                  [
+                    "z",
+                    0
+                  ]
+                ]
+              }
+            },
+            "p",
+            "d"
+          ]
+        },
+        {
+          "call": "compat_get",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ],
+                  [
+                    "n",
+                    null
+                  ],
+                  [
+                    "z",
+                    0
+                  ]
+                ]
+              }
+            },
+            "n",
+            "d"
+          ]
+        },
+        {
+          "call": "compat_get",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ],
+                  [
+                    "n",
+                    null
+                  ],
+                  [
+                    "z",
+                    0
+                  ]
+                ]
+              }
+            },
+            "z",
+            "d"
+          ]
+        },
+        {
+          "call": "compat_get",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ],
+                  [
+                    "n",
+                    null
+                  ],
+                  [
+                    "z",
+                    0
+                  ]
+                ]
+              }
+            },
+            "missing",
+            "d"
+          ]
+        },
+        {
+          "call": "compat_set",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ]
+                ]
+              }
+            },
+            "x",
+            5
+          ]
+        },
+        {
+          "call": "compat_set",
+          "args": [
+            {
+              "compat_array_object": {
+                "array": [
+                  [
+                    "p",
+                    3
+                  ]
+                ]
+              }
+            },
+            "p",
+            [
+              1,
+              2
+            ]
+          ]
+        }
+      ]
     }
   ]
 }

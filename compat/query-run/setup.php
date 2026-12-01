@@ -14,14 +14,20 @@ declare(strict_types=1);
  *  `class-wp-role.php`, `formatting.php`, `functions.php`, `meta.php`, `class-wp-date-query.php` and `media.php`
  *  (get_taxonomies_for_attachments()); the port's side skips the hooks, the object cache and `wpdb` (they are
  *  native), as the query-parse area's setup does. Each step reaches `WP_Query`'s methods through
- *  {@link compat_query_call()}: the stock method when recording, the native `SpeedySpec\WpQuery\Native\query_<method>`
- *  when replaying.
+ *  {@link compat_query_call()}, a plain method call on both sides: stock WordPress's class when recording, the class
+ *  the port declares when replaying.
  *
  *  The file is self-contained rather than requiring `compat/query-parse/setup.php`: that file seeds, registers and
  *  declares `speedyspec_compat_area_setup()` at load, so it cannot be required beside another area's setup. The
  *  helpers both areas share (compat_plain(), compat_query_fresh(), compat_query_fill_defaults(),
  *  compat_query_vars_diff(), compat_query_flags(), compat_value() and the notice recorders) are the query-parse
  *  area's, unchanged, so a replay can share its readers.
+ *
+ *  This file is in turn the base of the query-loop and query-functions areas' setups: they define
+ *  `SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED` and require it, so it leaves speedyspec_compat_area_setup() to them (they call
+ *  compat_run_prepare()). `class-wp-query.php` and `query.php` are loaded only when `WP_Query` and `have_posts()` are
+ *  not declared yet, so a port that declares them keeps its own; `post.php` must not still declare `get_posts()`
+ *  when the port does (the prepared release strips the four `get_posts()`-family functions).
  *
  *  Both need MySQL, through `SPEEDYSPEC_TEST_MYSQL_URL`, on a database of the area's own (`<database>_query_run`):
  *  the seed empties every table it creates.
@@ -310,6 +316,13 @@ require_once ABSPATH . WPINC . '/meta.php';
 require_once ABSPATH . WPINC . '/class-wp-date-query.php';
 require_once ABSPATH . WPINC . '/class-wp-post.php';
 require_once ABSPATH . WPINC . '/class-wp-post-type.php';
+// post.php: a port that declares get_posts(), get_children(), get_pages() and wp_get_recent_posts() must be given the
+// release its prepare_release() stripped of them; WordPress's own file would redeclare them.
+if (function_exists('get_posts')
+    && preg_match('/^function get_posts\(/m', (string) file_get_contents(ABSPATH . WPINC . '/post.php')))
+{
+    throw new LogicException('post.php still declares get_posts(), which the port declares: load the prepared release');
+}
 require_once ABSPATH . WPINC . '/post.php';
 require_once ABSPATH . WPINC . '/post-formats.php';
 // wp_is_post_revision(), which the post meta functions ask.
@@ -333,8 +346,15 @@ require_once ABSPATH . WPINC . '/class-wp-user.php';
 require_once ABSPATH . WPINC . '/capabilities.php';
 require_once ABSPATH . WPINC . '/user.php';
 require_once ABSPATH . WPINC . '/pluggable.php';
-require_once ABSPATH . WPINC . '/class-wp-query.php';
-require_once ABSPATH . WPINC . '/query.php';
+// A port that declares WP_Query and query.php's functions itself is not given WordPress's.
+if (!class_exists('WP_Query', false))
+{
+    require_once ABSPATH . WPINC . '/class-wp-query.php';
+}
+if (!function_exists('have_posts'))
+{
+    require_once ABSPATH . WPINC . '/query.php';
+}
 require_once ABSPATH . WPINC . '/deprecated.php';
 if (!SPEEDYSPEC_COMPAT_PORT)
 {
@@ -661,6 +681,26 @@ function compat_run_seed(): void
         $wpdb->insert('wp_commentmeta', ['comment_id' => $comment, 'meta_key' => $key, 'meta_value' => $value]);
     }
     $wpdb->suppress_errors(false);
+    compat_run_analyze(array_keys(compat_run_tables()));
+}
+
+/**
+ * Recomputes the InnoDB statistics of `$tables` (`ANALYZE TABLE`), so the optimizer plans the next statements from the
+ *  rows just seeded on both sides. A TRUNCATE leaves the persistent statistics of an empty table until InnoDB's
+ *  background recalculation catches up, and a statement planned before that reads rows in another order where the
+ *  SQL has no ORDER BY (the random-content sample's `ID IN ( … ) GROUP BY ID` scans PRIMARY by ID instead of
+ *  `type_status_date` by date), which then decides what shuffle() picks.
+ *
+ * @param list<string> $tables
+ */
+function compat_run_analyze(array $tables): void
+{
+    global $wpdb;
+    // One table per statement: the port's wpdb parses `ANALYZE TABLE <name>` but not a list.
+    foreach ($tables as $table)
+    {
+        $wpdb->query("ANALYZE TABLE $table");
+    }
 }
 
 if (!function_exists('current_theme_supports'))
@@ -748,7 +788,8 @@ final class Compat_Stringable
 
 /**
  * The scenario JSON's markers as PHP values: `{"compat_object": fields}` a `stdClass`, `{"compat_stringable": text}`
- *  a {@link Compat_Stringable}, anywhere in an array (the query-parse area's).
+ *  a {@link Compat_Stringable}, `{"compat_array_object": entries}` an `ArrayObject`, anywhere in an array (the
+ *  query-parse area's).
  *
  * @return mixed
  */
@@ -766,6 +807,10 @@ function compat_value($value)
     {
         return new Compat_Stringable((string) $value['compat_stringable']);
     }
+    if (1 === count($value) && array_key_exists('compat_array_object', $value))
+    {
+        return new ArrayObject(compat_value($value['compat_array_object']));
+    }
     $out = array();
     foreach ($value as $key => $item)
     {
@@ -777,7 +822,7 @@ function compat_value($value)
 /**
  * A value as plain data the driver can report (the query-parse area's, plus posts and comments as class and ID): an
  *  object becomes its class and properties (a `WP_Tax_Query` its class, `queries`, `relation` and `queried_terms`; a
- *  `WP_Post` or `WP_Comment` `"<class>:<ID>"`; a query its class), never its object ID, and wpdb's placeholder escape
+ *  `WP_Post` or `WP_Comment` `"<class>:<ID>"`; a query its class; an `ArrayObject` its class and entries), never its object ID, and wpdb's placeholder escape
  *  in a string becomes `{placeholder}`.
  *
  * @return mixed
@@ -826,6 +871,11 @@ function compat_plain($value, int $depth = 0)
     if ($value instanceof WP_Query)
     {
         return ['class' => get_class($value)];
+    }
+    if ($value instanceof ArrayObject)
+    {
+        // An ArrayAccess list or query: its entries, which get_object_vars() does not show.
+        return ['class' => get_class($value), 'storage' => compat_plain($value->getArrayCopy(), $depth + 1)];
     }
     if (is_object($value))
     {
@@ -1198,18 +1248,20 @@ function compat_query_by_reference(): array
 }
 
 /**
- * Calls one of WP_Query's methods on `$q`, as the query-parse area's does: the native
- *  `SpeedySpec\WpQuery\Native\query_<method>` with `$q` first under `SPEEDYSPEC_COMPAT_PORT`, the stock method
- *  (through a closure bound to WP_Query, so protected ones too) otherwise. A method a {@link Compat_Query_Override}
- *  overrides is called on the object on both sides, as PHP dispatches `$q->method()`.
+ * Calls one of WP_Query's methods on `$q`, as the query-parse area's does: a plain method call on both sides,
+ *  through a closure bound to WP_Query (so protected ones too). Under `SPEEDYSPEC_COMPAT_PORT` the class is the one
+ *  the port declares; a method a {@link Compat_Query_Override} overrides runs the override, as PHP dispatches
+ *  `$q->method()`.
  *
  * @return mixed
  */
 function compat_query_call(WP_Query $q, string $method, array $args)
 {
     $by_reference = in_array($method, compat_query_by_reference(), true);
+    // The stock-object differential replays (the port's tests only): a native called on stock WordPress's object,
+    // as phases 2 and 3 replayed, unless a Compat_Query_Override overrides the method.
     $overridden = $q instanceof Compat_Query_Override && array_key_exists($method, $q->compat_overrides);
-    if (SPEEDYSPEC_COMPAT_PORT && !$overridden)
+    if (defined('SPEEDYSPEC_COMPAT_NATIVE_CALLS') && SPEEDYSPEC_COMPAT_NATIVE_CALLS && !$overridden)
     {
         $native = 'SpeedySpec\\WpQuery\\Native\\query_' . $method;
         if ($by_reference)
@@ -2689,6 +2741,21 @@ function compat_filter_pre_query_rows($posts)
     return [$one, $two];
 }
 
+/** On `posts_pre_query`: answers the rows of {@link compat_filter_pre_query_rows()} in an `ArrayObject`. */
+function compat_filter_pre_query_array_object($posts)
+{
+    return new ArrayObject(compat_filter_pre_query_rows($posts));
+}
+
+/**
+ * On `posts_results`: answers the posts in an `ArrayObject`, except to the sticky posts' nested `get_posts()` (which
+ *  ignores sticky posts), so the outer query's sticky loop meets the object.
+ */
+function compat_filter_posts_array_object($posts, $q)
+{
+    return $q->get('ignore_sticky_posts') ? $posts : new ArrayObject($posts);
+}
+
 /** On `posts_pre_query`: answers ids no post has, so `get_post()` gives null for each. */
 function compat_filter_pre_query_missing($posts)
 {
@@ -2943,9 +3010,11 @@ function compat_hook_all(...$args)
 
 /**
  * Prepares each scenario once the driver is loaded: one scenario's state never reaches the next (a fresh request
- *  reseeds; the object cache is flushed), and the snapshot recorder is hooked.
+ *  reseeds; the object cache is flushed), and the snapshot recorder is hooked. The query-loop and query-functions
+ *  areas, which load this file as their base (they define `SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED` first), call it from
+ *  their own speedyspec_compat_area_setup().
  */
-function speedyspec_compat_area_setup(): void
+function compat_run_prepare(): void
 {
     global $wpdb;
     if (($GLOBALS['speedyspec_compat_clock'] ?? null) !== compat_run_clock())
@@ -2970,4 +3039,15 @@ function speedyspec_compat_area_setup(): void
         add_filter($hook, $callback, $priority, 2);
     }
     compat_reset_notices();
+}
+
+if (!defined('SPEEDYSPEC_COMPAT_QUERY_RUN_SHARED'))
+{
+    /**
+     * Prepares each query-run scenario: {@link compat_run_prepare()}.
+     */
+    function speedyspec_compat_area_setup(): void
+    {
+        compat_run_prepare();
+    }
 }

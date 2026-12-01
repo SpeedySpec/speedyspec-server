@@ -1,0 +1,13 @@
+{
+  "breaks": [
+    {
+      "scenario": "query-functions:engine-warnings-and-deprecations",
+      "category": "technical",
+      "input": "A call for which PHP itself warns inside WordPress's functions: the_comment() on a query with no comments ('Trying to access array offset on null', fn-the_comment), wp_random_content_flush_rewrite_rules_for_post() given a WP_Post where it casts the ID ('Object of class WP_Post could not be converted to int', random-flush_rewrite_rules_for_post-plain_and_disabled)",
+      "php": "PHP raises the E_WARNING and carries on with the value it coerced; an Error (a query.php function called with $wp_query unset that does not check it, fn-get_query_var and its kin) or a TypeError (wp_get_recent_posts() over ids, wp_get_recent_posts-arguments) is thrown as itself.",
+      "port": "The natives coerce as PHP does and throw the same Error class with the same message, but raise no E_WARNING. The replays compare every field but php_errors, under the php_errors subset rule (phase 3).",
+      "why": "A native function cannot raise PHP's engine diagnostics from inside a WordPress function body; they change no result (the phase-1 ruling). WordPress-raised notices (_doing_it_wrong, _deprecated_function, _deprecated_argument) are recorded in notices and compared."
+    }
+  ],
+  "wordpress_tests": []
+}

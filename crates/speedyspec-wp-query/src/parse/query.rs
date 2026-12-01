@@ -136,9 +136,11 @@ impl QueryParserApi {
                 PhpValue::Object { .. } | PhpValue::Custom { .. } | PhpValue::Enum { .. } => true,
                 _ => false,
             };
+            state.query = Some(parsed.clone());
+            state.query_vars = Some(parsed);
+            // Where `$this` made the assignment on the object from the caller's own value, the object holds the
+            // two properties with the caller's references; otherwise they are assigned whole.
             if !(as_it_is && this.kept_argument(state)?) {
-                state.query = Some(parsed.clone());
-                state.query_vars = Some(parsed);
                 this.replaced("query");
                 this.replaced("query_vars");
             }

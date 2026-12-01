@@ -42,6 +42,7 @@ use speedyspec_wp_query_contracts::{
 };
 
 pub use hash::query_vars_hash;
+pub use queried::QUERIED_OBJECT_FIELDS;
 pub use this::{NativeQuery, QueryExposure, QueryThis, VarsRef};
 pub(crate) use this::{across, any_hooked, hooked_call, option_hooks};
 
@@ -172,7 +173,7 @@ impl QueryParserApi {
         _this: &dyn QueryThis,
         query_vars: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        vars::fill_query_vars(query_vars)
+        vars::fill_query_vars(&*self.ports.objects, query_vars)
     }
 
     /// `parse_query( $query )` (L827): `query` parsed (or, when it is empty and `state.query` is not set, the vars
@@ -292,7 +293,12 @@ impl QueryParserApi {
         query_var: &PhpValue,
         default_value: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
-        vars::offset_get(&state.query_vars, query_var, default_value)
+        vars::offset_get(
+            &*self.ports.objects,
+            &state.query_vars,
+            query_var,
+            default_value,
+        )
     }
 
     /// `set( $query_var, $value )` (L1907): `$this->query_vars[ $query_var ] = $value`, written as PHP writes an
@@ -309,6 +315,7 @@ impl QueryParserApi {
             return Ok(());
         }
         vars::offset_set(
+            &*self.ports.objects,
             &*self.ports.strings,
             &mut state.query_vars,
             query_var,
@@ -320,6 +327,8 @@ impl QueryParserApi {
     /// recomputes), else the term, post type, posts page, post or user the query is for, from the ports, with
     /// `queried_object_id` set beside it. Each `$this->get()` and the read of `$this->tax_query->queried_terms` go
     /// through `this`.
+    ///
+    /// Its fields, the properties it reads and writes: [`QUERIED_OBJECT_FIELDS`].
     pub fn get_queried_object_with(
         &self,
         this: &dyn QueryThis,

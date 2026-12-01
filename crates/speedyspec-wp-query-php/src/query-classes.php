@@ -451,6 +451,19 @@ namespace SpeedySpec\WpQuery\Php
     }
 
     /**
+     * A `WP_Query`'s class and the properties named (the keys of `$names`) that it holds, read in `WP_Query`'s
+     * scope: a masked native's read, so only those cross to Rust.
+     *
+     * @param array<string, true> $names
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    function query_read_fields(object $query, array $names): array
+    {
+        $vars = \Closure::bind(static fn (object $q): array => \get_object_vars($q), null, 'WP_Query');
+        return array(\get_class($query), \array_intersect_key($vars($query), $names));
+    }
+
+    /**
      * Writes a `WP_Query`'s properties in `WP_Query`'s scope (its private ones too, on a subclass's object as well):
      * the ones named in `$unset` are `unset()`, the ones given are assigned, then single entries of array properties
      * are assigned or unset in order, in place, so the references inside them stay as WordPress's own writes leave
@@ -1047,6 +1060,185 @@ namespace SpeedySpec\WpQuery\Php
             }
         }
         return $rows;
+    }
+
+    /**
+     * `update_post_cache( $posts )`, which takes `$posts` by reference.
+     *
+     * @param mixed $posts
+     */
+    function query_update_post_cache($posts): void
+    {
+        \update_post_cache($posts);
+    }
+
+    /**
+     * `$_SERVER['REQUEST_METHOD']`, null where it is not a string.
+     */
+    function query_request_method(): ?string
+    {
+        return isset($_SERVER['REQUEST_METHOD']) && \is_string($_SERVER['REQUEST_METHOD'])
+            ? $_SERVER['REQUEST_METHOD']
+            : null;
+    }
+
+    /**
+     * `array_keys( $wp_taxonomies )`, as `is_tax()` reads the registered taxonomies.
+     *
+     * @return list<int|string>
+     */
+    function query_taxonomy_names(): array
+    {
+        global $wp_taxonomies;
+        return \is_array($wp_taxonomies) ? \array_keys($wp_taxonomies) : array();
+    }
+
+    /**
+     * `$object[ $key ]`, PHP's own (an `ArrayAccess`'s `offsetGet()`, PHP's `Error` for another object).
+     *
+     * @return mixed
+     */
+    function query_offset_get(object $object, $key)
+    {
+        return $object[$key];
+    }
+
+    /**
+     * `isset( $object[ $key ] )`, PHP's own (an `ArrayAccess`'s `offsetExists()`).
+     */
+    function query_offset_exists(object $object, $key): bool
+    {
+        return isset($object[$key]);
+    }
+
+    /**
+     * `$object[ $key ] = $value`, PHP's own (an `ArrayAccess`'s `offsetSet()`).
+     *
+     * @param mixed $value
+     */
+    function query_offset_set(object $object, $key, $value): void
+    {
+        $object[$key] = $value;
+    }
+
+    /**
+     * `$value->$method( ...$args )` from outside any class, as query.php's functions call a method on `$wp_query`:
+     * PHP's own dispatch, so a subclass's override runs, `__call()` answers, and anything else throws PHP's own
+     * `Error`.
+     *
+     * @param mixed $value
+     * @param array<int, mixed> $args
+     * @return mixed
+     */
+    function query_method_on($value, string $method, array $args)
+    {
+        return $value->$method(...$args);
+    }
+
+    /**
+     * `$value->$name` from outside any class, as query.php's `in_the_loop()` reads it.
+     *
+     * @param mixed $value
+     * @return mixed
+     */
+    function query_public_property($value, string $name)
+    {
+        return $value->$name;
+    }
+
+    /**
+     * `global $name;` as a function's statement binds it: the global, created null where it is not set.
+     *
+     * @return mixed
+     */
+    function query_declare_global(string $name)
+    {
+        if (!\array_key_exists($name, $GLOBALS))
+        {
+            $GLOBALS[$name] = null;
+        }
+        return $GLOBALS[$name];
+    }
+
+    /**
+     * `$GLOBALS['wp_query'] = new WP_Query();` (query.php L96), the new query.
+     */
+    function query_new_global_query(): object
+    {
+        $GLOBALS['wp_query'] = new \WP_Query();
+        return $GLOBALS['wp_query'];
+    }
+
+    /**
+     * `$GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];` (query.php L110).
+     */
+    function query_reset_global(): void
+    {
+        $GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];
+    }
+
+    /**
+     * `new WP_Query()`, as the native `PostQuery` (`NativePostQuery`, the `get_posts()` family's and posts-php's
+     * `POST_QUERY`) makes one.
+     */
+    function new_query(): object
+    {
+        return new \WP_Query();
+    }
+
+    /**
+     * Whether `$GLOBALS[ $name ]` is set (a `global` statement's null counts), and its value.
+     *
+     * @return array{0: bool, 1: mixed}
+     */
+    function query_global(string $name): array
+    {
+        return \array_key_exists($name, $GLOBALS) ? array(true, $GLOBALS[$name]) : array(false, null);
+    }
+
+    /**
+     * `$GLOBALS[ $name ] = $value`.
+     *
+     * @param mixed $value
+     */
+    function query_set_global(string $name, $value): void
+    {
+        $GLOBALS[$name] = $value;
+    }
+
+    /**
+     * `unset( $GLOBALS[ $name ] )`.
+     */
+    function query_unset_global(string $name): void
+    {
+        unset($GLOBALS[$name]);
+    }
+
+    /**
+     * `$wp_rewrite->$method()`, where `$wp_rewrite` holds an object.
+     *
+     * @return array{0: bool, 1: mixed}
+     */
+    function query_rewrite(string $method): array
+    {
+        global $wp_rewrite;
+        if (!\is_object($wp_rewrite))
+        {
+            return array(false, null);
+        }
+        return array(true, $wp_rewrite->$method());
+    }
+
+    /**
+     * PHP's own `shuffle()` of a list, over the Mersenne Twister state `mt_srand()` seeds.
+     *
+     * @param list<mixed> $values
+     * @return list<mixed>
+     */
+    function query_shuffle(array $values): array
+    {
+        \shuffle($values);
+        return $values;
     }
 
     /**

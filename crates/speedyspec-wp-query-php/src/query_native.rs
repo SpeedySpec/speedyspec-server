@@ -29,19 +29,21 @@
 //!   it (and, given the by-reference accessor above, fills the caller's variable in place too);
 //! - `query_get_search_stopwords( $q )` answers the property as PHP holds it.
 //!
-//! So phase 4's bodies are one call each: `N\query_parse_query( $this, $query );`,
+//! So the declared class's bodies are one call each: `N\query_parse_query( $this, $query );`,
 //! `N\query_set( $this, $query_var, $value );`, `return N\query_get( $this, $query_var, $default_value );` and
 //! `return N\query_fill_query_vars( $this, $query_vars );`.
 //!
-//! `WP_Query` itself is not declared by the worker yet: these are called on objects of stock WordPress's class.
+//! The declared `WP_Query` (`wp-query-class.php`) has exactly these bodies; the stock-object tests call the natives on
+//! objects of stock WordPress's class.
 
 use speedyspec_php::native::{Args, NativeError};
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_wp_query::{QueryParserApi, QueryRunnerApi, QueryThis, VarsRef};
+use speedyspec_wp_query::{QueryLoopApi, QueryParserApi, QueryRunnerApi, QueryThis, VarsRef};
 use speedyspec_wp_query_contracts::{QueryError, QueryState};
 
-use crate::codec::{from_php, helper_untouched, string, to_php};
+use crate::codec::{Thrown, from_php, helper_untouched, string, to_php};
+use crate::field_mask::FieldMask;
 use crate::native::{Native, R, a, fail, object, shared, thrown};
 use crate::query_state::{self, QUERY_CLASS};
 use crate::query_this::{Argument, ExactQuery, PhpQueryThis, QuerySync};
@@ -155,26 +157,86 @@ pub(crate) fn with_runner<T>(
     ) -> Result<T, QueryError>,
 ) -> Result<T, NativeError> {
     let shared = shared()?;
-    let runner = &*shared.runner;
-    let (class, initial) = query_state::read_classed(object).map_err(thrown)?;
+    let ran = run_on(
+        &shared.surface,
+        object,
+        None,
+        vars,
+        setter,
+        argument,
+        |surface, this, state, vars| body(surface.runner(), this, state, vars),
+    )
+    .map_err(thrown)?;
+    ran.settle()
+}
+
+/// What [`run_on`] ran: the body's answer, the write back of the state, and the caller's variable published.
+pub(crate) struct Ran<T> {
+    pub(crate) out: Result<T, QueryError>,
+    pub(crate) written: Result<(), Thrown>,
+    pub(crate) published: Result<(), QueryError>,
+}
+
+impl<T> Ran<T> {
+    /// The answer as a native gives it to PHP: the body's error first, then the write's, then the publication's.
+    pub(crate) fn settle(self) -> Result<T, NativeError> {
+        let out = self.out.map_err(fail)?;
+        self.written.map_err(thrown)?;
+        self.published.map_err(fail)?;
+        Ok(out)
+    }
+
+    /// The answer as a Rust caller takes it: each failure a query error, its exception kept for the native that
+    /// called the Rust caller to rethrow.
+    pub(crate) fn into_result(self) -> Result<T, QueryError> {
+        let out = self.out?;
+        self.written.map_err(crate::adapters::thrown_error)?;
+        self.published?;
+        Ok(out)
+    }
+}
+
+/// Runs `body` over the object's state with its `$this` (an exact `WP_Query`'s [`ExactQuery`], a subclass's
+/// [`PhpQueryThis`]), the properties `mask` maps read (all of them where `None`), then writes back what changed,
+/// also when `body` failed. `vars`, `setter` and `argument` are as [`with_query`] takes them.
+pub(crate) fn run_on<T>(
+    surface: &QueryLoopApi,
+    object: &Value,
+    mask: Option<FieldMask>,
+    vars: &mut PhpValue,
+    setter: Option<Value>,
+    argument: Option<Argument>,
+    body: impl FnOnce(
+        &QueryLoopApi,
+        &dyn QueryThis,
+        &mut QueryState,
+        &mut PhpValue,
+    ) -> Result<T, QueryError>,
+) -> Result<Ran<T>, Thrown> {
+    let (class, initial) = match &mask {
+        Some(mask) => query_state::read_masked(object, mask)?,
+        None => query_state::read_classed(object)?,
+    };
     let given = setter.as_ref().map(|_| vars.clone());
     let sync = QuerySync::new(object, &initial, setter, given.as_ref())
         .with_argument(argument)
-        .of_class(&class);
+        .of_class(&class)
+        .masked(mask);
     let mut state = initial;
     let out = if class == QUERY_CLASS {
-        let this = ExactQuery::new(runner, &sync);
-        body(runner, &this, &mut state, vars)
+        let this = ExactQuery::new(surface, &sync);
+        body(surface, &this, &mut state, vars)
     } else {
-        let this = PhpQueryThis::new(runner, &sync);
-        body(runner, &this, &mut state, vars)
+        let this = PhpQueryThis::new(surface.runner(), &sync);
+        body(surface, &this, &mut state, vars)
     };
     let written = sync.write_back(&state);
     let published = sync.publish(given.as_ref().map(|_| &*vars));
-    let out = out.map_err(fail)?;
-    written.map_err(thrown)?;
-    published.map_err(fail)?;
-    Ok(out)
+    Ok(Ran {
+        out,
+        written,
+        published,
+    })
 }
 
 /// As [`with_query`], for a native that takes nothing by reference.
@@ -364,13 +426,18 @@ fn query_get(args: &Args<'_>) -> R {
     let object = object(&x)?;
     let query_var = php_in(&a(&x, 1))?;
     // An entry that is there is never null (`??`), so null is the miss.
-    let found = on_query(&object, |api, this, state| {
-        api.get_with(this, state, &query_var, &PhpValue::Null)
+    let (found, live) = on_query(&object, |api, this, state| {
+        let live = matches!(state.query_vars, Some(PhpValue::Custom { .. }));
+        Ok((
+            api.get_with(this, state, &query_var, &PhpValue::Null)?,
+            live,
+        ))
     })?;
     match found {
         PhpValue::Null if args.len() > 2 => Ok(args.pass(2)),
         PhpValue::Null => Ok(Value::Str(String::new())),
-        PhpValue::Array(_) => untouched("query_var_of", &[object, args.pass(1)]),
+        // An `ArrayAccess` object's `offsetGet()` answered it, once: it is not read again.
+        PhpValue::Array(_) if !live => untouched("query_var_of", &[object, args.pass(1)]),
         other => php_out(&other),
     }
 }

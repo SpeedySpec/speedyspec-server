@@ -23,6 +23,9 @@ foreach (['ABSPATH' => SPEEDYSPEC_COMPAT_WP_ROOT, 'WPINC' => 'wp-includes', 'WP_
     }
 }
 
+// speedyspec_compat_patched() and speedyspec_compat_function(), shared with tests/php/query-bootstrap.php.
+require_once __DIR__ . '/source-functions.php';
+
 if (!SPEEDYSPEC_COMPAT_PORT)
 {
     require ABSPATH . WPINC . '/plugin.php';
@@ -40,64 +43,6 @@ else
 // query.php's switch for random content redirects, which `WP_Rewrite::random_rewrite_rules()` reads, as WordPress has
 // it on both sides: it stays PHP until queries are ported.
 eval(speedyspec_compat_function(ABSPATH . WPINC . '/query.php', 'wp_is_random_content_redirect_enabled'));
-
-/**
- * Extracts one top-level function's source from a WordPress file.
- *
- * @return string
- *   The function's declaration.
- */
-function speedyspec_compat_function(string $file, string $name)
-{
-    $source = file_get_contents($file);
-    $start = strpos($source, "function $name(");
-    if (false === $start)
-    {
-        throw new RuntimeException("$file declares no $name()");
-    }
-    $end = strpos($source, "\n}\n", $start);
-    return substr($source, $start, $end - $start + 3);
-}
-
-/**
- * Applies a one-hunk unified diff to a file's source.
- *
- * @return string
- *   The patched source.
- */
-function speedyspec_compat_patched(string $file, string $patch)
-{
-    $source = file_get_contents($file);
-    $old = array();
-    $new = array();
-    foreach (explode("\n", file_get_contents($patch)) as $line)
-    {
-        if (str_starts_with($line, '---') || str_starts_with($line, '+++') || str_starts_with($line, '@@') || '' === $line)
-        {
-            continue;
-        }
-        $text = substr($line, 1);
-        if ('-' === $line[0])
-        {
-            $old[] = $text;
-        }
-        elseif ('+' === $line[0])
-        {
-            $new[] = $text;
-        }
-        else
-        {
-            $old[] = $text;
-            $new[] = $text;
-        }
-    }
-    $old = implode("\n", $old);
-    if (!str_contains($source, $old))
-    {
-        throw new RuntimeException("$patch does not apply to $file");
-    }
-    return str_replace($old, implode("\n", $new), $source);
-}
 
 /**
  * The options both sides read and write.

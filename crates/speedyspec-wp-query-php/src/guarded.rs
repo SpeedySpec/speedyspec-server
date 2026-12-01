@@ -11,11 +11,12 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_query::DateQueryApi;
 use speedyspec_wp_query::MetaQueryApi;
+use speedyspec_wp_query::QueryLoopApi;
 use speedyspec_wp_query::QueryParserApi;
 use speedyspec_wp_query::QueryRunnerApi;
 use speedyspec_wp_query_contracts::{
-    ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, QueryError, QueryParser,
-    QueryRunner, QueryState,
+    ClauseSql, DateQueries, DateQueryState, MetaQueries, MetaQueryState, PostData,
+    QueryConditionals, QueryError, QueryLoop, QueryParser, QueryRunner, QueryState,
 };
 
 use crate::adapters::{describe, take_parked};
@@ -340,5 +341,138 @@ impl QueryRunner for GuardedRunner {
         comment_id: &PhpValue,
     ) -> Result<PhpValue, QueryError> {
         guarded(|| self.0.lazyload_comment_meta(check, comment_id))
+    }
+}
+
+/// [`QueryLoopApi`]'s loop and postdata methods for Rust callers.
+pub struct GuardedLoop(pub(crate) Rc<QueryLoopApi>);
+
+impl QueryLoop for GuardedLoop {
+    fn next_post(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.next_post(state))
+    }
+
+    fn the_post(&self, state: &mut QueryState, owner: &HookValue) -> Result<(), QueryError> {
+        guarded(|| self.0.the_post(state, owner))
+    }
+
+    fn have_posts(&self, state: &mut QueryState, owner: &HookValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.have_posts(state, owner))
+    }
+
+    fn rewind_posts(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        guarded(|| self.0.rewind_posts(state))
+    }
+
+    fn next_comment(&self, state: &mut QueryState) -> Result<PhpValue, QueryError> {
+        guarded(|| self.0.next_comment(state))
+    }
+
+    fn the_comment(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        guarded(|| self.0.the_comment(state))
+    }
+
+    fn have_comments(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        guarded(|| self.0.have_comments(state))
+    }
+
+    fn rewind_comments(&self, state: &mut QueryState) -> Result<(), QueryError> {
+        guarded(|| self.0.rewind_comments(state))
+    }
+
+    fn setup_postdata(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        post: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        guarded(|| self.0.setup_postdata(state, owner, post))
+    }
+
+    fn generate_postdata(
+        &self,
+        state: &mut QueryState,
+        owner: &HookValue,
+        post: &PhpValue,
+    ) -> Result<Option<PostData>, QueryError> {
+        guarded(|| self.0.generate_postdata(state, owner, post))
+    }
+
+    fn reset_postdata(&self, state: &mut QueryState, owner: &HookValue) -> Result<(), QueryError> {
+        guarded(|| self.0.reset_postdata(state, owner))
+    }
+}
+
+/// [`QueryLoopApi`]'s conditionals for Rust callers.
+pub struct GuardedConditionals(pub(crate) Rc<QueryLoopApi>);
+
+impl QueryConditionals for GuardedConditionals {
+    fn is_post_type_archive(
+        &self,
+        state: &mut QueryState,
+        post_types: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_post_type_archive(state, post_types))
+    }
+
+    fn is_attachment(
+        &self,
+        state: &mut QueryState,
+        attachment: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_attachment(state, attachment))
+    }
+
+    fn is_author(&self, state: &mut QueryState, author: &PhpValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_author(state, author))
+    }
+
+    fn is_category(&self, state: &mut QueryState, category: &PhpValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_category(state, category))
+    }
+
+    fn is_tag(&self, state: &mut QueryState, tag: &PhpValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_tag(state, tag))
+    }
+
+    fn is_tax(
+        &self,
+        state: &mut QueryState,
+        taxonomy: &PhpValue,
+        term: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_tax(state, taxonomy, term))
+    }
+
+    fn is_feed(&self, state: &mut QueryState, feeds: &PhpValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_feed(state, feeds))
+    }
+
+    fn is_front_page(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_front_page(state))
+    }
+
+    fn is_privacy_policy(&self, state: &mut QueryState) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_privacy_policy(state))
+    }
+
+    fn is_page(&self, state: &mut QueryState, page: &PhpValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_page(state, page))
+    }
+
+    fn is_single(&self, state: &mut QueryState, post: &PhpValue) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_single(state, post))
+    }
+
+    fn is_singular(
+        &self,
+        state: &mut QueryState,
+        post_types: &PhpValue,
+    ) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_singular(state, post_types))
+    }
+
+    fn is_comments_popup(&self) -> Result<bool, QueryError> {
+        guarded(|| self.0.is_comments_popup())
     }
 }

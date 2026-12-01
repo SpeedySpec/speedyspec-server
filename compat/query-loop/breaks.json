@@ -1,0 +1,13 @@
+{
+  "breaks": [
+    {
+      "scenario": "query-loop:engine-warnings-and-deprecations",
+      "category": "technical",
+      "input": "A call for which PHP itself warns inside WordPress's class: next_post() or the_post() past the last post or with no posts ('Undefined array key 1', loop-next_post_past_the_end, loop-no_results), the_comment() with no comments ('Undefined array key 0', comments-zero), the_post() over fields ids reading a property of an int (thePost-the_loop_populates_the_global_post_completely), parse_tax_query() through __call() without the query's keys (magic-from_outside)",
+      "php": "PHP raises the E_WARNING and carries on with the value it coerced (null for the missing offset), so the cursor, the post, the globals and the hooks are built from that value; a fatal Error or TypeError (content_pagination answering a non-array) is thrown as itself.",
+      "port": "The natives coerce exactly as PHP does and carry on with the same value, and throw the same Error class with the same message, so every other field of the call is the same, but they raise no E_WARNING. The replays compare every field but php_errors for this reason, under the php_errors subset rule (phase 3): each php_errors list the native call holds must be within the recorded one at the same place.",
+      "why": "A native function cannot raise PHP's engine diagnostics from the point inside a WordPress method body where PHP would; they are diagnostics only and change no result (the phase-1 ruling). WordPress-raised notices (_deprecated_function, _doing_it_wrong) are recorded in notices and compared."
+    }
+  ],
+  "wordpress_tests": []
+}

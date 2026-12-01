@@ -89,12 +89,31 @@ pub(crate) fn stopped() -> QueryError {
     }
 }
 
-/// `function_exists( $name )`.
+thread_local! {
+    /// The functions this request has seen declared: a function is never undeclared, so a yes holds until the
+    /// request ends ([`forget_declared`]).
+    static DECLARED: RefCell<std::collections::HashSet<String>> =
+        RefCell::new(std::collections::HashSet::new());
+}
+
+/// `function_exists( $name )`, asked of PHP until it answers yes.
 pub(crate) fn exists(name: &str) -> bool {
-    matches!(
+    if DECLARED.with(|d| d.borrow().contains(name)) {
+        return true;
+    }
+    let declared = matches!(
         php("function_exists", &[Value::Str(name.into())]),
         Ok(Value::Bool(true))
-    )
+    );
+    if declared {
+        DECLARED.with(|d| d.borrow_mut().insert(name.to_owned()));
+    }
+    declared
+}
+
+/// Forgets the functions seen declared: the request that declared them is over.
+pub(crate) fn forget_declared() {
+    DECLARED.with(|d| d.borrow_mut().clear());
 }
 
 /// Text PHP answered: a string's bytes, `None` for anything else (`false`).
@@ -253,6 +272,16 @@ impl<P: ?Sized + 'static> Resolved<P> {
     pub fn bind(container: &Rc<Container>, key: &'static str, fallback: Rc<P>) -> Resolved<P> {
         let default = fallback.clone();
         container.bind_port::<P>(key, move |_, _| Ok(default.clone()));
+        Resolved {
+            container: Rc::downgrade(container),
+            key,
+            fallback,
+        }
+    }
+
+    /// The port bound at `key`, with `fallback` where the container is gone; nothing is bound (the key's default
+    /// is bound where the port is first made).
+    pub(crate) fn at(container: &Rc<Container>, key: &'static str, fallback: Rc<P>) -> Resolved<P> {
         Resolved {
             container: Rc::downgrade(container),
             key,
