@@ -1,0 +1,270 @@
+//! The dedicated master key's source, the local keyring and the environment configuration.
+
+use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::{Arc, Barrier};
+
+use speedyspec_secrets::{
+    KEY_ENV, KEY_PREVIOUS_ENV, LocalKeyring, MasterKeySource, ResolvedKeys, STORAGE_ENV,
+    SecretsConfig, StorageKind,
+};
+use speedyspec_secrets_contracts::conformance::keyring_suite;
+use speedyspec_secrets_contracts::{DataKey, Keyring, Scope, SecretsError};
+use speedyspec_secrets_sodium::SodiumCipher;
+
+/// 32 bytes of 0x07, base64.
+const KEY_A: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+/// 32 bytes of 0x09, base64.
+const KEY_B: &str = "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=";
+
+fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
+    let vars: HashMap<String, String> = vars
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    move |name| vars.get(name).cloned()
+}
+
+fn source() -> MasterKeySource {
+    MasterKeySource::new(Rc::new(SodiumCipher::new()))
+}
+
+fn resolve(vars: &[(&str, &str)], dir: &Path) -> Result<ResolvedKeys, SecretsError> {
+    source().resolve(&env(vars), dir)
+}
+
+fn keyring(keys: ResolvedKeys) -> LocalKeyring {
+    let cipher = Rc::new(SodiumCipher::new());
+    LocalKeyring::new(keys, cipher.clone(), cipher)
+}
+
+fn key(byte: u8) -> DataKey {
+    DataKey::from_slice(&[byte; 32]).unwrap()
+}
+
+fn keys(current: u8, previous: Option<u8>) -> ResolvedKeys {
+    ResolvedKeys {
+        current: key(current),
+        previous: previous.map(key),
+        generated: None,
+    }
+}
+
+fn key_file(dir: &Path) -> std::path::PathBuf {
+    dir.join("secrets").join("master.key")
+}
+
+#[test]
+fn env_key_wins_over_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
+    std::fs::write(key_file(dir.path()), format!("{KEY_B}\n")).unwrap();
+
+    let got = resolve(&[(KEY_ENV, KEY_A)], dir.path()).unwrap();
+    assert_eq!(got.current.as_bytes(), &[7u8; 32]);
+    assert!(got.previous.is_none());
+    assert!(got.generated.is_none());
+
+    let from_file = resolve(&[], dir.path()).unwrap();
+    assert_eq!(from_file.current.as_bytes(), &[9u8; 32]);
+    assert!(from_file.generated.is_none());
+
+    let rotating = resolve(&[(KEY_ENV, KEY_A), (KEY_PREVIOUS_ENV, KEY_B)], dir.path()).unwrap();
+    assert_eq!(rotating.previous.unwrap().as_bytes(), &[9u8; 32]);
+}
+
+#[test]
+fn generates_when_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = resolve(&[], dir.path()).unwrap();
+    let path = key_file(dir.path());
+    assert_eq!(first.generated.as_deref(), Some(path.as_path()));
+
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let dir_mode = std::fs::metadata(path.parent().unwrap())
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(dir_mode & 0o777, 0o700);
+    // Only the key file is left behind.
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+
+    let second = resolve(&[], dir.path()).unwrap();
+    assert!(second.generated.is_none());
+    assert_eq!(second.current.as_bytes(), first.current.as_bytes());
+}
+
+#[test]
+fn concurrent_first_boot_shares_one_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let barrier = Arc::new(Barrier::new(8));
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let site = dir.path().to_path_buf();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let source = source();
+                barrier.wait();
+                let got = source.resolve(&env(&[]), &site).unwrap();
+                (*got.current.as_bytes(), got.generated.is_some())
+            })
+        })
+        .collect();
+    let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+    assert!(results.iter().all(|(k, _)| *k == results[0].0));
+    assert_eq!(
+        results.iter().filter(|(_, generated)| *generated).count(),
+        1
+    );
+    let on_disk = resolve(&[], dir.path()).unwrap();
+    assert_eq!(on_disk.current.as_bytes(), &results[0].0);
+}
+
+#[test]
+fn bad_key_file_is_invalid_and_names_path() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
+    let path = key_file(dir.path());
+    for bad in ["not base64 at all", "BwcHBwcH", "", &"A".repeat(400)] {
+        std::fs::write(&path, bad).unwrap();
+        match resolve(&[], dir.path()) {
+            Err(SecretsError::Invalid(m)) => {
+                assert!(m.contains(&path.display().to_string()), "{m}");
+            }
+            other => panic!("expected Invalid, got {:?}", other.map(|_| ())),
+        }
+    }
+}
+
+#[test]
+fn keyring_suite_passes_for_local() {
+    keyring_suite(|| Rc::new(keyring(keys(7, None))) as Rc<dyn Keyring>);
+    keyring_suite(|| Rc::new(keyring(keys(7, Some(9)))) as Rc<dyn Keyring>);
+}
+
+#[test]
+fn scopes_get_distinct_wrapping_keys() {
+    let ring = keyring(keys(7, None));
+    let data = key(0x42);
+    let scopes = [
+        Scope::Site {
+            network: 1,
+            blog: 1,
+        },
+        Scope::Site {
+            network: 1,
+            blog: 2,
+        },
+        Scope::Network { network: 1 },
+        Scope::Network { network: 2 },
+    ];
+    for (i, a) in scopes.iter().enumerate() {
+        let wrapped = ring.wrap(a, &data).unwrap();
+        for (j, b) in scopes.iter().enumerate() {
+            let got = ring.unwrap(b, &wrapped);
+            if i == j {
+                assert_eq!(got.unwrap().as_bytes(), data.as_bytes());
+            } else {
+                assert!(
+                    matches!(got, Err(SecretsError::Tampered)),
+                    "{a:?} under {b:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rotation_unwraps_previous_and_rewraps_current() {
+    let scope = Scope::Site {
+        network: 1,
+        blog: 1,
+    };
+    let data = key(0x42);
+    let old = keyring(keys(9, None));
+    let wrapped = old.wrap(&scope, &data).unwrap();
+
+    let rotating = keyring(keys(7, Some(9)));
+    assert_eq!(
+        rotating.unwrap(&scope, &wrapped).unwrap().as_bytes(),
+        data.as_bytes()
+    );
+    let rewrapped = rotating.rewrap(&scope, &wrapped).unwrap();
+    assert_eq!(rewrapped.key_id(), rotating.key_id());
+    assert_ne!(rewrapped.key_id(), wrapped.key_id());
+
+    let rotated = keyring(keys(7, None));
+    assert!(matches!(
+        rotated.unwrap(&scope, &wrapped),
+        Err(SecretsError::KeyMismatch)
+    ));
+    assert_eq!(
+        rotated.unwrap(&scope, &rewrapped).unwrap().as_bytes(),
+        data.as_bytes()
+    );
+}
+
+#[test]
+fn config_rejects_unknown_storage_naming_the_variable() {
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[])).unwrap().storage,
+        StorageKind::Options
+    );
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[(STORAGE_ENV, "memory")]))
+            .unwrap()
+            .storage,
+        StorageKind::Memory
+    );
+    match SecretsConfig::from_env(&env(&[(STORAGE_ENV, "redis")])) {
+        Err(SecretsError::Invalid(m)) => assert!(m.contains(STORAGE_ENV), "{m}"),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    match SecretsConfig::from_env(&env(&[(STORAGE_ENV, "vault")])) {
+        Err(SecretsError::Invalid(m)) => assert!(m.contains("phase 3"), "{m}"),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert!(matches!(
+        SecretsConfig::from_env(&env(&[("SPEEDYSPEC_SECRETS_KEYRING", "kms")])),
+        Err(SecretsError::Invalid(m)) if m.contains("SPEEDYSPEC_SECRETS_KEYRING")
+    ));
+}
+
+#[test]
+fn config_never_echoes_values() {
+    const SENTINEL: &str = "sentinel-c0ffee-do-not-print";
+    let dir = tempfile::tempdir().unwrap();
+    let vars = [
+        (KEY_ENV, SENTINEL),
+        (KEY_PREVIOUS_ENV, SENTINEL),
+        (STORAGE_ENV, SENTINEL),
+        ("SPEEDYSPEC_SECRETS_KEYRING", SENTINEL),
+    ];
+    let mut messages = Vec::new();
+    for (name, value) in vars {
+        let one = [(name, value)];
+        if let Err(e) = SecretsConfig::from_env(&env(&one)) {
+            messages.push(format!("{e} {e:?}"));
+        }
+        if let Err(e) = resolve(&one, dir.path()) {
+            messages.push(format!("{e} {e:?}"));
+        }
+    }
+    assert_eq!(messages.len(), 4, "{messages:?}");
+    assert!(
+        messages.iter().all(|m| !m.contains(SENTINEL)),
+        "{messages:?}"
+    );
+
+    // A resolved key never prints either.
+    let got = resolve(&[(KEY_ENV, KEY_A)], dir.path()).unwrap();
+    let shown = format!("{got:?}");
+    let shown = format!("{shown} {:?}", keyring(got));
+    assert!(!shown.contains(KEY_A) && !shown.contains("7, 7"), "{shown}");
+}

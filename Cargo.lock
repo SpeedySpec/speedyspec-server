@@ -5711,11 +5711,13 @@ dependencies = [
 name = "speedyspec-secrets"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "speedyspec-secrets-contracts",
  "speedyspec-secrets-sodium",
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
+ "tempfile",
 ]
 
 [[package]]

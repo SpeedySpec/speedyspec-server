@@ -19,13 +19,22 @@
 //! - **Strategy:** the [`Cipher`](speedyspec_secrets_contracts::Cipher) and
 //!   [`Keyring`](speedyspec_secrets_contracts::Keyring) ports, chosen at construction.
 //! - **Observer:** the [`SECRET_CHANGED`] action, `speedyspec_secret_changed`.
+//! - **Strategy (keyring):** [`LocalKeyring`] wraps data keys under a dedicated master key, which
+//!   [`MasterKeySource`] reads from the environment or its own key file, or generates; it never comes from salts or
+//!   `wp-config.php`. [`SecretsConfig`] reads every other setting from the environment.
 
 mod envelope;
 mod hooks;
 mod memory;
 
 mod api;
+mod config;
+mod key_source;
+mod keyring_local;
 
 pub use api::{Clock, SecretsApi, SystemClock, WRITE_ATTEMPTS};
+pub use config::{KEYRING_ENV, KeyringKind, STORAGE_ENV, SecretsConfig, StorageKind};
 pub use hooks::SECRET_CHANGED;
+pub use key_source::{KEY_ENV, KEY_PREVIOUS_ENV, MasterKeySource, ResolvedKeys};
+pub use keyring_local::{LOCAL_KEYRING_ID, LocalKeyring};
 pub use memory::MemorySecretStorage;

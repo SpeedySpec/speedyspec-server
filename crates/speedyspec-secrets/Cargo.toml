@@ -14,9 +14,11 @@ role = "implementation"
 [dependencies]
 speedyspec-secrets-contracts = "0.1.0"
 speedyspec-wp-hooks-contracts.workspace = true
+base64 = "0.22"
 
 [dev-dependencies]
 speedyspec-secrets-contracts = { version = "0.1.0", features = ["conformance"] }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
 speedyspec-wp-hooks.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
+tempfile = "3"
