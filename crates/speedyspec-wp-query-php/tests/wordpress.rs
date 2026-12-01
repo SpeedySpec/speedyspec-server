@@ -6,9 +6,12 @@
 //! compat/rewrite/class-wp.patch applied; and the query running tests (results, search, searchColumns, postStatus,
 //! stickies, fieldsClause, noFoundRows, cacheResults, commentFeed, commentCount, taxQuery, lazyLoadTermMeta and
 //! lazyLoadCommentMeta) against the same natives, with WordPress's own `WP_Tax_Query` behind the query's tax query
-//! adapter, over posts and comments WordPress's own writers make. Tests marked `@group documented-break` are
-//! excluded, and each must be listed in compat/meta-query/breaks.json's, compat/date-query/breaks.json's,
-//! compat/query-parse/breaks.json's or compat/query-run/breaks.json's `wordpress_tests`.
+//! adapter, over posts and comments WordPress's own writers make; and the loop, postdata, random-content and post
+//! query tests (thePost, setupPostdata, generatePostdata, isSitemap, randomContentRedirect,
+//! randomContentRedirectHeaders, and post/query, post/getPosts and post/getPages) against the same natives. Tests
+//! marked `@group documented-break` are excluded, and each must be listed in compat/meta-query/breaks.json's,
+//! compat/date-query/breaks.json's, compat/query-parse/breaks.json's, compat/query-run/breaks.json's,
+//! compat/query-loop/breaks.json's or compat/query-functions/breaks.json's `wordpress_tests`.
 //!
 //! Two runs, each in its own process (PHP boots once per process): single site, and multisite
 //! (`WP_TESTS_MULTISITE=1`, `ms-required` included and `ms-excluded` left out).
@@ -110,13 +113,13 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 787,
+        min_tests: 1263,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 787,
+        min_tests: 1263,
     },
 ];
 
@@ -155,7 +158,14 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Debug) {
 
 fn main() {
     let mut listed: Vec<String> = Vec::new();
-    for area in ["meta-query", "date-query", "query-parse", "query-run"] {
+    for area in [
+        "meta-query",
+        "date-query",
+        "query-parse",
+        "query-run",
+        "query-loop",
+        "query-functions",
+    ] {
         let breaks: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(root().join(format!("compat/{area}/breaks.json"))).unwrap(),
         )

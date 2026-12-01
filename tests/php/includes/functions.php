@@ -67,3 +67,40 @@ function _delete_all_posts()
         }
     }
 }
+
+/**
+ * Strips leading and trailing whitespace from each line, and drops empty lines, as WordPress's
+ *  tests/phpunit/includes/utils.php `strip_ws()` does.
+ */
+function strip_ws($txt)
+{
+    $lines = explode("\n", $txt);
+    $result = array();
+    foreach ($lines as $line)
+    {
+        if (trim($line))
+        {
+            $result[] = trim($line);
+        }
+    }
+
+    return trim(implode("\n", $result));
+}
+
+/**
+ * Calls a function and returns what it echoed, as WordPress's tests/phpunit/includes/utils.php `get_echo()` does.
+ */
+function get_echo(callable $callback, array $args = array()): string
+{
+    ob_start();
+    call_user_func_array($callback, $args);
+    return (string) ob_get_clean();
+}
+
+/**
+ * The exception a test throws to end a request early, as WordPress's tests/phpunit/includes/exceptions.php has it
+ *  (`PHPUnit_Framework_Exception` is its alias of `PHPUnit\Framework\Exception`).
+ */
+class WP_Tests_Exception extends PHPUnit\Framework\Exception
+{
+}

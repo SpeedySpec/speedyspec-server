@@ -18,6 +18,11 @@ declare(strict_types=1);
  *  roles, the posts' and comments' indexes, the core taxonomies as WordPress's test case resets them, and
  *  default-filters.php's callbacks the writers and the queries reach.
  *
+ *  For the loop, postdata, random-content and post query tests: canonical.php (`redirect_canonical()`), http.php
+ *  (`wp_parse_url()`), wp-admin's post.php (`wp_create_post_autosave()`), default-constants.php's plugin directory
+ *  and cookie constants, and `wp_loaded` fired once the bootstrap ends, as wp-settings.php fires it, so rewrite rule
+ *  flushes run when asked rather than wait for it.
+ *
  *  The factory makes posts with WordPress's own `wp_insert_post()` (`SPEEDYSPEC_FACTORY_POSTS_INSERT`), comments with
  *  `wp_insert_comment()` (`SPEEDYSPEC_FACTORY_COMMENTS_INSERT`) and terms with `wp_insert_term()`
  *  (`SPEEDYSPEC_FACTORY_TERMS`), as WordPress's own factory does; users are rows (`SPEEDYSPEC_FACTORY_ROWS`, see
@@ -190,6 +195,8 @@ require_once ABSPATH . WPINC . '/feed.php';
 require_once ABSPATH . WPINC . '/general-template.php';
 require_once ABSPATH . WPINC . '/comment-template.php';
 require_once ABSPATH . WPINC . '/deprecated.php';
+require_once ABSPATH . WPINC . '/canonical.php';
+require_once ABSPATH . WPINC . '/http.php';
 require_once ABSPATH . WPINC . '/theme.php';
 require_once ABSPATH . WPINC . '/sitemaps.php';
 require_once ABSPATH . WPINC . '/sitemaps/class-wp-sitemaps.php';
@@ -367,14 +374,16 @@ function speedyspec_doubles_snapshot(): void
 }
 
 /**
- * WordPress's test case `tear_down()` makes a new main query and `WP`, and empties the post loop globals
- *  `setup_postdata()` writes.
+ * WordPress's test case `tear_down()` makes a new main query and `WP`, empties the post loop globals
+ *  `setup_postdata()` writes, and drops the sitemaps server, so the next test's `init` adds its query vars to the new
+ *  `WP` again.
  */
 function speedyspec_doubles_restore(): void
 {
     $GLOBALS['wp_the_query'] = new WP_Query();
     $GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];
     $GLOBALS['wp'] = new WP();
+    $GLOBALS['wp_sitemaps'] = null;
     $globals = ['post', 'id', 'authordata', 'currentday', 'currentmonth', 'page', 'pages', 'multipage', 'more',
         'numpages'];
     foreach ($globals as $global)
@@ -408,6 +417,11 @@ foreach ([
         define($speedyspec_name, $speedyspec_value);
     }
 }
+// default-constants.php's plugin directory and cookie constants, as wp-settings.php defines them: the logged-in
+// cookie a post preview's nonce reads (`wp_get_session_token()`).
+require_once ABSPATH . WPINC . '/default-constants.php';
+wp_plugin_directory_constants();
+wp_cookie_constants();
 require_once ABSPATH . WPINC . '/class-wp-token-map.php';
 foreach ([
     'html5-named-character-references', 'class-wp-html-attribute-token', 'class-wp-html-span',
@@ -455,6 +469,7 @@ add_filter('the_posts', '_close_comments_for_old_posts', 10, 2);
 require_once ABSPATH . 'wp-admin/includes/taxonomy.php';
 require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
 require_once ABSPATH . 'wp-admin/includes/screen.php';
+require_once ABSPATH . 'wp-admin/includes/post.php';
 
 // The term relationships table, which the taxonomy queries join (the metadata setup has no use for it).
 $GLOBALS['wpdb']->query(
@@ -494,3 +509,7 @@ foreach ([
 // WordPress's own bootstrap deletes the posts the install made; the run starts with none.
 _delete_all_data();
 wp_cache_flush();
+
+// WordPress has loaded, as wp-settings.php ends: rewrite rule flushes (`WP_Rewrite::flush_rules()`) run now rather
+// than wait for `wp_loaded`.
+do_action('wp_loaded');

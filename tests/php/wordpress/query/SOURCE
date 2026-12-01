@@ -28,5 +28,21 @@ taxQuery.php runs over WordPress's own WP_Tax_Query (class-wp-tax-query.php, unc
 reaches through the query area's PhpTaxQuery adapter: main has the taxonomy port's phase 1 only (WP_Taxonomy and the
 registry), not a native tax query.
 
+tests/phpunit/tests/query/{thePost,setupPostdata,generatePostdata,isSitemap,randomContentRedirect,
+randomContentRedirectHeaders}.php, and tests/phpunit/tests/post/{query,getPosts,getPages}.php (getPages.php holds the
+get_children() test), unchanged, under the class names as file names: Tests_Query_ThePost.php,
+Tests_Query_SetupPostdata.php, Tests_Query_GeneratePostdata.php, Tests_Query_IsSitemap.php,
+Tests_Query_RandomContentRedirect.php, Tests_Query_RandomContentRedirectHeaders.php, Tests_Post_Query.php,
+Tests_Post_GetPosts.php and Tests_Post_GetPages.php. The three post/ files run only here: the posts area's copies
+(tests/php/wordpress/posts and posts/write) do not include them.
+
+Tests_Query_RandomContentRedirectHeaders.php is @runTestsInSeparateProcesses and @group xdebug, and its one test
+@requires function xdebug_get_headers. The embedded PHP cannot fork a CLI PHP with the native areas, and has no
+Xdebug, so PHPUnit skips the test, as a stock run without Xdebug does. This is a limit of the harness, not a
+documented break: the headers it checks (Cache-Control from wp_get_nocache_headers() and X-Robots-Tag: noindex,
+follow) are pinned by compat/query-functions' header() recording.
+
+So every one of RC2's 28 tests/phpunit/tests/query/ files, and tests/phpunit/tests/meta/query.php, is here.
+
 Every query test builds the native WP_Query, and query.php's functions are the native ones, as the worker declares
 them; WP_Meta_Query and WP_Date_Query are the native classes, and the rewrite API is the native one.

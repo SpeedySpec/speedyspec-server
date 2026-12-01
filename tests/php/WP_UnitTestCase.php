@@ -760,6 +760,15 @@ abstract class WP_UnitTestCase extends TestCase
     }
 
     /**
+     * Converts `microtime()` output to a float, as WordPress's test case does.
+     */
+    protected function _microtime_to_float($microtime)
+    {
+        $time_array = explode(' ', $microtime);
+        return array_sum($time_array);
+    }
+
+    /**
      * Sets the permalink structure and flushes the rewrite rules, as WordPress's test case does.
      */
     public function set_permalink_structure($structure = '')

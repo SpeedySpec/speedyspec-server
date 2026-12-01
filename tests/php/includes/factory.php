@@ -154,6 +154,44 @@ final class WP_UnitTest_Factory_For_User
         }
         return $id;
     }
+
+    /**
+     * Creates `$count` users, as WordPress's factory does.
+     *
+     * @param int $count
+     *   How many.
+     * @param array $args
+     *   As for {@see create()}.
+     *
+     * @return int[]
+     *   The new users' ids.
+     */
+    public function create_many($count, $args = array())
+    {
+        $ids = array();
+        for ($i = 0; $i < $count; $i++)
+        {
+            $ids[] = $this->create($args);
+        }
+        return $ids;
+    }
+
+    /**
+     * Creates a user and reads it back as a `WP_User`, as WordPress's factory does.
+     *
+     * @return WP_User
+     *   The new user.
+     */
+    public function create_and_get($args = array())
+    {
+        $id = $this->create($args);
+        $user = new WP_User($id);
+        if (!$user->exists())
+        {
+            throw new RuntimeException("Unable to retrieve the object with ID $id.");
+        }
+        return $user;
+    }
 }
 
 /**
