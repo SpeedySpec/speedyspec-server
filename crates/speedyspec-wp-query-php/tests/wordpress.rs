@@ -130,6 +130,46 @@ const RUNS: &[Run] = &[
 /// and the break is revisited.
 const BY_REFERENCE_WARNINGS: usize = 4;
 
+/// The tests each run skips, as `Class::method`, exactly: randomContentRedirectHeaders.php's one test, which is
+/// `@requires function xdebug_get_headers` (the embedded PHP has no Xdebug; SOURCE records it as a harness limit).
+/// `tests` counts skipped tests too, so without this a passing test that turned into a skip (a `markTestSkipped()`
+/// path over a function the port fails to declare) would still meet `min_tests`.
+const SKIPPED: &[&str] = &[
+    "Tests_Query_RandomContentRedirectHeaders::test_random_content_response_is_not_cached_or_indexed",
+];
+
+/// The junit log's skipped test cases, as `Class::method`, in log order.
+fn skipped_tests(log: &str) -> Vec<String> {
+    let attribute = |tag: &str, name: &str| -> Option<String> {
+        let marker = format!(" {name}=\"");
+        let start = tag.find(&marker)? + marker.len();
+        tag[start..].split('"').next().map(str::to_string)
+    };
+    let mut found = Vec::new();
+    let mut rest = log;
+    while let Some(at) = rest.find("<testcase ") {
+        rest = &rest[at..];
+        let tag_end = rest.find('>').map_or(rest.len(), |i| i + 1);
+        let tag = &rest[..tag_end];
+        // A test that passed is a self-closed `<testcase … />`; one with a body ends at its own `</testcase>`.
+        let body_end = if tag.ends_with("/>") {
+            tag_end
+        } else {
+            rest.find("</testcase>")
+                .map_or(rest.len(), |i| i + "</testcase>".len())
+        };
+        if rest[tag_end..body_end].contains("<skipped") {
+            found.push(format!(
+                "{}::{}",
+                attribute(tag, "class").unwrap_or_default(),
+                attribute(tag, "name").unwrap_or_default()
+            ));
+        }
+        rest = &rest[body_end..];
+    }
+    found
+}
+
 /// The distinct PHP warnings in a PHPUnit `--log-events-text` log, as `(location, message)`.
 fn php_warnings(events: &str) -> std::collections::BTreeSet<(String, String)> {
     let mut found = std::collections::BTreeSet::new();
@@ -305,6 +345,12 @@ fn run_one(run: &Run, url: &str) {
         ),
         unexpected.is_empty() && warnings.len() == BY_REFERENCE_WARNINGS,
         (&warnings, BY_REFERENCE_WARNINGS),
+    );
+    let skips = skipped_tests(&log);
+    check(
+        &format!("wordpress_query_{}_skips_are_the_harness_limit", run.name),
+        skipped == SKIPPED.len() as i64 && skips == SKIPPED,
+        (skipped, &skips, SKIPPED),
     );
     check(
         &format!("wordpress_query_{}_tests_pass", run.name),
