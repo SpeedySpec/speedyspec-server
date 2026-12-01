@@ -6991,6 +6991,7 @@ dependencies = [
 name = "speedyspec-wp-query-php"
 version = "0.5.0"
 dependencies = [
+ "criterion",
  "serde_json",
  "sha2 0.11.1",
  "speedyspec-compat",
