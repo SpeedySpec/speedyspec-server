@@ -5708,6 +5708,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-secrets"
+version = "0.1.0"
+dependencies = [
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-sodium",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+]
+
+[[package]]
 name = "speedyspec-secrets-contracts"
 version = "0.1.0"
 dependencies = [

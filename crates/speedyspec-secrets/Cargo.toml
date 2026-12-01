@@ -1,0 +1,22 @@
+[package]
+name = "speedyspec-secrets"
+version = "0.1.0"
+publish = false
+description = "The Secrets API's Service Layer: set, get, delete and rotate sealed secrets, and the memory storage."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "secrets"
+role = "domain"
+
+[dependencies]
+speedyspec-secrets-contracts = "0.1.0"
+speedyspec-wp-hooks-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-secrets-contracts = { version = "0.1.0", features = ["conformance"] }
+speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-memory.workspace = true
