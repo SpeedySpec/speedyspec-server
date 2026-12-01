@@ -16,7 +16,7 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 
 /// WordPress's functions as far as the Secrets area uses them. User 1 is an administrator (and, on a single site, a
-/// super admin), user 2 a subscriber, user 0 nobody.
+/// super admin), user 2 a subscriber, user 0 nobody; a check can change `t_multisite`, `t_supers` and `t_caps`.
 const STUBS: &str = r#"
 if (!class_exists('WP_Error', false)) {
     class WP_Error {
@@ -25,12 +25,14 @@ if (!class_exists('WP_Error', false)) {
         public function get_error_message() { return $this->message; }
     }
     function get_current_user_id() { return $GLOBALS['t_user'] ?? 0; }
-    function is_multisite() { return false; }
-    function is_super_admin($user = false) { return in_array((int) ($user ?: get_current_user_id()), [1], true); }
+    function is_multisite() { return $GLOBALS['t_multisite'] ?? false; }
+    function is_super_admin($user = false) { return in_array((int) ($user ?: get_current_user_id()), $GLOBALS['t_supers'] ?? [1], true); }
+    // As WordPress's has_cap(): a super admin on a multisite has every capability but do_not_allow.
     function current_user_can($cap, ...$args) {
         $user = get_current_user_id();
         $caps = apply_filters('map_meta_cap', [$cap], $cap, $user, $args);
-        $have = [1 => ['manage_options', 'read'], 2 => ['read']][$user] ?? [];
+        if (is_multisite() && is_super_admin($user)) { return !in_array('do_not_allow', $caps, true); }
+        $have = ($GLOBALS['t_caps'] ?? [1 => ['manage_options', 'read'], 2 => ['read']])[$user] ?? [];
         foreach ($caps as $c) { if (!in_array($c, $have, true)) { return false; } }
         return true;
     }

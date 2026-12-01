@@ -77,8 +77,8 @@ fn caps(names: &[&str]) -> Value {
 ///
 /// | Capability | Single site | Multisite |
 /// |---|---|---|
-/// | `speedyspec_manage_secrets` | `manage_options` | super admins only |
-/// | `speedyspec_manage_network_secrets` | super admins (`is_super_admin()`) | super admins only |
+/// | `speedyspec_manage_secrets` | `manage_options` | super admins only (`is_super_admin()`) |
+/// | `speedyspec_manage_network_secrets` | super admins (`is_super_admin()`, administrators there) | `manage_network_options` |
 ///
 /// Any other capability passes through unchanged.
 fn map_meta_cap(args: &[Value]) -> Result<Value, HookError> {
@@ -92,15 +92,11 @@ fn map_meta_cap(args: &[Value]) -> Result<Value, HookError> {
     }
     let user = args.get(2).cloned().unwrap_or(Value::Int(0));
     let multisite = ask("is_multisite", &[])?;
-    if capability == MANAGE_SECRETS && !multisite {
-        return Ok(caps(&["manage_options"]));
-    }
-    if !ask("is_super_admin", &[user])? {
-        return Ok(caps(&["do_not_allow"]));
-    }
-    Ok(caps(&[if multisite {
-        "manage_network_options"
-    } else {
-        "manage_options"
-    }]))
+    Ok(match (capability == MANAGE_SECRETS, multisite) {
+        (true, false) => caps(&["manage_options"]),
+        (false, true) => caps(&["manage_network_options"]),
+        // A site's secrets on a multisite, and the network's on a single site: super admins.
+        _ if ask("is_super_admin", &[user])? => caps(&["manage_options"]),
+        _ => caps(&["do_not_allow"]),
+    })
 }

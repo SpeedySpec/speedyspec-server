@@ -184,12 +184,12 @@ impl OptionNames for RepositoryNames {
 struct Serving(u64, u64, bool);
 
 impl CurrentScope for Serving {
-    fn current(&self) -> (u64, u64) {
-        (self.0, self.1)
+    fn current(&self) -> Result<(u64, u64), SecretsError> {
+        Ok((self.0, self.1))
     }
 
-    fn is_multisite(&self) -> bool {
-        self.2
+    fn is_multisite(&self) -> Result<bool, SecretsError> {
+        Ok(self.2)
     }
 }
 

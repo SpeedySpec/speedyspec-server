@@ -194,7 +194,7 @@ impl OptionsSecretStorage {
     /// Where `scope` lives, or [`SecretsError::Invalid`] for a site (or, on a single site, a network) other than the
     /// current one.
     fn place(&self, scope: &Scope) -> Result<Place, SecretsError> {
-        let (current_network, current_blog) = self.current.current();
+        let (current_network, current_blog) = self.current.current()?;
         match *scope {
             Scope::Site { network, blog } => {
                 if (network, blog) != (current_network, current_blog) {
@@ -204,7 +204,7 @@ impl OptionsSecretStorage {
                 }
                 Ok(Place::Options(SITE_PREFIX))
             }
-            Scope::Network { network } if self.current.is_multisite() => {
+            Scope::Network { network } if self.current.is_multisite()? => {
                 Ok(Place::Sitemeta(network))
             }
             Scope::Network { network } => {

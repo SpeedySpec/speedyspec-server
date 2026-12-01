@@ -324,3 +324,53 @@ async fn worker_serves_secrets_over_options() {
     );
     assert!(!stderr.contains(key.trim()), "the key was logged");
 }
+
+/// `delete_option()` then `get_option()` in one request: on a table seeded by `seed`, the reads after each delete.
+async fn delete_then_get(seed: &str, prefix: &str) -> Option<String> {
+    let env = mysql_env(prefix)?;
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("options-delete-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let query = format!("step={seed}");
+    let seeded = worker
+        .get_with(
+            &app.join("index.php"),
+            "/",
+            &[("QUERY_STRING", query.as_str())],
+        )
+        .await;
+    assert_eq!(seeded.body(), "true", "{}", seeded.stdout);
+    Some(
+        worker
+            .get(&app.join("index.php"), "/")
+            .await
+            .body()
+            .to_owned(),
+    )
+}
+
+/// A deleted option is gone for the rest of the request, whether an earlier request or this one wrote it.
+#[tokio::test(flavor = "current_thread")]
+async fn delete_option_then_get_option_misses() {
+    let Some(body) = delete_then_get("seed-site", "optdelete_").await else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    assert_eq!(body, "'stale'/true/false|'v'/true/false");
+}
+
+/// WordPress's own behaviour, kept by the port: with no autoloaded row at all, `wp_load_alloptions()` falls back to
+/// every row (`SELECT option_name, option_value FROM $wpdb->options`), so a non-autoloaded option written in the
+/// request sits in `alloptions`, and `delete_option()`, which clears only the option's own cache entry for a
+/// non-autoloaded row, leaves it there: the next `get_option()` answers the deleted value. A real site always has
+/// autoloaded rows; only a bare test table hits this. Ignored: it fails, as WordPress does.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "WordPress's wp_load_alloptions() all-rows fallback, not a port defect"]
+async fn delete_option_with_no_autoloaded_rows_is_stale_as_in_wordpress() {
+    let Some(body) = delete_then_get("seed-bare", "optbare_").await else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    assert_eq!(body, "'stale'/true/false|'v'/true/false");
+}

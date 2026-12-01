@@ -12,6 +12,8 @@ seam = "secrets"
 role = "php"
 
 [dependencies]
+# The native classes (#[php_class]): the version speedyspec-php links.
+ext-php-rs = "=0.16.5"
 speedyspec-container.workspace = true
 speedyspec-container-php.workspace = true
 speedyspec-hooks.workspace = true

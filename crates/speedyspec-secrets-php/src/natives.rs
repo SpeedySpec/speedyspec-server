@@ -1,15 +1,31 @@
-//! The native functions behind the facade (`SpeedySpec\Secrets\Native\…`), one command handler per operation.
+//! The native functions in `SpeedySpec\Secrets`, one command handler per operation.
 //!
-//! Each resolves the storage and keyring ports from the container on every call, so a PHP replacement bound for the
-//! request answers, and runs the Service Layer ([`SecretsApi`]) over them. A result crosses as `[0, $value]`; a
-//! failure as `[1, $code, $message]`, which the facade turns into a `WP_Error`. A PHP exception (from a hook
-//! callback, a port twin, `get_option()`…) is rethrown as the same object instead.
+//! Each mirrors a function of the
+//! [proposal](https://make.wordpress.org/core/2026/08/25/proposal-a-secrets-api-for-wordpress-7-2/)
+//! ([Trac #66187](https://core.trac.wordpress.org/ticket/66187)) under SpeedySpec's name: `set_secret()` mirrors
+//! `wp_set_secret()`, `get_secret()` `wp_get_secret()`, `delete_secret()` `wp_delete_secret()`, and the network
+//! variants theirs. Each resolves the storage and keyring ports from the container on every call, so a PHP
+//! replacement bound for the request answers, and runs the Service Layer ([`SecretsApi`]) over them. A failure is a
+//! `WP_Error` whose message never carries a value; a PHP exception (from a hook callback, a port twin,
+//! `get_option()`…) is rethrown as the same object.
+//!
+//! The functions are declared with their real parameters, and a value parameter is `#[\SensitiveParameter]`, so an
+//! exception trace through `set_secret()` never shows the value. Their bodies run through speedyspec-php's native
+//! dispatcher, which keeps bailouts and panics from crossing Rust frames.
 
 use std::rc::Rc;
 
+use ext_php_rs::args::Arg;
+use ext_php_rs::builders::FunctionBuilder;
+use ext_php_rs::convert::IntoZval;
+use ext_php_rs::flags::DataType;
+use ext_php_rs::types::{ZendObject, Zval};
+use ext_php_rs::zend::{ClassEntry, ExecuteData};
+
+/// A native function's entry point, as `FunctionBuilder::new` takes it.
+type FunctionHandler = extern "C" fn(&mut ExecuteData, &mut Zval);
 use speedyspec_container::Container;
 use speedyspec_hooks::{Key, Value};
-use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_secrets::{CurrentScope, SecretsApi, SystemClock};
 use speedyspec_secrets_contracts::{
@@ -17,12 +33,16 @@ use speedyspec_secrets_contracts::{
 };
 use speedyspec_wp_hooks::WpHookApi;
 
-use crate::adapters::{Unwinding, call_function, exists, php_string, string_bytes, truthy};
+use crate::adapters::{Unwinding, call_function, exists, string_bytes, truthy};
 use crate::area::{KEYRING, SECRET_STORAGE};
 use crate::caps;
-use crate::secret_class::SecretTable;
+use crate::secret_class::PhpSecret;
 
-const NATIVE: &str = "SpeedySpec\\Secrets\\Native\\";
+const NAMESPACE: &str = "SpeedySpec\\Secrets\\";
+
+/// The `$GLOBALS` slot a native object passes through on its way into a [`Value`]: a NUL-prefixed name no PHP
+/// variable can have. It holds the object only for the length of [`handoff`].
+const HANDOFF: &str = "\0speedyspec_secrets_handoff";
 
 /// What the native functions share.
 pub(crate) struct Natives {
@@ -30,7 +50,6 @@ pub(crate) struct Natives {
     pub(crate) hooks: Rc<WpHookApi>,
     pub(crate) cipher: Rc<dyn Cipher>,
     pub(crate) current: Rc<dyn CurrentScope>,
-    pub(crate) secrets: SecretTable,
 }
 
 /// The `WP_Error` code for a failure.
@@ -46,20 +65,58 @@ fn code(err: &SecretsError) -> &'static str {
     }
 }
 
-/// The value to PHP: `[0, $value]`, `[1, $code, $message]`, or the exception a callback threw, rethrown. No
-/// message carries a value: [`SecretsError`]'s never do.
+/// A native object (a `Secret`, a new `WP_Error`) as a [`Value`] the dispatcher returns to PHP: it is put in a
+/// `$GLOBALS` slot no PHP code can name, read back as a handle, and the slot is removed. Runs no PHP code.
+fn handoff(zv: Zval) -> Result<Value, NativeError> {
+    let mut zv = std::mem::ManuallyDrop::new(zv);
+    // SAFETY: a request is open (a native function is running), so the symbol table is live; the table takes over
+    // the zval's reference.
+    unsafe {
+        let table = &raw mut (*ext_php_rs::ffi::ext_php_rs_executor_globals()).symbol_table;
+        ext_php_rs::ffi::zend_hash_str_update(
+            table,
+            HANDOFF.as_ptr().cast(),
+            HANDOFF.len(),
+            std::ptr::from_mut::<Zval>(&mut zv).cast(),
+        );
+    }
+    let value = speedyspec_php::global(HANDOFF);
+    // SAFETY: as above; the slot's reference is released, the handle read above keeps its own.
+    unsafe {
+        let table = &raw mut (*ext_php_rs::ffi::ext_php_rs_executor_globals()).symbol_table;
+        ext_php_rs::ffi::zend_hash_str_del(table, HANDOFF.as_ptr().cast(), HANDOFF.len());
+    }
+    value.ok_or_else(|| NativeError::throw("Error", "the object could not be handed to PHP"))
+}
+
+/// `new WP_Error( $code, $message )`. Its constructor runs as PHP code, through the dispatcher's guarded calls.
+fn wp_error(code: &str, message: String) -> Result<Value, NativeError> {
+    let ce = ClassEntry::try_find("WP_Error")
+        .ok_or_else(|| NativeError::throw("Error", "Class \"WP_Error\" not found"))?;
+    let object = ZendObject::new(ce)
+        .into_zval(false)
+        .map_err(|e| NativeError::throw("Error", e.to_string()))?;
+    let error = handoff(object)?;
+    let constructor = Value::Array(vec![
+        (Key::Int(0), error.clone()),
+        (Key::Int(1), Value::Str("__construct".into())),
+    ]);
+    speedyspec_php::call_catching(
+        &constructor,
+        &[Value::Str(code.into()), Value::Str(message)],
+    )
+    .map_err(|failure| match failure.exception {
+        Some(exception) => NativeError::Rethrow(exception),
+        None => NativeError::Silent,
+    })?;
+    Ok(error)
+}
+
+/// The value to PHP: the answer, a `WP_Error`, or the exception a callback threw, rethrown. No message carries a
+/// value: [`SecretsError`]'s never do.
 fn answer(result: Result<Value, SecretsError>) -> Result<Value, NativeError> {
-    let list = |items: Vec<Value>| {
-        Value::Array(
-            items
-                .into_iter()
-                .enumerate()
-                .map(|(i, v)| (Key::Int(i as i64), v))
-                .collect(),
-        )
-    };
     match result {
-        Ok(value) => Ok(list(vec![Value::Int(0), value])),
+        Ok(value) => Ok(value),
         Err(SecretsError::Hook(err)) => Err(match &err.payload {
             Some(payload) => match payload.downcast_ref::<Value>() {
                 Some(exception) => NativeError::Rethrow(exception.clone()),
@@ -68,28 +125,123 @@ fn answer(result: Result<Value, SecretsError>) -> Result<Value, NativeError> {
             },
             None => NativeError::throw("Error", err.message.clone()),
         }),
-        Err(err) => Ok(list(vec![
-            Value::Int(1),
-            Value::Str(code(&err).into()),
-            Value::Str(err.to_string()),
-        ])),
+        Err(err) => wp_error(code(&err), err.to_string()),
     }
 }
 
-/// Argument `i` as text; the facade has typed it `string`.
-fn text(args: &[Value], i: usize) -> Result<String, SecretsError> {
-    string_bytes(args.get(i).unwrap_or(&Value::Null))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .ok_or_else(|| SecretsError::Invalid(format!("argument {} must be a string", i + 1)))
+/// PHP's type name, for a `TypeError`.
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "bool",
+        Value::Int(_) => "int",
+        Value::Float(_) => "float",
+        Value::Str(_) | Value::Bytes(_) => "string",
+        Value::Array(_) => "array",
+        Value::Opaque(_) => "object",
+    }
 }
 
-fn name(args: &[Value], i: usize) -> Result<SecretName, SecretsError> {
-    SecretName::new(&text(args, i)?)
+/// One function's parameters: their names, which is sensitive, and how many are required.
+#[derive(Clone, Copy)]
+struct Signature {
+    function: &'static str,
+    params: &'static [&'static str],
+    sensitive: Option<&'static str>,
+    required: usize,
 }
 
-/// Whether the call is for the network: argument 0.
-fn network(args: &[Value]) -> bool {
-    args.first().is_some_and(truthy)
+impl Signature {
+    /// The arguments as strings, coerced as PHP coerces a `string` parameter outside strict mode. Too few or too
+    /// many is an `ArgumentCountError`; an array, object or null a `TypeError`. Neither message shows a value.
+    fn strings(&self, args: &[Value]) -> Result<Vec<Vec<u8>>, NativeError> {
+        let name = format!("{NAMESPACE}{}", self.function);
+        let max = self.params.len();
+        if args.len() < self.required || args.len() > max {
+            let expects = if self.required == max {
+                format!("exactly {max}")
+            } else if args.len() < self.required {
+                format!("at least {}", self.required)
+            } else {
+                format!("at most {max}")
+            };
+            let s = if expects.ends_with(" 1") { "" } else { "s" };
+            return Err(NativeError::throw(
+                "ArgumentCountError",
+                format!(
+                    "{name}() expects {expects} argument{s}, {} given",
+                    args.len()
+                ),
+            ));
+        }
+        args.iter()
+            .enumerate()
+            .map(|(i, arg)| {
+                let arg = arg.read();
+                Ok(match &*arg {
+                    Value::Str(s) => s.as_bytes().to_vec(),
+                    Value::Bytes(b) => b.clone(),
+                    Value::Int(n) => n.to_string().into_bytes(),
+                    Value::Float(f) => f.to_string().into_bytes(),
+                    Value::Bool(b) => {
+                        if *b {
+                            b"1".to_vec()
+                        } else {
+                            Vec::new()
+                        }
+                    }
+                    other => {
+                        return Err(NativeError::throw(
+                            "TypeError",
+                            format!(
+                                "{name}(): Argument #{} (${}) must be of type string, {} given",
+                                i + 1,
+                                self.params[i],
+                                type_name(other)
+                            ),
+                        ));
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// The PHP function: the dispatcher's entry, under the real parameter list, so reflection shows the parameters
+    /// and the sensitive one is marked `#[\SensitiveParameter]` when the module starts.
+    fn function(
+        &self,
+        handler: impl Fn(&[Value]) -> Result<Value, NativeError> + 'static,
+    ) -> FunctionBuilder<'static> {
+        let name = format!("{NAMESPACE}{}", self.function);
+        // `native::function` files the handler under the name and builds an entry for the dispatcher: the entry's
+        // handler is the dispatcher, which finds the handler by the called function's name.
+        let (entry, _) = native::function(&name, handler)
+            .build()
+            .expect("a native function's entry builds");
+        let dispatch = entry.handler.expect("a native function has a handler");
+        // SAFETY: the same function, typed as ext-php-rs names it: `zend_execute_data*` and `zval*` are
+        // `ExecuteData` and `Zval`, and the calling convention is the same.
+        let dispatch: FunctionHandler = unsafe { std::mem::transmute(dispatch) };
+        let mut builder = FunctionBuilder::new(name, dispatch);
+        for (i, param) in self.params.iter().enumerate() {
+            if i == self.required {
+                builder = builder.not_required();
+            }
+            let mut arg = Arg::new(*param, DataType::String);
+            if Some(*param) == self.sensitive {
+                arg = arg.sensitive();
+            }
+            if *param == "version" {
+                arg = arg.default("\\SpeedySpec\\Secrets\\SecretVersion::CURRENT");
+            }
+            builder = builder.arg(arg);
+        }
+        builder.returns(DataType::Mixed, false, true)
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// `get_current_user_id()`, 0 while it is not declared.
@@ -127,9 +279,9 @@ impl Natives {
     }
 
     /// The current site, or the current network.
-    fn scope(&self, network: bool) -> Scope {
-        let (network_id, blog) = self.current.current();
-        if network {
+    fn scope(&self, network: bool) -> Result<Scope, SecretsError> {
+        let (network_id, blog) = self.current.current()?;
+        Ok(if network {
             Scope::Network {
                 network: network_id,
             }
@@ -138,68 +290,75 @@ impl Natives {
                 network: network_id,
                 blog,
             }
-        }
+        })
     }
 
-    /// `set( bool $network, string $name, string $value )`.
-    fn set(&self, args: &[Value]) -> Result<Value, SecretsError> {
-        let network = network(args);
+    /// `set_secret( $name, $value )` and `set_network_secret()`.
+    fn set(
+        &self,
+        network: bool,
+        name: &[u8],
+        value: Zeroizing<Vec<u8>>,
+    ) -> Result<Value, SecretsError> {
         caps::require(network)?;
-        let name = name(args, 1)?;
-        let value = Zeroizing::new(
-            string_bytes(args.get(2).unwrap_or(&Value::Null))
-                .ok_or_else(|| SecretsError::Invalid("a secret's value is a string".into()))?,
-        );
+        let name = SecretName::new(&text(name))?;
         self.api()?
-            .set(&self.scope(network), &name, &value, actor()?)?;
+            .set(&self.scope(network)?, &name, &value, actor()?)?;
         Ok(Value::Bool(true))
     }
 
-    /// `get( bool $network, string $name, string $version )`: `null`, or `[$handle, $fingerprint]`.
-    fn get(&self, args: &[Value]) -> Result<Value, SecretsError> {
-        let name = name(args, 1)?;
-        let version = match text(args, 2)?.as_str() {
-            "current" => SecretVersion::Current,
-            "previous" => SecretVersion::Previous,
-            _ => {
-                return Err(SecretsError::Invalid(
-                    "a version is SecretVersion::CURRENT or SecretVersion::PREVIOUS".into(),
-                ));
+    /// `get_secret( $name, $version )` and `get_network_secret()`: a `Secret`, or `null`.
+    fn get(&self, network: bool, name: &[u8], version: &[u8]) -> Result<Value, NativeError> {
+        let found = (|| {
+            let name = SecretName::new(&text(name))?;
+            let version = match version {
+                b"current" => SecretVersion::Current,
+                b"previous" => SecretVersion::Previous,
+                _ => {
+                    return Err(SecretsError::Invalid(
+                        "a version is SecretVersion::CURRENT or SecretVersion::PREVIOUS".into(),
+                    ));
+                }
+            };
+            self.api()?.get(&self.scope(network)?, &name, version)
+        })();
+        match found {
+            Ok(None) => Ok(Value::Null),
+            Ok(Some(secret)) => {
+                let fingerprint = secret.fingerprint().to_owned();
+                let value = Zeroizing::new(secret.reveal().to_vec());
+                drop(secret);
+                let object = PhpSecret::object(value, fingerprint)
+                    .into_zval(false)
+                    .map_err(|e| NativeError::throw("Error", e.to_string()))?;
+                handoff(object)
             }
-        };
-        let Some(secret) = self
-            .api()?
-            .get(&self.scope(network(args)), &name, version)?
-        else {
-            return Ok(Value::Null);
-        };
-        let fingerprint = secret.fingerprint().to_owned();
-        let handle = self.secrets.add(secret);
-        Ok(Value::Array(vec![
-            (Key::Int(0), Value::Int(handle)),
-            (Key::Int(1), Value::Str(fingerprint)),
-        ]))
+            Err(err) => answer(Err(err)),
+        }
     }
 
-    /// `delete( bool $network, string $name )`.
-    fn delete(&self, args: &[Value]) -> Result<Value, SecretsError> {
-        let network = network(args);
+    /// `delete_secret( $name )` and `delete_network_secret()`.
+    fn delete(&self, network: bool, name: &[u8]) -> Result<Value, SecretsError> {
         caps::require(network)?;
-        let name = name(args, 1)?;
+        let name = SecretName::new(&text(name))?;
         Ok(Value::Bool(self.api()?.delete(
-            &self.scope(network),
+            &self.scope(network)?,
             &name,
             actor()?,
         )?))
     }
 
-    /// `import_option( string $option, string $name )`: reads the option, sets the secret, and only then deletes
-    /// the option, so a failure before the delete leaves the option as it was. A non-string option is refused
-    /// untouched; a missing one is `secrets_not_found`.
-    fn import_option(&self, args: &[Value]) -> Result<Value, SecretsError> {
+    /// `import_option( $option, $name )`: reads the option, sets the secret, and only then deletes the option, so
+    /// any failure before the delete leaves the option as it was. A non-string option is refused untouched; a
+    /// missing one is `secrets_not_found`.
+    ///
+    /// The set fires `speedyspec_secret_changed` before the option is deleted: a callback sees the secret stored
+    /// and the option still there. A callback that throws keeps the option (the secret stays stored), since a
+    /// storage twin's exception travels the same way and the option goes only once `set` returned cleanly.
+    fn import_option(&self, option: &[u8], name: &[u8]) -> Result<Value, SecretsError> {
         caps::require(false)?;
-        let option = text(args, 0)?;
-        let name = name(args, 1)?;
+        let option = text(option);
+        let name = SecretName::new(&text(name))?;
         if !exists("get_option") || !exists("delete_option") {
             return Err(SecretsError::Unavailable(
                 "the option functions are not declared".into(),
@@ -216,10 +375,8 @@ impl Natives {
             )
         })?);
         drop(read);
-        // Any failure keeps the option, even a hook's that threw after the secret was stored: a storage twin's
-        // exception travels the same way, so the option goes only once set() has returned cleanly.
         self.api()?
-            .set(&self.scope(false), &name, &value, actor()?)?;
+            .set(&self.scope(false)?, &name, &value, actor()?)?;
         let deleted = call_function("delete_option", &[Value::Str(option)])?;
         if !truthy(&deleted) {
             return Err(SecretsError::Storage(
@@ -228,42 +385,77 @@ impl Natives {
         }
         Ok(Value::Bool(true))
     }
-
-    /// `reveal( int $handle )`: the plaintext, copied into PHP.
-    fn reveal(&self, args: &[Value]) -> Result<Value, NativeError> {
-        let handle = match args.first() {
-            Some(Value::Int(h)) => *h,
-            _ => -1,
-        };
-        self.secrets.with(handle, php_string).ok_or_else(|| {
-            NativeError::throw(
-                "LogicException",
-                "this secret belongs to a request that has ended",
-            )
-        })
-    }
 }
 
+const SET: Signature = Signature {
+    function: "set_secret",
+    params: &["name", "value"],
+    sensitive: Some("value"),
+    required: 2,
+};
+const SET_NETWORK: Signature = Signature {
+    function: "set_network_secret",
+    ..SET
+};
+const GET: Signature = Signature {
+    function: "get_secret",
+    params: &["name", "version"],
+    sensitive: None,
+    required: 1,
+};
+const GET_NETWORK: Signature = Signature {
+    function: "get_network_secret",
+    ..GET
+};
+const DELETE: Signature = Signature {
+    function: "delete_secret",
+    params: &["name"],
+    sensitive: None,
+    required: 1,
+};
+const DELETE_NETWORK: Signature = Signature {
+    function: "delete_network_secret",
+    ..DELETE
+};
+const IMPORT: Signature = Signature {
+    function: "import_option",
+    params: &["option", "name"],
+    sensitive: None,
+    required: 2,
+};
+
 pub(crate) fn functions(natives: &Rc<Natives>) -> Vec<FunctionBuilder<'static>> {
-    type Command = fn(&Natives, &[Value]) -> Result<Value, SecretsError>;
-    let commands: [(&str, Command); 4] = [
-        ("set", Natives::set),
-        ("get", Natives::get),
-        ("delete", Natives::delete),
-        ("import_option", Natives::import_option),
-    ];
-    let mut functions: Vec<FunctionBuilder<'static>> = commands
-        .into_iter()
-        .map(|(name, command)| {
-            let n = natives.clone();
-            native::function(&format!("{NATIVE}{name}"), move |args| {
-                answer(command(&n, args))
-            })
-        })
-        .collect();
+    let mut functions = Vec::new();
+    for (signature, network) in [(SET, false), (SET_NETWORK, true)] {
+        let n = natives.clone();
+        let s = signature;
+        functions.push(signature.function(move |args| {
+            let mut a = s.strings(args)?;
+            let value = Zeroizing::new(std::mem::take(&mut a[1]));
+            answer(n.set(network, &a[0], value))
+        }));
+    }
+    for (signature, network) in [(GET, false), (GET_NETWORK, true)] {
+        let n = natives.clone();
+        let s = signature;
+        functions.push(signature.function(move |args| {
+            let a = s.strings(args)?;
+            let version = a.get(1).map_or(&b"current"[..], Vec::as_slice);
+            n.get(network, &a[0], version)
+        }));
+    }
+    for (signature, network) in [(DELETE, false), (DELETE_NETWORK, true)] {
+        let n = natives.clone();
+        let s = signature;
+        functions.push(signature.function(move |args| {
+            let a = s.strings(args)?;
+            answer(n.delete(network, &a[0]))
+        }));
+    }
     let n = natives.clone();
-    functions.push(native::function(&format!("{NATIVE}reveal"), move |args| {
-        n.reveal(args)
+    functions.push(IMPORT.function(move |args| {
+        let a = IMPORT.strings(args)?;
+        answer(n.import_option(&a[0], &a[1]))
     }));
     functions
 }

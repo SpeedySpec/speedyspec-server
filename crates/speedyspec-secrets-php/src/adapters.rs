@@ -1,7 +1,7 @@
 //! The Secrets API's ports over PHP (Adapters), and calling PHP so an exception it throws travels whole.
 
 use std::any::Any;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use speedyspec_hooks::{Key, Value};
@@ -34,7 +34,11 @@ pub(crate) fn call(callable: &Value, args: &[Value]) -> Result<Value, SecretsErr
                 message: "PHP is unwinding".into(),
                 payload: Some(Rc::new(Unwinding) as Rc<dyn Any>),
             }),
-            other => SecretsError::Storage(other.to_string()),
+            // Fixed text: a conversion or boot failure's own text may quote what it was given.
+            PhpError::Conversion(_) => {
+                SecretsError::Storage("a value could not cross between PHP and Rust".into())
+            }
+            _ => SecretsError::Storage("a PHP call failed".into()),
         },
     })
 }
@@ -95,41 +99,40 @@ pub(crate) fn php_string(bytes: &[u8]) -> Value {
     }
 }
 
-/// An integer PHP answered, or `default` for any other type.
-fn int_or(value: &Value, default: u64) -> u64 {
-    match &*value.read() {
-        Value::Int(i) => u64::try_from(*i).unwrap_or(default),
-        _ => default,
-    }
-}
-
 /// The current site from PHP: `get_current_network_id()`, `get_current_blog_id()` and `is_multisite()`, which follow
-/// `switch_to_blog()`. Network 1, blog 1 and a single site while they are not declared, or fail.
+/// `switch_to_blog()`. Network 1, blog 1 and a single site only while a function is not declared; an exception one
+/// throws is returned whole, and an answer that is not an id is an error.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PhpCurrentScope;
 
 impl PhpCurrentScope {
-    fn ask(name: &str, default: u64) -> u64 {
+    fn ask(name: &str) -> Result<u64, SecretsError> {
         if !exists(name) {
-            return default;
+            return Ok(1);
         }
-        speedyspec_php::call(&Value::Str(name.to_owned()), &[])
-            .map_or(default, |value| int_or(&value, default))
+        let answer = call_function(name, &[])?;
+        let id = match &*answer.read() {
+            Value::Int(i) => u64::try_from(*i).ok(),
+            Value::Str(s) => s.parse().ok(),
+            _ => None,
+        };
+        id.ok_or_else(|| SecretsError::Storage(format!("{name}() must return an id")))
     }
 }
 
 impl CurrentScope for PhpCurrentScope {
-    fn current(&self) -> (u64, u64) {
-        (
-            Self::ask("get_current_network_id", 1),
-            Self::ask("get_current_blog_id", 1),
-        )
+    fn current(&self) -> Result<(u64, u64), SecretsError> {
+        Ok((
+            Self::ask("get_current_network_id")?,
+            Self::ask("get_current_blog_id")?,
+        ))
     }
 
-    fn is_multisite(&self) -> bool {
-        exists("is_multisite")
-            && speedyspec_php::call(&Value::Str("is_multisite".into()), &[])
-                .is_ok_and(|value| truthy(&value))
+    fn is_multisite(&self) -> Result<bool, SecretsError> {
+        if !exists("is_multisite") {
+            return Ok(false);
+        }
+        Ok(truthy(&call_function("is_multisite", &[])?))
     }
 }
 
@@ -237,10 +240,14 @@ impl SecretStorage for PhpSecretStorage {
     }
 }
 
-/// A PHP object implementing `SpeedySpec\Secrets\Keyring` (Adapter). Its id is asked once.
+/// A PHP object implementing `SpeedySpec\Secrets\Keyring` (Adapter). Its id is asked once it answers.
+///
+/// `Keyring::id()` can't fail, so a failing `id()` (an exception, a non-string) answers `""`, caches nothing, and
+/// the failure is returned whole by the keyring's next fallible call.
 pub struct PhpKeyring {
     object: PhpObject,
     id: OnceCell<String>,
+    failed: RefCell<Option<SecretsError>>,
 }
 
 impl PhpKeyring {
@@ -248,10 +255,15 @@ impl PhpKeyring {
         PhpKeyring {
             object,
             id: OnceCell::new(),
+            failed: RefCell::new(None),
         }
     }
 
+    /// Calls `$keyring->$method()`, first returning a failure `id()` left.
     fn call(&self, method: &str, args: &[Value]) -> Result<Value, SecretsError> {
+        if let Some(failed) = self.failed.borrow_mut().take() {
+            return Err(failed);
+        }
         call_method(self.object.value(), method, args)
     }
 }
@@ -308,11 +320,19 @@ fn text_from(value: &Value, method: &str) -> Result<String, SecretsError> {
 
 impl Keyring for PhpKeyring {
     fn id(&self) -> &str {
-        self.id.get_or_init(|| {
-            self.call("id", &[])
-                .and_then(|value| text_from(&value, "id"))
-                .unwrap_or_default()
-        })
+        if let Some(id) = self.id.get() {
+            return id;
+        }
+        match self
+            .call("id", &[])
+            .and_then(|value| text_from(&value, "id"))
+        {
+            Ok(id) => self.id.get_or_init(|| id),
+            Err(err) => {
+                *self.failed.borrow_mut() = Some(err);
+                ""
+            }
+        }
     }
 
     fn wrap(&self, scope: &Scope, key: &DataKey) -> Result<WrappedKey, SecretsError> {

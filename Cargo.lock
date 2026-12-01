@@ -5770,6 +5770,7 @@ dependencies = [
 name = "speedyspec-secrets-php"
 version = "0.1.0"
 dependencies = [
+ "ext-php-rs",
  "speedyspec-container",
  "speedyspec-container-php",
  "speedyspec-hooks",

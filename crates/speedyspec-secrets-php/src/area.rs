@@ -12,14 +12,12 @@ use speedyspec_wp_hooks::WpHookApi;
 use crate::adapters::{PhpCurrentScope, PhpKeyring, PhpSecretStorage};
 use crate::caps;
 use crate::natives::{self, Natives};
-use crate::secret_class::SecretTable;
+use crate::secret_class;
 
 /// The storage port's container key, and its PHP twin interface.
 pub const SECRET_STORAGE: &str = "SpeedySpec\\Secrets\\SecretStorage";
 /// The keyring port's container key, and its PHP twin interface.
 pub const KEYRING: &str = "SpeedySpec\\Secrets\\Keyring";
-
-const FACADE: &str = include_str!("secrets.php");
 
 /// The native area of the Secrets API.
 ///
@@ -48,7 +46,6 @@ impl SecretsArea {
                 hooks,
                 cipher,
                 current: Rc::new(PhpCurrentScope),
-                secrets: SecretTable::default(),
             }),
         }
     }
@@ -75,16 +72,14 @@ impl NativeArea for SecretsArea {
         natives::functions(&self.natives)
     }
 
+    fn register_classes(&self) -> Result<(), String> {
+        secret_class::register_classes()
+    }
+
+    /// Adds the `map_meta_cap` filter before any PHP code of the request runs.
     fn request_start(&self) {
-        if let Err(err) = speedyspec_php::eval("speedyspec://secrets", FACADE) {
-            eprintln!("speedyspec_wordpress: installing the Secrets API failed: {err}");
-        }
         if let Err(err) = caps::add_filter(&self.natives.hooks) {
             eprintln!("speedyspec_wordpress: adding the secrets capabilities failed: {err}");
         }
-    }
-
-    fn request_end(&self) {
-        self.natives.secrets.clear();
     }
 }

@@ -14,18 +14,18 @@
 //!   their credentials.
 //! - **The storage and keyring are container ports,** rebindable from PHP through `SpeedySpec\Secrets\SecretStorage`
 //!   and `SpeedySpec\Secrets\Keyring`, where the proposal has a `secrets.php` drop-in.
-//! - **A `Secret` holds no plaintext in PHP.** It holds a handle; the plaintext stays in Rust, zeroized at the end of
-//!   the request, and only `reveal()` copies it into PHP.
+//! - **A `Secret` holds no plaintext in PHP.** It is a native object whose value is Rust memory, zeroized when the
+//!   object is freed; only `reveal()` copies it into PHP. The value parameters are `#[\SensitiveParameter]`.
 //!
 //! ## Patterns
 //!
-//! - **Facade:** the PHP functions (`secrets.php`) over the natives (`SpeedySpec\Secrets\Native\…`), which call the
-//!   Service Layer ([`speedyspec_secrets::SecretsApi`]).
-//! - **Command handlers:** one native per operation (set, get, delete, import, and the network variants).
+//! - **Command handlers:** one native function per operation (set, get, delete, import, and the network variants),
+//!   each over the Service Layer ([`speedyspec_secrets::SecretsApi`]). Everything PHP sees is native: there is no
+//!   embedded PHP.
 //! - **Adapter (Hexagonal):** [`PhpSecretStorage`] and [`PhpKeyring`] put a PHP object behind the storage and keyring
 //!   ports; [`PhpCurrentScope`] answers the current site from PHP; [`Unavailable`] is the fail-closed stand-in when a
 //!   backend can't be built.
-//! - **Value Object:** `Secret`, whose plaintext stays in Rust ([`SecretsArea`] keeps the request's handles).
+//! - **Value Object:** `Secret` ([`PhpSecret`]), whose plaintext stays in Rust.
 //! - **Observer:** the `map_meta_cap` filter that grants the two capabilities.
 
 mod adapters;
@@ -38,4 +38,5 @@ mod twins;
 pub use adapters::{PhpCurrentScope, PhpKeyring, PhpSecretStorage, Unavailable};
 pub use area::{KEYRING, SECRET_STORAGE, SecretsArea};
 pub use caps::{MANAGE_NETWORK_SECRETS, MANAGE_SECRETS};
+pub use secret_class::{PhpSecret, PhpSecretVersion};
 pub use twins::{KeyringTwin, SecretStorageTwin};

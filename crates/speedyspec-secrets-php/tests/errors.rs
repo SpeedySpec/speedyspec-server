@@ -65,6 +65,44 @@ fn main() {
     );
 
     ok &= site.check(
+        "value_is_hidden_from_a_hook_exception_trace",
+        r#"ini_set('zend.exception_ignore_args', '0');
+        add_action('speedyspec_secret_changed', function () { throw new \RuntimeException('from the hook'); });
+        $traces = [];
+        foreach (['set_secret', 'set_network_secret'] as $f) {
+            try { (__NAMESPACE__ . '\\' . $f)('trace.key', 'hook-trace-plaintext'); } catch (\RuntimeException $e) {
+                $traces[] = print_r($e->getTrace(), true);
+                $traces[] = $e->getTraceAsString();
+            }
+        }
+        remove_all_actions('speedyspec_secret_changed');
+        foreach ($traces as $t) { if (str_contains($t, 'hook-trace-plaintext')) { return $t; } }
+        return 4 === count($traces) && str_contains($traces[0], 'SensitiveParameterValue') && str_contains($traces[0], 'trace.key');"#,
+    );
+
+    ok &= site.check(
+        "value_is_hidden_from_a_storage_exception_trace",
+        r#"ini_set('zend.exception_ignore_args', '0');
+        $store = new class implements SecretStorage {
+            public function load($scope, $name) { return null; }
+            public function store($scope, $name, $record) { throw new \RuntimeException('store'); }
+            public function store_if($scope, $name, $expected, $record) { throw new \RuntimeException('store_if'); }
+            public function delete($scope, $name) { return false; }
+            public function names($scope) { return []; }
+        };
+        \SpeedySpec\Container\Container::getInstance()->bind(SecretStorage::class, fn () => $store);
+        $traces = [];
+        foreach (['set_secret', 'set_network_secret'] as $f) {
+            try { (__NAMESPACE__ . '\\' . $f)('trace.key', 'store-trace-plaintext'); } catch (\RuntimeException $e) {
+                $traces[] = print_r($e->getTrace(), true);
+                $traces[] = $e->getTraceAsString();
+            }
+        }
+        foreach ($traces as $t) { if (str_contains($t, 'store-trace-plaintext')) { return $t; } }
+        return 4 === count($traces) && str_contains($traces[0], 'SensitiveParameterValue');"#,
+    );
+
+    ok &= site.check(
         "invalid_name_is_wp_error",
         r#"$r = set_secret('Not A Name', 'value-never-echoed');
         $g = get_secret('api.key', 'latest');

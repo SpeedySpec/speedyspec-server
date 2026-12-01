@@ -39,11 +39,40 @@ fn main() {
         "serialize_throws",
         r#"set_secret('serial.key', 'never-serialized');
         $s = get_secret('serial.key');
-        $threw = 0;
-        try { serialize($s); } catch (\LogicException $e) { $threw++; }
-        try { clone $s; } catch (\LogicException $e) { $threw++; }
-        try { serialize([$s]); } catch (\LogicException $e) { $threw++; }
-        return 3 === $threw && 'never-serialized' === $s->reveal();"#,
+        $threw = [];
+        try { serialize($s); } catch (\Exception $e) { $threw[] = 'serialize'; }
+        try { serialize([$s]); } catch (\Exception $e) { $threw[] = 'nested'; }
+        try { $s->__serialize(); } catch (\LogicException $e) { $threw[] = '__serialize'; }
+        try { $s->__unserialize([]); } catch (\LogicException $e) { $threw[] = '__unserialize'; }
+        try { clone $s; } catch (\Error $e) { $threw[] = 'clone'; }
+        try { unserialize('O:25:"SpeedySpec\\Secrets\\Secret":0:{}'); } catch (\Exception $e) { $threw[] = 'unserialize'; }
+        try { new Secret(); } catch (\Throwable $e) { $threw[] = 'new'; }
+        return ['serialize', 'nested', '__serialize', '__unserialize', 'clone', 'unserialize', 'new'] === $threw
+            && 'never-serialized' === $s->reveal() ? true : $threw;"#,
+    );
+
+    ok &= site.check(
+        "everything_is_native",
+        r#"$params = static fn ($f) => array_map(static fn ($p) => [$p->getName(), $p->isOptional(), count($p->getAttributes(\SensitiveParameter::class))], (new \ReflectionFunction($f))->getParameters());
+        $functions = ['set_secret', 'get_secret', 'delete_secret', 'import_option', 'set_network_secret', 'get_network_secret', 'delete_network_secret'];
+        foreach ($functions as $f) { if (!(new \ReflectionFunction(__NAMESPACE__ . '\\' . $f))->isInternal()) { return $f; } }
+        foreach ([Secret::class, SecretVersion::class] as $c) { $r = new \ReflectionClass($c); if (!$r->isInternal() || !$r->isFinal()) { return $c; } }
+        return [['name', false, 0], ['value', false, 1]] === $params(__NAMESPACE__ . '\\set_secret')
+            && [['name', false, 0], ['value', false, 1]] === $params(__NAMESPACE__ . '\\set_network_secret')
+            && [['name', false, 0], ['version', true, 0]] === $params(__NAMESPACE__ . '\\get_secret')
+            && [['option', false, 0], ['name', false, 0]] === $params(__NAMESPACE__ . '\\import_option')
+            && 'current' === SecretVersion::CURRENT && 'previous' === SecretVersion::PREVIOUS
+            && !function_exists(__NAMESPACE__ . '\\Native\\reveal')
+            && [] === (new \ReflectionClass(Secret::class))->getProperties();"#,
+    );
+
+    ok &= site.check(
+        "arguments_are_checked",
+        r#"$out = [];
+        try { set_secret('only.name'); } catch (\ArgumentCountError $e) { $out[] = $e->getMessage(); }
+        try { set_secret('a.name', ['an', 'array']); } catch (\TypeError $e) { $out[] = $e->getMessage(); }
+        return ['SpeedySpec\\Secrets\\set_secret() expects exactly 2 arguments, 1 given',
+            'SpeedySpec\\Secrets\\set_secret(): Argument #2 ($value) must be of type string, array given'] === $out ? true : $out;"#,
     );
 
     ok &= site.check(
@@ -71,6 +100,26 @@ fn main() {
         delete_secret('shared.name');
         return $ok && null === get_secret('shared.name') && 'network-value' === get_network_secret('shared.name')->reveal()
             && true === delete_network_secret('shared.name') && null === get_network_secret('shared.name');"#,
+    );
+
+    ok &= site.check(
+        "multisite_capabilities",
+        r#"$GLOBALS['t_multisite'] = true;
+        $GLOBALS['t_supers'] = [4];
+        $GLOBALS['t_caps'] = [3 => ['manage_options', 'read'], 5 => ['manage_network_options']];
+        $map = static fn ($cap, $user) => apply_filters('map_meta_cap', [$cap], $cap, $user, []);
+        $denied = static fn ($r) => $r instanceof \WP_Error && 'secrets_denied' === $r->get_error_code();
+        if (['do_not_allow'] !== $map('speedyspec_manage_secrets', 3) || ['manage_options'] !== $map('speedyspec_manage_secrets', 4)
+            || ['manage_network_options'] !== $map('speedyspec_manage_network_secrets', 3) || ['read'] !== $map('read', 3)) {
+            return 'map';
+        }
+        $GLOBALS['t_user'] = 3;
+        if (!$denied(set_secret('multi.key', 'site-admin')) || !$denied(set_network_secret('multi.key', 'site-admin'))) { return 'site admin wrote'; }
+        $GLOBALS['t_user'] = 5;
+        if (!$denied(set_secret('multi.key', 'network-manager')) || true !== set_network_secret('multi.key', 'network-manager')) { return 'manage_network_options'; }
+        $GLOBALS['t_user'] = 4;
+        return true === set_secret('multi.key', 'super') && true === set_network_secret('multi.key', 'super')
+            && 'super' === get_secret('multi.key')->reveal();"#,
     );
 
     ok &= site.check(

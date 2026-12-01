@@ -1,5 +1,7 @@
 //! [`CurrentScope`]: which site this request serves.
 
+use speedyspec_secrets_contracts::SecretsError;
+
 /// The network and blog this request serves now, as `get_current_network_id()` and `get_current_blog_id()` answer
 /// (they follow `switch_to_blog()`), and whether the install is a multisite (`is_multisite()`).
 ///
@@ -9,8 +11,8 @@
 /// ([Trac #66187](https://core.trac.wordpress.org/ticket/66187)) keeps secrets in the current site's options and has
 /// no such port.
 pub trait CurrentScope {
-    /// `(network, blog)`.
-    fn current(&self) -> (u64, u64);
+    /// `(network, blog)`. A failure (a PHP exception from the function that answers) is returned whole.
+    fn current(&self) -> Result<(u64, u64), SecretsError>;
     /// `is_multisite()`: on a single site, network options are options.
-    fn is_multisite(&self) -> bool;
+    fn is_multisite(&self) -> Result<bool, SecretsError>;
 }
