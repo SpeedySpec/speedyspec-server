@@ -13,7 +13,8 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
-use speedyspec_wp_posts_php::PostsArea;
+use speedyspec_wp_posts_contracts::PostQuery;
+use speedyspec_wp_posts_php::{POST_QUERY, PostsArea};
 use speedyspec_wp_query_php::QueryArea;
 use speedyspec_wp_taxonomy_php::TaxonomyArea;
 
@@ -96,13 +97,19 @@ pub fn boot_database(
         options.api(),
         Rc::new(CronScheduling::new(cron.api())),
     );
-    // The meta and date query classes and `get_meta_sql()`, over the Hook API, wpdb and the options API.
+    // `WP_Query`, query.php's functions, post.php's `get_posts()` family, the meta and date query classes and
+    // `get_meta_sql()`, over the Hook API, wpdb and the options API.
     let query = QueryArea::new(
         container.clone(),
         hook_api.clone(),
         wpdb.api(),
         options.api(),
     );
+    // The Composition Root (decision 1): neither php crate depends on the other, so the posts area's `WP_Query` port
+    // is bound here, once both areas are built, to the query area's one native instance (the one it binds at
+    // `STICKY_POSTS` too).
+    let post_query = query.post_query();
+    container.bind_port::<dyn PostQuery>(POST_QUERY, move |_, _| Ok(post_query.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // The rewrite API reads its options through the options contracts.

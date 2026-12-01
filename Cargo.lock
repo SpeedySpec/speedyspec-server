@@ -5547,6 +5547,7 @@ dependencies = [
  "speedyspec-wp-password-contracts",
  "speedyspec-wp-password-php",
  "speedyspec-wp-posts",
+ "speedyspec-wp-posts-contracts",
  "speedyspec-wp-posts-php",
  "speedyspec-wp-query-php",
  "speedyspec-wp-rewrite",
