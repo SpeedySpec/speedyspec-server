@@ -126,16 +126,29 @@ final class WP_UnitTest_Factory_For_User
         global $wpdb;
         $n = self::$next++;
         $login = $args['user_login'] ?? "User $n";
+        // With `SPEEDYSPEC_FACTORY_USER_FIELDS` (the query tests' bootstrap), the user's nicename, display name and
+        // nickname are the ones given, the nickname defaulting to the login, as wp_insert_user() stores them, and
+        // the user gets the default role (`default_role`) when given none, as wp_insert_user() gives it.
+        $fields = defined('SPEEDYSPEC_FACTORY_USER_FIELDS') && SPEEDYSPEC_FACTORY_USER_FIELDS;
         $id = WP_UnitTest_Factory::insert($wpdb->users, array(
             'user_login' => $login,
-            'user_nicename' => sanitize_title($login),
+            'user_nicename' => $fields && isset($args['user_nicename']) ? $args['user_nicename'] : sanitize_title($login),
             'user_email' => $args['user_email'] ?? "user_$n@example.org",
             'user_registered' => '2026-01-01 00:00:00',
-            'display_name' => $login,
+            'display_name' => $fields && isset($args['display_name']) ? $args['display_name'] : $login,
         ));
+        if ($fields)
+        {
+            update_user_meta($id, 'nickname', $args['nickname'] ?? $login);
+            $role = $args['role'] ?? get_option('default_role');
+            if (!empty($role))
+            {
+                (new WP_User($id))->set_role($role);
+            }
+        }
         // With `SPEEDYSPEC_FACTORY_ROLES` (a bootstrap with WordPress's roles), the user gets the role as
         // wp_insert_user() gives it.
-        if (defined('SPEEDYSPEC_FACTORY_ROLES') && SPEEDYSPEC_FACTORY_ROLES && !empty($args['role']))
+        elseif (defined('SPEEDYSPEC_FACTORY_ROLES') && SPEEDYSPEC_FACTORY_ROLES && !empty($args['role']))
         {
             (new WP_User($id))->set_role($args['role']);
         }
@@ -246,6 +259,13 @@ final class WP_UnitTest_Factory_For_Post
             unset($row['ID'], $row['filter']);
         }
         $id = WP_UnitTest_Factory::insert($wpdb->posts, $row);
+        // With `SPEEDYSPEC_FACTORY_POST_CATEGORIES` (the query tests' bootstrap), the post gets its categories as
+        // wp_insert_post() gives them: the ones given, or the default category for a post that has none.
+        if (defined('SPEEDYSPEC_FACTORY_POST_CATEGORIES') && SPEEDYSPEC_FACTORY_POST_CATEGORIES
+            && is_object_in_taxonomy($row['post_type'], 'category'))
+        {
+            wp_set_post_categories($id, $args['post_category'] ?? array());
+        }
         // wp_insert_post() cleans the post's caches (bumping `last_changed`) and reads the post back, which caches it.
         if (function_exists('clean_post_cache'))
         {
@@ -543,6 +563,52 @@ final class WP_UnitTest_Factory_For_Comment
             'comment_date_gmt' => '2026-01-01 00:00:00',
         ));
     }
+
+    /**
+     * Creates `$count` comments and returns their ids.
+     *
+     * @param int $count
+     *   How many.
+     * @param array $args
+     *   As for {@see create()}.
+     *
+     * @return int[]
+     *   The new comments' ids.
+     */
+    public function create_many($count, $args = array())
+    {
+        $ids = array();
+        for ($i = 0; $i < $count; $i++)
+        {
+            $ids[] = $this->create($args);
+        }
+        return $ids;
+    }
+
+    /**
+     * Creates `$count` comments on a post, as WordPress's factory does, and counts them on the post as
+     *  `wp_insert_comment()` does (`wp_update_comment_count()`, when comment.php is loaded).
+     *
+     * @param int $post_id
+     *   The post.
+     * @param int $count
+     *   How many.
+     * @param array $args
+     *   As for {@see create()}.
+     *
+     * @return int[]
+     *   The new comments' ids.
+     */
+    public function create_post_comments($post_id, $count = 1, $args = array())
+    {
+        $args['comment_post_ID'] = $post_id;
+        $ids = $this->create_many($count, $args);
+        if (function_exists('wp_update_comment_count'))
+        {
+            wp_update_comment_count($post_id);
+        }
+        return $ids;
+    }
 }
 
 /**
@@ -620,6 +686,17 @@ final class WP_UnitTest_Factory_For_Term
     {
         $id = $this->create($args);
         return is_wp_error($id) ? $id : get_term($id, $args['taxonomy'] ?? $this->taxonomy);
+    }
+
+    /**
+     * Sets a post's terms, as WordPress's factory does (`wp_set_post_terms()`).
+     *
+     * @return array|false|WP_Error
+     *   What `wp_set_post_terms()` returns.
+     */
+    public function add_post_terms($post_id, $terms, $taxonomy, $append = true)
+    {
+        return wp_set_post_terms($post_id, $terms, $taxonomy, $append);
     }
 
     /**

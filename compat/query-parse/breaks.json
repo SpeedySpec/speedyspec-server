@@ -25,5 +25,14 @@
       "why": "Not expressible with the 0.2.x query contracts as a whole: ObjectValues has no offsetUnset() and no by-reference offset, so the unsets and the nested appends, whose effect depends on whether the class hands out its storage (ArrayObject) or a copy (a user ArrayAccess), have nothing to call; the reads and plain writes between them could be ported, but that would leave the body half on the object. WordPress's own callers never put an object in query_vars, no plugin is known to, and stock get_posts() over one throws anyway."
     }
   ],
-  "wordpress_tests": []
+  "wordpress_tests": [
+    {
+      "test": "Tests_Query_ParseQuery::test_secondary_query_during_rest_request_can_be_home",
+      "why": "PHPUnit runs the test in a process of its own (@runInSeparateProcess: proc_open() of PHP_BINARY), because REST_REQUEST cannot be undefined; that process is a plain PHP with none of the native areas, so it cannot run inside the embedded PHP the suite runs in. Not a difference in the port: compat/query-parse-rest records this very test (scenario parseQuery-secondary_query_during_rest_request_can_be_home) from 7.2-RC2 and replays it against the natives with REST_REQUEST defined, in a process of its own (tests/parse_rest.rs)."
+    },
+    {
+      "test": "Tests_Query_ParseQuery::test_main_query_during_rest_request_is_not_home",
+      "why": "PHPUnit runs the test in a process of its own (@runInSeparateProcess: proc_open() of PHP_BINARY), because REST_REQUEST cannot be undefined; that process is a plain PHP with none of the native areas, so it cannot run inside the embedded PHP the suite runs in. Not a difference in the port: compat/query-parse-rest records this very test (scenario parseQuery-main_query_during_rest_request_is_not_home) from 7.2-RC2 and replays it against the natives with REST_REQUEST defined, in a process of its own (tests/parse_rest.rs)."
+    }
+  ]
 }

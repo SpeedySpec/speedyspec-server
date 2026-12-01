@@ -34,6 +34,7 @@ use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
 use speedyspec_wp_query_php::QueryArea;
+use speedyspec_wp_rewrite_php::{PhpRewriteOptions, RewriteArea};
 
 /// `url` with its database replaced by `<database>_<suffix>`, which is made when missing.
 fn own_database(url: &str, suffix: &str) -> String {
@@ -115,26 +116,32 @@ pub struct Booted {
 /// area, over `url`: the worker's own, which declares `WP_Query`, query.php and the `get_posts()` family (run it
 /// over [`prepared`]).
 pub fn boot(url: &str) -> Booted {
-    boot_areas(url, false, false, true, true)
+    boot_areas(url, false, false, true, true, false)
 }
 
 /// As [`boot`], with nothing of `WP_Query`, query.php or the `get_posts()` family declared
 /// (`QueryArea::without_wp_query()`): stock WordPress's class and functions load from [`prepared_stock`], and the
 /// natives are called on its objects.
 pub fn boot_stock_class(url: &str) -> Booted {
-    boot_areas(url, false, false, true, false)
+    boot_areas(url, false, false, true, false, false)
 }
 
 /// As [`boot_stock_class`], the object cache area's Rust cache bound but its PHP left out, so no `wp_cache_*()`
 /// function is declared, as in a worker whose object cache was never loaded.
 pub fn boot_without_cache_functions(url: &str) -> Booted {
-    boot_areas(url, false, false, false, false)
+    boot_areas(url, false, false, false, false, false)
 }
 
 /// As [`boot`], with the meta area beside the query area (its `get_meta_sql()` builds the native `WP_Meta_Query`)
 /// and the Hook API's testing class (the snapshots WordPress's test case stand-in takes).
 pub fn boot_with_meta(url: &str) -> Booted {
-    boot_areas(url, true, true, true, true)
+    boot_areas(url, true, true, true, true, false)
+}
+
+/// As [`boot_with_meta`], with the native rewrite API beside it (`WP_Rewrite`, rewrite.php's functions and
+/// `speedyspec_rewrite_match()`, which the patched `WP::parse_request` resolves through), as the worker runs it.
+pub fn boot_with_meta_and_rewrite(url: &str) -> Booted {
+    boot_areas(url, true, true, true, true, true)
 }
 
 fn boot_areas(
@@ -143,6 +150,7 @@ fn boot_areas(
     meta: bool,
     cache_functions: bool,
     declared: bool,
+    rewrite: bool,
 ) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
@@ -195,6 +203,8 @@ fn boot_areas(
     }
     let meta_area =
         meta.then(|| MetaArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api()));
+    let rewrite_area = rewrite
+        .then(|| RewriteArea::new(container.clone(), hooks.api(), Rc::new(PhpRewriteOptions)));
     areas.extend([Rc::new(hooks) as Rc<dyn NativeArea>, Rc::new(wpdb)]);
     if cache_functions {
         areas.push(Rc::new(cache));
@@ -203,6 +213,9 @@ fn boot_areas(
         areas.push(Rc::new(meta_area));
     }
     areas.extend([Rc::new(options) as Rc<dyn NativeArea>, Rc::new(query)]);
+    if let Some(rewrite_area) = rewrite_area {
+        areas.push(Rc::new(rewrite_area));
+    }
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],

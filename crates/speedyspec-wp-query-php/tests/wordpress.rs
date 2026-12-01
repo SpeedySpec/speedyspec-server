@@ -1,10 +1,11 @@
-//! WordPress's own meta query and date query tests (tests/php/wordpress/query, copied from wordpress-develop at
-//! 7.2-RC2) pass against the native `WP_Meta_Query` and `WP_Date_Query` on MySQL, run by the pinned PHPUnit inside the
-//! embedded PHP. Tests marked `@group documented-break` are excluded, and each must be listed in
-//! compat/meta-query/breaks.json's or compat/date-query/breaks.json's `wordpress_tests`.
-//!
-//! The tests that build a `WP_Query` run WordPress's own (the `WP_Query` port is later); the meta functions are the
-//! native ones, as `get_meta_sql()` is.
+//! WordPress's own query tests (tests/php/wordpress/query, copied from wordpress-develop at 7.2-RC2) pass on MySQL,
+//! run by the pinned PHPUnit inside the embedded PHP: the meta query and date query tests against the native
+//! `WP_Meta_Query` and `WP_Date_Query`, and the query parsing and conditionals tests (parseQuery, conditionals,
+//! verboseRewriteRules, isTerm, invalidQueries and vars) against the native `WP_Query` and query.php functions the
+//! worker declares, visiting URLs (`go_to()`) through the native rewrite API and `class-wp.php` with
+//! compat/rewrite/class-wp.patch applied. Tests marked `@group documented-break` are excluded, and each must be listed
+//! in compat/meta-query/breaks.json's, compat/date-query/breaks.json's or compat/query-parse/breaks.json's
+//! `wordpress_tests`.
 //!
 //! Two runs, each in its own process (PHP boots once per process): single site, and multisite
 //! (`WP_TESTS_MULTISITE=1`, `ms-required` included and `ms-excluded` left out).
@@ -17,7 +18,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use support::boot_with_meta;
+use support::boot_with_meta_and_rewrite;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -106,13 +107,13 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 159,
+        min_tests: 438,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 159,
+        min_tests: 438,
     },
 ];
 
@@ -130,7 +131,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Debug) {
 
 fn main() {
     let mut listed: Vec<String> = Vec::new();
-    for area in ["meta-query", "date-query"] {
+    for area in ["meta-query", "date-query", "query-parse"] {
         let breaks: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(root().join(format!("compat/{area}/breaks.json"))).unwrap(),
         )
@@ -193,7 +194,7 @@ fn main() {
     check("wordpress_query_runs_pass", failed.is_empty(), &failed);
 }
 
-/// Boots the embedded PHP with the native areas and runs one PHPUnit configuration.
+/// Boots the embedded PHP with the native areas (the rewrite API's among them) and runs one PHPUnit configuration.
 fn run_one(run: &Run, url: &str) {
     let release =
         speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("meta-query"))
@@ -207,7 +208,7 @@ fn run_one(run: &Run, url: &str) {
     // SAFETY: nothing else runs yet; PHP is not booted and this process has one thread.
     unsafe { std::env::set_var("SPEEDYSPEC_QUERY_WP_ROOT", &prepared) };
     let phar = phpunit();
-    let booted = boot_with_meta(url);
+    let booted = boot_with_meta_and_rewrite(url);
     let config = root().join("tests/php/phpunit-query.xml");
     let junit = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("wordpress-query-{}.junit.xml", run.name));

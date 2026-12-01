@@ -7018,6 +7018,7 @@ dependencies = [
  "speedyspec-wp-posts-contracts",
  "speedyspec-wp-query",
  "speedyspec-wp-query-contracts",
+ "speedyspec-wp-rewrite-php",
  "ureq",
 ]
 

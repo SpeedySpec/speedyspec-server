@@ -6,5 +6,12 @@ query/dateQuery.php (Tests_Query_DateQuery) and query/date.php (Tests_Query_Date
 file names (PHPUnit 11 finds a test class by its file name): Tests_Meta_Query.php, Tests_Query_MetaQuery.php,
 Tests_Query_DateQuery.php and Tests_Query_Date.php.
 
-query/metaQuery.php and query/date.php build WordPress's own WP_Query, which is its PHP in the prepared release until
-the WP_Query port; WP_Meta_Query and WP_Date_Query are the native classes.
+tests/phpunit/tests/query/{parseQuery,conditionals,vars,isTerm,invalidQueries,verboseRewriteRules}.php under the
+class names as file names: Tests_Query_ParseQuery.php, Tests_Query_Conditionals.php, Tests_Query_Vars.php,
+Tests_Query_IsTerm.php, Tests_Query_InvalidQueries.php and Tests_Query_VerbosePageRules.php. Unchanged but for:
+Tests_Query_VerbosePageRules.php require_onces Tests_Query_Conditionals.php by its new name; and in
+Tests_Query_ParseQuery.php the two @runInSeparateProcess tests are `@group documented-break` (see
+compat/query-parse/breaks.json's wordpress_tests).
+
+Every query test builds the native WP_Query, and query.php's functions are the native ones, as the worker declares
+them; WP_Meta_Query and WP_Date_Query are the native classes, and the rewrite API is the native one.
