@@ -87,6 +87,10 @@ impl SitemetaRepository for Counting {
         self.hit();
         self.inner.remove(network_id, key)
     }
+    fn keys_with_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
+        self.hit();
+        self.inner.keys_with_prefix(network_id, prefix)
+    }
 }
 
 struct Same;

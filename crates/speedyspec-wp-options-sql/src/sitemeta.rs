@@ -10,6 +10,8 @@ use speedyspec_data::DbError;
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
 use speedyspec_wp_options::{NetworkMeta, SerializedValue, SitemetaRepository};
 
+use crate::like::like_prefix;
+
 /// A `wp_sitemeta` row to a `NetworkMeta` and back; `meta_id` stays the table's.
 pub struct SitemetaMapper;
 
@@ -167,5 +169,25 @@ impl SitemetaRepository for SqlSitemetaRepository {
             ("site_id".to_string(), WpValue::Int(network_id)),
         ];
         self.written(self.wpdb.delete(&self.table(), &condition, None))
+    }
+
+    /// `SELECT DISTINCT meta_key FROM $wpdb->sitemeta WHERE meta_key LIKE %s AND site_id = %d`, with
+    /// `$wpdb->esc_like( $prefix ) . '%'`. The column's collation ignores case, so the keys are filtered again here,
+    /// byte for byte.
+    fn keys_with_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
+        let template = format!(
+            "SELECT DISTINCT meta_key FROM {} WHERE meta_key LIKE %s AND site_id = %d",
+            self.table()
+        );
+        let rows = self.prepared(
+            &template,
+            &[WpValue::Str(like_prefix(prefix)), WpValue::Int(network_id)],
+        )?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| field(r, "meta_key"))
+            .map(|k| String::from_utf8_lossy(&k).into_owned())
+            .filter(|k| k.starts_with(prefix))
+            .collect())
     }
 }

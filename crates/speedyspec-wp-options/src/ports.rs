@@ -37,6 +37,11 @@ pub trait OptionRepository {
     /// Every option, quietly, in table order (the installing path's fallback).
     fn all(&self) -> Result<Vec<(String, SerializedValue)>, OptionsError>;
 
+    /// The names of every option that starts with `prefix`, compared byte for byte (not through the column's
+    /// case-insensitive collation), in no particular order. WordPress has no counterpart: it is for listings such as
+    /// the Secrets API's names, which keep one option per entry under a fixed prefix.
+    fn names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, OptionsError>;
+
     /// The names in each group whose stored autoload differs from the group's value: `wp_set_option_autoload_values()`'s
     /// `SELECT option_name ... WHERE autoload != %s AND option_name IN (..) OR ..`, one clause per group.
     fn needing_autoload_change(

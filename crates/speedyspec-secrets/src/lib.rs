@@ -34,11 +34,13 @@ mod memory;
 
 mod api;
 mod config;
+mod current;
 mod key_source;
 mod keyring_local;
 
 pub use api::{Clock, SecretsApi, SystemClock, WRITE_ATTEMPTS};
 pub use config::{KEYRING_ENV, KeyringKind, STORAGE_ENV, SecretsConfig, StorageKind};
+pub use current::CurrentScope;
 pub use hooks::SECRET_CHANGED;
 pub use key_source::{KEY_ENV, KEY_PREVIOUS_ENV, MasterKeySource, ResolvedKeys};
 pub use keyring_local::{LOCAL_KEYRING_ID, LocalKeyring};

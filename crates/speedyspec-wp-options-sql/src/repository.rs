@@ -19,6 +19,7 @@ use speedyspec_wp_options::{
     Autoload, OptionName, OptionRepository, OptionsError, SerializedValue,
 };
 
+use crate::like::like_prefix;
 use crate::mapper::value;
 
 pub struct SqlOptionRepository {
@@ -276,6 +277,22 @@ impl OptionRepository for SqlOptionRepository {
     fn all(&self) -> Result<Vec<(String, SerializedValue)>, OptionsError> {
         let sql = format!("SELECT option_name, option_value FROM {}", self.table());
         Ok(Self::pairs(&self.raw(sql.as_bytes(), true)?))
+    }
+
+    /// `SELECT option_name FROM $wpdb->options WHERE option_name LIKE %s`, with `$wpdb->esc_like( $prefix ) . '%'`
+    /// as WordPress writes its own prefix searches. The column's collation ignores case, so the rows are filtered
+    /// again here, byte for byte.
+    fn names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, OptionsError> {
+        let template = format!(
+            "SELECT option_name FROM {} WHERE option_name LIKE %s",
+            self.table()
+        );
+        let rows = self.prepared(&template, &[str_arg(&like_prefix(prefix))], false)?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| field(r, "option_name").map(text))
+            .filter(|n| n.starts_with(prefix))
+            .collect())
     }
 
     /// `wp_set_option_autoload_values()`: `SELECT option_name FROM $wpdb->options WHERE autoload != '%s' AND
