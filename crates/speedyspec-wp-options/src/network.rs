@@ -456,6 +456,30 @@ impl NetworkOptionsApi {
         Ok(())
     }
 
+    /// Drops what this process's object cache holds for the network option: its `site-options` entry and its slot in
+    /// the network's `notoptions`, so the next `get_network_option` reads `wp_sitemeta`. On a single site, where
+    /// network options are options, [`OptionsApi::forget_cached`]. A network of 0 is the current one. WordPress has no
+    /// counterpart: it is for compare-and-swap writers that must compare against the row (the Secrets API).
+    pub fn forget_cached_network(&self, network_id: u64, option: &str) -> Result<(), OptionsError> {
+        if !self.ports.multisite.is_multisite() {
+            return self.options.forget_cached(option);
+        }
+        let id = match network_id {
+            0 => self.ports.multisite.network_id(),
+            id => id,
+        };
+        self.cache()
+            .delete(&s(&format!("{id}:{option}")), &s(GROUP))?;
+        let notoptions_key = format!("{id}:notoptions");
+        let notoptions = self.cache_get(&notoptions_key)?;
+        if is_array(&notoptions) && isset(&notoptions.read(), option).is_some() {
+            let mut updated = notoptions.read().into_owned();
+            unset_key(&mut updated, option);
+            self.cache_set(&notoptions_key, updated)?;
+        }
+        Ok(())
+    }
+
     /// `wp_prime_site_option_caches( $options )`.
     pub fn prime_site_option_caches(&self, options: &[String]) -> Result<(), OptionsError> {
         self.prime_network_option_caches(&HookValue::Null, options)

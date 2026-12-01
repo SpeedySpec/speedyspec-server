@@ -5,6 +5,7 @@
 //! MySQL text for SQLite and PostgreSQL.
 
 mod expired;
+mod like;
 mod mapper;
 mod repository;
 mod sitemeta;

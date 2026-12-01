@@ -8,21 +8,10 @@ use speedyspec_data::DbError;
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpValue, Wpdb};
 use speedyspec_wp_options::{ExpiredTransients, TransientPrefix};
 
+use crate::like::like_prefix;
+
 pub struct SqlExpiredTransients {
     wpdb: Rc<dyn Wpdb>,
-}
-
-/// `$wpdb->esc_like( $text ) . '%'`.
-fn like_prefix(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 4);
-    for c in text.chars() {
-        if matches!(c, '_' | '%' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out.push('%');
-    out
 }
 
 impl SqlExpiredTransients {

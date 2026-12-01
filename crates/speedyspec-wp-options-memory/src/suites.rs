@@ -45,6 +45,25 @@ pub fn sitemeta_repository_suite(repo: &dyn SitemetaRepository) {
         "find_many_skips_missing: network"
     );
 
+    // keys_with_prefix: `_` is literal, case counts, networks are apart, and each key comes once
+    assert!(repo.add(meta(1, "suite_b", b"again")).unwrap());
+    assert!(repo.add(meta(1, "suiteXc", b"x")).unwrap());
+    assert!(repo.add(meta(1, "SUITE_d", b"x")).unwrap());
+    assert!(repo.add(meta(2, "suite_e", b"x")).unwrap());
+    let mut keys = repo.keys_with_prefix(1, "suite_").unwrap();
+    keys.sort_unstable();
+    assert_eq!(keys, ["suite_a", "suite_b"], "keys_with_prefix");
+    assert_eq!(
+        repo.keys_with_prefix(2, "suite_").unwrap(),
+        ["suite_e"],
+        "keys_with_prefix: network"
+    );
+    for (network, key) in [(1, "suiteXc"), (1, "SUITE_d"), (2, "suite_e")] {
+        repo.remove(network, key).unwrap();
+    }
+    assert_eq!(repo.remove(1, "suite_b").unwrap(), 2);
+    assert!(repo.add(meta(1, "suite_b", b"two")).unwrap());
+
     // networks_are_isolated
     assert_eq!(value_of(repo, 2, "suite_a"), None, "networks_are_isolated");
     assert!(

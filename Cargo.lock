@@ -5521,6 +5521,11 @@ dependencies = [
  "speedyspec-php-ext",
  "speedyspec-rest-php",
  "speedyspec-runtime-contract",
+ "speedyspec-secrets",
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-options",
+ "speedyspec-secrets-php",
+ "speedyspec-secrets-sodium",
  "speedyspec-transport",
  "speedyspec-transport-contracts",
  "speedyspec-wp-cron",
@@ -5542,6 +5547,7 @@ dependencies = [
  "speedyspec-wp-media-php",
  "speedyspec-wp-meta-php",
  "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-options-php",
  "speedyspec-wp-password-contracts",
@@ -5705,6 +5711,87 @@ checksum = "1164c6be3a3d1f85a3171397b3a65386b3a82f2c011f95d4d16f9c90f20c1913"
 dependencies = [
  "semver",
  "serde",
+]
+
+[[package]]
+name = "speedyspec-secrets"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-sodium",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "tempfile",
+]
+
+[[package]]
+name = "speedyspec-secrets-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "042d8cf076655edf80f171e47b600f65eab9c3da01f938ef7542c123ef076aca"
+dependencies = [
+ "speedyspec-wp-hooks-contracts",
+ "zeroize",
+]
+
+[[package]]
+name = "speedyspec-secrets-options"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "postgres",
+ "redis",
+ "speedyspec-cache",
+ "speedyspec-cache-kv",
+ "speedyspec-data",
+ "speedyspec-data-mysql",
+ "speedyspec-data-postgres",
+ "speedyspec-data-query",
+ "speedyspec-data-sqlite",
+ "speedyspec-data-valkey",
+ "speedyspec-secrets",
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-sodium",
+ "speedyspec-wp-db",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-object-cache",
+ "speedyspec-wp-object-cache-contracts",
+ "speedyspec-wp-options",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-options-sql",
+]
+
+[[package]]
+name = "speedyspec-secrets-php"
+version = "0.1.0"
+dependencies = [
+ "ext-php-rs",
+ "speedyspec-container",
+ "speedyspec-container-php",
+ "speedyspec-hooks",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-secrets",
+ "speedyspec-secrets-contracts",
+ "speedyspec-secrets-sodium",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
+]
+
+[[package]]
+name = "speedyspec-secrets-sodium"
+version = "0.1.0"
+dependencies = [
+ "libsodium-sys-stable",
+ "speedyspec-secrets-contracts",
 ]
 
 [[package]]
@@ -6660,9 +6747,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options-contracts"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "692e44d81d158a57a125a08b919babffd1da1197beeaf17bc6ddfe93d651c965"
+checksum = "2338288e330086a71a59a0916efa6e59acd89b0be2d5444ef231364ae67372ee"
 dependencies = [
  "speedyspec-data",
  "speedyspec-wp-hooks-contracts",

@@ -10,6 +10,8 @@ use speedyspec_data::DbError;
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
 use speedyspec_wp_options::{NetworkMeta, SerializedValue, SitemetaRepository};
 
+use crate::like::like_prefix;
+
 /// A `wp_sitemeta` row to a `NetworkMeta` and back; `meta_id` stays the table's.
 pub struct SitemetaMapper;
 
@@ -62,6 +64,41 @@ impl SqlSitemetaRepository {
 
     fn table(&self) -> String {
         self.wpdb.table_name("sitemeta")
+    }
+
+    /// What the database answers to `SELECT DISTINCT meta_key FROM $wpdb->sitemeta WHERE meta_key LIKE %s AND
+    /// site_id = %d`, with `$wpdb->esc_like( $prefix ) . '%'`: `_` and `%` in `prefix` are literal, and case follows
+    /// the column's collation. A statement `wpdb` refuses or the database fails is an error, never an empty answer.
+    pub fn keys_like_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
+        let template = format!(
+            "SELECT DISTINCT meta_key FROM {} WHERE meta_key LIKE %s AND site_id = %d",
+            self.table()
+        );
+        let refused = |message: String| DbError::Engine {
+            engine: "wpdb".into(),
+            code: None,
+            message,
+        };
+        let sql = self
+            .wpdb
+            .prepare(
+                Some(template.as_bytes()),
+                &[WpValue::Str(like_prefix(prefix)), WpValue::Int(network_id)],
+            )
+            .ok_or_else(|| refused("wpdb refused the network option listing".into()))?;
+        match self.wpdb.query_bytes(&sql) {
+            Ok(QueryOutcome::Rows(rows)) => Ok(rows
+                .iter()
+                .filter_map(|r| field(r, "meta_key"))
+                .map(|k| String::from_utf8_lossy(&k).into_owned())
+                .collect()),
+            Ok(_) => Ok(Vec::new()),
+            Err(WpDbError::Db(e)) => Err(e),
+            Err(e) => Err(refused(format!(
+                "the network option listing failed: {}",
+                e.last_error()
+            ))),
+        }
     }
 
     /// `$wpdb->get_results( $wpdb->prepare( $template, ...$args ) )`: no rows where `wpdb` answers null.
@@ -167,5 +204,15 @@ impl SitemetaRepository for SqlSitemetaRepository {
             ("site_id".to_string(), WpValue::Int(network_id)),
         ];
         self.written(self.wpdb.delete(&self.table(), &condition, None))
+    }
+
+    /// [`SqlSitemetaRepository::keys_like_prefix`], filtered again byte for byte, since the column's collation
+    /// ignores case. A failed statement is an error, never an empty listing.
+    fn keys_with_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
+        Ok(self
+            .keys_like_prefix(network_id, prefix)?
+            .into_iter()
+            .filter(|k| k.starts_with(prefix))
+            .collect())
     }
 }

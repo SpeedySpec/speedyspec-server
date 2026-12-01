@@ -106,6 +106,17 @@ impl OptionRepository for MemoryOptionRepository {
             .collect())
     }
 
+    fn names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, OptionsError> {
+        self.sent();
+        Ok(self
+            .rows
+            .borrow()
+            .keys()
+            .filter(|n| n.starts_with(prefix))
+            .cloned()
+            .collect())
+    }
+
     fn needing_autoload_change(
         &self,
         groups: &[(Autoload, Vec<String>)],

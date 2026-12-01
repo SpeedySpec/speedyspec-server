@@ -71,4 +71,17 @@ impl SitemetaRepository for MemorySitemetaRepository {
         rows.retain(|r| !matches(r, network_id, key));
         Ok((before - rows.len()) as u64)
     }
+
+    fn keys_with_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError> {
+        let mut keys: Vec<String> = Vec::new();
+        for row in self.rows.borrow().iter() {
+            if row.network_id == network_id
+                && row.key.starts_with(prefix)
+                && !keys.contains(&row.key)
+            {
+                keys.push(row.key.clone());
+            }
+        }
+        Ok(keys)
+    }
 }

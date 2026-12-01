@@ -29,9 +29,10 @@ use speedyspec_wp_db::NativeWpdb;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_object_cache::CurrentObjectCache;
 use speedyspec_wp_options::{
-    NetworkOptionsApi, NetworkPorts, OptionsApi, OptionsDeps, SettingsRegistry, SystemClock,
-    TransientPorts, TransientsApi, WordPressAutoloadPolicy, register_network_option_handlers,
-    register_options_handlers, register_settings_handlers, register_transient_handlers,
+    NetworkOptionsApi, NetworkPorts, OptionsApi, OptionsDeps, SettingsRegistry, SitemetaRepository,
+    SystemClock, TransientPorts, TransientsApi, WordPressAutoloadPolicy,
+    register_network_option_handlers, register_options_handlers, register_settings_handlers,
+    register_transient_handlers,
 };
 use speedyspec_wp_options_sql::{SqlExpiredTransients, SqlOptionRepository, SqlSitemetaRepository};
 
@@ -89,6 +90,8 @@ thread_local! {
 /// The native area of WordPress's option functions.
 pub struct OptionsArea {
     api: Rc<OptionsApi>,
+    network: Rc<NetworkOptionsApi>,
+    sitemeta: Rc<dyn SitemetaRepository>,
     shared: Rc<Shared>,
 }
 
@@ -120,9 +123,11 @@ impl OptionsArea {
         register_options_handlers(&container, api.clone());
         let multisite = Rc::new(PhpMultisite(snapshot.clone()));
         let installing = Rc::new(PhpInstalling(snapshot.clone()));
+        let sitemeta: Rc<dyn SitemetaRepository> =
+            Rc::new(SqlSitemetaRepository::new(wpdb.clone()));
         let network = Rc::new(NetworkOptionsApi::new(
             api.clone(),
-            Rc::new(SqlSitemetaRepository::new(wpdb.clone())),
+            sitemeta.clone(),
             cache.clone(),
             hooks.clone(),
             NetworkPorts {
@@ -135,7 +140,7 @@ impl OptionsArea {
         register_network_option_handlers(&container, network.clone());
         let transients = Rc::new(TransientsApi::new(
             api.clone(),
-            network,
+            network.clone(),
             cache,
             hooks.clone(),
             TransientPorts {
@@ -157,12 +162,28 @@ impl OptionsArea {
             snapshot,
         });
         SHARED.with(|s| *s.borrow_mut() = Some(shared.clone()));
-        OptionsArea { api, shared }
+        OptionsArea {
+            api,
+            network,
+            sitemeta,
+            shared,
+        }
     }
 
     /// The options API for Rust callers.
     pub fn api(&self) -> Rc<OptionsApi> {
         self.api.clone()
+    }
+
+    /// The site and network options API for Rust callers.
+    pub fn network_api(&self) -> Rc<NetworkOptionsApi> {
+        self.network.clone()
+    }
+
+    /// The `wp_sitemeta` repository the network options API reads, for listings it has no function for (the
+    /// Secrets API's network names).
+    pub fn sitemeta(&self) -> Rc<dyn SitemetaRepository> {
+        self.sitemeta.clone()
     }
 }
 

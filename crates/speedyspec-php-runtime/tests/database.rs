@@ -283,3 +283,93 @@ async fn query_run_natives_declared_without_wp_query() {
         serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
     assert_eq!(state, serde_json::json!(true), "{}", answer.stdout);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn worker_serves_secrets_over_options() {
+    let Some(env) = mysql_env("secretsworker_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path().join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    let app = fixture("secrets-app");
+    let mut worker = spawn(dir.path(), &app, Some(&site), &env);
+    worker.ready().await;
+    let cleanup = worker
+        .get_with(
+            &app.join("index.php"),
+            "/",
+            &[("QUERY_STRING", "step=cleanup")],
+        )
+        .await;
+    assert_eq!(cleanup.status(), 200, "{}", cleanup.stdout);
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let stderr = worker.stderr_text();
+    assert_eq!(
+        answer.body(),
+        "set|sealed|off|e2e-plaintext|imported|smtp-plaintext",
+        "{}\n{:?}\n{stderr}",
+        answer.stdout,
+        answer.stderr
+    );
+    let key_file = site.join("secrets/master.key");
+    let key = std::fs::read_to_string(&key_file).unwrap();
+    assert!(
+        stderr.contains("php_worker_secrets_key_generated")
+            && stderr.contains(&key_file.display().to_string()),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(key.trim()), "the key was logged");
+}
+
+/// `delete_option()` then `get_option()` in one request: on a table seeded by `seed`, the reads after each delete.
+async fn delete_then_get(seed: &str, prefix: &str) -> Option<String> {
+    let env = mysql_env(prefix)?;
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("options-delete-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let query = format!("step={seed}");
+    let seeded = worker
+        .get_with(
+            &app.join("index.php"),
+            "/",
+            &[("QUERY_STRING", query.as_str())],
+        )
+        .await;
+    assert_eq!(seeded.body(), "true", "{}", seeded.stdout);
+    Some(
+        worker
+            .get(&app.join("index.php"), "/")
+            .await
+            .body()
+            .to_owned(),
+    )
+}
+
+/// A deleted option is gone for the rest of the request, whether an earlier request or this one wrote it.
+#[tokio::test(flavor = "current_thread")]
+async fn delete_option_then_get_option_misses() {
+    let Some(body) = delete_then_get("seed-site", "optdelete_").await else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    assert_eq!(body, "'stale'/true/false|'v'/true/false");
+}
+
+/// WordPress's own behaviour, kept by the port: with no autoloaded row at all, `wp_load_alloptions()` falls back to
+/// every row (`SELECT option_name, option_value FROM $wpdb->options`), so non-autoloaded options sit in
+/// `alloptions`. `delete_option()` clears only a non-autoloaded option's own cache entry, so the next `get_option()`
+/// in the request still answers the deleted value from `alloptions`. A real site always has autoloaded rows; only a
+/// bare table meets this. The port must answer as WordPress does, stale value included.
+#[tokio::test(flavor = "current_thread")]
+async fn delete_option_with_no_autoloaded_rows_is_stale_as_in_wordpress() {
+    let Some(body) = delete_then_get("seed-bare", "optbare_").await else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    assert_eq!(body, "'stale'/true/'stale'|'v'/true/'v'");
+}

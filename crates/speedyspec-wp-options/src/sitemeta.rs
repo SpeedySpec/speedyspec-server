@@ -33,4 +33,7 @@ pub trait SitemetaRepository {
     fn update(&self, meta: NetworkMeta) -> Result<u64, DbError>;
     /// Rows removed.
     fn remove(&self, network_id: i64, key: &str) -> Result<u64, DbError>;
+    /// The keys on the network that start with `prefix`, compared byte for byte, each once, in no particular order.
+    /// WordPress has no counterpart: it is for listings such as the Secrets API's network names.
+    fn keys_with_prefix(&self, network_id: i64, prefix: &str) -> Result<Vec<String>, DbError>;
 }

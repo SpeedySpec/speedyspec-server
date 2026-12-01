@@ -147,4 +147,33 @@ pub fn option_repository_suite(repo: &dyn OptionRepository) {
         removed == 1 && again == 0 && value("a").is_none(),
         || format!("{removed} {again}"),
     );
+
+    // names_with_prefix: `_` and `%` are literal, and case counts.
+    for n in [
+        "pre_x_one",
+        "pre_x_two",
+        "pre_xy",
+        "prexx_three",
+        "PRE_X_upper",
+        "pre_%",
+    ] {
+        repo.add(&option(n, "v", Autoload::Off)).expect("add");
+    }
+    let mut listed = repo.names_with_prefix("pre_x_").expect("names_with_prefix");
+    listed.sort_unstable();
+    ensure(
+        "names_with_prefix",
+        listed == ["pre_x_one", "pre_x_two"],
+        || format!("{listed:?}"),
+    );
+    let percent = repo.names_with_prefix("pre_%").expect("names_with_prefix");
+    ensure("names_with_prefix_percent", percent == ["pre_%"], || {
+        format!("{percent:?}")
+    });
+    let none = repo
+        .names_with_prefix("absent_")
+        .expect("names_with_prefix");
+    ensure("names_with_prefix_none", none.is_empty(), || {
+        format!("{none:?}")
+    });
 }

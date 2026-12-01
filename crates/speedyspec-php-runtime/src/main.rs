@@ -6,6 +6,7 @@
 mod database;
 mod ports;
 mod scheduling;
+mod secrets;
 mod wake;
 mod worker;
 

@@ -35,7 +35,7 @@ mod write;
 // re-exported so this crate's callers name them as before; `OptionsApi` implements `Options` and `ConditionalOptions`.
 pub use speedyspec_wp_options_contracts::{
     Autoload, AutoloadRequest, ConditionalOptions, ConditionalWrite, DEFAULT_AUTOLOAD_VALUES,
-    FromOptionValue, Options, OptionsError, TypedOptions, php_empty, php_string,
+    FromOptionValue, NetworkOptions, Options, OptionsError, TypedOptions, php_empty, php_string,
 };
 
 pub use adapters::{
