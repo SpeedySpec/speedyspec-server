@@ -117,6 +117,27 @@ const RUNS: &[Run] = &[
     },
 ];
 
+/// How many distinct PHP warnings (location and message) each run raises, all of them the by-reference warning of
+/// compat/query-parse/breaks.json's `query-parse:by-reference-hook-callbacks`: a `pre_get_posts` callback declared
+/// `function( &$query )` reached through the platform Hook API's `do_action_ref_array()`, whose values carry no PHP
+/// reference. Exactly this many, so a Hook API that passes references (none) or a new warning (more) fails the run
+/// and the break is revisited.
+const BY_REFERENCE_WARNINGS: usize = 4;
+
+/// The distinct PHP warnings in a PHPUnit `--log-events-text` log, as `(location, message)`.
+fn php_warnings(events: &str) -> std::collections::BTreeSet<(String, String)> {
+    let mut found = std::collections::BTreeSet::new();
+    let mut lines = events.lines();
+    while let Some(line) = lines.next() {
+        if let Some(rest) = line.strip_prefix("Test Triggered PHP Warning (") {
+            let location = rest.rsplit_once(") in ").map_or("", |(_, at)| at);
+            let message = lines.next().unwrap_or_default();
+            found.insert((location.to_string(), message.to_string()));
+        }
+    }
+    found
+}
+
 /// Which run a child process makes.
 const RUN_VAR: &str = "SPEEDYSPEC_WORDPRESS_QUERY_RUN";
 
@@ -213,6 +234,9 @@ fn run_one(run: &Run, url: &str) {
     let junit = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("wordpress-query-{}.junit.xml", run.name));
     std::fs::remove_file(&junit).ok();
+    let events = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("wordpress-query-{}.events.txt", run.name));
+    std::fs::remove_file(&events).ok();
     let mut argv = vec![
         "--configuration".to_string(),
         config.display().to_string(),
@@ -220,6 +244,8 @@ fn run_one(run: &Run, url: &str) {
         "wordpress-query".to_string(),
         "--log-junit".to_string(),
         junit.display().to_string(),
+        "--log-events-text".to_string(),
+        events.display().to_string(),
     ];
     for group in run.exclude_groups {
         argv.extend(["--exclude-group".to_string(), group.to_string()]);
@@ -243,6 +269,22 @@ fn run_one(run: &Run, url: &str) {
     println!(
         "{}: {tests} tests, {failures} failures, {errors} errors, {skipped} skipped",
         run.name
+    );
+    let warnings = php_warnings(&std::fs::read_to_string(&events).unwrap_or_default());
+    let unexpected: Vec<_> = warnings
+        .iter()
+        .filter(|(location, message)| {
+            !location.starts_with("speedyspec://wp-query-class:")
+                || !message.ends_with("must be passed by reference, value given")
+        })
+        .collect();
+    check(
+        &format!(
+            "wordpress_query_{}_warnings_are_the_by_reference_break",
+            run.name
+        ),
+        unexpected.is_empty() && warnings.len() == BY_REFERENCE_WARNINGS,
+        (&warnings, BY_REFERENCE_WARNINGS),
     );
     check(
         &format!("wordpress_query_{}_tests_pass", run.name),

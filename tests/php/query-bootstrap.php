@@ -115,71 +115,13 @@ if (!function_exists('speedyspec_rewrite_match') || !class_exists('WP_Rewrite', 
     throw new RuntimeException('The native rewrite API is not loaded: run these tests in the embedded PHP.');
 }
 
-/**
- * Applies a one-hunk unified diff to a file's source, as compat/rewrite/setup.php's `speedyspec_compat_patched()`.
- *
- * @return string
- *   The patched source.
- */
-function speedyspec_query_patched(string $file, string $patch)
-{
-    $source = file_get_contents($file);
-    $old = array();
-    $new = array();
-    foreach (explode("\n", file_get_contents($patch)) as $line)
-    {
-        if (str_starts_with($line, '---') || str_starts_with($line, '+++') || str_starts_with($line, '@@') || '' === $line)
-        {
-            continue;
-        }
-        $text = substr($line, 1);
-        if ('-' === $line[0])
-        {
-            $old[] = $text;
-        }
-        elseif ('+' === $line[0])
-        {
-            $new[] = $text;
-        }
-        else
-        {
-            $old[] = $text;
-            $new[] = $text;
-        }
-    }
-    $old = implode("\n", $old);
-    if (!str_contains($source, $old))
-    {
-        throw new RuntimeException("$patch does not apply to $file");
-    }
-    return str_replace($old, implode("\n", $new), $source);
-}
-
-/**
- * Extracts one top-level function's source from a WordPress file, as compat/rewrite/setup.php's
- *  `speedyspec_compat_function()`.
- *
- * @return string
- *   The function's declaration.
- */
-function speedyspec_query_function(string $file, string $name)
-{
-    $source = file_get_contents($file);
-    $start = strpos($source, "function $name(");
-    if (false === $start)
-    {
-        throw new RuntimeException("$file declares no $name()");
-    }
-    $end = strpos($source, "\n}\n", $start);
-    return substr($source, $start, $end - $start + 3);
-}
-
-eval('?>' . speedyspec_query_patched(ABSPATH . WPINC . '/class-wp.php', dirname(__DIR__, 2) . '/compat/rewrite/class-wp.patch'));
+require_once dirname(__DIR__, 2) . '/compat/rewrite/source-functions.php';
+eval('?>' . speedyspec_compat_patched(ABSPATH . WPINC . '/class-wp.php', dirname(__DIR__, 2) . '/compat/rewrite/class-wp.patch'));
 foreach (['url_to_postid', 'wp_resolve_numeric_slug_conflicts'] as $speedyspec_function)
 {
     if (!function_exists($speedyspec_function))
     {
-        eval(speedyspec_query_function(ABSPATH . WPINC . '/rewrite.php', $speedyspec_function));
+        eval(speedyspec_compat_function(ABSPATH . WPINC . '/rewrite.php', $speedyspec_function));
     }
 }
 require_once ABSPATH . WPINC . '/class-wp-list-util.php';
