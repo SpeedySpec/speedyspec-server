@@ -1,6 +1,8 @@
-//! The option repository over `wp_options`, through the `Wpdb` port: every statement goes through
-//! `Wpdb::query_statement`, so the `query` filter fires and `$wpdb->num_queries` counts it, as WordPress's own calls
-//! do.
+//! The option, sitemeta and expired-transient repositories over `wp_options` and `wp_sitemeta`, through the `Wpdb`
+//! port. Each method sends the statement WordPress 7.2's `option.php` sends for the same call, byte for byte (through
+//! `wpdb::prepare`, `$wpdb->insert`, `update` and `delete`), so the `query` filter fires, `$wpdb->num_queries` counts
+//! it and the filter, `$wpdb->last_query` and `$wpdb->queries` see WordPress's text. The engine layer translates that
+//! MySQL text for SQLite and PostgreSQL.
 
 mod expired;
 mod mapper;

@@ -1,7 +1,13 @@
-//! `SqlOptionRepository` (Repository): one statement per `$wpdb` call `option.php` makes, built with the query
-//! builder, on the table `wpdb` names now (so `set_blog_id` is followed). The one exception is
-//! `wp_prime_option_caches()`'s `IN` list, which goes through `wpdb::prepare` with WordPress's own template: the
-//! `query` filter sees its text, and the builder writes `IN` lists as `'a', 'b'` where WordPress writes `'a','b'`.
+//! `SqlOptionRepository` (Repository, one `$wpdb` statement per method): each method sends the statement `option.php`
+//! sends for the same call, byte for byte, because the `query` filter, `$wpdb->last_query` and `$wpdb->queries` see
+//! its text. The reads and the `INSERT ... ON DUPLICATE KEY UPDATE` go through `wpdb::prepare` with WordPress's own
+//! template; the `UPDATE`s and `DELETE` of `update_option()` and `delete_option()` go through `$wpdb->update` and
+//! `$wpdb->delete`, so `wpdb` writes their backticked text and checks their fields. The generic query builder writes
+//! its own spacing and quoting, so it is used only for the two statements WordPress has no counterpart for: the
+//! compare-and-swap of [`OptionRepository::update_if`] and the plain `INSERT` of
+//! [`OptionRepository::add_if_absent`] (the conditional writes cron uses).
+//!
+//! Every statement names the table `wpdb` names now, so `set_blog_id` is followed.
 
 use std::rc::Rc;
 
@@ -38,8 +44,23 @@ fn text(b: Vec<u8>) -> String {
     String::from_utf8_lossy(&b).into_owned()
 }
 
-fn names(names: &[String]) -> Vec<DbValue> {
-    names.iter().map(|n| DbValue::Text(n.clone())).collect()
+fn str_arg(s: &str) -> WpValue {
+    WpValue::Str(s.to_string())
+}
+
+/// `implode( ',', array_fill( 0, $n, '%s' ) )`.
+fn placeholders(n: usize) -> String {
+    vec!["%s"; n].join(",")
+}
+
+/// What `$wpdb->update` or `$wpdb->delete` answers: the affected rows, 0 where it returns false; a hook's failure (a
+/// PHP exception from a `query` callback) travels on.
+fn written(result: Result<u64, WpDbError>) -> Result<u64, OptionsError> {
+    match result {
+        Ok(n) => Ok(n),
+        Err(WpDbError::Hook(e)) => Err(OptionsError::Hook(e)),
+        Err(_) => Ok(0),
+    }
 }
 
 impl SqlOptionRepository {
@@ -79,15 +100,51 @@ impl SqlOptionRepository {
         }
     }
 
-    fn rows(
+    /// `$wpdb->get_results( $wpdb->prepare( $template, ...$args ) )`: no rows where `wpdb` answers null (`prepare`
+    /// refusing the template included).
+    fn prepared(
         &self,
-        built: Result<Statement, speedyspec_data::DbError>,
+        template: &str,
+        args: &[WpValue],
         quiet: bool,
     ) -> Result<Rc<Vec<WpRow>>, OptionsError> {
-        Ok(match self.send(built, quiet)? {
+        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), args) else {
+            return Ok(Rc::new(Vec::new()));
+        };
+        self.raw(&sql, quiet)
+    }
+
+    /// `$wpdb->get_results( $sql )` for text WordPress builds without `prepare`.
+    fn raw(&self, sql: &[u8], quiet: bool) -> Result<Rc<Vec<WpRow>>, OptionsError> {
+        Ok(match self.send_with(quiet, |wpdb| wpdb.query_bytes(sql))? {
             Outcome::Rows(rows) => rows,
             _ => Rc::new(Vec::new()),
         })
+    }
+
+    /// `$wpdb->query( $wpdb->prepare( $template, ...$args ) )`: the affected rows, 0 where `wpdb` returns false.
+    fn prepared_affected(&self, template: &str, args: &[WpValue]) -> Result<u64, OptionsError> {
+        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), args) else {
+            return Ok(0);
+        };
+        Ok(
+            match self.send_with(false, |wpdb| wpdb.query_bytes(&sql))? {
+                Outcome::Affected(n) => n,
+                _ => 0,
+            },
+        )
+    }
+
+    /// One `autoload` read by name, through `template` (`update_option()`'s or `delete_option()`'s).
+    fn autoload_row(
+        &self,
+        template: &str,
+        name: &OptionName,
+    ) -> Result<Option<Autoload>, OptionsError> {
+        let rows = self.prepared(template, &[str_arg(name.as_str())], false)?;
+        Ok(rows
+            .first()
+            .map(|r| Autoload::parse(&field(r, "autoload").map(text).unwrap_or_default())))
     }
 
     fn affected(
@@ -143,191 +200,170 @@ impl OptionRepository for SqlOptionRepository {
         self.engine.clone()
     }
 
+    /// `get_option()`: `SELECT option_value FROM $wpdb->options WHERE option_name = %s LIMIT 1`.
     fn value(
         &self,
         name: &OptionName,
         quiet: bool,
     ) -> Result<Option<SerializedValue>, OptionsError> {
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["option_value"])
-                .where_eq("option_name", name.as_str())
-                .limit(1)
-                .build(),
-            quiet,
-        )?;
+        let template = format!(
+            "SELECT option_value FROM {} WHERE option_name = %s LIMIT 1",
+            self.table()
+        );
+        let rows = self.prepared(&template, &[str_arg(name.as_str())], quiet)?;
         Ok(rows
             .first()
             .map(|r| SerializedValue::new(field(r, "option_value").unwrap_or_default())))
     }
 
+    /// `update_option()`: `SELECT autoload FROM $wpdb->options WHERE option_name = %s LIMIT 1`.
     fn autoload_of(&self, name: &OptionName) -> Result<Option<Autoload>, OptionsError> {
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["autoload"])
-                .where_eq("option_name", name.as_str())
-                .limit(1)
-                .build(),
-            false,
-        )?;
-        Ok(rows
-            .first()
-            .map(|r| Autoload::parse(&field(r, "autoload").map(text).unwrap_or_default())))
+        let template = format!(
+            "SELECT autoload FROM {} WHERE option_name = %s LIMIT 1",
+            self.table()
+        );
+        self.autoload_row(&template, name)
     }
 
+    /// `delete_option()`: `SELECT autoload FROM $wpdb->options WHERE option_name = %s`, with no `LIMIT`.
+    fn autoload_before_delete(&self, name: &OptionName) -> Result<Option<Autoload>, OptionsError> {
+        let template = format!(
+            "SELECT autoload FROM {} WHERE option_name = %s",
+            self.table()
+        );
+        self.autoload_row(&template, name)
+    }
+
+    /// `wp_prime_option_caches()`: `SELECT option_name, option_value FROM $wpdb->options WHERE option_name IN
+    /// (%s,%s)`.
     fn values_of(&self, names: &[String]) -> Result<Vec<(String, SerializedValue)>, OptionsError> {
         if names.is_empty() {
             return Ok(Vec::new());
         }
-        // wp_prime_option_caches(): prepare( "... IN (%s,%s)", $options_to_prime ).
         let template = format!(
             "SELECT option_name, option_value FROM {} WHERE option_name IN ({})",
             self.table(),
-            vec!["%s"; names.len()].join(",")
+            placeholders(names.len())
         );
-        let args: Vec<WpValue> = names.iter().map(|n| WpValue::Str(n.clone())).collect();
-        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), &args) else {
-            return Ok(Vec::new());
-        };
-        Ok(
-            match self.send_with(false, |wpdb| wpdb.query_bytes(&sql))? {
-                Outcome::Rows(rows) => Self::pairs(&rows),
-                _ => Vec::new(),
-            },
-        )
+        let args: Vec<WpValue> = names.iter().map(|n| str_arg(n)).collect();
+        Ok(Self::pairs(&self.prepared(&template, &args, false)?))
     }
 
+    /// `wp_load_alloptions()`: `"... WHERE autoload IN ( '" . implode( "', '", esc_sql( $values ) ) . "' )"`.
+    /// `prepare` writes each value as `esc_sql` does, quoted, so a `%s` per value joined by `, ` gives the same text;
+    /// no values is `IN ( '' )`, as `implode` of nothing is.
     fn autoloaded(
         &self,
         values: &[String],
     ) -> Result<Vec<(String, SerializedValue)>, OptionsError> {
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["option_name", "option_value"])
-                .where_in("autoload", names(values))
-                .build(),
-            true,
-        )?;
+        let table = self.table();
+        let rows = if values.is_empty() {
+            let sql =
+                format!("SELECT option_name, option_value FROM {table} WHERE autoload IN ( '' )");
+            self.raw(sql.as_bytes(), true)?
+        } else {
+            let template = format!(
+                "SELECT option_name, option_value FROM {table} WHERE autoload IN ( {} )",
+                vec!["%s"; values.len()].join(", ")
+            );
+            let args: Vec<WpValue> = values.iter().map(|v| str_arg(v)).collect();
+            self.prepared(&template, &args, true)?
+        };
         Ok(Self::pairs(&rows))
     }
 
+    /// `wp_load_alloptions()`'s fallback: `SELECT option_name, option_value FROM $wpdb->options`.
     fn all(&self) -> Result<Vec<(String, SerializedValue)>, OptionsError> {
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["option_name", "option_value"])
-                .build(),
-            true,
-        )?;
-        Ok(Self::pairs(&rows))
+        let sql = format!("SELECT option_name, option_value FROM {}", self.table());
+        Ok(Self::pairs(&self.raw(sql.as_bytes(), true)?))
     }
 
-    /// One `SELECT` of every name's autoload; the comparison with each group's value is made here, as MySQL's
-    /// case-insensitive collation makes it, so no value is written into SQL text.
+    /// `wp_set_option_autoload_values()`: `SELECT option_name FROM $wpdb->options WHERE autoload != '%s' AND
+    /// option_name IN (%s,..) OR ..`, one clause per group (`prepare` strips the quotes around `'%s'`). The database
+    /// compares, as WordPress's does.
     fn needing_autoload_change(
         &self,
         groups: &[(Autoload, Vec<String>)],
     ) -> Result<Vec<String>, OptionsError> {
-        let all: Vec<String> = groups.iter().flat_map(|(_, n)| n.iter().cloned()).collect();
-        if all.is_empty() {
+        let groups: Vec<&(Autoload, Vec<String>)> = groups
+            .iter()
+            .filter(|(_, names)| !names.is_empty())
+            .collect();
+        if groups.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = self.rows(
-            Query::table(&self.table())
-                .select(&["option_name", "autoload"])
-                .where_in("option_name", names(&all))
-                .build(),
-            false,
-        )?;
-        let mut changed = Vec::new();
-        for row in rows.iter() {
-            let (Some(stored_name), stored) = (
-                field(row, "option_name").map(text),
-                field(row, "autoload").map(text),
-            ) else {
-                continue;
-            };
-            let stored = stored.unwrap_or_default();
-            let differs = groups.iter().any(|(autoload, names)| {
-                names
-                    .iter()
-                    .any(|n| n.to_lowercase() == stored_name.to_lowercase())
-                    && !stored.eq_ignore_ascii_case(autoload.as_str())
-            });
-            if differs && !changed.contains(&stored_name) {
-                changed.push(stored_name);
-            }
+        let mut clauses = Vec::new();
+        let mut args = Vec::new();
+        for (autoload, names) in groups {
+            clauses.push(format!(
+                "autoload != '%s' AND option_name IN ({})",
+                placeholders(names.len())
+            ));
+            args.push(str_arg(autoload.as_str()));
+            args.extend(names.iter().map(|n| str_arg(n)));
         }
-        Ok(changed)
+        let template = format!(
+            "SELECT option_name FROM {} WHERE {}",
+            self.table(),
+            clauses.join(" OR ")
+        );
+        let rows = self.prepared(&template, &args, false)?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| field(r, "option_name").map(text))
+            .collect())
     }
 
+    /// `wp_set_option_autoload_values()`: `UPDATE $wpdb->options SET autoload = %s WHERE option_name IN (%s,..)`.
     fn set_autoload(&self, names: &[String], autoload: &Autoload) -> Result<u64, OptionsError> {
         if names.is_empty() {
             return Ok(0);
         }
-        self.affected(
-            Query::update(&self.table())
-                .set("autoload", autoload.as_str())
-                .where_in("option_name", self::names(names))
-                .build(),
-        )
+        let template = format!(
+            "UPDATE {} SET autoload = %s WHERE option_name IN ({})",
+            self.table(),
+            placeholders(names.len())
+        );
+        let mut args = vec![str_arg(autoload.as_str())];
+        args.extend(names.iter().map(|n| str_arg(n)));
+        self.prepared_affected(&template, &args)
     }
 
-    /// `wpdb::query` refuses an `INSERT` holding text the table's charset cannot hold (nothing is sent); the same
-    /// field check stands in for it here.
+    /// `add_option()`: ``INSERT INTO `$wpdb->options` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s,
+    /// %s) ON DUPLICATE KEY UPDATE ...``. `wpdb::query` refuses it, sending nothing, when it holds text the table's
+    /// charset cannot hold.
     fn add(&self, option: &OptionEntity) -> Result<u64, OptionsError> {
-        let table = self.table();
-        let data = vec![
-            (
-                "option_name".to_string(),
-                WpValue::Str(option.name.as_str().to_string()),
-            ),
-            ("option_value".to_string(), wp(&option.value)),
-            (
-                "autoload".to_string(),
-                WpValue::Str(option.autoload.as_str().to_string()),
-            ),
+        let template = format!(
+            "INSERT INTO `{}` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s, %s) ON DUPLICATE KEY \
+             UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = \
+             VALUES(`autoload`)",
+            self.table()
+        );
+        let args = [
+            str_arg(option.name.as_str()),
+            wp(&option.value),
+            str_arg(option.autoload.as_str()),
         ];
-        // `wpdb::query` checks only a query that is not plain ASCII (`check_ascii`).
-        let ascii = option.name.as_str().is_ascii()
-            && option.value.as_bytes().is_ascii()
-            && option.autoload.as_str().is_ascii();
-        if !ascii && !self.fields_pass(&table, &data)? {
-            return Ok(0);
-        }
-        let columns = ["option_name", "option_value", "autoload"];
-        self.affected(
-            Query::insert_into(&table, &columns)
-                .values(crate::OptionMapper::to_values(option))
-                .on_duplicate_update(&columns)
-                .build(),
-        )
+        self.prepared_affected(&template, &args)
     }
 
+    /// `update_option()`: `$wpdb->update( $wpdb->options, $update_args, array( 'option_name' => $option ) )`, the
+    /// value first and the autoload when given. `value` `None` writes SQL `NULL`.
     fn update(
         &self,
         name: &OptionName,
         value: Option<&SerializedValue>,
         autoload: Option<&Autoload>,
     ) -> Result<u64, OptionsError> {
-        let table = self.table();
         let mut data = vec![("option_value".to_string(), value.map_or(WpValue::Null, wp))];
         if let Some(a) = autoload {
-            data.push(("autoload".to_string(), WpValue::Str(a.as_str().to_string())));
+            data.push(("autoload".to_string(), str_arg(a.as_str())));
         }
-        let condition = vec![(
-            "option_name".to_string(),
-            WpValue::Str(name.as_str().to_string()),
-        )];
-        if !self.fields_pass(&table, &data)? || !self.fields_pass(&table, &condition)? {
-            return Ok(0);
-        }
-        let mut query = Query::update(&table);
-        query.set("option_value", value.map_or(DbValue::Null, self::value_of));
-        if let Some(a) = autoload {
-            query.set("autoload", a.as_str());
-        }
-        query.where_eq("option_name", name.as_str());
-        self.affected(query.build())
+        let condition = [("option_name".to_string(), str_arg(name.as_str()))];
+        written(
+            self.wpdb
+                .update(&self.table(), &data, &condition, None, None),
+        )
     }
 
     /// The compare is `CAST(CONVERT(option_value USING <connection charset>) AS BINARY) = X'<hex of the expected
@@ -410,20 +446,10 @@ impl OptionRepository for SqlOptionRepository {
         )
     }
 
+    /// `delete_option()`: `$wpdb->delete( $wpdb->options, array( 'option_name' => $option ) )`.
     fn remove(&self, name: &OptionName) -> Result<u64, OptionsError> {
-        let table = self.table();
-        let condition = vec![(
-            "option_name".to_string(),
-            WpValue::Str(name.as_str().to_string()),
-        )];
-        if !self.fields_pass(&table, &condition)? {
-            return Ok(0);
-        }
-        self.affected(
-            Query::delete_from(&table)
-                .where_eq("option_name", name.as_str())
-                .build(),
-        )
+        let condition = [("option_name".to_string(), str_arg(name.as_str()))];
+        written(self.wpdb.delete(&self.table(), &condition, None))
     }
 }
 

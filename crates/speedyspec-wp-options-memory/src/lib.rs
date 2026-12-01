@@ -67,6 +67,10 @@ impl OptionRepository for MemoryOptionRepository {
             .map(|(_, a)| a.clone()))
     }
 
+    fn autoload_before_delete(&self, name: &OptionName) -> Result<Option<Autoload>, OptionsError> {
+        self.autoload_of(name)
+    }
+
     fn values_of(&self, names: &[String]) -> Result<Vec<(String, SerializedValue)>, OptionsError> {
         self.sent();
         Ok(self
