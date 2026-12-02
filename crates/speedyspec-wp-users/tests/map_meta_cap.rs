@@ -402,11 +402,11 @@ fn privacy_page_adds_manage_privacy_options() {
 fn has_cap_spec() {
     let caps = names(&["edit_posts", "do_not_allow"]);
     assert_eq!(
-        has_cap_start(caps.clone(), &s("edit_posts"), 3, &[], true),
+        has_cap_start(caps.clone(), &s("edit_posts"), 3, &[], true).unwrap(),
         HasCapStart::Answer(false)
     );
     assert_eq!(
-        has_cap_start(names(&["edit_posts"]), &s("edit_posts"), 3, &[], true),
+        has_cap_start(names(&["edit_posts"]), &s("edit_posts"), 3, &[], true).unwrap(),
         HasCapStart::Answer(true)
     );
     let HasCapStart::Filter { caps: mapped, args } = has_cap_start(
@@ -415,7 +415,8 @@ fn has_cap_spec() {
         3,
         &[to_hook_value(&PhpValue::Int(9))],
         false,
-    ) else {
+    )
+    .unwrap() else {
         panic!("a filter step");
     };
     assert_eq!(
@@ -434,6 +435,17 @@ fn has_cap_spec() {
         arr(vec![("edit_posts", PhpValue::Bool(true))]),
         &names(&["edit_posts", "x"])
     ));
+}
+
+#[test]
+fn has_cap_refuses_a_non_array_for_a_super_admin() {
+    // A map_meta_cap callback answering a string: WordPress's in_array( 'do_not_allow', $caps, true ) throws a
+    // TypeError, so nothing is granted.
+    let answer = has_cap_start(s("do_not_allow"), &s("edit_posts"), 3, &[], true);
+    assert!(
+        matches!(answer, Err(speedyspec_wp_users_contracts::UserError::Type(ref m)) if m.starts_with("in_array(): Argument #2 ($haystack) must be of type array")),
+        "{answer:?}"
+    );
 }
 
 #[test]

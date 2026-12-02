@@ -636,6 +636,11 @@ fn guarded(f: Native, args: &[Value]) -> R {
     }
 }
 
+/// How many native users functions are running now: 0 when a Rust caller (not PHP) reached a port.
+pub(crate) fn depth() -> usize {
+    DEPTH.with(Cell::get)
+}
+
 /// Forgets how deeply native functions were nested, at the end of a request.
 pub(crate) fn reset_depth() {
     DEPTH.with(|d| d.set(0));

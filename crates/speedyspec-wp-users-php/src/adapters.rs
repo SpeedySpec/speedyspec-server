@@ -83,6 +83,35 @@ pub(crate) fn failed(thrown: Thrown) -> UserError {
     }
 }
 
+/// An error while an exception is parked: a port must not give its neutral answer then, as if PHP had nothing.
+fn not_parked() -> Result<(), UserError> {
+    if is_parked() {
+        return Err(UserError::Thrown {
+            class: "Error".into(),
+            message: "an earlier users port failed".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Runs a Rust caller's use of the area (no native function around it to rethrow): an exception parked from an
+/// earlier call is dropped first, and one this call parks is its error, so nothing outlives the call. Inside a
+/// native function the parked exception is left for it to rethrow.
+fn rust_entry<T>(body: impl FnOnce() -> Result<T, UserError>) -> Result<T, UserError> {
+    if crate::native::depth() > 0 {
+        return body();
+    }
+    let _ = take_parked();
+    let result = body();
+    match take_parked() {
+        Some(exception) => {
+            let (class, message) = describe(&exception);
+            Err(UserError::Thrown { class, message })
+        }
+        None => result,
+    }
+}
+
 /// Calls one of `roles.php`'s helpers, the failure parked.
 pub(crate) fn call_helper(name: &str, args: &[Value]) -> Result<Value, UserError> {
     if is_parked() {
@@ -342,10 +371,12 @@ pub struct PhpSites;
 
 impl Sites for PhpSites {
     fn is_multisite(&self) -> Result<bool, UserError> {
+        not_parked()?;
         Ok(exists("is_multisite") && truthy(&call_php("is_multisite", &[])?))
     }
 
     fn current_blog_id(&self) -> Result<u64, UserError> {
+        not_parked()?;
         if !exists("get_current_blog_id") {
             return Ok(1);
         }
@@ -418,6 +449,7 @@ pub struct PhpTranslator;
 
 impl Translator for PhpTranslator {
     fn translate(&self, text: &str, context: Option<&str>) -> Result<String, UserError> {
+        not_parked()?;
         let answer = match context {
             Some(context) if exists("_x") => {
                 call_php("_x", &[Value::Str(text.into()), Value::Str(context.into())])?
@@ -439,6 +471,7 @@ impl Notices for PhpNotices {
         message: &str,
         version: &str,
     ) -> Result<(), UserError> {
+        not_parked()?;
         if exists("_doing_it_wrong") {
             call_php(
                 "_doing_it_wrong",
@@ -454,6 +487,7 @@ impl Notices for PhpNotices {
         version: &str,
         replacement: &str,
     ) -> Result<(), UserError> {
+        not_parked()?;
         if exists("_deprecated_function") {
             call_php(
                 "_deprecated_function",
@@ -469,6 +503,7 @@ impl Notices for PhpNotices {
         version: &str,
         replacement: &str,
     ) -> Result<(), UserError> {
+        not_parked()?;
         if exists("_deprecated_hook") {
             call_php(
                 "_deprecated_hook",
@@ -666,7 +701,9 @@ pub struct NativeRoleStore {
 
 impl RoleStore for NativeRoleStore {
     fn load(&self, site: SiteId, key: &[u8]) -> Result<PhpValue, UserError> {
-        OptionRoleStore::new(self.options.as_ref(), self.sites.as_ref()).load(site, key)
+        rust_entry(|| {
+            OptionRoleStore::new(self.options.as_ref(), self.sites.as_ref()).load(site, key)
+        })
     }
 
     fn save(
@@ -676,8 +713,10 @@ impl RoleStore for NativeRoleStore {
         roles: &PhpValue,
         autoload: Option<bool>,
     ) -> Result<(), UserError> {
-        OptionRoleStore::new(self.options.as_ref(), self.sites.as_ref())
-            .save(site, key, roles, autoload)
+        rust_entry(|| {
+            OptionRoleStore::new(self.options.as_ref(), self.sites.as_ref())
+                .save(site, key, roles, autoload)
+        })
     }
 }
 
@@ -689,11 +728,11 @@ pub struct NativeRoles {
 
 impl Roles for NativeRoles {
     fn roles(&self, site: SiteId) -> Result<RoleSet, UserError> {
-        RoleReader::new(self.store.as_ref(), self.sites.as_ref()).roles(site)
+        rust_entry(|| RoleReader::new(self.store.as_ref(), self.sites.as_ref()).roles(site))
     }
 
     fn role(&self, site: SiteId, name: &[u8]) -> Result<Option<RoleEntry>, UserError> {
-        RoleReader::new(self.store.as_ref(), self.sites.as_ref()).role(site, name)
+        rust_entry(|| RoleReader::new(self.store.as_ref(), self.sites.as_ref()).role(site, name))
     }
 }
 
@@ -707,16 +746,20 @@ impl Capabilities for NativeCapabilities {
         user_id: &PhpValue,
         args: &[HookValue],
     ) -> Result<HookValue, UserError> {
-        let shared = crate::shared()
-            .map_err(|_| UserError::Hook("the users area is not available".into()))?;
-        let ports = shared.ports(None)?;
-        MapMetaCap::new(ports).map(cap, user_id, args)
+        rust_entry(|| {
+            let shared = crate::shared()
+                .map_err(|_| UserError::Hook("the users area is not available".into()))?;
+            let ports = shared.ports(None)?;
+            MapMetaCap::new(ports).map(cap, user_id, args)
+        })
     }
 
     fn is_super_admin(&self, user: &PhpValue) -> Result<bool, UserError> {
-        let shared = crate::shared()
-            .map_err(|_| UserError::Hook("the users area is not available".into()))?;
-        is_super_admin(user, &shared.ports(None)?)
+        rust_entry(|| {
+            let shared = crate::shared()
+                .map_err(|_| UserError::Hook("the users area is not available".into()))?;
+            is_super_admin(user, &shared.ports(None)?)
+        })
     }
 }
 
