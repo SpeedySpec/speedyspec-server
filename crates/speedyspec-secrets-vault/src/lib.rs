@@ -23,6 +23,7 @@
 
 pub mod client;
 pub mod config;
+pub mod kv;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod transport;
