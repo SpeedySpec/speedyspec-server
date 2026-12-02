@@ -517,3 +517,56 @@ pub(crate) fn register_help_sidebar(
     }
     Ok(Value::Null)
 }
+
+/// `admin_url()` and `wp_validate_redirect()` from PHP. The first exception one of them throws is kept, to be
+/// rethrown once the target is worked out.
+struct PhpRedirectHelpers {
+    failure: std::cell::RefCell<Option<NativeError>>,
+}
+
+impl PhpRedirectHelpers {
+    fn text(&self, name: &str, args: &[Value]) -> String {
+        if self.failure.borrow().is_some() {
+            return String::new();
+        }
+        match crate::wp::call(name, args) {
+            Ok(value) => text_of(&value),
+            Err(error) => {
+                *self.failure.borrow_mut() = Some(error);
+                String::new()
+            }
+        }
+    }
+}
+
+impl speedyspec_admin::RedirectHelpers for PhpRedirectHelpers {
+    fn admin_url(&self) -> String {
+        self.text("admin_url", &[])
+    }
+
+    fn validate_redirect(&self, url: &str) -> String {
+        self.text(
+            "wp_validate_redirect",
+            &[Value::Str(url.to_owned()), Value::Str(String::new())],
+        )
+    }
+}
+
+/// `wp_admin_redirect_target( string $url, string $fallback ): array`: `['redirect' => ?string, 'location' =>
+/// ?string]`, see [`speedyspec_admin::redirect_target`].
+pub(crate) fn wp_admin_redirect_target(args: &[Value]) -> Result<Value, NativeError> {
+    let url = text_of(&arg(args, 0));
+    let fallback = text_of(&arg(args, 1));
+    let helpers = PhpRedirectHelpers {
+        failure: std::cell::RefCell::new(None),
+    };
+    let target = speedyspec_admin::redirect_target(&url, &fallback, &helpers);
+    if let Some(error) = helpers.failure.into_inner() {
+        return Err(error);
+    }
+    let text = |t: Option<String>| t.map_or(Value::Null, Value::Str);
+    Ok(Value::Array(vec![
+        (Key::Str("redirect".into()), text(target.redirect)),
+        (Key::Str("location".into()), text(target.location)),
+    ]))
+}

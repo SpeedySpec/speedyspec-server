@@ -30,6 +30,7 @@ function set_url_scheme($url) { return $url; }
 function admin_url($path = '') { return 'http://x.test/wp-admin/' . $path; }
 function add_query_arg($key, $value, $url) { return $url . (str_contains($url, '?') ? '&' : '?') . $key . '=' . $value; }
 function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
+function wp_validate_redirect($location, $fallback = '') { return 'x.test' === parse_url($location, PHP_URL_HOST) ? $location : $fallback; }
 "#;
 
 type Case = fn(&Php, &AdminArea) -> Result<(), String>;
@@ -45,6 +46,7 @@ const CASES: &[(&str, Case)] = &[
     ("plugin_page_data_callback", case_data_callback),
     ("capability_callback_filters", case_capability_callback),
     ("unregister_admin_page", case_unregister),
+    ("redirect_target_from_php", case_redirect_target),
     ("help_tabs", case_help_tabs),
     ("help_tab_path_names_another_area", case_help_tab_other_area),
     ("replacements_and_slots", case_replacements_and_slots),
@@ -297,6 +299,49 @@ fn case_unregister(php: &Php, area: &AdminArea) -> Result<(), String> {
         area.pages()
             .was_unregistered(&AdminPath::new("x.php").unwrap()),
         || "not remembered".into(),
+    )
+}
+
+/// `wp_admin_redirect_target()` answers `['redirect' => ?string, 'location' => ?string]`, the other one null.
+fn case_redirect_target(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    let target = |redirect: Option<&str>, location: Option<&str>| {
+        let text = |t: Option<&str>| t.map_or(Value::Null, s);
+        Value::Array(vec![
+            (
+                speedyspec_hooks::Key::Str("redirect".into()),
+                text(redirect),
+            ),
+            (
+                speedyspec_hooks::Key::Str("location".into()),
+                text(location),
+            ),
+        ])
+    };
+    expect_php(
+        php,
+        "return wp_admin_redirect_target('edit.php?x=1#y', admin_url('edit-comments.php'));",
+        target(Some("edit.php?x=1#y"), None),
+    )?;
+    expect_php(
+        php,
+        "return wp_admin_redirect_target('//evil.example/', admin_url('edit-comments.php'));",
+        target(Some("edit-comments.php"), None),
+    )?;
+    expect_php(
+        php,
+        "return wp_admin_redirect_target('https://evil.example/', '');",
+        target(Some(""), None),
+    )?;
+    expect_php(
+        php,
+        "return wp_admin_redirect_target('/?p=3', '');",
+        target(None, Some("http://x.test/?p=3")),
+    )?;
+    expect_php(
+        php,
+        "return array_keys(wp_admin_redirect_target('edit.php', ''));",
+        php_list(&["redirect", "location"]),
     )
 }
 

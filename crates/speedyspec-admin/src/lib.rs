@@ -1,4 +1,5 @@
-//! The admin route API behind `ss-admin-api/v1`: the page registry, the menu builder and the admin router.
+//! The admin route API behind `ss-admin-api/v1`: the page registry, the menu builder, the admin router and where a
+//! redirect leads ([`redirect_target`]).
 //!
 //! Depends only on contracts: `speedyspec-admin-contracts` for its ports, `speedyspec-operation-contracts` for
 //! capabilities (`Identity`). PHP, the classic menu globals and transports are adapters in other crates.
@@ -11,11 +12,15 @@
 mod areas;
 mod menu;
 mod pages;
+mod redirect;
 mod router;
 mod routes;
 
 pub use areas::optional_port;
 pub use menu::{MenuBuilder, PagesMenuSource};
 pub use pages::MemoryPageRegistry;
+pub use redirect::{
+    RedirectHelpers, absolute_redirect_url, redirect_target, remove_dot_segments, safe_admin_path,
+};
 pub use router::{AdminRouter, RouteMatch};
 pub use routes::MemoryRouteRegistry;

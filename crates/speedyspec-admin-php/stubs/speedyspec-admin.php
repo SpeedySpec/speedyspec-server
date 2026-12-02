@@ -41,6 +41,11 @@ function unregister_admin_help_tab(string $path, string $id, string $context = '
 function register_admin_help_sidebar(string $path, string $content, string $context = 'site'): void {}
 
 /**
+ * Gives the target of a redirect as the detached admin follows it: `redirect` (a safe path relative to the admin) or `location` (an absolute URL), the other null.
+ */
+function wp_admin_redirect_target(string $url, string $fallback): array {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

@@ -94,6 +94,12 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Sets an admin page's help sidebar.",
         ),
         f(
+            "wp_admin_redirect_target",
+            vec![p("url", "string", None), p("fallback", "string", None)],
+            "array",
+            "Gives the target of a redirect as the detached admin follows it: `redirect` (a safe path relative to the admin) or `location` (an absolute URL), the other null.",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

@@ -77,6 +77,7 @@ impl AdminArea {
         "register_admin_help_tab",
         "unregister_admin_help_tab",
         "register_admin_help_sidebar",
+        "wp_admin_redirect_target",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -176,6 +177,9 @@ impl AdminArea {
             }),
             ("register_admin_help_sidebar", |s, a| {
                 pages::register_help_sidebar(&s.pages, a)
+            }),
+            ("wp_admin_redirect_target", |_, a| {
+                pages::wp_admin_redirect_target(a)
             }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
