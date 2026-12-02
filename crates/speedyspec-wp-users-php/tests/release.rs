@@ -1,11 +1,12 @@
 //! The prepared release declares none of what the area declares: `capabilities.php` has none of the twelve ported
 //! functions left, both role class files and `class-wp-user.php` declare nothing, and none of the user functions is
-//! left in `user.php`, `capabilities.php` or `ms-functions.php`. `current_user_can()`, pluggable.php's guarded
+//! left in `user.php` or `capabilities.php`. `ms-functions.php` keeps its three user functions, each a one-line body
+//! over its native, so they exist only where WordPress loads that file (on multisite). `current_user_can()`, pluggable.php's guarded
 //! `get_userdata()`, `get_user_by()` and `cache_users()`, and `wp_insert_user()` stay WordPress's.
 
 use speedyspec_wp_users_php::{
-    CAPABILITIES_FILE, PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, USER_CLASS_FILE,
-    USER_CLASS_STUB, USER_FUNCTIONS, prepare_release,
+    CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
+    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, prepare_release,
 };
 
 fn main() {
@@ -43,6 +44,29 @@ fn main() {
                 failures += 1;
             }
         }
+    }
+    let multisite = std::fs::read_to_string(root.join(MULTISITE_FILE)).expect("ms-functions.php");
+    for (name, args) in MULTISITE_FUNCTIONS {
+        let body = format!(
+            "\nfunction {name}( {params} ) {{\n\treturn \\SpeedySpec\\WpUsers\\Native\\{name}( {args} );\n}}\n",
+            params = match *name {
+                "add_user_to_blog" => "$blog_id, $user_id, $role",
+                "remove_user_from_blog" => "$user_id, $blog_id = 0, $reassign = 0",
+                _ => "$user = null",
+            }
+        );
+        if multisite.matches(&format!("\nfunction {name}(")).count() != 1
+            || !multisite.contains(&body)
+        {
+            eprintln!(
+                "FAIL: {name}() is not a one-line native body in the prepared {MULTISITE_FILE}"
+            );
+            failures += 1;
+        }
+    }
+    if !multisite.contains("\nfunction wpmu_create_user(") {
+        eprintln!("FAIL: the prepared {MULTISITE_FILE} lost wpmu_create_user()");
+        failures += 1;
     }
     let class = std::fs::read_to_string(root.join(USER_CLASS_FILE)).expect("class-wp-user.php");
     if class != USER_CLASS_STUB || class.contains("class WP_User") {

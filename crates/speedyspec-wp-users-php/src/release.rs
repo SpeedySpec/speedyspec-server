@@ -1,5 +1,6 @@
-//! A WordPress release prepared for the native users area: its `capabilities.php`, `user.php` and `ms-functions.php`
-//! without the functions this area declares (which would otherwise be declared twice), `class-wp-roles.php`,
+//! A WordPress release prepared for the native users area: its `capabilities.php` and `user.php` without the functions
+//! this area declares (which would otherwise be declared twice), `ms-functions.php` with its user functions' bodies
+//! one line over their natives (so they exist only where WordPress loads that file: on multisite), `class-wp-roles.php`,
 //! `class-wp-role.php` and `class-wp-user.php` replaced by files that declare nothing (the area declares the classes,
 //! and wp-settings.php still requires the files), every other file the release's own. pluggable.php keeps
 //! `get_userdata()`, `get_user_by()` and `cache_users()`: it declares them only when they aren't declared, and the
@@ -72,14 +73,19 @@ pub const USER_FUNCTIONS: &[(&str, &[&str])] = &[
         CAPABILITIES_FILE,
         &["user_can", "author_can", "user_can_for_site"],
     ),
-    (
-        "wp-includes/ms-functions.php",
-        &[
-            "add_user_to_blog",
-            "remove_user_from_blog",
-            "is_user_spammy",
-        ],
-    ),
+];
+
+/// The release file of the multisite user functions. WordPress loads it only `if ( is_multisite() )`
+/// (wp-settings.php L505).
+pub const MULTISITE_FILE: &str = "wp-includes/ms-functions.php";
+
+/// [`MULTISITE_FILE`]'s user functions (WordPress 7.2-RC2) and the arguments each passes on. Each keeps its docblock
+/// and signature, and its body becomes one line over its native ([`native_bodies`]), so on a single site none of
+/// them is declared, as in WordPress.
+pub const MULTISITE_FUNCTIONS: &[(&str, &str)] = &[
+    ("add_user_to_blog", "$blog_id, $user_id, $role"),
+    ("remove_user_from_blog", "$user_id, $blog_id, $reassign"),
+    ("is_user_spammy", "$user"),
 ];
 
 /// The release file that declares `WP_User`.
@@ -125,8 +131,36 @@ pub fn strip_functions(source: &str, file: &str, names: &[&str]) -> Result<Strin
         .collect())
 }
 
+/// `source` (the release file `file`) with each of `functions`' bodies replaced by one line that returns its native
+/// (`SpeedySpec\WpUsers\Native\<name>( <args> )`); the docblock, the signature and the closing `}` stay. A body
+/// already replaced is replaced again with the same line.
+pub fn native_bodies(
+    source: &str,
+    file: &str,
+    functions: &[(&str, &str)],
+) -> Result<String, String> {
+    let mut lines: Vec<String> = source.split_inclusive('\n').map(str::to_owned).collect();
+    for (name, args) in functions {
+        let start = lines
+            .iter()
+            .position(|l| l.starts_with(&format!("function {name}(")))
+            .ok_or_else(|| format!("{file} has no function {name}()"))?;
+        let end = (start..lines.len())
+            .find(|&i| lines[i].trim_end() == "}")
+            .ok_or_else(|| format!("{file}'s {name}() has no end"))?;
+        lines.splice(
+            start + 1..end,
+            [format!(
+                "\treturn \\SpeedySpec\\WpUsers\\Native\\{name}( {args} );\n"
+            )],
+        );
+    }
+    Ok(lines.concat())
+}
+
 /// Prepares `release` (a `wordpress/` root) in `out`: [`CAPABILITIES_FILE`] stripped of [`PORTED_FUNCTIONS`], each
-/// file of [`USER_FUNCTIONS`] stripped of its functions, each of [`ROLE_CLASS_FILES`] written as [`ROLE_CLASS_STUB`]
+/// file of [`USER_FUNCTIONS`] stripped of its functions, [`MULTISITE_FILE`]'s [`MULTISITE_FUNCTIONS`] given native
+/// bodies, each of [`ROLE_CLASS_FILES`] written as [`ROLE_CLASS_STUB`]
 /// and [`USER_CLASS_FILE`] as [`USER_CLASS_STUB`]. Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
@@ -146,6 +180,17 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
             mirror.write(file, &strip_functions(&source, file, names)?)?;
         }
     }
+    let mut multisite = current(MULTISITE_FILE)?;
+    // A copy an earlier version of this preparation stripped of the functions starts again from the release's text.
+    if !multisite.contains(&format!("\nfunction {}(", MULTISITE_FUNCTIONS[0].0)) {
+        let path = release.join(MULTISITE_FILE);
+        multisite =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    mirror.write(
+        MULTISITE_FILE,
+        &native_bodies(&multisite, MULTISITE_FILE, MULTISITE_FUNCTIONS)?,
+    )?;
     for file in ROLE_CLASS_FILES {
         mirror.write(file, ROLE_CLASS_STUB)?;
     }

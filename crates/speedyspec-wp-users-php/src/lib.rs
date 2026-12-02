@@ -3,11 +3,15 @@
 //! the Rust users rules (`speedyspec-wp-users`), as WordPress 7.2-RC2 has them.
 //!
 //! [`UsersArea`] declares the role classes and twelve functions at the start of every request, from `roles.php`, then
-//! `WP_User` and 26 user functions from `user.php` (each class with WordPress's properties, defaults, visibility and
+//! `WP_User` and 23 user functions from `user.php` (each class with WordPress's properties, defaults, visibility and
 //! `#[AllowDynamicProperties]`). Each body is one line calling a native under `SpeedySpec\WpUsers\Native\`, except
 //! two, kept because they hold no rule: `WP_Role::__construct()` is WordPress's two assignments, and `wp_roles()` is
 //! WordPress's body, because the global must be made by PHP's `new` so a subclass a plugin put there is kept.
 //! `current_user_can()` and `current_user_can_for_site()` stay WordPress's until the users port's later phases.
+//!
+//! **Multisite only.** `add_user_to_blog()`, `remove_user_from_blog()` and `is_user_spammy()` aren't declared by the
+//! area: [`prepare_release`] keeps them in `ms-functions.php`, each body one line over its native, so they exist only
+//! where WordPress loads that file (`if ( is_multisite() )`, wp-settings.php L505).
 //!
 //! **The pluggables are ports.** `get_userdata()`, `get_user_by()` and `cache_users()` call the [`UserById`],
 //! [`UserByField`] and [`UserCacheWarmer`] bound at their keys; each default reaches the next through its port, as
@@ -73,8 +77,9 @@ pub use adapters::{
 pub use codec::{Thrown, copied, from_php, to_php};
 pub use native::NATIVE;
 pub use release::{
-    CAPABILITIES_FILE, PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, USER_CLASS_FILE,
-    USER_CLASS_STUB, USER_FUNCTIONS, prepare_release, strip_functions, strip_ported,
+    CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
+    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, native_bodies,
+    prepare_release, strip_functions, strip_ported,
 };
 pub use user_adapters::{
     NativeUserByField, NativeUserById, NativeUserCacheWarmer, NativeUserLookup, NativeUsers,

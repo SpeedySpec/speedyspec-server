@@ -208,8 +208,9 @@ namespace
 {
     use SpeedySpec\WpUsers\Native as N;
 
-    // class-wp-user.php, user.php's user reads, pluggable.php's user functions, capabilities.php's user checks and
-    // ms-functions.php's site membership (WordPress 7.2-RC2), native.
+    // class-wp-user.php, user.php's user reads, pluggable.php's user functions and capabilities.php's user checks
+    // (WordPress 7.2-RC2), native. ms-functions.php's site membership functions stay in the prepared ms-functions.php,
+    // one line over their natives, so they exist only on multisite, as in WordPress.
 
     #[AllowDynamicProperties]
     class WP_User
@@ -478,20 +479,5 @@ namespace
     function user_can_for_site($user, $site_id, $capability, ...$args)
     {
         return N\user_can_for_site($user, $site_id, $capability, ...$args);
-    }
-
-    function add_user_to_blog($blog_id, $user_id, $role)
-    {
-        return N\add_user_to_blog($blog_id, $user_id, $role);
-    }
-
-    function remove_user_from_blog($user_id, $blog_id = 0, $reassign = 0)
-    {
-        return N\remove_user_from_blog($user_id, $blog_id, $reassign);
-    }
-
-    function is_user_spammy($user = null)
-    {
-        return N\is_user_spammy($user);
     }
 }

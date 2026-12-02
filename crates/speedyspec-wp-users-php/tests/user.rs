@@ -120,6 +120,27 @@ fn main() {
              && !str_ends_with($file('cache_users'), 'pluggable.php') \
              && str_ends_with($file('wp_get_current_user'), 'pluggable.php');",
     );
+    // ms-functions.php's user functions exist only where WordPress loads that file: on multisite (wp-settings.php
+    // L505), where each is a one-line body over its native.
+    support::yes(
+        php,
+        &setup,
+        &mut failures,
+        "ms_user_functions_absent_on_single_site",
+        "return !function_exists('add_user_to_blog') && !function_exists('remove_user_from_blog') \
+             && !function_exists('is_user_spammy');",
+    );
+    support::yes(
+        php,
+        &multisite,
+        &mut failures,
+        "ms_user_functions_native_on_multisite",
+        "foreach (array('add_user_to_blog', 'remove_user_from_blog', 'is_user_spammy') as $f) { \
+             if (!function_exists($f)) { return false; } \
+             $r = new ReflectionFunction($f); \
+             if (!str_ends_with($r->getFileName(), 'ms-functions.php') || 2 !== $r->getEndLine() - $r->getStartLine()) { return false; } } \
+         return true;",
+    );
     support::yes(
         php,
         "",
