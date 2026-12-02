@@ -21,7 +21,7 @@ speedyspec-wp-crypto-contracts.workspace = true
 speedyspec-wp-crypto-sodium = { path = "../speedyspec-wp-crypto-sodium" }
 speedyspec-wp-text-contracts.workspace = true
 speedyspec-wp-text-escape = { path = "../speedyspec-wp-text-escape" }
-base64 = "0.22"
+base64 = "0.23"
 speedyspec-wp-hooks-contracts.workspace = true
 
 [dev-dependencies]

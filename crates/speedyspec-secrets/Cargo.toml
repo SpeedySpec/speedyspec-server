@@ -14,7 +14,7 @@ role = "implementation"
 [dependencies]
 speedyspec-secrets-contracts = "0.1.0"
 speedyspec-wp-hooks-contracts.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

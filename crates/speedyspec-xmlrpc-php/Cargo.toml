@@ -12,7 +12,7 @@ seam = "xmlrpc"
 role = "php"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 indexmap = "2"
 speedyspec-container.workspace = true
 speedyspec-http.workspace = true
