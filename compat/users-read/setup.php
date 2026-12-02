@@ -1071,6 +1071,16 @@ if (!SPEEDYSPEC_COMPAT_PORT)
     add_filter('user_has_cap', 'wp_maybe_grant_resume_extensions_caps', 1);
     add_filter('user_has_cap', 'wp_maybe_grant_site_health_caps', 1, 4);
 }
+else
+{
+    // default-filters.php L130-L135, which the native area adds itself: the recordings ran without
+    // default-filters.php, so the port's side runs without them too.
+    foreach (['added_user_meta', 'updated_user_meta', 'deleted_user_meta', 'add_user_role', 'set_user_role',
+        'remove_user_role'] as $speedyspec_hook)
+    {
+        remove_action($speedyspec_hook, 'wp_cache_set_users_last_changed');
+    }
+}
 // wp_load_translations_early() loads l10n.php once unless init has fired: run it now with init counted, so a later
 // call loads nothing beside the stubs above.
 $GLOBALS['wp_actions']['init'] = 1;

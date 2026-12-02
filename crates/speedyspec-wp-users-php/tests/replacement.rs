@@ -1,5 +1,7 @@
 //! A PHP implementation bound at a users port's key (the contracts' keys) is the port the natives reach, for its
-//! request: the role store, the post facts `map_meta_cap()` reads, and the capabilities surface.
+//! request: the role store, the post facts `map_meta_cap()` reads, the capabilities surface, `get_user_by()` (which
+//! `get_userdata()` and `user_can()` reach), the user repository, and the formatting `get_data_by()` sanitizes the
+//! login with.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -30,6 +32,38 @@ final class Guide_Capabilities implements SpeedySpec\WpUsers\Capabilities {
 }
 "#;
 
+const USER_PORTS: &str = r#"
+final class Guide_By_Field implements SpeedySpec\WpUsers\UserByField {
+    public static $seen = array();
+    public function get_user_by($field, $value) {
+        self::$seen[] = array($field, $value);
+        $user = new WP_User();
+        $user->init((object) array('ID' => 5, 'user_login' => 'bound'));
+        $user->allcaps = array('read' => true);
+        return $user;
+    }
+}
+final class Guide_Repository implements SpeedySpec\WpUsers\UserRepository {
+    public static $seen = array();
+    public function engine() { return 'php'; }
+    public function find_by($field, $value) {
+        self::$seen[] = array($field, $value);
+        return array('ID' => '77', 'user_login' => 'ghost', 'user_pass' => '', 'user_nicename' => 'ghost',
+            'user_email' => 'ghost@example.org', 'user_url' => '', 'user_registered' => '2026-01-01 00:00:00',
+            'user_activation_key' => '', 'user_status' => '0', 'display_name' => 'ghost');
+    }
+    public function find_many($ids) { return array(); }
+}
+final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
+    public static $seen = array();
+    public function sanitize_user($name, $strict) { self::$seen[] = $name; return 'ed'; }
+    public function esc_html($text) { return $text; }
+    public function esc_attr($text) { return $text; }
+    public function esc_url($url) { return $url; }
+    public function esc_js($text) { return $text; }
+}
+"#;
+
 fn main() {
     let Some(url) = support::mysql("users_replacement") else {
         return;
@@ -57,6 +91,42 @@ fn main() {
                  && array('edit_others_posts') === map_meta_cap('edit_post', 8, 12345);",
         );
     }
+    // The user ports, over compat/users-read's fixture.
+    let read = format!(
+        "{} {USER_PORTS}",
+        support::area_fixture_code("users-read", &support::prepared(), false)
+    );
+    let ed = "$GLOBALS['speedyspec_compat_users_ids']['user:ed']";
+    for (name, code) in [
+        (
+            "bound_user_by_field_is_what_get_userdata_and_user_can_reach",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserByField', fn () => new Guide_By_Field(), true); \
+                 $found = get_userdata({ed}); $can = user_can(5, 'read'); \
+                 return 'bound' === $found->user_login && 5 === $found->ID && $can \
+                     && array(array('id', {ed}), array('id', 5)) === Guide_By_Field::$seen;"
+            ),
+        ),
+        (
+            "bound_repository_answers_a_cache_miss",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserRepository', fn () => new Guide_Repository(), true); \
+             $ghost = get_user_by('login', 'ghost'); \
+             return $ghost instanceof WP_User && 77 === $ghost->ID && 'ghost' === $ghost->user_login \
+                 && '77' === $ghost->data->ID && array(array('login', 'ghost')) === Guide_Repository::$seen \
+                 && 77 === wp_cache_get('ghost', 'userlogins') - 0;"
+                .to_owned(),
+        ),
+        (
+            "bound_formatting_changes_the_sanitized_login",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Formatting', fn () => new Guide_Formatting(), true); \
+             $found = get_user_by('login', 'anything at all'); \
+             return $found instanceof WP_User && 'ed' === $found->user_login && array('anything at all') === Guide_Formatting::$seen;"
+                .to_owned(),
+        ),
+    ] {
+        support::yes(php, &read, &mut failures, name, &code);
+    }
+
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.
     php.restart_request().unwrap();
     php.eval("speedyspec://users/setup", &setup).unwrap();

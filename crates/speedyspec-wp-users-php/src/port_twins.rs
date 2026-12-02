@@ -17,10 +17,13 @@ use speedyspec_php_ext::{Key, PhpObject, PortError, Value, php_port};
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_users::UserDataMapper;
 use speedyspec_wp_users_contracts::{
-    BlockContextFacts, Capabilities, CapabilityPosts, CapabilityTerms, Comments, Constants,
-    FileMods, Notices, ObjectMeta, PostFacts, PostTypeFacts, RoleEntry, RoleSet, RoleStore, Roles,
-    SiteId, Sites, StatusFacts, TermFacts, Translator, UserError, UserLookup,
+    BlockContextFacts, CacheCleaners, Capabilities, CapabilityPosts, CapabilityTerms, Comments,
+    Constants, FileMods, Formatting, Microtime, Notices, ObjectMeta, PostFacts, PostTypeFacts,
+    RoleEntry, RoleSet, RoleStore, Roles, SiteId, Sites, StatusFacts, TermFacts, Translator, User,
+    UserByField, UserById, UserCacheWarmer, UserError, UserField, UserId, UserLookup,
+    UserRepository, Users,
 };
 
 use crate::adapters::{block_facts, failed, post_facts, status_facts, type_facts};
@@ -135,6 +138,65 @@ pub trait NoticesTwin {
         version: Value,
         replacement: Value,
     ) -> Result<Value, PortError>;
+}
+
+/// `wp_users`. `find_by()` gets the field's name (`id`, `slug`, `email` or `login`) and the value as a string, and
+/// answers the row (an array or an object of its columns) or `null`; `find_many()` gets a list of ints and answers a
+/// list of rows.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserRepository")]
+pub trait UserRepositoryTwin {
+    fn engine(&self) -> Result<Value, PortError>;
+    fn find_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+    fn find_many(&self, ids: Value) -> Result<Value, PortError>;
+}
+
+/// The users read surface. `data_by()` answers the cache entry (a `stdClass`) or `false`; `user_by()` gets the
+/// field's name and the value, and answers the row or `null`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Users")]
+pub trait UsersTwin {
+    fn data_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+    fn user_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+}
+
+/// `get_userdata()`: a `WP_User` or `false`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserById")]
+pub trait UserByIdTwin {
+    fn get_userdata(&self, user_id: Value) -> Result<Value, PortError>;
+}
+
+/// `get_user_by()`: a `WP_User` or `false`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserByField")]
+pub trait UserByFieldTwin {
+    fn get_user_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+}
+
+/// `cache_users()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserCacheWarmer")]
+pub trait UserCacheWarmerTwin {
+    fn cache_users(&self, ids: Value) -> Result<Value, PortError>;
+}
+
+/// `sanitize_user()` and the escapers.
+#[php_port(name = "SpeedySpec\\WpUsers\\Formatting")]
+pub trait FormattingTwin {
+    fn sanitize_user(&self, name: Value, strict: Value) -> Result<Value, PortError>;
+    fn esc_html(&self, text: Value) -> Result<Value, PortError>;
+    fn esc_attr(&self, text: Value) -> Result<Value, PortError>;
+    fn esc_url(&self, url: Value) -> Result<Value, PortError>;
+    fn esc_js(&self, text: Value) -> Result<Value, PortError>;
+}
+
+/// `microtime()`: `"0.12345600 1700000000"`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Microtime")]
+pub trait MicrotimeTwin {
+    fn microtime(&self) -> Result<Value, PortError>;
+}
+
+/// `clean_post_cache()` and `clean_bookmark_cache()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\CacheCleaners")]
+pub trait CacheCleanersTwin {
+    fn clean_post_cache(&self, id: Value) -> Result<Value, PortError>;
+    fn clean_bookmark_cache(&self, id: Value) -> Result<Value, PortError>;
 }
 
 /// A PHP object bound at a users port's key, as that port.
@@ -437,6 +499,127 @@ impl Notices for PhpBound {
     }
 }
 
+/// A field's name as the twins pass it.
+fn field_name(field: UserField) -> Value {
+    Value::Str(
+        match field {
+            UserField::Id => "id",
+            UserField::Slug => "slug",
+            UserField::Email => "email",
+            UserField::Login => "login",
+        }
+        .into(),
+    )
+}
+
+/// A row a PHP implementation answered (an array or an object of its columns), as a [`User`].
+fn row(value: PhpValue) -> Option<User> {
+    let data = match value {
+        PhpValue::Array(properties) => PhpValue::Object {
+            class: "stdClass".into(),
+            properties,
+        },
+        object @ PhpValue::Object { .. } => object,
+        _ => return None,
+    };
+    UserDataMapper::from_data(&data)
+}
+
+impl UserRepository for PhpBound {
+    fn engine(&self) -> String {
+        self.call("engine", Vec::new())
+            .map(|v| String::from_utf8_lossy(&to_php_string(&v)).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn find_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        Ok(self
+            .maybe("find_by", vec![field_name(field), string(value)])?
+            .and_then(row))
+    }
+
+    fn find_many(&self, ids: &[UserId]) -> Result<Vec<User>, UserError> {
+        let list = Value::Array(
+            ids.iter()
+                .enumerate()
+                .map(|(i, id)| (Key::Int(i as i64), Value::Int(id.0)))
+                .collect(),
+        );
+        Ok(match self.call("find_many", vec![list])? {
+            PhpValue::Array(rows) => rows.into_iter().filter_map(|(_, r)| row(r)).collect(),
+            _ => Vec::new(),
+        })
+    }
+}
+
+impl Users for PhpBound {
+    fn data_by(&self, field: &PhpValue, value: &PhpValue) -> Result<Option<PhpValue>, UserError> {
+        self.maybe("data_by", vec![php(field)?, php(value)?])
+    }
+
+    fn user_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        Ok(self
+            .maybe("user_by", vec![field_name(field), string(value)])?
+            .and_then(row))
+    }
+}
+
+impl UserById for PhpBound {
+    fn get_userdata(&self, user_id: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("get_userdata", vec![user_id.clone()])
+    }
+}
+
+impl UserByField for PhpBound {
+    fn get_user_by(&self, field: &HookValue, value: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("get_user_by", vec![field.clone(), value.clone()])
+    }
+}
+
+impl UserCacheWarmer for PhpBound {
+    fn cache_users(&self, ids: &HookValue) -> Result<(), UserError> {
+        self.none("cache_users", vec![ids.clone()])
+    }
+}
+
+impl Formatting for PhpBound {
+    fn sanitize_user(&self, name: &PhpValue, strict: bool) -> Result<PhpValue, UserError> {
+        self.call("sanitize_user", vec![php(name)?, Value::Bool(strict)])
+    }
+
+    fn esc_html(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_html", vec![php(text)?])
+    }
+
+    fn esc_attr(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_attr", vec![php(text)?])
+    }
+
+    fn esc_url(&self, url: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_url", vec![php(url)?])
+    }
+
+    fn esc_js(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_js", vec![php(text)?])
+    }
+}
+
+impl Microtime for PhpBound {
+    fn microtime(&self) -> Result<Vec<u8>, UserError> {
+        Ok(to_php_string(&self.call("microtime", Vec::new())?))
+    }
+}
+
+impl CacheCleaners for PhpBound {
+    fn clean_post_cache(&self, id: i64) -> Result<(), UserError> {
+        self.none("clean_post_cache", vec![Value::Int(id)])
+    }
+
+    fn clean_bookmark_cache(&self, id: i64) -> Result<(), UserError> {
+        self.none("clean_bookmark_cache", vec![Value::Int(id)])
+    }
+}
+
 /// The twins' adapters for the container ports.
 pub(crate) fn role_store(object: PhpObject) -> Rc<dyn RoleStore> {
     Rc::new(PhpBound::new(object))
@@ -487,5 +670,37 @@ pub(crate) fn translator(object: PhpObject) -> Rc<dyn Translator> {
 }
 
 pub(crate) fn notices(object: PhpObject) -> Rc<dyn Notices> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_repository(object: PhpObject) -> Rc<dyn UserRepository> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn users(object: PhpObject) -> Rc<dyn Users> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_by_id(object: PhpObject) -> Rc<dyn UserById> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_by_field(object: PhpObject) -> Rc<dyn UserByField> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_cache_warmer(object: PhpObject) -> Rc<dyn UserCacheWarmer> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn formatting(object: PhpObject) -> Rc<dyn Formatting> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn microtime(object: PhpObject) -> Rc<dyn Microtime> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn cache_cleaners(object: PhpObject) -> Rc<dyn CacheCleaners> {
     Rc::new(PhpBound::new(object))
 }

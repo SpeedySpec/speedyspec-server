@@ -1,8 +1,11 @@
 //! The prepared release declares none of what the area declares: `capabilities.php` has none of the twelve ported
-//! functions left, and both role class files declare nothing; `user_can()` and the rest stay WordPress's.
+//! functions left, both role class files and `class-wp-user.php` declare nothing, and none of the user functions is
+//! left in `user.php`, `capabilities.php` or `ms-functions.php`. `current_user_can()`, pluggable.php's guarded
+//! `get_userdata()`, `get_user_by()` and `cache_users()`, and `wp_insert_user()` stay WordPress's.
 
 use speedyspec_wp_users_php::{
-    CAPABILITIES_FILE, PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, prepare_release,
+    CAPABILITIES_FILE, PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, USER_CLASS_FILE,
+    USER_CLASS_STUB, USER_FUNCTIONS, prepare_release,
 };
 
 fn main() {
@@ -24,15 +27,42 @@ fn main() {
         }
     }
     for kept in [
-        "function user_can(",
         "function current_user_can(",
-        "function author_can(",
-        "function user_can_for_site(",
+        "function current_user_can_for_site(",
     ] {
         if !capabilities.contains(kept) {
             eprintln!("FAIL: the prepared capabilities.php lost {kept}");
             failures += 1;
         }
+    }
+    for (file, names) in USER_FUNCTIONS {
+        let text = std::fs::read_to_string(root.join(file)).expect("a user functions file");
+        for name in *names {
+            if text.contains(&format!("\nfunction {name}(")) {
+                eprintln!("FAIL: {name}() is still in the prepared {file}");
+                failures += 1;
+            }
+        }
+    }
+    let class = std::fs::read_to_string(root.join(USER_CLASS_FILE)).expect("class-wp-user.php");
+    if class != USER_CLASS_STUB || class.contains("class WP_User") {
+        eprintln!("FAIL: {USER_CLASS_FILE} is not the stub");
+        failures += 1;
+    }
+    let pluggable =
+        std::fs::read_to_string(root.join("wp-includes/pluggable.php")).expect("pluggable.php");
+    for kept in ["get_userdata", "get_user_by", "cache_users"] {
+        if !pluggable.contains(&format!("if ( ! function_exists( '{kept}' ) ) :"))
+            || !pluggable.contains(&format!("\tfunction {kept}("))
+        {
+            eprintln!("FAIL: the prepared pluggable.php lost its guarded {kept}()");
+            failures += 1;
+        }
+    }
+    let user = std::fs::read_to_string(root.join("wp-includes/user.php")).expect("user.php");
+    if !user.contains("\nfunction wp_insert_user(") {
+        eprintln!("FAIL: the prepared user.php lost wp_insert_user()");
+        failures += 1;
     }
     for file in ROLE_CLASS_FILES {
         let text = std::fs::read_to_string(root.join(file)).expect("a role class file");

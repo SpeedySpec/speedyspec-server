@@ -7500,11 +7500,14 @@ dependencies = [
  "speedyspec-php-ext",
  "speedyspec-php-serialize",
  "speedyspec-wp-db",
+ "speedyspec-wp-db-contracts",
  "speedyspec-wp-db-php",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
  "speedyspec-wp-hooks-php",
+ "speedyspec-wp-meta-contracts",
  "speedyspec-wp-meta-php",
+ "speedyspec-wp-object-cache-contracts",
  "speedyspec-wp-object-cache-php",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-options-php",
@@ -7512,6 +7515,7 @@ dependencies = [
  "speedyspec-wp-taxonomy-php",
  "speedyspec-wp-users",
  "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-sql",
  "ureq",
 ]
 

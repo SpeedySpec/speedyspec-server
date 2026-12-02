@@ -2,7 +2,7 @@
 name = "speedyspec-wp-users-php"
 version = "0.1.0"
 publish = false
-description = "WordPress's WP_Roles, WP_Role and capability functions in PHP, native over the Rust users rules."
+description = "WordPress's WP_Roles, WP_Role, WP_User, the capability functions and the user read functions in PHP, native over the Rust users rules."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -18,10 +18,14 @@ speedyspec-container-php.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-ext.workspace = true
 speedyspec-php-serialize.workspace = true
+speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-users = { path = "../speedyspec-wp-users" }
 speedyspec-wp-users-contracts.workspace = true
+speedyspec-wp-users-sql = { path = "../speedyspec-wp-users-sql" }
 
 [dev-dependencies]
 speedyspec-data.workspace = true
@@ -43,6 +47,10 @@ ureq = "3"
 
 [[test]]
 name = "roles"
+harness = false
+
+[[test]]
+name = "user"
 harness = false
 
 [[test]]

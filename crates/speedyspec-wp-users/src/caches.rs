@@ -3,14 +3,14 @@
 //! pluggable.php L121-L148, functions.php L7566-L7612 and L8429-L8450).
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{is_empty, to_php_int};
+use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 use speedyspec_wp_meta_contracts::{MetaType, ObjectId};
 use speedyspec_wp_object_cache_contracts::ObjectCacheError;
 use speedyspec_wp_users_contracts::{UserError, UserId};
 
 use crate::get_data_by::UserReadPorts;
-use crate::php::{gettype, hook_error, hv, numeric_string, prop, sprintf};
+use crate::php::{gettype, hook_error, hv, prop, sprintf};
 use crate::user_data::UserDataMapper;
 
 /// An object cache failure as the users API reports it.
@@ -167,28 +167,25 @@ pub fn non_cached_ids(
 /// `cache_users( $user_ids )`: `update_meta_cache( 'user', $ids )` first, then the uncached users' rows through
 /// [`UserRepository::find_many`](speedyspec_wp_users_contracts::UserRepository::find_many), each cached by
 /// [`update_user_caches`].
+///
+/// `update_meta_cache()` reads the ids as WordPress does: an array through `intval`, anything else as a string with
+/// every character but digits and commas removed, split on commas, each part through `intval`. Nothing is dropped,
+/// so `null` and `''` are id `0`, which its statement names (a negative id is `0` too, as `ObjectId` holds none).
 pub fn cache_users(ids: &PhpValue, ports: &UserReadPorts) -> Result<(), UserError> {
+    let object = |id: i64| ObjectId(u64::try_from(id).unwrap_or(0));
     let objects: Vec<ObjectId> = match ids {
-        PhpValue::Array(items) => items
-            .iter()
-            .map(|(_, id)| to_php_int(id))
-            .filter(|id| *id > 0)
-            .map(|id| ObjectId(id as u64))
-            .collect(),
-        PhpValue::Str(s) => s
+        PhpValue::Array(items) => items.iter().map(|(_, id)| object(to_php_int(id))).collect(),
+        other => to_php_string(other)
             .split(|b| *b == b',')
             .map(|part| {
-                part.iter()
+                let digits: Vec<u8> = part
+                    .iter()
                     .filter(|b| b.is_ascii_digit())
                     .copied()
-                    .collect::<Vec<u8>>()
+                    .collect();
+                object(to_php_int(&PhpValue::Str(digits)))
             })
-            .filter(|digits| numeric_string(digits))
-            .filter_map(|digits| String::from_utf8(digits).ok()?.parse::<u64>().ok())
-            .filter(|id| *id > 0)
-            .map(ObjectId)
             .collect(),
-        other => vec![ObjectId(to_php_int(other).max(0) as u64)],
     };
     let user = MetaType::new("user").expect("user is a meta type");
     ports

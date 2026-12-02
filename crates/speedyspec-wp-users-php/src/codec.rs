@@ -205,6 +205,37 @@ pub fn from_php(value: &Value) -> Result<PhpValue, Thrown> {
     })
 }
 
+/// A PHP value as a stored copy: an object (anywhere inside) is copied through PHP's own `serialize()`, as
+/// `maybe_serialize()` and the object cache store one, so the copy holds what PHP would write rather than the live
+/// object. For meta values and user cache entries.
+pub fn copied(value: &Value) -> Result<PhpValue, Thrown> {
+    let read = value.read();
+    Ok(match &*read {
+        Value::Array(items) => PhpValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| {
+                    let key = match k {
+                        Key::Int(i) => PhpKey::Int(*i),
+                        Key::Str(s) => PhpKey::Str(s.as_bytes().to_vec()),
+                    };
+                    Ok((key, copied(v)?))
+                })
+                .collect::<Result<_, Thrown>>()?,
+        ),
+        Value::Opaque(any) => match any.downcast_ref::<OpaquePhpValue>() {
+            Some(carried) => carried.0.clone(),
+            None if speedyspec_php::object_id(&read).is_some() => {
+                let text = php("serialize", std::slice::from_ref(&*read))?;
+                let bytes = bytes_of(&text).ok_or(Thrown(None))?;
+                speedyspec_php_serialize::unserialize(&bytes).map_err(|_| Thrown(None))?
+            }
+            None => keep(&read)?,
+        },
+        _ => from_php(&read)?,
+    })
+}
+
 /// An array key as PHP stores it: a canonical integer string is an int key.
 fn array_key(key: &PhpKey) -> Key {
     match key {

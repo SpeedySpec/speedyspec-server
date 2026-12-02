@@ -17,6 +17,9 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::{
     Callback, CallbackId, Count, HasFilterResult, HookApi, HookError, HookName, HookValue,
 };
+use speedyspec_wp_meta_contracts::{
+    Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
+};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_users::{
     CapabilityPorts, MapMetaCap, OptionRoleStore, RoleReader, is_super_admin,
@@ -24,7 +27,7 @@ use speedyspec_wp_users::{
 use speedyspec_wp_users_contracts::{
     BlockContextFacts, Capabilities, CapabilityPosts, CapabilityTerms, Comments, Constants,
     FileMods, Notices, ObjectMeta, PostFacts, PostTypeFacts, RoleEntry, RoleSet, RoleStore, Roles,
-    SiteId, Sites, StatusFacts, TermFacts, Translator, UserError, UserLookup,
+    SiteFacts, SiteId, Sites, StatusFacts, TermFacts, Translator, UserError, UserLookup,
 };
 
 use crate::codec::{Thrown, from_php, php, string, to_php};
@@ -84,7 +87,7 @@ pub(crate) fn failed(thrown: Thrown) -> UserError {
 }
 
 /// An error while an exception is parked: a port must not give its neutral answer then, as if PHP had nothing.
-fn not_parked() -> Result<(), UserError> {
+pub(crate) fn not_parked() -> Result<(), UserError> {
     if is_parked() {
         return Err(UserError::Thrown {
             class: "Error".into(),
@@ -97,7 +100,7 @@ fn not_parked() -> Result<(), UserError> {
 /// Runs a Rust caller's use of the area (no native function around it to rethrow): an exception parked from an
 /// earlier call is dropped first, and one this call parks is its error, so nothing outlives the call. Inside a
 /// native function the parked exception is left for it to rethrow.
-fn rust_entry<T>(body: impl FnOnce() -> Result<T, UserError>) -> Result<T, UserError> {
+pub(crate) fn rust_entry<T>(body: impl FnOnce() -> Result<T, UserError>) -> Result<T, UserError> {
     if crate::native::depth() > 0 {
         return body();
     }
@@ -138,6 +141,14 @@ pub(crate) fn call_php(name: &str, args: &[Value]) -> Result<Value, UserError> {
         .map_err(failed)
 }
 
+/// `$object->$name( ...$args )` for a public method, the failure parked.
+pub(crate) fn call_method(object: &Value, name: &str, args: &[Value]) -> Result<Value, UserError> {
+    not_parked()?;
+    crate::codec::method(object, name, args)
+        .map(|v| v.read().into_owned())
+        .map_err(failed)
+}
+
 /// Whether PHP declares the function `name` (and nothing is parked).
 pub(crate) fn exists(name: &str) -> bool {
     !is_parked()
@@ -164,7 +175,7 @@ pub(crate) fn php_value(value: &PhpValue) -> Result<Value, UserError> {
     to_php(value).map_err(failed)
 }
 
-fn field(fields: &PhpValue, name: &str) -> PhpValue {
+pub(crate) fn field(fields: &PhpValue, name: &str) -> PhpValue {
     match fields {
         PhpValue::Array(items) => speedyspec_php_serialize::semantics::get(items, name)
             .cloned()
@@ -174,7 +185,7 @@ fn field(fields: &PhpValue, name: &str) -> PhpValue {
 }
 
 /// A wrapped answer (`array( $value )`) unwrapped; `None` for `null`.
-fn wrapped(value: PhpValue) -> Option<PhpValue> {
+pub(crate) fn wrapped(value: PhpValue) -> Option<PhpValue> {
     match value {
         PhpValue::Array(mut items) if items.len() == 1 => Some(items.remove(0).1),
         _ => None,
@@ -363,6 +374,10 @@ impl Constants for PhpConstants {
             &[Value::Str(name.into())],
         )?))
     }
+
+    fn is_defined(&self, name: &str) -> Result<bool, UserError> {
+        Ok(truthy(&call_php("defined", &[Value::Str(name.into())])?))
+    }
 }
 
 /// The site and network: `is_multisite()`, `get_current_blog_id()`, `$wpdb->get_blog_prefix()` and the blog
@@ -413,6 +428,72 @@ impl Sites for PhpSites {
             &[Value::Int(site as i64), string(name), php_value(value)?],
         )?))
     }
+
+    fn base_prefix(&self) -> Result<Vec<u8>, UserError> {
+        Ok(to_php_string(&rust_value(&call_helper(
+            "base_prefix",
+            &[],
+        )?)?))
+    }
+
+    fn switch_to_blog(&self, site: i64) -> Result<bool, UserError> {
+        not_parked()?;
+        if !exists("switch_to_blog") {
+            return Ok(false);
+        }
+        Ok(truthy(&call_php("switch_to_blog", &[Value::Int(site)])?))
+    }
+
+    fn restore_current_blog(&self) -> Result<bool, UserError> {
+        not_parked()?;
+        if !exists("restore_current_blog") {
+            return Ok(false);
+        }
+        Ok(truthy(&call_php("restore_current_blog", &[])?))
+    }
+
+    fn site(&self, id: i64) -> Result<Option<SiteFacts>, UserError> {
+        Ok(site_facts(&rust_value(&call_helper(
+            "site_facts",
+            &[Value::Int(id)],
+        )?)?))
+    }
+
+    fn sites(&self, ids: &[i64], all: bool) -> Result<Vec<SiteFacts>, UserError> {
+        let ids = Value::Array(
+            ids.iter()
+                .enumerate()
+                .map(|(i, id)| (speedyspec_php_ext::Key::Int(i as i64), Value::Int(*id)))
+                .collect(),
+        );
+        let found = rust_value(&call_helper("sites_facts", &[ids, Value::Bool(all)])?)?;
+        Ok(match found {
+            PhpValue::Array(items) => items
+                .iter()
+                .filter_map(|(_, site)| site_facts(site))
+                .collect(),
+            _ => Vec::new(),
+        })
+    }
+}
+
+/// A site's facts from `site_facts()`' or `sites_facts()`' array, or `None`; a field the array lacks is `null`.
+pub(crate) fn site_facts(value: &PhpValue) -> Option<SiteFacts> {
+    if !matches!(value, PhpValue::Array(_)) {
+        return None;
+    }
+    Some(SiteFacts {
+        id: to_php_int(&field(value, "id")),
+        domain: field(value, "domain"),
+        path: field(value, "path"),
+        network_id: field(value, "network_id"),
+        blogname: field(value, "blogname"),
+        siteurl: field(value, "siteurl"),
+        archived: field(value, "archived"),
+        mature: field(value, "mature"),
+        spam: field(value, "spam"),
+        deleted: field(value, "deleted"),
+    })
 }
 
 /// The users, through `wp_get_current_user()`, `get_userdata()`, `WP_User::has_cap()` and `user_can()` (WordPress's
@@ -512,10 +593,26 @@ impl Notices for PhpNotices {
         }
         Ok(())
     }
+
+    fn deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &str,
+    ) -> Result<(), UserError> {
+        not_parked()?;
+        if exists("_deprecated_argument") {
+            call_php(
+                "_deprecated_argument",
+                &[function.into(), version.into(), message.into()].map(Value::Str),
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// A hook failure's PHP exception, parked for the native function to rethrow.
-fn park_hook(error: &HookError) {
+pub(crate) fn park_hook(error: &HookError) {
     if let Some(exception) = error
         .payload
         .as_ref()
@@ -693,6 +790,123 @@ impl NetworkOptions for ParkingNetworkOptions {
     }
 }
 
+/// A metadata failure's PHP exception, parked for the native function to rethrow.
+fn park_meta(error: &MetadataError) {
+    if let MetadataError::Hook(hook) = error {
+        park_hook(hook);
+    }
+}
+
+fn kept_meta<T>(result: Result<T, MetadataError>) -> Result<T, MetadataError> {
+    if let Err(e) = &result {
+        park_meta(e);
+    }
+    result
+}
+
+/// The metadata API with each failure's PHP exception parked (Decorator).
+pub(crate) struct ParkingMetadata(pub(crate) Rc<dyn Metadata>);
+
+impl Metadata for ParkingMetadata {
+    fn add(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: &MetaKey,
+        value: PhpValue,
+        unique: bool,
+    ) -> Result<Option<MetaId>, MetadataError> {
+        kept_meta(self.0.add(meta_type, object, key, value, unique))
+    }
+
+    fn update(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: &MetaKey,
+        value: PhpValue,
+        prev: Option<PhpValue>,
+    ) -> Result<UpdateOutcome, MetadataError> {
+        kept_meta(self.0.update(meta_type, object, key, value, prev))
+    }
+
+    fn delete(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: &MetaKey,
+        value: Option<PhpValue>,
+        delete_all: bool,
+    ) -> Result<bool, MetadataError> {
+        kept_meta(self.0.delete(meta_type, object, key, value, delete_all))
+    }
+
+    fn get(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: Option<&MetaKey>,
+        single: bool,
+    ) -> Result<PhpValue, MetadataError> {
+        kept_meta(self.0.get(meta_type, object, key, single))
+    }
+
+    fn get_raw(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: Option<&MetaKey>,
+        single: bool,
+    ) -> Result<Option<PhpValue>, MetadataError> {
+        kept_meta(self.0.get_raw(meta_type, object, key, single))
+    }
+
+    fn get_default(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: &MetaKey,
+        single: bool,
+    ) -> Result<PhpValue, MetadataError> {
+        kept_meta(self.0.get_default(meta_type, object, key, single))
+    }
+
+    fn exists(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: &MetaKey,
+    ) -> Result<bool, MetadataError> {
+        kept_meta(self.0.exists(meta_type, object, key))
+    }
+
+    fn get_by_mid(&self, meta_type: &MetaType, mid: MetaId) -> Result<Option<Meta>, MetadataError> {
+        kept_meta(self.0.get_by_mid(meta_type, mid))
+    }
+
+    fn update_by_mid(
+        &self,
+        meta_type: &MetaType,
+        mid: MetaId,
+        value: PhpValue,
+        key: Option<&MetaKey>,
+    ) -> Result<bool, MetadataError> {
+        kept_meta(self.0.update_by_mid(meta_type, mid, value, key))
+    }
+
+    fn delete_by_mid(&self, meta_type: &MetaType, mid: MetaId) -> Result<bool, MetadataError> {
+        kept_meta(self.0.delete_by_mid(meta_type, mid))
+    }
+
+    fn update_cache(
+        &self,
+        meta_type: &MetaType,
+        objects: &[ObjectId],
+    ) -> Result<Option<PhpValue>, MetadataError> {
+        kept_meta(self.0.update_cache(meta_type, objects))
+    }
+}
+
 /// The role store over the options API, bound at `ROLE_STORE` (Repository; the rules' [`OptionRoleStore`]).
 pub struct NativeRoleStore {
     pub(crate) options: Rc<dyn Options>,
@@ -761,6 +975,49 @@ impl Capabilities for NativeCapabilities {
             is_super_admin(user, &shared.ports(None)?)
         })
     }
+
+    fn user_can(
+        &self,
+        user: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        let mut all = vec![user.clone(), php_value(capability)?];
+        all.extend(args.iter().cloned());
+        native_check(crate::user_native::user_can, &all)
+    }
+
+    fn author_can(
+        &self,
+        post: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        let mut all = vec![post.clone(), php_value(capability)?];
+        all.extend(args.iter().cloned());
+        native_check(crate::user_native::author_can, &all)
+    }
+
+    fn user_can_for_site(
+        &self,
+        user: &HookValue,
+        site: &PhpValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        let mut all = vec![user.clone(), php_value(site)?, php_value(capability)?];
+        all.extend(args.iter().cloned());
+        native_check(crate::user_native::user_can_for_site, &all)
+    }
+}
+
+/// A capability check for a Rust caller, through the PHP function's native: its answer's truth.
+fn native_check(check: crate::native::Native, args: &[Value]) -> Result<bool, UserError> {
+    rust_entry(|| {
+        check(args)
+            .map(|answer| truthy(&answer))
+            .map_err(crate::user_adapters::native_error)
+    })
 }
 
 /// A port resolved from the container on every call (Proxy), so a PHP object bound at its key in a request is the
@@ -829,6 +1086,34 @@ impl Capabilities for Resolved<dyn Capabilities> {
 
     fn is_super_admin(&self, user: &PhpValue) -> Result<bool, UserError> {
         self.port().is_super_admin(user)
+    }
+
+    fn user_can(
+        &self,
+        user: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.port().user_can(user, capability, args)
+    }
+
+    fn author_can(
+        &self,
+        post: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.port().author_can(post, capability, args)
+    }
+
+    fn user_can_for_site(
+        &self,
+        user: &HookValue,
+        site: &PhpValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.port().user_can_for_site(user, site, capability, args)
     }
 }
 
@@ -902,6 +1187,10 @@ impl Constants for Resolved<dyn Constants> {
     fn is_true(&self, name: &str) -> Result<bool, UserError> {
         self.port().is_true(name)
     }
+
+    fn is_defined(&self, name: &str) -> Result<bool, UserError> {
+        self.port().is_defined(name)
+    }
 }
 
 impl Sites for Resolved<dyn Sites> {
@@ -934,6 +1223,26 @@ impl Sites for Resolved<dyn Sites> {
     ) -> Result<bool, UserError> {
         self.port().update_blog_option(site, name, value)
     }
+
+    fn base_prefix(&self) -> Result<Vec<u8>, UserError> {
+        self.port().base_prefix()
+    }
+
+    fn switch_to_blog(&self, site: i64) -> Result<bool, UserError> {
+        self.port().switch_to_blog(site)
+    }
+
+    fn restore_current_blog(&self) -> Result<bool, UserError> {
+        self.port().restore_current_blog()
+    }
+
+    fn site(&self, id: i64) -> Result<Option<SiteFacts>, UserError> {
+        self.port().site(id)
+    }
+
+    fn sites(&self, ids: &[i64], all: bool) -> Result<Vec<SiteFacts>, UserError> {
+        self.port().sites(ids, all)
+    }
 }
 
 impl UserLookup for Resolved<dyn UserLookup> {
@@ -947,6 +1256,14 @@ impl UserLookup for Resolved<dyn UserLookup> {
 
     fn user_can(&self, user_id: &PhpValue, cap: &[u8]) -> Result<bool, UserError> {
         self.port().user_can(user_id, cap)
+    }
+
+    fn current_user_id(&self) -> Result<i64, UserError> {
+        self.port().current_user_id()
+    }
+
+    fn current_user(&self) -> Result<HookValue, UserError> {
+        self.port().current_user()
     }
 }
 
@@ -983,6 +1300,15 @@ impl Notices for Resolved<dyn Notices> {
         replacement: &str,
     ) -> Result<(), UserError> {
         self.port().deprecated_hook(hook, version, replacement)
+    }
+
+    fn deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &str,
+    ) -> Result<(), UserError> {
+        self.port().deprecated_argument(function, version, message)
     }
 }
 
