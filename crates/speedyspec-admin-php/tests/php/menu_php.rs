@@ -137,8 +137,13 @@ pub(super) fn cpt_taxonomy_submenus(php: &Php, area: &AdminArea) -> Result<(), S
             == [
                 "index.php",
                 "edit.php",
+                "upload.php",
                 "edit.php?post_type=page",
+                "edit-comments.php",
                 "edit.php?post_type=book",
+                "profile.php",
+                "tools.php",
+                "options-general.php",
             ],
         || format!("{order:?}"),
     )?;
@@ -185,15 +190,24 @@ pub(super) fn appearance_header_background_links(
     )?;
     let menu = build(area)?;
     let appearance = find(&menu, "themes.php")?;
+    // menu.php's insertion order: Themes (5), Patterns (7), Fonts (10), Customize (8), Header (15), Background (20).
     check(
-        labels(appearance) == ["Themes", "Customize", "Header", "Background"]
-            && paths(appearance)[1..]
+        labels(appearance)
+            == [
+                "Themes",
+                "Patterns",
+                "Fonts",
+                "Customize",
+                "Header",
+                "Background",
+            ]
+            && paths(appearance)[3..]
                 == [
                     "customize.php",
                     "customize.php?autofocus%5Bcontrol%5D=header_image",
                     "customize.php?autofocus%5Bcontrol%5D=background_image",
                 ]
-            && appearance.children[2].capability == "switch_themes",
+            && appearance.children[4].capability == "switch_themes",
         || format!("{appearance:#?}"),
     )?;
     // Without `customize`, no Header or Background; without `switch_themes`, Appearance is `edit_theme_options`.
@@ -207,10 +221,10 @@ pub(super) fn appearance_header_background_links(
     run(php, RECORD_KEYS)?;
     let menu = build(area)?;
     let appearance = find(&menu, "themes.php")?;
-    // Themes alone is Appearance's own page, so the menu drops it, as WordPress does.
-    check(appearance.children.is_empty(), || {
-        format!("{appearance:#?}")
-    })?;
+    check(
+        labels(appearance) == ["Themes", "Patterns", "Fonts"],
+        || format!("{appearance:#?}"),
+    )?;
     expect_php(
         php,
         "return $GLOBALS['caps_at']['themes.php'];",
@@ -314,7 +328,7 @@ pub(super) fn theme_editor_last(php: &Php, area: &AdminArea) -> Result<(), Strin
     let menu = build(area)?;
     let appearance = find(&menu, "themes.php")?;
     check(
-        labels(appearance) == ["Themes", "Acme", "Theme File Editor"],
+        labels(appearance) == ["Themes", "Patterns", "Fonts", "Acme", "Theme File Editor"],
         || format!("{appearance:#?}"),
     )?;
     expect_php(
@@ -591,49 +605,124 @@ pub(super) fn cpt_menu_without_core_pages(php: &Php, area: &AdminArea) -> Result
     )
 }
 
-/// The core pages as `wp-includes/admin/core-pages.php` registers them: no `menu` argument.
-const CORE_PAGES: &str = "foreach (['index.php' => 'read', 'network/index.php' => 'manage_network', 'edit-comments.php' => 'edit_posts', 'edit.php' => 'edit_posts', 'edit.php?post_type=page' => 'edit_pages', 'upload.php' => 'upload_files', 'comment.php' => 'edit_posts', 'options-general.php' => 'manage_options', 'options-writing.php' => 'manage_options', 'options.php' => 'manage_options', 'tools.php' => 'edit_posts', 'import.php' => 'import', 'themes.php' => 'switch_themes', 'plugins.php' => 'activate_plugins', 'users.php' => 'list_users', 'profile.php' => 'read'] as $path => $capability) {
-         register_admin_page($path, ['title' => 'Native ' . $path, 'capability' => $capability, 'component' => 'core/' . sanitize_title($path)]);
-     }";
+/// The core pages as `wp-includes/admin/core-pages.php` at the pin registers them (its static paths, and the post
+/// type and taxonomy pages it adds at `wp_loaded` for `page`, `category` and `post_tag`): no `menu` argument.
+const CORE_PAGES: &str = "foreach (['index.php', 'network/index.php', 'user/index.php', 'edit-comments.php', 'edit.php', 'edit.php?post_type=page', 'upload.php', 'comment.php', 'comment.php?action=editcomment', 'options-general.php', 'options-media.php', 'options-writing.php', 'options-reading.php', 'options-discussion.php', 'options-privacy.php', 'options-privacy.php?tab=policyguide', 'options.php', 'privacy-policy-guide.php', 'tools.php', 'import.php', 'export.php', 'tools.php?page=export_personal_data', 'tools.php?page=remove_personal_data', 'export-personal-data.php', 'erase-personal-data.php', 'themes.php', 'theme-install.php', 'theme-editor.php', 'plugin-editor.php', 'plugins.php', 'plugin-install.php', 'users.php', 'users.php?action=delete', 'user-new.php', 'profile.php', 'user-edit.php', 'authorize-application.php', 'link-manager.php', 'link-add.php', 'link.php?action=edit', 'edit-tags.php', 'edit-tags.php?taxonomy=category', 'edit-tags.php?taxonomy=post_tag', 'term.php'] as $path) {
+         register_admin_page($path, ['title' => 'Native ' . $path, 'capability' => 'read', 'component' => 'core/' . sanitize_title($path)]);
+     }
+     test_post_type('post', ['_builtin' => true, 'menu_position' => 5, 'edit_posts' => 'edit_posts']);
+     test_post_type('page', ['_builtin' => true, 'menu_position' => 20, 'edit_posts' => 'edit_pages']);
+     test_taxonomy('category', ['post'], ['menu_name' => 'Categories']);
+     test_taxonomy('post_tag', ['post'], ['menu_name' => 'Tags']);
+     $GLOBALS['block_theme'] = true;";
 
-pub(super) fn core_pages_without_menu_in_wordpress_order(
-    php: &Php,
-    area: &AdminArea,
-) -> Result<(), String> {
+/// The served menu: each top-level item's path and label, and its children's labels.
+fn outline(menu: &[MenuEntry]) -> Vec<(&str, &str, Vec<&str>)> {
+    menu.iter()
+        .map(|e| (e.path.as_str(), e.label.as_str(), labels(e)))
+        .collect()
+}
+
+/// A single site on a block theme, as an administrator (no `manage_links`: the link manager is off) sees it in
+/// WordPress at the pin.
+pub(super) fn full_menu_for_an_administrator(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
     run(php, CORE_PAGES)?;
     run(
         php,
-        "test_post_type('post', ['_builtin' => true, 'menu_position' => 5, 'edit_posts' => 'edit_posts']);
-         test_post_type('page', ['_builtin' => true, 'menu_position' => 20, 'edit_posts' => 'edit_pages']);
-         $GLOBALS['caps'] += ['edit_posts' => true, 'edit_pages' => true, 'switch_themes' => true, 'edit_theme_options' => true, 'activate_plugins' => true, 'list_users' => true, 'import' => true];",
+        "foreach (['edit_posts', 'edit_pages', 'manage_categories', 'moderate_comments', 'switch_themes', 'edit_theme_options', 'install_themes', 'edit_themes', 'customize', 'activate_plugins', 'install_plugins', 'edit_plugins', 'list_users', 'create_users', 'import', 'export', 'view_site_health_checks', 'export_others_personal_data', 'erase_others_personal_data', 'manage_privacy_options', 'update_core', 'update_plugins', 'update_themes'] as $cap) { $GLOBALS['caps'][$cap] = true; }",
     )?;
     let menu = build(area)?;
-    let tops: Vec<(&str, &str)> = menu
-        .iter()
-        .map(|e| (e.path.as_str(), e.label.as_str()))
-        .collect();
-    check(
-        tops == [
-            ("index.php", "Dashboard"),
-            ("edit.php", "Posts"),
-            ("upload.php", "Media"),
-            ("edit.php?post_type=page", "Pages"),
-            ("edit-comments.php", "Comments"),
-            ("themes.php", "Appearance"),
-            ("plugins.php", "Plugins"),
-            ("users.php", "Users"),
-            ("tools.php", "Tools"),
-            ("options-general.php", "Settings"),
-        ],
-        || format!("{tops:#?}"),
+    let want = vec![
+        ("index.php", "Dashboard", vec!["Home", "Updates"]),
+        (
+            "edit.php",
+            "Posts",
+            vec!["All Posts", "Add Post", "Categories", "Tags"],
+        ),
+        ("upload.php", "Media", vec!["Library", "Add Media File"]),
+        (
+            "edit.php?post_type=page",
+            "Pages",
+            vec!["All Pages", "Add Page"],
+        ),
+        ("edit-comments.php", "Comments", vec![]),
+        (
+            "themes.php",
+            "Appearance",
+            vec!["Themes", "Add Theme", "Editor", "Fonts"],
+        ),
+        (
+            "plugins.php",
+            "Plugins",
+            vec!["Installed Plugins", "Add Plugin"],
+        ),
+        (
+            "users.php",
+            "Users",
+            vec!["All Users", "Add User", "Profile"],
+        ),
+        (
+            "tools.php",
+            "Tools",
+            vec![
+                "Available Tools",
+                "Import",
+                "Export",
+                "Site Health",
+                "Export Personal Data",
+                "Erase Personal Data",
+                "Theme File Editor",
+                "Plugin File Editor",
+            ],
+        ),
+        (
+            "options-general.php",
+            "Settings",
+            vec![
+                "General",
+                "Connectors",
+                "Writing",
+                "Reading",
+                "Discussion",
+                "Media",
+                "Permalinks",
+                "Privacy",
+            ],
+        ),
+    ];
+    let got = outline(&menu);
+    check(got == want, || format!("{got:#?}"))
+}
+
+/// The same site as an editor sees it in WordPress at the pin.
+pub(super) fn full_menu_for_an_editor(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, CORE_PAGES)?;
+    run(
+        php,
+        "$GLOBALS['caps'] = []; foreach (['read', 'edit_posts', 'edit_others_posts', 'publish_posts', 'edit_pages', 'upload_files', 'manage_categories', 'moderate_comments'] as $cap) { $GLOBALS['caps'][$cap] = true; }",
     )?;
-    check(
-        labels(find(&menu, "options-general.php")?) == ["General", "Writing"]
-            && labels(find(&menu, "tools.php")?) == ["Available Tools", "Import"]
-            && labels(find(&menu, "users.php")?) == ["All Users", "Profile"],
-        || format!("{menu:#?}"),
-    )
+    let menu = build(area)?;
+    let want = vec![
+        ("index.php", "Dashboard", vec![]),
+        (
+            "edit.php",
+            "Posts",
+            vec!["All Posts", "Add Post", "Categories", "Tags"],
+        ),
+        ("upload.php", "Media", vec!["Library", "Add Media File"]),
+        (
+            "edit.php?post_type=page",
+            "Pages",
+            vec!["All Pages", "Add Page"],
+        ),
+        ("edit-comments.php", "Comments", vec![]),
+        ("profile.php", "Profile", vec![]),
+        ("tools.php", "Tools", vec![]),
+    ];
+    let got = outline(&menu);
+    check(got == want, || format!("{got:#?}"))
 }
 
 pub(super) fn menu_functions_missing_is_an_error(

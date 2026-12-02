@@ -5,8 +5,8 @@
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
+use super::Placer;
 use super::post_types;
-use super::{Gate, Placer};
 use crate::wp::{call, concat, current_user_can, empty, object_vars, prop, same_string, truthy};
 
 pub(super) fn s(text: &str) -> Value {
@@ -143,13 +143,13 @@ fn dashboard(placer: &mut Placer, facts: &mut Facts) -> Result<(), NativeError> 
         "menu-dashboard",
         "dashicons-dashboard",
     );
-    placer.top(Gate::Screen("index.php"), 2, fields);
+    placer.top(2, fields);
     let home = vec![tr("Home")?, s("read"), index.clone()];
-    placer.sub(Gate::Screen("index.php"), &index, 0, home);
+    placer.sub(&index, 0, home);
     if facts.multisite {
         let sites = vec![tr("My Sites")?, s("read"), s("my-sites.php")];
-        placer.sub(Gate::Screen("my-sites.php"), &index, 5, sites);
-    } else if placer.registered("update-core.php") {
+        placer.sub(&index, 5, sites);
+    } else {
         let mut capability = "update_languages";
         for candidate in ["update_core", "update_plugins", "update_themes"] {
             if can(candidate)? {
@@ -160,7 +160,7 @@ fn dashboard(placer: &mut Placer, facts: &mut Facts) -> Result<(), NativeError> 
         let bubble = facts.update_bubble("total", "update-count")?;
         let label = sprintf(&[tr("Updates %s")?, bubble])?;
         let updates = vec![label, s(capability), s("update-core.php")];
-        placer.sub(Gate::Screen("update-core.php"), &index, 10, updates);
+        placer.sub(&index, 10, updates);
     }
     Ok(())
 }
@@ -176,15 +176,15 @@ fn media(placer: &mut Placer) -> Result<(), NativeError> {
         "menu-media",
         "dashicons-admin-media",
     );
-    placer.top(Gate::Screen("upload.php"), 10, fields);
+    placer.top(10, fields);
     let library = vec![
         tx("Library", "media library menu item")?,
         s("upload_files"),
         upload.clone(),
     ];
-    placer.sub(Gate::Screen("upload.php"), &upload, 5, library);
+    placer.sub(&upload, 5, library);
     let add = vec![tr("Add Media File")?, s("upload_files"), s("media-new.php")];
-    placer.sub(Gate::Screen("media-new.php"), &upload, 10, add);
+    placer.sub(&upload, 10, add);
     post_types::attachment_taxonomies(placer, &upload)
 }
 
@@ -199,7 +199,7 @@ fn links(placer: &mut Placer) -> Result<(), NativeError> {
         "menu-links",
         "dashicons-admin-links",
     );
-    placer.top(Gate::Screen("link-manager.php"), 15, fields);
+    placer.top(15, fields);
     let subs = [
         (
             5,
@@ -217,7 +217,7 @@ fn links(placer: &mut Placer) -> Result<(), NativeError> {
     ];
     for (key, label, capability, path) in subs {
         let fields = vec![label, s(capability), s(path)];
-        placer.sub(Gate::Screen(path), &manager, key, fields);
+        placer.sub(&manager, key, fields);
     }
     Ok(())
 }
@@ -225,7 +225,7 @@ fn links(placer: &mut Placer) -> Result<(), NativeError> {
 /// menu.php:101-123: Comments with its moderation bubble, for a user who may `edit_posts`.
 fn comments(placer: &mut Placer) -> Result<(), NativeError> {
     let file = s("edit-comments.php");
-    if placer.registered("edit-comments.php") && can("edit_posts")? {
+    if can("edit_posts")? {
         let counts = object_vars(&call("wp_count_comments", &[])?)?;
         let moderated = prop(&counts, "moderated");
         let i18n = number(&moderated)?;
@@ -256,10 +256,10 @@ fn comments(placer: &mut Placer) -> Result<(), NativeError> {
             "menu-comments",
             "dashicons-admin-comments",
         );
-        placer.top(Gate::Screen("edit-comments.php"), 25, fields);
+        placer.top(25, fields);
     }
     let all = vec![tr("All Comments")?, s("edit_posts"), file.clone()];
-    placer.sub(Gate::Screen("edit-comments.php"), &file, 0, all);
+    placer.sub(&file, 0, all);
     Ok(())
 }
 
@@ -267,35 +267,33 @@ fn comments(placer: &mut Placer) -> Result<(), NativeError> {
 /// Plugin File Editor (under Tools, at `admin_menu` 101, on a block theme).
 fn plugins(placer: &mut Placer, facts: &mut Facts) -> Result<(), NativeError> {
     let file = s("plugins.php");
-    if placer.registered("plugins.php") {
-        let count = if !facts.multisite && can("update_plugins")? {
-            facts.update_bubble("plugins", "plugin-count")?
-        } else {
-            s("")
-        };
-        let fields = top_fields(
-            sprintf(&[tr("Plugins %s")?, count])?,
-            "activate_plugins",
-            "plugins.php",
-            "menu-top menu-icon-plugins",
-            "menu-plugins",
-            "dashicons-admin-plugins",
-        );
-        placer.top(Gate::Screen("plugins.php"), 65, fields);
-    }
+    let count = if !facts.multisite && can("update_plugins")? {
+        facts.update_bubble("plugins", "plugin-count")?
+    } else {
+        s("")
+    };
+    let fields = top_fields(
+        sprintf(&[tr("Plugins %s")?, count])?,
+        "activate_plugins",
+        "plugins.php",
+        "menu-top menu-icon-plugins",
+        "menu-plugins",
+        "dashicons-admin-plugins",
+    );
+    placer.top(65, fields);
     let installed = vec![
         tr("Installed Plugins")?,
         s("activate_plugins"),
         file.clone(),
     ];
-    placer.sub(Gate::Screen("plugins.php"), &file, 5, installed);
+    placer.sub(&file, 5, installed);
     if !facts.multisite {
         let install = vec![
             tr("Add Plugin")?,
             s("install_plugins"),
             s("plugin-install.php"),
         ];
-        placer.sub(Gate::Screen("plugin-install.php"), &file, 10, install);
+        placer.sub(&file, 10, install);
         if facts.block_theme()? {
             add_admin_menu_action("_add_plugin_file_editor_to_tools")?;
         } else {
@@ -304,7 +302,7 @@ fn plugins(placer: &mut Placer, facts: &mut Facts) -> Result<(), NativeError> {
                 s("edit_plugins"),
                 s("plugin-editor.php"),
             ];
-            placer.sub(Gate::Screen("plugin-editor.php"), &file, 15, editor);
+            placer.sub(&file, 15, editor);
         }
     }
     Ok(())
@@ -326,14 +324,14 @@ fn users(placer: &mut Placer, list_users: bool, multisite: bool) -> Result<(), N
         "menu-users",
         "dashicons-admin-users",
     );
-    placer.top(Gate::Screen(path), 70, fields);
+    placer.top(70, fields);
     let parent = s(path);
     if list_users {
         let all = vec![tr("All Users")?, s("list_users"), s("users.php")];
-        placer.sub(Gate::Screen("users.php"), &parent, 5, all);
+        placer.sub(&parent, 5, all);
     } else {
         let own = vec![tr("Profile")?, s("read"), s("profile.php")];
-        placer.sub(Gate::Screen("profile.php"), &parent, 5, own);
+        placer.sub(&parent, 5, own);
     }
     let add = if can("create_users")? {
         Some("create_users")
@@ -344,11 +342,11 @@ fn users(placer: &mut Placer, list_users: bool, multisite: bool) -> Result<(), N
     };
     if let Some(add) = add {
         let fields = vec![tr("Add User")?, s(add), s("user-new.php")];
-        placer.sub(Gate::Screen("user-new.php"), &parent, 10, fields);
+        placer.sub(&parent, 10, fields);
     }
     if list_users {
         let profile = vec![tr("Profile")?, s("read"), s("profile.php")];
-        placer.sub(Gate::Screen("profile.php"), &parent, 15, profile);
+        placer.sub(&parent, 15, profile);
     }
     Ok(())
 }
@@ -395,12 +393,8 @@ fn tools(placer: &mut Placer, multisite: bool) -> Result<(), NativeError> {
         "menu-tools",
         "dashicons-admin-tools",
     );
-    placer.top(Gate::Screen("tools.php"), 75, fields);
-    let health = if placer.registered("site-health.php") {
-        sprintf(&[tr("Site Health %s")?, site_health_count(multisite)?])?
-    } else {
-        tr("Site Health %s")?
-    };
+    placer.top(75, fields);
+    let health = sprintf(&[tr("Site Health %s")?, site_health_count(multisite)?])?;
     let subs = [
         (5, tr("Available Tools")?, "edit_posts", "tools.php"),
         (10, tr("Import")?, "import", "import.php"),
@@ -421,7 +415,7 @@ fn tools(placer: &mut Placer, multisite: bool) -> Result<(), NativeError> {
     ];
     for (key, label, capability, path) in subs {
         let fields = vec![label, s(capability), s(path)];
-        placer.sub(Gate::Screen(path), &file, key, fields);
+        placer.sub(&file, key, fields);
     }
     if multisite && !truthy(&call("is_main_site", &[])?) {
         let site = object_vars(&call("get_site", &[])?)?;
@@ -431,14 +425,14 @@ fn tools(placer: &mut Placer, multisite: bool) -> Result<(), NativeError> {
                 s("delete_site"),
                 s("ms-delete-site.php"),
             ];
-            placer.sub(Gate::Screen("ms-delete-site.php"), &file, 35, fields);
+            placer.sub(&file, 35, fields);
         }
     }
     let allow_multisite = call("defined", &[s("WP_ALLOW_MULTISITE")]).is_ok_and(|v| truthy(&v))
         && truthy(&call("constant", &[s("WP_ALLOW_MULTISITE")])?);
     if !multisite && allow_multisite {
         let fields = vec![tr("Network Setup")?, s("setup_network"), s("network.php")];
-        placer.sub(Gate::Screen("network.php"), &file, 50, fields);
+        placer.sub(&file, 50, fields);
     }
     Ok(())
 }
@@ -454,7 +448,7 @@ fn settings(placer: &mut Placer) -> Result<(), NativeError> {
         "menu-settings",
         "dashicons-admin-settings",
     );
-    placer.top(Gate::Screen("options-general.php"), 80, fields);
+    placer.top(80, fields);
     let subs = [
         (
             10,
@@ -492,7 +486,7 @@ fn settings(placer: &mut Placer) -> Result<(), NativeError> {
     ];
     for (key, label, capability, path) in subs {
         let fields = vec![label, s(capability), s(path)];
-        placer.sub(Gate::Screen(path), &file, key, fields);
+        placer.sub(&file, key, fields);
     }
     Ok(())
 }

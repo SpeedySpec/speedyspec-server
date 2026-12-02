@@ -1,15 +1,15 @@
-//! `wp-admin/menu.php` for SpeedySpec, ported to Rust: core's file never runs. Its sequence ([`reference`]) runs
-//! here before `_admin_menu`, on every request. An item for one of core's screens is added when a core page
-//! (component `core/…`, as `wp-includes/admin/core-pages.php` registers them, with no `menu` argument) is
-//! registered at its path, and it is menu.php's item: its key, label, capability, classes, icon and submenu order,
-//! with the count bubbles and capabilities it works out per request. The post type loop and the attachment
-//! taxonomies ([`post_types`]) add their items as menu.php does, a core page at the same path or not, as do the
-//! separators. The menu's hooks, `uksort()` and `menu_order` then treat them as WordPress treats core's items. Every
-//! other registered page is merged by the router (`MenuBuilder::with_pages`, `merge_pages_into_menu()`).
+//! `wp-admin/menu.php` for SpeedySpec, ported to Rust: core's file never runs. Its sequence ([`reference`],
+//! [`post_types`]) runs here before `_admin_menu`, on every request, and adds every item on menu.php's own
+//! conditions: its key, label, capability, classes, icon and submenu order, with the count bubbles and capabilities
+//! it works out per request. A core page registered at an item's path (component `core/…`, as
+//! `wp-includes/admin/core-pages.php` registers them, with no `menu` argument) makes that screen native; an item
+//! with none links to the classic screen, which the router resolves. The menu's hooks, `uksort()` and `menu_order`
+//! then treat the items as WordPress treats core's. Every other registered page is merged by the router
+//! (`MenuBuilder::with_pages`, `merge_pages_into_menu()`).
 //!
-//! Patterns: Template Method ([`reference::run`] is menu.php's fixed sequence; [`Placer`] decides how each item
-//! lands), Lazy Load ([`reference::Facts`] asks WordPress for update counts and the theme only when an item needs
-//! them).
+//! Patterns: Template Method ([`reference::run`] is menu.php's fixed sequence; [`Placer`] fills `$menu` and
+//! `$submenu` and records the core pages it placed), Lazy Load ([`reference::Facts`] asks WordPress for update counts
+//! and the theme once, when an item first needs them).
 
 mod appearance;
 mod post_types;
@@ -25,9 +25,9 @@ use crate::php_array::{
 };
 use crate::wp::{current_user_can, php_bytes, same_string};
 
-/// Every path `wp-admin/menu.php` may link to (`_add_themes_utility_last()`'s theme-editor.php too). A core screen
-/// at one of these paths shows only where menu.php puts it this request; on a request where menu.php leaves its item
-/// out (multisite, the theme, the user), the screen has no menu item either.
+/// Every path `wp-admin/menu.php` may link to (`_add_themes_utility_last()`'s theme-editor.php too). A core page at
+/// one of these paths shows only where menu.php puts it this request; on a request where menu.php leaves its item
+/// out (multisite, the theme, the user), it has no menu item of its own either.
 const REFERENCE_SCREENS: &[&str] = &[
     "index.php",
     "my-sites.php",
@@ -74,15 +74,6 @@ const REFERENCE_SCREENS: &[&str] = &[
     "options-privacy.php",
 ];
 
-/// When one of menu.php's items appears.
-#[derive(Clone, Copy)]
-pub(super) enum Gate<'a> {
-    /// When this core screen, or a core page at the item's own path, is registered.
-    Screen(&'a str),
-    /// Always, as menu.php adds it: the post type loop's items, whose screens serve any post type or taxonomy.
-    Classic,
-}
-
 /// `$menu` and `$submenu` as menu.php fills them, and the core pages it has placed.
 pub(super) struct Placer {
     core: Vec<AdminPage>,
@@ -98,31 +89,13 @@ impl Placer {
             .find(|page| page.path.as_str().as_bytes() == path)
     }
 
-    /// Whether a core page is registered at `screen` (to skip working out a label no item shows).
-    pub(super) fn registered(&self, screen: &str) -> bool {
-        self.page(screen.as_bytes()).is_some()
-    }
-
     fn mark(&mut self, path: &str) {
         if !self.placed.iter().any(|p| p == path) {
             self.placed.push(path.to_owned());
         }
     }
 
-    /// Whether the item is shown, marking the core screen it stands for as placed.
-    fn open(&mut self, gate: Gate, path: &[u8]) -> bool {
-        let screen = match gate {
-            Gate::Classic => return true,
-            Gate::Screen(screen) => screen,
-        };
-        let registered = self.page(screen.as_bytes()).is_some();
-        if registered {
-            self.mark(screen);
-        }
-        registered || self.page(path).is_some()
-    }
-
-    /// Marks a core page at the item's own path as placed.
+    /// Marks a core page at the item's own path as placed: the item is that page's, served natively.
     fn take(&mut self, path: &[u8]) {
         if let Some(page) = self.page(path) {
             let path = page.path.as_str().to_owned();
@@ -136,12 +109,8 @@ impl Placer {
     }
 
     /// `$menu[ $key ] = $fields` (label, capability, path, page title, classes, id, icon), menu.php's item as it is.
-    pub(super) fn top(&mut self, gate: Gate, key: i64, fields: Vec<Value>) {
-        let path = php_bytes(&fields[2]);
-        if !self.open(gate, &path) {
-            return;
-        }
-        self.take(&path);
+    pub(super) fn top(&mut self, key: i64, fields: Vec<Value>) {
+        self.take(&php_bytes(&fields[2]));
         set(&mut self.menu, Key::Int(key), list(fields));
     }
 
@@ -154,12 +123,8 @@ impl Placer {
 
     /// `$submenu[ $parent ][ $key ] = $fields` (label, capability, path, and menu.php's page title and classes when
     /// it gives them), menu.php's item as it is.
-    pub(super) fn sub(&mut self, gate: Gate, parent: &Value, key: i64, fields: Vec<Value>) {
-        let path = php_bytes(&fields[2]);
-        if !self.open(gate, &path) {
-            return;
-        }
-        self.take(&path);
+    pub(super) fn sub(&mut self, parent: &Value, key: i64, fields: Vec<Value>) {
+        self.take(&php_bytes(&fields[2]));
         let parent = key_of(parent);
         let mut subs = crate::php_array::items(get(&self.submenu, &parent).cloned());
         set(&mut subs, Key::Int(key), list(fields));

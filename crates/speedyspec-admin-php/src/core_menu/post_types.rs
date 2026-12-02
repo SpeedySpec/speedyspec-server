@@ -5,7 +5,7 @@
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
-use super::{Gate, Placer};
+use super::Placer;
 use crate::wp::{call, concat, is_string, object_vars, php_bytes, prop, same_string, truthy};
 
 /// The keys menu.php fills after the loop, which a post type's position skips.
@@ -134,19 +134,19 @@ pub(super) fn post_types(placer: &mut Placer) -> Result<i64, NativeError> {
             menu_id,
             icon,
         ];
-        placer.top(Gate::Classic, position, fields);
+        placer.top(position, fields);
         let all = vec![
             prop(&labels, "all_items"),
             prop(&cap, "edit_posts"),
             file.clone(),
         ];
-        placer.sub(Gate::Classic, &file, 5, all);
+        placer.sub(&file, 5, all);
         let add = vec![
             prop(&labels, "add_new_item"),
             prop(&cap, "create_posts"),
             new_file,
         ];
-        placer.sub(Gate::Classic, &file, 10, add);
+        placer.sub(&file, 10, add);
         let taxonomies = match &mut taxonomies {
             Some(found) => found,
             None => taxonomies.insert(values(&call(
@@ -170,7 +170,7 @@ pub(super) fn post_types(placer: &mut Placer) -> Result<i64, NativeError> {
                 prop(&cap, "manage_terms"),
                 path,
             ];
-            placer.sub(Gate::Classic, &file, index, fields);
+            placer.sub(&file, index, fields);
             index += 1;
         }
     }
@@ -199,7 +199,7 @@ pub(super) fn attachment_taxonomies(
             prop(&cap, "manage_terms"),
             path,
         ];
-        placer.sub(Gate::Classic, upload, index, fields);
+        placer.sub(upload, index, fields);
         index += 1;
     }
     Ok(())

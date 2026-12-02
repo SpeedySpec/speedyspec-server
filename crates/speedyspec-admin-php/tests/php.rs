@@ -249,9 +249,10 @@ const CASES: &[(&str, Case)] = &[
         menu_php::cpt_menu_without_core_pages,
     ),
     (
-        "core_pages_without_menu_in_wordpress_order",
-        menu_php::core_pages_without_menu_in_wordpress_order,
+        "full_menu_for_an_administrator",
+        menu_php::full_menu_for_an_administrator,
     ),
+    ("full_menu_for_an_editor", menu_php::full_menu_for_an_editor),
     (
         "menu_functions_missing_is_an_error",
         menu_php::menu_functions_missing_is_an_error,
@@ -1018,9 +1019,18 @@ fn case_separators_skipped(php: &Php, area: &AdminArea) -> Result<(), String> {
         .classic_menu()
         .entries(Some(1))
         .map_err(|e| e.to_string())?;
+    // menu.php's own items are there too; no separator is an entry.
+    let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
     check(
-        entries.len() == 1 && entries[0].path.as_str() == "acme",
-        || format!("{entries:?}"),
+        paths
+            == [
+                "index.php",
+                "acme",
+                "upload.php",
+                "profile.php",
+                "options-general.php",
+            ],
+        || format!("{paths:?}"),
     )
 }
 
@@ -1045,7 +1055,16 @@ fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
                 .iter()
                 .map(|c| c.label.as_str())
                 .collect::<Vec<_>>()
-                == ["General", "Acme"],
+                == [
+                    "General",
+                    "Connectors",
+                    "Writing",
+                    "Reading",
+                    "Discussion",
+                    "Media",
+                    "Permalinks",
+                    "Acme",
+                ],
         || format!("{settings:?}"),
     )
 }
@@ -1076,15 +1095,23 @@ fn case_menu_order_filter(php: &Php, area: &AdminArea) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
     check(
-        paths == ["admin.php?page=beta", "admin.php?page=acme"],
+        // The filter reverses the whole order, menu.php's items included.
+        paths
+            == [
+                "options-general.php",
+                "profile.php",
+                "admin.php?page=beta",
+                "admin.php?page=acme",
+                "upload.php",
+                "index.php",
+            ],
         || format!("{paths:?}"),
     )?;
-    // menu.php's separators (4, 59, 99) are in the order too: reversed, the separator after another and the
-    // trailing one are dropped, as WordPress drops them.
+    // custom_menu_order renumbers the whole menu, menu.php's items and separators included, as WordPress does.
     expect_php(
         php,
         "return implode(',', array_keys($GLOBALS['menu']));",
-        s("0,2,3"),
+        s("0,1,2,3,4,5,6,7,8"),
     )
 }
 
@@ -1104,14 +1131,24 @@ fn case_natcase_sorted(php: &Php, area: &AdminArea) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
     check(
-        paths == ["early.php", "late.php", "B9.php", "b10.php"],
+        paths
+            == [
+                "index.php",
+                "upload.php",
+                "early.php",
+                "late.php",
+                "profile.php",
+                "options-general.php",
+                "B9.php",
+                "b10.php",
+            ],
         || format!("{paths:?}"),
     )?;
     expect_php(
         php,
         "return implode(',', array_keys($GLOBALS['menu']));",
-        // menu.php's first separator (4) leads; the others are dropped after the items.
-        s("4,26.5,26.1234"),
+        // menu.php's keys around them; the trailing separator (99) is dropped.
+        s("2,4,10,26.5,26.1234,59,70,80"),
     )
 }
 
@@ -1150,7 +1187,10 @@ fn case_entity_paths_decoded(php: &Php, area: &AdminArea) -> Result<(), String> 
         .classic_menu()
         .entries(Some(1))
         .map_err(|e| e.to_string())?;
-    let things = entries.first().ok_or("no entries")?;
+    let things = entries
+        .iter()
+        .find(|e| e.label == "Things")
+        .ok_or_else(|| format!("{entries:?}"))?;
     let children: Vec<&str> = things.children.iter().map(|c| c.path.as_str()).collect();
     check(
         things.path.as_str() == "edit.php?post_type=a&b"
@@ -1590,7 +1630,14 @@ fn case_served_menu_order(php: &Php, area: &AdminArea) -> Result<(), String> {
     // The core screens are in $menu as wp-admin/menu.php's items, so menu_order moves them like any other: its
     // items first, in its order, then the rest in the menu's order.
     check(
-        paths == ["upload.php", "admin.php?page=acme", "index.php"],
+        paths
+            == [
+                "upload.php",
+                "admin.php?page=acme",
+                "index.php",
+                "profile.php",
+                "options-general.php",
+            ],
         || format!("{paths:?}"),
     )
 }
@@ -1605,9 +1652,19 @@ fn case_served_natcase(php: &Php, area: &AdminArea) -> Result<(), String> {
     )?;
     let paths = served(area)?;
     // A core screen wp-admin/menu.php does not list sits at its position's key, sorted with the others.
-    check(paths == ["native.php", "early.php", "late.php"], || {
-        format!("{paths:?}")
-    })
+    check(
+        paths
+            == [
+                "index.php",
+                "upload.php",
+                "native.php",
+                "early.php",
+                "late.php",
+                "profile.php",
+                "options-general.php",
+            ],
+        || format!("{paths:?}"),
+    )
 }
 
 fn case_served_positions(php: &Php, area: &AdminArea) -> Result<(), String> {
@@ -1619,23 +1676,27 @@ fn case_served_positions(php: &Php, area: &AdminArea) -> Result<(), String> {
     )?;
     let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
     let paths: Vec<&str> = menu.0.iter().map(|e| e.path.as_str()).collect();
-    // As WordPress: Dashboard (2) first, the plugin at its position (3), Media (10), the plugin with no position
-    // after core's last key (99).
+    // As WordPress: Dashboard (2) first, the plugin at its position (3), Media (10), Profile (70), Settings (80),
+    // the plugin with no position after core's last key (99).
     check(
         paths
             == [
                 "index.php",
                 "admin.php?page=acme",
                 "upload.php",
+                "profile.php",
+                "options-general.php",
                 "admin.php?page=last",
             ],
         || format!("{paths:?}"),
     )?;
-    // Media's own Library item first (menu.php's $submenu['upload.php'][5]), then the plugin's submenu page. No
-    // wp-admin/upload.php here (no ABSPATH), so it links through admin.php, as _wp_admin_menu_sub_item_path() decides.
+    // Media's own items first (menu.php's Library and Add Media File), then the plugin's submenu page. No
+    // wp-admin/upload.php in the stand-in release, so it links through admin.php, as _wp_admin_menu_sub_item_path()
+    // decides.
     let media: Vec<&str> = menu.0[2].children.iter().map(|c| c.path.as_str()).collect();
     check(
-        menu.0[2].label == "Media" && media == ["upload.php", "admin.php?page=media-tool"],
+        menu.0[2].label == "Media"
+            && media == ["upload.php", "media-new.php", "admin.php?page=media-tool"],
         || format!("{:?}", menu.0[2]),
     )
 }
@@ -1650,9 +1711,21 @@ fn case_served_integer_positions(php: &Php, area: &AdminArea) -> Result<(), Stri
     )?;
     let paths = served(area)?;
     // `is_int()`: 5.5 and '3' are no position, so they are appended.
-    check(paths == ["d.php", "a.php", "b.php", "c.php"], || {
-        format!("{paths:?}")
-    })
+    // After the classic menu (Dashboard, Media, Profile, Settings), as merge_pages_into_menu() appends them.
+    check(
+        paths
+            == [
+                "index.php",
+                "upload.php",
+                "profile.php",
+                "options-general.php",
+                "d.php",
+                "a.php",
+                "b.php",
+                "c.php",
+            ],
+        || format!("{paths:?}"),
+    )
 }
 
 fn case_served_orphan_child(php: &Php, area: &AdminArea) -> Result<(), String> {
@@ -1662,7 +1735,17 @@ fn case_served_orphan_child(php: &Php, area: &AdminArea) -> Result<(), String> {
         "register_admin_page('acme-reports.php', ['title' => 'Reports', 'capability' => 'read', 'component' => 'acme/reports', 'module' => 'm.js', 'menu' => ['label' => 'Reports', 'parent' => 'acme.php']]);",
     )?;
     let paths = served(area)?;
-    check(paths == ["acme-reports.php"], || format!("{paths:?}"))
+    check(
+        paths
+            == [
+                "index.php",
+                "upload.php",
+                "profile.php",
+                "options-general.php",
+                "acme-reports.php",
+            ],
+        || format!("{paths:?}"),
+    )
 }
 
 fn case_admin_init_redirect_guarded(php: &Php, area: &AdminArea) -> Result<(), String> {

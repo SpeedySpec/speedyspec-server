@@ -5,8 +5,8 @@
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
+use super::Placer;
 use super::reference::{Facts, can, s, sprintf, top_fields, tr, tx};
-use super::{Gate, Placer};
 use crate::wp::{call, truthy};
 
 /// `add_query_arg( 'return', urlencode( remove_query_arg( wp_removable_query_args(), wp_unslash(
@@ -49,20 +49,18 @@ pub(super) fn appearance(placer: &mut Placer, facts: &mut Facts) -> Result<(), N
         "menu-appearance",
         "dashicons-admin-appearance",
     );
-    placer.top(Gate::Screen("themes.php"), 60, fields);
-    if placer.registered("themes.php") {
-        let count = if !facts.multisite && can("update_themes")? {
-            facts.update_bubble("themes", "theme-count")?
-        } else {
-            s("")
-        };
-        let own = vec![
-            sprintf(&[tr("Themes %s")?, count])?,
-            s(capability),
-            themes.clone(),
-        ];
-        placer.sub(Gate::Screen("themes.php"), &themes, 5, own);
-    }
+    placer.top(60, fields);
+    let count = if !facts.multisite && can("update_themes")? {
+        facts.update_bubble("themes", "theme-count")?
+    } else {
+        s("")
+    };
+    let own = vec![
+        sprintf(&[tr("Themes %s")?, count])?,
+        s(capability),
+        themes.clone(),
+    ];
+    placer.sub(&themes, 5, own);
     if !facts.multisite {
         let install = vec![
             tr("Add Theme")?,
@@ -71,7 +69,7 @@ pub(super) fn appearance(placer: &mut Placer, facts: &mut Facts) -> Result<(), N
             s(""),
             s("hide-if-no-js"),
         ];
-        placer.sub(Gate::Screen("theme-install.php"), &themes, 6, install);
+        placer.sub(&themes, 6, install);
     }
     let block = facts.block_theme()?;
     let (label, path) = if block {
@@ -87,32 +85,25 @@ pub(super) fn appearance(placer: &mut Placer, facts: &mut Facts) -> Result<(), N
         )
     };
     let editor = vec![label, s("edit_theme_options"), s(path)];
-    placer.sub(Gate::Screen("site-editor.php"), &themes, 7, editor);
+    placer.sub(&themes, 7, editor);
     let fonts = vec![tr("Fonts")?, s("edit_theme_options"), s("font-library.php")];
-    placer.sub(Gate::Screen("font-library.php"), &themes, 10, fonts);
-    // The Customizer's links are worked out only when its screen is there to open.
-    let url = if placer.registered("customize.php") {
-        Some(customize_url()?)
-    } else {
-        None
-    };
-    if let Some(url) = &url
-        && (!block || truthy(&call("has_action", &[s("customize_register")])?))
-    {
+    placer.sub(&themes, 10, fonts);
+    let url = customize_url()?;
+    if !block || truthy(&call("has_action", &[s("customize_register")])?) {
         let customize = vec![
             tr("Customize")?,
             s("customize"),
-            call("esc_url", std::slice::from_ref(url))?,
+            call("esc_url", std::slice::from_ref(&url))?,
             s(""),
             s("hide-if-no-customize"),
         ];
-        placer.sub(Gate::Screen("customize.php"), &themes, 8, customize);
+        placer.sub(&themes, 8, customize);
     }
     let supports =
         |feature: &str| call("current_theme_supports", &[s(feature)]).map(|v| truthy(&v));
     if supports("menus")? || supports("widgets")? {
         let menus = vec![tr("Menus")?, s("edit_theme_options"), s("nav-menus.php")];
-        placer.sub(Gate::Screen("nav-menus.php"), &themes, 11, menus);
+        placer.sub(&themes, 11, menus);
     }
     let images = [
         (
@@ -131,18 +122,15 @@ pub(super) fn appearance(placer: &mut Placer, facts: &mut Facts) -> Result<(), N
         ),
     ];
     for (feature, key, text, context, control) in images {
-        if let Some(url) = &url
-            && supports(feature)?
-            && can("customize")?
-        {
+        if supports(feature)? && can("customize")? {
             let item = vec![
                 tx(text, context)?,
                 s(capability),
-                autofocus(control, url)?,
+                autofocus(control, &url)?,
                 s(""),
                 s("hide-if-no-customize"),
             ];
-            placer.sub(Gate::Screen("customize.php"), &themes, key, item);
+            placer.sub(&themes, key, item);
         }
     }
     Ok(())
