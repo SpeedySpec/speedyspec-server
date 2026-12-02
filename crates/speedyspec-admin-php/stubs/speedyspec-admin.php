@@ -61,6 +61,21 @@ function _wp_admin_admin_init_exit_response(): array|null {}
 function _wp_admin_admin_init_exit_handler(): void {}
 
 /**
+ * The wp_die() handler while the detached admin runs a classic screen's callbacks: _wp_admin_throw_die, else the handler unchanged.
+ */
+function _wp_admin_die_handler($handler): mixed {}
+
+/**
+ * Records the wp_die() message and throws a RuntimeException instead of ending the request.
+ */
+function _wp_admin_throw_die($message = '', $title = '', $args = array()): never {}
+
+/**
+ * Records a redirect made while a classic screen's callback runs and throws instead of redirecting; otherwise the location is returned unchanged.
+ */
+function _wp_admin_throw_redirect($location, $status = 302): mixed {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

@@ -5,11 +5,14 @@
 //! [`Registrar`]s fill them again as the next one starts.
 //!
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
-//! [`PhpClassicAdmin`] behind the `ClassicAdmin` port; PHP callables behind the contracts' ports); Registry (the page
-//! and route registries in the container); Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic menu sets and puts back).
+//! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
+//! port; PHP callables behind the contracts' ports); Registry (the page and route registries in the container);
+//! Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic
+//! menu sets and puts back, and everything entering a classic screen changes).
 
 mod admin_init_guard;
 mod callables;
+mod classic;
 mod classic_admin;
 mod classic_menu;
 mod convert;
@@ -38,6 +41,7 @@ use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
 pub use callables::RequestObject;
+pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
@@ -88,6 +92,9 @@ impl AdminArea {
         "_wp_admin_remember_admin_init_redirect",
         "_wp_admin_admin_init_exit_response",
         "_wp_admin_admin_init_exit_handler",
+        "_wp_admin_die_handler",
+        "_wp_admin_throw_die",
+        "_wp_admin_throw_redirect",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -209,6 +216,13 @@ impl AdminArea {
             (admin_init_guard::EXIT_HANDLER, |_, _| {
                 admin_init_guard::exit_handler()
             }),
+            (classic::die::DIE_HANDLER_FILTER, |_, a| {
+                classic::die::die_handler_filter(a)
+            }),
+            (classic::die::THROW_DIE, |_, a| classic::die::throw_die(a)),
+            (classic::die::THROW_REDIRECT, |_, a| {
+                classic::die::throw_redirect(a)
+            }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -293,5 +307,6 @@ impl NativeArea for AdminArea {
         self.state.routes.clear();
         self.state.menu_built.set(false);
         admin_init_guard::request_end();
+        classic::die::request_end();
     }
 }

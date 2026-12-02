@@ -78,17 +78,10 @@ fn path_bytes(call: &AdminCall) -> Vec<u8> {
 }
 
 /// `_wp_admin_capture_value()` for the data callback: the callback's return value, its output discarded; `None`
-/// when it threw (the failure is logged under `WP_DEBUG`, never shown) or died.
-///
-/// `_wp_admin_throw_on_die()` is the reference's `screen-capture.php`, which a prepared WordPress release loads but a
-/// SpeedySpec worker without one does not, so it is called when defined rather than assumed.
+/// when it threw (the failure is logged under `WP_DEBUG`, never shown) or died (`wp_die()` throws while it runs, as
+/// on a classic screen the detached admin enters).
 fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Value> {
-    let restore_die = php(
-        "function_exists",
-        &[Value::Str("_wp_admin_throw_on_die".into())],
-    )
-    .filter(truthy)
-    .and_then(|_| php("_wp_admin_throw_on_die", &[]));
+    let die = crate::classic::die::Interception::begin(false).ok();
     // Only buffers this call opened are cleaned; when the level is unknown nothing is buffered and nothing cleaned, so
     // the caller's buffers are never touched.
     let level = php("ob_get_level", &[]).map(|v| php_int(&v));
@@ -103,9 +96,7 @@ fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Va
             }
         }
     }
-    if let Some(restore) = restore_die {
-        let _ = speedyspec_php::call(&restore, &[]);
-    }
+    drop(die);
     match result {
         Ok(value) => Some(value),
         Err(failure) => {

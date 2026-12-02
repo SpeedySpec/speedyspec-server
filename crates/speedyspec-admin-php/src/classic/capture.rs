@@ -1,0 +1,284 @@
+//! Running a classic screen's hooks and keeping what they print: a hook run whole ([`buffered`], for `do_action()`
+//! and a page's hook) and each callback of an action on its own ([`capture_action`], `_wp_admin_capture_action()`).
+//!
+//! Every run opens its own output buffer and closes whatever the callbacks left open above it, so the caller's
+//! buffers stay as they were. A `wp_die()`, a `wp_redirect()` or an `exit` ends the run as [`Interrupted`].
+
+use speedyspec_admin_contracts::{CapturedOutput, Interrupted};
+use speedyspec_hooks::{Key, Value};
+use speedyspec_php::{CallFailure, PhpError};
+
+use super::die::Interception;
+use crate::php_array::{get, list};
+use crate::wp::{object_vars, php_bytes, php_int, prop, truthy};
+
+/// `$name( ...$args )`, the failure kept.
+pub(crate) fn php(name: &str, args: &[Value]) -> Result<Value, CallFailure> {
+    speedyspec_php::call_catching(&Value::Str(name.to_owned()), args)
+}
+
+/// `$object->$name( ...$args )`.
+fn method(object: &Value, name: &str, args: &[Value]) -> Result<Value, CallFailure> {
+    speedyspec_php::call_catching(
+        &Value::Array(vec![
+            (Key::Int(0), object.clone()),
+            (Key::Int(1), Value::Str(name.to_owned())),
+        ]),
+        args,
+    )
+}
+
+/// `ob_get_level()`, `None` when PHP cannot be called.
+pub(crate) fn ob_level() -> Option<i64> {
+    php("ob_get_level", &[]).ok().map(|v| php_int(&v))
+}
+
+/// Closes every output buffer above `level`, discarding what they hold.
+pub(crate) fn unwind_to(level: i64) {
+    while ob_level().is_some_and(|now| now > level) {
+        if php("ob_end_clean", &[]).is_err() {
+            break;
+        }
+    }
+}
+
+/// `defined( 'WP_DEBUG' ) && WP_DEBUG`.
+fn debugging() -> bool {
+    php("defined", &[Value::Str("WP_DEBUG".into())]).is_ok_and(|v| truthy(&v))
+        && php("constant", &[Value::Str("WP_DEBUG".into())]).is_ok_and(|v| truthy(&v))
+}
+
+/// Logs `{label} failed: {message}` when `WP_DEBUG` is on (the text never reaches a response).
+pub(crate) fn log_failure(label: &[u8], failure: &CallFailure) {
+    if !debugging() {
+        return;
+    }
+    let message = match &failure.exception {
+        Some(exception) => method(exception, "getMessage", &[])
+            .map(|m| php_bytes(&m))
+            .unwrap_or_default(),
+        None => failure.error.to_string().into_bytes(),
+    };
+    let mut line = label.to_vec();
+    line.extend_from_slice(b" failed: ");
+    line.extend_from_slice(&message);
+    let _ = php("error_log", &[crate::wp::php_string(line)]);
+}
+
+/// Why a run failed: the die or redirect the interception saw, an `exit`, else a die with no message (an uncaught
+/// exception; its text is only logged).
+fn interrupted(interception: Option<&Interception>, failure: &CallFailure) -> Interrupted {
+    if let Some(seen) = interception.and_then(Interception::take) {
+        return seen;
+    }
+    match failure.error {
+        PhpError::Exit(_) => Interrupted::Exited,
+        _ => Interrupted::Died {
+            message: String::new(),
+            status: 500,
+        },
+    }
+}
+
+/// Runs `run` inside its own output buffer with `wp_die()` and `wp_redirect()` intercepted; what it printed, or why
+/// it did not return. Buffers it left open are closed: on success what they hold is kept (as PHP flushes them at the
+/// end of a script), on failure discarded.
+pub(crate) fn buffered(
+    label: &[u8],
+    run: impl FnOnce() -> Result<Value, CallFailure>,
+) -> Result<String, Interrupted> {
+    let interception = Interception::begin(true).ok();
+    let Some(level) = ob_level() else {
+        return Err(Interrupted::Died {
+            message: String::new(),
+            status: 500,
+        });
+    };
+    if php("ob_start", &[]).is_err() {
+        return Err(Interrupted::Died {
+            message: String::new(),
+            status: 500,
+        });
+    }
+    let result = run();
+    match result {
+        Ok(_) => Ok(collect(level)),
+        Err(failure) => {
+            unwind_to(level);
+            log_failure(label, &failure);
+            Err(interrupted(interception.as_ref(), &failure))
+        }
+    }
+}
+
+/// What the buffer opened above `level` holds, with whatever the run left open above it flushed into it first; the
+/// buffer is closed.
+fn collect(level: i64) -> String {
+    while ob_level().is_some_and(|now| now > level + 1) {
+        if php("ob_end_flush", &[]).is_err() {
+            break;
+        }
+    }
+    if !ob_level().is_some_and(|now| now > level) {
+        // The run closed this buffer itself.
+        return String::new();
+    }
+    let html = php("ob_get_clean", &[])
+        .map(|v| php_bytes(&v))
+        .unwrap_or_default();
+    unwind_to(level);
+    String::from_utf8_lossy(&html).into_owned()
+}
+
+/// `wp_admin_capture_callback()`: one callback's output, or an error (its buffers closed) when it threw, died,
+/// redirected or exited.
+fn capture_callback(callback: &Value, args: &[Value], label: &[u8]) -> CapturedOutput {
+    match buffered(label, || speedyspec_php::call_catching(callback, args)) {
+        Ok(html) => CapturedOutput { html, error: false },
+        Err(_) => CapturedOutput {
+            html: String::new(),
+            error: true,
+        },
+    }
+}
+
+/// `_wp_admin_callback_name()`: `function`, `Class::method` or `closure`, for the log.
+fn callback_name(callback: &Value) -> Vec<u8> {
+    match &*callback.read() {
+        Value::Str(_) | Value::Bytes(_) => php_bytes(callback),
+        Value::Array(parts) if parts.len() == 2 => {
+            let class = match get(parts, &Key::Int(0)) {
+                Some(object @ Value::Opaque(_)) => php("get_class", std::slice::from_ref(object))
+                    .map(|v| php_bytes(&v))
+                    .unwrap_or_default(),
+                Some(other) => php_bytes(other),
+                None => Vec::new(),
+            };
+            let name = get(parts, &Key::Int(1)).map(php_bytes).unwrap_or_default();
+            [class, b"::".to_vec(), name].concat()
+        }
+        _ => b"closure".to_vec(),
+    }
+}
+
+/// The hook global `$GLOBALS[$global][$name]` (an array entry, or an `ArrayAccess` proxy's), if set.
+fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
+    let key = Value::Str(name.to_owned());
+    match speedyspec_php::global(global)? {
+        Value::Array(entries) => get(&entries, &Key::Str(name.to_owned())).cloned(),
+        proxy @ Value::Opaque(_) => {
+            let exists = method(&proxy, "offsetExists", std::slice::from_ref(&key)).ok()?;
+            if !truthy(&exists) {
+                return None;
+            }
+            method(&proxy, "offsetGet", &[key]).ok()
+        }
+        _ => None,
+    }
+}
+
+/// `++$wp_actions[ $hook_name ]` (1 when it was not set).
+fn count_action(name: &str) {
+    let key = Key::Str(name.to_owned());
+    match speedyspec_php::global("wp_actions") {
+        Some(Value::Array(mut entries)) => {
+            let next = get(&entries, &key).map_or(0, php_int) + 1;
+            crate::php_array::set(&mut entries, key, Value::Int(next));
+            let _ = speedyspec_php::set_global("wp_actions", &Value::Array(entries));
+        }
+        Some(proxy @ Value::Opaque(_)) => {
+            let now = hook_global_entry("wp_actions", name).map_or(0, |v| php_int(&v));
+            let _ = method(
+                &proxy,
+                "offsetSet",
+                &[Value::Str(name.to_owned()), Value::Int(now + 1)],
+            );
+        }
+        _ => {}
+    }
+}
+
+/// A hook's callbacks by priority, as `WP_Hook::$callbacks` holds them now.
+fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
+    let Some(hook) = hook_global_entry("wp_filter", name) else {
+        return Vec::new();
+    };
+    let declared = object_vars(&hook)
+        .ok()
+        .map(|vars| prop(&vars, "callbacks"))
+        .filter(|v| matches!(v, Value::Array(_)));
+    let callbacks = match declared {
+        Some(callbacks) => callbacks,
+        // SpeedySpec's `WP_Hook` keeps them in the Rust store, behind `__get()`.
+        None => method(&hook, "__get", &[Value::Str("callbacks".into())]).unwrap_or(Value::Null),
+    };
+    match callbacks.read().into_owned() {
+        Value::Array(by_priority) => by_priority,
+        _ => Vec::new(),
+    }
+}
+
+fn priority_number(key: &Key) -> f64 {
+    match key {
+        Key::Int(i) => *i as f64,
+        Key::Str(s) => crate::wp::numeric(&Value::Str(s.clone())).unwrap_or(0.0),
+    }
+}
+
+/// `_wp_admin_capture_action( $hook_name, $args )`: fires the action as `do_action()` does, capturing each callback
+/// on its own, in the order they ran. The `all` listeners run first (their output discarded); the priorities are
+/// read again before each next one, and the callbacks of a priority run from a copy taken when it starts.
+pub(crate) fn capture_action(name: &str, args: &[Value]) -> Vec<CapturedOutput> {
+    count_action(name);
+    let pushed = speedyspec_php::global_push("wp_current_filter", &Value::Str(name.to_owned()))
+        .unwrap_or(false);
+    let mut captured = Vec::new();
+    if hook_global_entry("wp_filter", "all").is_some() {
+        let mut all = vec![Value::Str(name.to_owned())];
+        all.extend_from_slice(args);
+        let _ = capture_callback(
+            &Value::Str("_wp_call_all_hook".into()),
+            &[list(all)],
+            b"The all hook",
+        );
+    }
+    // As do_action() passes them: an action without argument gives its callbacks an empty string.
+    let passed: Vec<Value> = if args.is_empty() {
+        vec![Value::Str(String::new())]
+    } else {
+        args.to_vec()
+    };
+    let mut done: Option<f64> = None;
+    loop {
+        let by_priority = hook_callbacks(name);
+        let next = by_priority
+            .iter()
+            .filter(|(key, _)| done.is_none_or(|d| priority_number(key) > d))
+            .min_by(|(a, _), (b, _)| priority_number(a).total_cmp(&priority_number(b)));
+        let Some((priority, callbacks)) = next.cloned() else {
+            break;
+        };
+        done = Some(priority_number(&priority));
+        let Value::Array(callbacks) = callbacks.read().into_owned() else {
+            continue;
+        };
+        for (_, entry) in callbacks {
+            let Value::Array(entry) = entry.read().into_owned() else {
+                continue;
+            };
+            let function = get(&entry, &Key::Str("function".into()))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let accepted = get(&entry, &Key::Str("accepted_args".into()))
+                .map_or(1, php_int)
+                .clamp(0, passed.len() as i64) as usize;
+            let mut label = b"Callback ".to_vec();
+            label.extend_from_slice(&callback_name(&function));
+            captured.push(capture_callback(&function, &passed[..accepted], &label));
+        }
+    }
+    if pushed {
+        let _ = speedyspec_php::global_pop("wp_current_filter");
+    }
+    captured
+}

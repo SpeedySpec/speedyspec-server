@@ -25,6 +25,8 @@ speedyspec-operation-contracts.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-wp-screen-contracts.workspace = true
+speedyspec-wp-scripts-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-hooks-memory.workspace = true
@@ -33,4 +35,8 @@ speedyspec-wp-hooks-php.workspace = true
 
 [[test]]
 name = "php"
+harness = false
+
+[[test]]
+name = "classic"
 harness = false
