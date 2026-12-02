@@ -1,7 +1,7 @@
 //! Calling the WordPress functions the runtime's prepared release loads (`__`, `_doing_it_wrong`, `current_user_can`,
 //! `sanitize_title`, …) and PHP built-ins, from native functions.
 
-use speedyspec_hooks::Value;
+use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
 /// `name(args…)` in PHP; a thrown exception is rethrown to the native function's caller.
@@ -370,4 +370,29 @@ pub(crate) fn constant(name: &str) -> Option<String> {
                 .map(|v| text_of(&v))
         })
         .flatten()
+}
+
+/// `get_object_vars( $value )` for an object (an array is its own items); anything else has none.
+pub(crate) fn object_vars(value: &Value) -> Result<Vec<(Key, Value)>, NativeError> {
+    let vars = match &*value.read() {
+        Value::Array(items) => return Ok(items.clone()),
+        Value::Opaque(_) => call("get_object_vars", std::slice::from_ref(value))?,
+        _ => return Ok(Vec::new()),
+    };
+    Ok(match vars.read().into_owned() {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    })
+}
+
+/// `$object->$name` from [`object_vars`], or `null`.
+pub(crate) fn prop(vars: &[(Key, Value)], name: &str) -> Value {
+    vars.iter()
+        .find(|(k, _)| *k == Key::Str(name.to_owned()))
+        .map_or(Value::Null, |(_, v)| v.clone())
+}
+
+/// The PHP string of `parts` joined (`.`), bytes kept.
+pub(crate) fn concat(parts: &[&Value]) -> Value {
+    php_string(parts.iter().flat_map(|part| php_bytes(part)).collect())
 }

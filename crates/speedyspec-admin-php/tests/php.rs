@@ -30,7 +30,7 @@ function sanitize_html_class($class) { return preg_replace('/[^A-Za-z0-9_-]/', '
 function set_url_scheme($url) { return $url; }
 function admin_url($path = '') { return 'http://x.test/wp-admin/' . $path; }
 function add_query_arg(...$a) {
-    if (is_array($a[0])) { $url = $a[1]; foreach ($a[0] as $k => $v) { $url .= (str_contains($url, '?') ? '&' : '?') . $k . '=' . $v; } return $url; }
+    if (is_array($a[0])) { $url = $a[1]; foreach ($a[0] as $k => $v) { $url .= (str_contains($url, '?') ? '&' : '?') . (is_array($v) ? http_build_query([$k => $v]) : $k . '=' . $v); } return $url; }
     return $a[2] . (str_contains($a[2], '?') ? '&' : '?') . $a[0] . '=' . $a[1];
 }
 function get_current_user_id() { return $GLOBALS['user_id'] ?? 1; }
@@ -38,11 +38,62 @@ function is_user_logged_in() { return get_current_user_id() > 0; }
 function post_type_exists($post_type) { return in_array($post_type, ['post', 'page'], true); }
 function __return_true() { return true; }
 function wp_redirect($location, $status = 302) { $location = apply_filters('wp_redirect', $location, $status); if (!$location) { return false; } $GLOBALS['redirected'] = $location; return true; }
-function is_multisite() { return false; }
+function is_multisite() { return !empty($GLOBALS['multisite']); }
 function validate_file($file) { return preg_match('/\.\.|[\\\/:]/', $file) ? 1 : 0; }
 function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
 function wp_validate_redirect($location, $fallback = '') { return 'x.test' === parse_url($location, PHP_URL_HOST) ? $location : $fallback; }
+function remove_query_arg($key, $query = false) { [$base, $q] = array_pad(explode('?', $query, 2), 2, ''); parse_str($q, $args); foreach ((array) $key as $k) { unset($args[$k]); } return $args ? $base . '?' . http_build_query($args) : $base; }
+function wp_removable_query_args() { return ['message']; }
+function wp_unslash($value) { return $value; }
+function _x($text, $context, $domain = 'default') { return $text; }
+function _n($single, $plural, $number, $domain = 'default') { return 1 == $number ? $single : $plural; }
+function esc_attr($text) { return htmlspecialchars($text, ENT_QUOTES); }
+function absint($number) { return abs((int) $number); }
+function number_format_i18n($number, $decimals = 0) { return number_format((float) $number, $decimals); }
+function is_main_site() { return empty($GLOBALS['not_main_site']); }
+function get_site() { return (object) ['deleted' => '0']; }
+function get_transient($name) { return $GLOBALS['transients'][$name] ?? false; }
+function wp_count_comments() { return (object) ['moderated' => $GLOBALS['moderated'] ?? 0, 'approved' => 0]; }
+function wp_get_update_data() { return ['counts' => ($GLOBALS['update_counts'] ?? []) + ['plugins' => 0, 'themes' => 0, 'wordpress' => 0, 'translations' => 0, 'total' => 0], 'title' => '']; }
+function wp_is_block_theme() { return !empty($GLOBALS['block_theme']); }
+function current_theme_supports($feature) { return !empty($GLOBALS['theme_supports'][$feature]); }
+function wp_theme_has_theme_json() { return !empty($GLOBALS['theme_json']); }
+function wp_is_valid_icon_name($name) { return false; }
+function get_post_types($args = [], $output = 'names') {
+    $found = [];
+    foreach ($GLOBALS['test_post_types'] ?? [] as $name => $type) {
+        $match = true;
+        foreach ($args as $k => $v) { $match = $match && isset($type->$k) && $type->$k == $v; }
+        if ($match) { $found[$name] = $name; }
+    }
+    return $found;
+}
+function get_post_type_object($name) { return $GLOBALS['test_post_types'][$name] ?? null; }
+function get_taxonomies($args = [], $output = 'names') { return $GLOBALS['test_taxonomies'] ?? []; }
+function get_taxonomies_for_attachments($output = 'names') { return array_filter($GLOBALS['test_taxonomies'] ?? [], fn ($t) => in_array('attachment', (array) $t->object_type, true)); }
+/* Test helpers: a post type, a taxonomy and a core screen as SpeedySpec registers them. */
+function test_post_type($name, $args = []) {
+    $title = ucfirst($name);
+    $type = (object) array_merge(['name' => $name, 'show_ui' => true, '_builtin' => false, 'show_in_menu' => true, 'menu_position' => null, 'menu_icon' => null], $args);
+    $type->labels = (object) ['menu_name' => "{$title}s", 'all_items' => "All {$title}s", 'add_new_item' => "Add {$title}"];
+    $type->cap = (object) ['edit_posts' => $args['edit_posts'] ?? "edit_{$name}s", 'create_posts' => $args['edit_posts'] ?? "edit_{$name}s"];
+    $GLOBALS['test_post_types'][$name] = $type;
+}
+function test_taxonomy($name, $object_type, $args = []) {
+    $taxonomy = (object) array_merge(['name' => $name, 'object_type' => $object_type, 'show_ui' => true, 'show_in_menu' => true], $args);
+    $taxonomy->labels = (object) ['menu_name' => $args['menu_name'] ?? ucfirst($name)];
+    $taxonomy->cap = (object) ['manage_terms' => 'manage_categories'];
+    $GLOBALS['test_taxonomies'][$name] = $taxonomy;
+}
+function test_core($path, $label, $parent = null, $position = null) {
+    $menu = ['label' => $label, 'parent' => $parent];
+    if (null !== $position) { $menu['position'] = $position; }
+    return register_admin_page($path, ['title' => $label, 'capability' => 'read', 'component' => 'core/' . sanitize_title($path), 'menu' => $menu]);
+}
 "#;
+
+#[path = "php/menu_php.rs"]
+mod menu_php;
 
 type Case = fn(&Php, &AdminArea) -> Result<(), String>;
 
@@ -148,6 +199,55 @@ const CASES: &[(&str, Case)] = &[
         case_editor_plugin_page_under_settings,
     ),
     ("users_profile_back_compat", case_users_profile_back_compat),
+    (
+        "plugin_cpt_top_level_menu",
+        menu_php::plugin_cpt_top_level_menu,
+    ),
+    (
+        "cpt_position_search_avoids_core_positions",
+        menu_php::cpt_position_search_avoids_core_positions,
+    ),
+    ("cpt_taxonomy_submenus", menu_php::cpt_taxonomy_submenus),
+    (
+        "attachment_taxonomies_under_media",
+        menu_php::attachment_taxonomies_under_media,
+    ),
+    (
+        "appearance_header_background_links",
+        menu_php::appearance_header_background_links,
+    ),
+    (
+        "customize_block_theme_hidden",
+        menu_php::customize_block_theme_hidden,
+    ),
+    (
+        "menus_widgets_by_theme_support",
+        menu_php::menus_widgets_by_theme_support,
+    ),
+    ("one_site_editor_entry", menu_php::one_site_editor_entry),
+    ("theme_editor_last", menu_php::theme_editor_last),
+    (
+        "plugin_editor_under_tools_on_block_theme",
+        menu_php::plugin_editor_under_tools_on_block_theme,
+    ),
+    (
+        "multisite_only_items_hidden_on_single_site",
+        menu_php::multisite_only_items_hidden_on_single_site,
+    ),
+    ("comments_count_bubble", menu_php::comments_count_bubble),
+    ("updates_count_bubble", menu_php::updates_count_bubble),
+    (
+        "site_health_count_bubble",
+        menu_php::site_health_count_bubble,
+    ),
+    (
+        "posts_menu_uses_post_type_cap",
+        menu_php::posts_menu_uses_post_type_cap,
+    ),
+    (
+        "add_user_under_profile_without_list_users",
+        menu_php::add_user_under_profile_without_list_users,
+    ),
 ];
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
