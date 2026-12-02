@@ -92,6 +92,75 @@ fn main() {
             ),
     );
 
+    // The user read functions, over compat/users-read's fixture: a callback's exception reaches the caller unchanged.
+    let root = support::prepared();
+    let read = support::area_fixture_code("users-read", &root, false);
+    let read_multisite = support::area_fixture_code("users-read", &root, true);
+    let user = |label: &str| format!("$GLOBALS['speedyspec_compat_users_ids']['user:{label}']");
+    let (ed, au) = (user("ed"), user("au"));
+    for (name, setup, code) in [
+        (
+            "user_has_cap_throws",
+            &read,
+            throws("user_has_cap", 4, &format!("user_can({ed}, 'edit_posts')")),
+        ),
+        (
+            "sanitize_user_throws_from_get_user_by",
+            &read,
+            throws("sanitize_user", 3, "get_user_by('login', 'ed')"),
+        ),
+        (
+            "query_throws_inside_get_data_by",
+            &read,
+            throws("query", 1, &format!("WP_User::get_data_by('id', {ed})")),
+        ),
+        (
+            "clean_user_cache_throws",
+            &read,
+            throws("clean_user_cache", 2, &format!("clean_user_cache({ed})")),
+        ),
+        (
+            // Only multisite reaches the filter: a single site's answer returns before it (user.php L1097).
+            "get_blogs_of_user_throws",
+            &read_multisite,
+            throws("get_blogs_of_user", 3, &format!("get_blogs_of_user({ed})")),
+        ),
+        (
+            "can_add_user_to_blog_throws",
+            &read_multisite,
+            throws(
+                "can_add_user_to_blog",
+                4,
+                &format!("add_user_to_blog(2, {au}, 'editor')"),
+            ),
+        ),
+        (
+            "set_user_role_throws",
+            &read,
+            throws(
+                "set_user_role",
+                3,
+                &format!("(new WP_User({au}))->set_role('editor')"),
+            ),
+        ),
+    ] {
+        support::yes(php, setup, &mut failures, name, &code);
+    }
+    // An object whose serialize() output speedyspec-php-serialize can't read back (a class name that isn't UTF-8,
+    // which PHP allows) is an Error, never a silent null that writes nothing.
+    support::yes(
+        php,
+        &read,
+        &mut failures,
+        "unreadable_serialized_meta_throws",
+        &format!(
+            "eval(\"final class Guide_\\xE9 {{}}\"); $class = \"Guide_\\xE9\"; \
+             try {{ update_user_meta({ed}, 'guide_k', new $class()); return false; }} \
+             catch (Error $e) {{ return str_contains($e->getMessage(), 'serialize') \
+                 && '' === get_user_meta({ed}, 'guide_k', true); }}"
+        ),
+    );
+
     // A Rust caller of the capabilities port: a throwing callback answers an error, and the next call, with the
     // callback gone, answers normally (nothing from the first call is left parked).
     php.restart_request().unwrap();

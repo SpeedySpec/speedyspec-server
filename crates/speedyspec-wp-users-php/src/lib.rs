@@ -1,20 +1,29 @@
-//! WordPress's `WP_Roles`, `WP_Role` and capabilities.php's roles, capability mapping and super-admin functions in
-//! PHP, native over the Rust users rules (`speedyspec-wp-users`), as WordPress 7.2-RC2 has them.
+//! WordPress's `WP_Roles`, `WP_Role`, `WP_User`, capabilities.php's roles, capability mapping, super-admin and user
+//! check functions, and the user read functions of user.php, pluggable.php and ms-functions.php in PHP, native over
+//! the Rust users rules (`speedyspec-wp-users`), as WordPress 7.2-RC2 has them.
 //!
-//! [`UsersArea`] declares both classes (with WordPress's properties, defaults, visibility and
-//! `#[AllowDynamicProperties]`) and twelve functions at the start of every request, from `roles.php`. Each body is one
-//! line calling a native under `SpeedySpec\WpUsers\Native\`, except two, kept because they hold no rule:
-//! `WP_Role::__construct()` is WordPress's two assignments, and `wp_roles()` is WordPress's body, because the global
-//! must be made by PHP's `new` so a subclass a plugin put there is kept. `user_can()`, `current_user_can()`,
-//! `author_can()` and their site variants stay WordPress's until the users port's later phases; they reach these
-//! natives through `WP_User::has_cap()`.
+//! [`UsersArea`] declares the role classes and twelve functions at the start of every request, from `roles.php`, then
+//! `WP_User` and 23 user functions from `user.php` (each class with WordPress's properties, defaults, visibility and
+//! `#[AllowDynamicProperties]`). Each body is one line calling a native under `SpeedySpec\WpUsers\Native\`, except
+//! two, kept because they hold no rule: `WP_Role::__construct()` is WordPress's two assignments, and `wp_roles()` is
+//! WordPress's body, because the global must be made by PHP's `new` so a subclass a plugin put there is kept.
+//! `current_user_can()` and `current_user_can_for_site()` stay WordPress's until the users port's later phases.
+//!
+//! **Multisite only.** `add_user_to_blog()`, `remove_user_from_blog()` and `is_user_spammy()` aren't declared by the
+//! area: [`prepare_release`] keeps them in `ms-functions.php`, each body one line over its native, so they exist only
+//! where WordPress loads that file (`if ( is_multisite() )`, wp-settings.php L505).
+//!
+//! **The pluggables are ports.** `get_userdata()`, `get_user_by()` and `cache_users()` call the [`UserById`],
+//! [`UserByField`] and [`UserCacheWarmer`] bound at their keys; each default reaches the next through its port, as
+//! WordPress calls the function. pluggable.php's guarded copies are skipped, since the area declares them first.
 //!
 //! **Who owns roles.** During a request, `$wp_roles` and its properties are authoritative: the natives read and write
 //! the object (from inside its class, so the protected `site_id` too), and call its methods through PHP dispatch, so a
 //! plugin's subclass and its overrides run. The role option goes through the [`RoleStore`] bound at `ROLE_STORE`.
 //!
 //! **Defaults.** A worker doesn't run default-filters.php, so the area adds its part when each request starts: the
-//! three `wp_maybe_grant_*` filters on `user_has_cap` (L790-L792). `$wp_roles` is left to wp-settings.php's own
+//! three `wp_maybe_grant_*` filters on `user_has_cap` (L790-L792), and `wp_cache_set_users_last_changed` on the user
+//! meta and role actions (L130-L135). `$wp_roles` is left to wp-settings.php's own
 //! `new WP_Roles()` (L726, after `wp_set_wpdb_vars()` has set the table prefix the role option is named from) and to
 //! `wp_roles()`, which makes it on first use: made when a request starts, it would read the option before the prefix
 //! is set.
@@ -23,13 +32,17 @@
 //! ([`Resolved`]), with `#[php_port]` twins so PHP may bind its own ([`UsersArea::ports`]).
 //!
 //! Patterns: Facade (the PHP classes and functions), Adapter (the PHP adapters, [`port_twins::PhpBound`]), Proxy
-//! ([`Resolved`]), Decorator (the parking Hook and options APIs), Repository ([`NativeRoleStore`]).
+//! ([`Resolved`]), Decorator (the parking Hook, options and metadata APIs), Repository ([`NativeRoleStore`], and
+//! `SqlUserRepository` bound at `USER_REPOSITORY`), Plugin (the pluggable functions as ports), Identity Map (the user
+//! caches, through the rules).
 
 mod adapters;
 mod codec;
 mod native;
 pub mod port_twins;
 mod release;
+mod user_adapters;
+mod user_native;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -40,28 +53,51 @@ use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::Value;
+use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::HookApi;
+use speedyspec_wp_meta_contracts::Metadata;
+use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
+use speedyspec_wp_users::UserReadPorts;
 use speedyspec_wp_users_contracts::{
-    CAPABILITIES, CAPABILITY_POSTS, CAPABILITY_TERMS, COMMENTS, CONSTANTS, Capabilities,
-    CapabilityPosts, CapabilityTerms, Comments, Constants, FILE_MODS, FileMods, NOTICES, Notices,
-    OBJECT_META, ObjectMeta, ROLE_STORE, ROLES, RoleStore, Roles, SITES, Sites, TRANSLATOR,
-    Translator, USER_LOOKUP, UserLookup,
+    CACHE_CLEANERS, CAPABILITIES, CAPABILITY_POSTS, CAPABILITY_TERMS, COMMENTS, CONSTANTS,
+    CacheCleaners, Capabilities, CapabilityPosts, CapabilityTerms, Comments, Constants, FILE_MODS,
+    FORMATTING, FileMods, Formatting, MICROTIME, Microtime, NOTICES, Notices, OBJECT_META,
+    ObjectMeta, ROLE_STORE, ROLES, RoleStore, Roles, SITES, Sites, TRANSLATOR, Translator,
+    USER_BY_FIELD, USER_BY_ID, USER_CACHE_WARMER, USER_LOOKUP, USER_REPOSITORY, USERS, UserByField,
+    UserById, UserCacheWarmer, UserLookup, UserRepository, Users,
 };
+use speedyspec_wp_users_sql::SqlUserRepository;
 
 pub use adapters::{
     NativeCapabilities, NativeRoleStore, NativeRoles, PhpCapabilityPosts, PhpCapabilityTerms,
     PhpComments, PhpConstants, PhpFileMods, PhpNotices, PhpObjectMeta, PhpSites, PhpTranslator,
     PhpUserLookup, Resolved,
 };
-pub use codec::{Thrown, from_php, to_php};
+pub use codec::{Thrown, copied, from_php, to_php};
 pub use native::NATIVE;
 pub use release::{
-    CAPABILITIES_FILE, PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, prepare_release,
-    strip_ported,
+    CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
+    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, native_bodies,
+    prepare_release, strip_functions, strip_ported,
+};
+pub use user_adapters::{
+    NativeUserByField, NativeUserById, NativeUserCacheWarmer, NativeUserLookup, NativeUsers,
+    PhpCacheCleaners, PhpFormatting, PhpMicrotime,
 };
 
 const SHIM: &str = include_str!("roles.php");
+const USER_SHIM: &str = include_str!("user.php");
+
+/// The actions default-filters.php hooks `wp_cache_set_users_last_changed` on (L130-L135).
+const LAST_CHANGED_ACTIONS: [&str; 6] = [
+    "added_user_meta",
+    "updated_user_meta",
+    "deleted_user_meta",
+    "add_user_role",
+    "set_user_role",
+    "remove_user_role",
+];
 
 /// What the native functions share for the life of the worker: the Hook and options APIs (each failure's PHP
 /// exception parked), and every port, each resolved from the container on every call.
@@ -80,6 +116,33 @@ pub(crate) struct Shared {
     pub(crate) users: Rc<dyn UserLookup>,
     pub(crate) translator: Rc<dyn Translator>,
     pub(crate) notices: Rc<dyn Notices>,
+    pub(crate) cache: Rc<dyn ObjectCache>,
+    pub(crate) metadata: adapters::ParkingMetadata,
+    pub(crate) wpdb: Rc<dyn Wpdb>,
+    pub(crate) repository: Rc<dyn UserRepository>,
+    pub(crate) formatting: Rc<dyn Formatting>,
+    pub(crate) clock: Rc<dyn Microtime>,
+    pub(crate) cleaners: Rc<dyn CacheCleaners>,
+    pub(crate) by_id: Rc<dyn UserById>,
+    pub(crate) by_field: Rc<dyn UserByField>,
+    pub(crate) warmer: Rc<dyn UserCacheWarmer>,
+}
+
+impl Shared {
+    /// What reading users reaches, for one call.
+    pub(crate) fn read_ports(&self) -> UserReadPorts<'_> {
+        UserReadPorts {
+            hooks: &self.hooks,
+            cache: self.cache.as_ref(),
+            meta: &self.metadata,
+            users: self.repository.as_ref(),
+            formatting: self.formatting.as_ref(),
+            notices: self.notices.as_ref(),
+            translator: self.translator.as_ref(),
+            clock: self.clock.as_ref(),
+            sites: self.sites.as_ref(),
+        }
+    }
 }
 
 thread_local! {
@@ -93,17 +156,21 @@ pub(crate) fn shared() -> Result<Rc<Shared>, NativeError> {
         .ok_or_else(|| NativeError::throw("Error", "the users area is not available"))
 }
 
-/// The native area of WordPress's roles and capability mapping.
+/// The native area of WordPress's roles, capability mapping and user reads.
 pub struct UsersArea;
 
 impl UsersArea {
-    /// The area over `hooks`, `options` and `network`, with the role store, roles and capabilities bound at their keys
-    /// and each port's PHP adapter bound at its key, in `container`.
+    /// The area over `hooks`, `options`, `network`, the object cache, `wpdb` and the metadata API, with the role
+    /// store, roles, capabilities, the user repository, the users read surface and the pluggable user functions
+    /// bound at their keys, and each port's PHP adapter bound at its key, in `container`.
     pub fn new(
         container: Rc<Container>,
         hooks: Rc<dyn HookApi>,
         options: Rc<dyn Options>,
         network: Rc<dyn NetworkOptions>,
+        cache: Rc<dyn ObjectCache>,
+        wpdb: Rc<dyn Wpdb>,
+        metadata: Rc<dyn Metadata>,
     ) -> UsersArea {
         let sites: Rc<dyn Sites> = Rc::new(Resolved::<dyn Sites>::bind(
             &container,
@@ -171,7 +238,7 @@ impl UsersArea {
             users: Rc::new(Resolved::<dyn UserLookup>::bind(
                 &container,
                 USER_LOOKUP,
-                Rc::new(PhpUserLookup),
+                Rc::new(NativeUserLookup),
             )),
             translator: Rc::new(Resolved::<dyn Translator>::bind(
                 &container,
@@ -183,7 +250,50 @@ impl UsersArea {
                 NOTICES,
                 Rc::new(PhpNotices),
             )),
+            cache,
+            metadata: adapters::ParkingMetadata(metadata),
+            repository: Rc::new(Resolved::<dyn UserRepository>::bind(
+                &container,
+                USER_REPOSITORY,
+                Rc::new(SqlUserRepository::new(wpdb.clone(), "default")),
+            )),
+            wpdb,
+            formatting: Rc::new(Resolved::<dyn Formatting>::bind(
+                &container,
+                FORMATTING,
+                Rc::new(PhpFormatting),
+            )),
+            clock: Rc::new(Resolved::<dyn Microtime>::bind(
+                &container,
+                MICROTIME,
+                Rc::new(PhpMicrotime),
+            )),
+            cleaners: Rc::new(Resolved::<dyn CacheCleaners>::bind(
+                &container,
+                CACHE_CLEANERS,
+                Rc::new(PhpCacheCleaners),
+            )),
+            by_id: Rc::new(Resolved::<dyn UserById>::bind(
+                &container,
+                USER_BY_ID,
+                Rc::new(NativeUserById),
+            )),
+            by_field: Rc::new(Resolved::<dyn UserByField>::bind(
+                &container,
+                USER_BY_FIELD,
+                Rc::new(NativeUserByField),
+            )),
+            warmer: Rc::new(Resolved::<dyn UserCacheWarmer>::bind(
+                &container,
+                USER_CACHE_WARMER,
+                Rc::new(NativeUserCacheWarmer),
+            )),
         });
+        let _users: Rc<dyn Users> = Rc::new(Resolved::<dyn Users>::bind(
+            &container,
+            USERS,
+            Rc::new(NativeUsers),
+        ));
         SHARED.with(|s| *s.borrow_mut() = Some(shared));
         UsersArea
     }
@@ -203,6 +313,14 @@ impl UsersArea {
             .port::<dyn UserLookup>(USER_LOOKUP, port_twins::user_lookup)
             .port::<dyn Translator>(TRANSLATOR, port_twins::translator)
             .port::<dyn Notices>(NOTICES, port_twins::notices)
+            .port::<dyn UserRepository>(USER_REPOSITORY, port_twins::user_repository)
+            .port::<dyn Users>(USERS, port_twins::users)
+            .port::<dyn UserById>(USER_BY_ID, port_twins::user_by_id)
+            .port::<dyn UserByField>(USER_BY_FIELD, port_twins::user_by_field)
+            .port::<dyn UserCacheWarmer>(USER_CACHE_WARMER, port_twins::user_cache_warmer)
+            .port::<dyn Formatting>(FORMATTING, port_twins::formatting)
+            .port::<dyn Microtime>(MICROTIME, port_twins::microtime)
+            .port::<dyn CacheCleaners>(CACHE_CLEANERS, port_twins::cache_cleaners)
     }
 
     /// `add_filter( 'user_has_cap', $callback, 1, $accepted )`, through PHP's own `add_filter()`.
@@ -215,6 +333,19 @@ impl UsersArea {
         ];
         if speedyspec_php::call_catching(&Value::Str("add_filter".into()), &args).is_err() {
             eprintln!("speedyspec_wordpress: adding {callback}() on user_has_cap failed");
+        }
+    }
+
+    /// `add_action( $hook, 'wp_cache_set_users_last_changed' )`, through PHP's own `add_action()`.
+    fn last_changed_action(&self, hook: &str) {
+        let args = [
+            Value::Str(hook.into()),
+            Value::Str("wp_cache_set_users_last_changed".into()),
+        ];
+        if speedyspec_php::call_catching(&Value::Str("add_action".into()), &args).is_err() {
+            eprintln!(
+                "speedyspec_wordpress: adding wp_cache_set_users_last_changed() on {hook} failed"
+            );
         }
     }
 }
@@ -234,10 +365,20 @@ impl NativeArea for UsersArea {
             eprintln!("speedyspec_wordpress: installing the roles and capabilities failed: {err}");
             return;
         }
+        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-user", USER_SHIM) {
+            eprintln!(
+                "speedyspec_wordpress: installing WP_User and the user functions failed: {err}"
+            );
+            return;
+        }
         // default-filters.php L790-L792.
         self.grant_filter("wp_maybe_grant_install_languages_cap", 1);
         self.grant_filter("wp_maybe_grant_resume_extensions_caps", 1);
         self.grant_filter("wp_maybe_grant_site_health_caps", 4);
+        // default-filters.php L130-L135.
+        for hook in LAST_CHANGED_ACTIONS {
+            self.last_changed_action(hook);
+        }
     }
 
     fn request_end(&self) {

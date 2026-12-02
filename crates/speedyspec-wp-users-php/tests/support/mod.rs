@@ -131,6 +131,9 @@ pub fn boot_with(url: &str, testing: bool) -> Booted {
         hooks.api(),
         options.api(),
         options.network_api(),
+        cache.api(),
+        wpdb.api(),
+        meta.api(),
     );
     let ports = UsersArea::ports(TaxonomyArea::ports(PostsArea::ports(MetaArea::ports(
         ContainerArea::new("tests", container.clone()),
@@ -167,13 +170,18 @@ pub fn literal(text: &str) -> String {
 
 /// The code that loads `compat/users-capabilities/setup.php` over `root`, single site or multisite.
 pub fn setup_code(root: &std::path::Path, multisite: bool) -> String {
+    area_setup_code("users-capabilities", root, multisite)
+}
+
+/// The code that loads `compat/<area>/setup.php` over `root`, single site or multisite.
+pub fn area_setup_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
     format!(
         "define('SPEEDYSPEC_COMPAT_WP_ROOT', {}); define('SPEEDYSPEC_COMPAT_PORT', true); \
          define('SPEEDYSPEC_COMPAT_MULTISITE', {multisite}); require {};",
         literal(&format!("{}/", root.display())),
         literal(
             &speedyspec_compat::compat_dir()
-                .join("users-capabilities")
+                .join(area)
                 .join("setup.php")
                 .display()
                 .to_string()
@@ -184,18 +192,30 @@ pub fn setup_code(root: &std::path::Path, multisite: bool) -> String {
 /// What a case needs beside the setup: the driver's static class the setup sets (the cases run without the driver),
 /// then the setup and its fixture.
 pub fn fixture_code(root: &std::path::Path, multisite: bool) -> String {
+    area_fixture_code("users-capabilities", root, multisite)
+}
+
+/// [`fixture_code`] for `compat/<area>`: `users-read`'s fixture has the users the user read tests name
+/// (`$GLOBALS['speedyspec_compat_users_ids']['user:ed']` and the rest).
+pub fn area_fixture_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
     format!(
         "if (!class_exists('SpeedySpecCompat')) {{ final class SpeedySpecCompat {{ public static $report_globals = true; \
          public static $exact_bytes = false; public static array $labels = array(); }} }} {} \
          speedyspec_compat_area_setup();",
-        setup_code(root, multisite)
+        area_setup_code(area, root, multisite)
     )
 }
 
-/// A runner of the scenarios through the native classes, single site while `multisite` holds false.
-pub fn runner(php: Php, root: PathBuf, multisite: Rc<Cell<bool>>) -> speedyspec_compat::PhpRunner {
+/// A runner of the scenarios through the native classes, single site while `multisite` holds false, with the setup
+/// of the area `area` names (`users-capabilities` or `users-read`).
+pub fn runner(
+    php: Php,
+    root: PathBuf,
+    multisite: Rc<Cell<bool>>,
+    area: Rc<Cell<&'static str>>,
+) -> speedyspec_compat::PhpRunner {
     speedyspec_compat::PhpRunner::new(php, move |php| {
-        let code = setup_code(&root, multisite.get());
+        let code = area_setup_code(area.get(), &root, multisite.get());
         php.eval("speedyspec://compat/users-setup", &code)
             .map(|_| ())
             .map_err(|e| e.to_string())

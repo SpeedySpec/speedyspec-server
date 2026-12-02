@@ -1,5 +1,7 @@
 //! A PHP implementation bound at a users port's key (the contracts' keys) is the port the natives reach, for its
-//! request: the role store, the post facts `map_meta_cap()` reads, and the capabilities surface.
+//! request: the role store, the post facts `map_meta_cap()` reads, the capabilities surface, `get_user_by()` (which
+//! `get_userdata()` and `user_can()` reach), the user repository, and the formatting `get_data_by()` sanitizes the
+//! login with.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -27,6 +29,67 @@ final class Guide_Posts implements SpeedySpec\WpUsers\CapabilityPosts {
 final class Guide_Capabilities implements SpeedySpec\WpUsers\Capabilities {
     public function map_meta_cap($cap, $user_id, $args) { return array('bound'); }
     public function is_super_admin($user) { return true; }
+    public function user_can($user, $capability, $args) { return false; }
+    public function author_can($post, $capability, $args) { return false; }
+    public function user_can_for_site($user, $site, $capability, $args) { return false; }
+}
+"#;
+
+const USER_PORTS: &str = r#"
+final class Guide_By_Field implements SpeedySpec\WpUsers\UserByField {
+    public static $seen = array();
+    public function get_user_by($field, $value) {
+        self::$seen[] = array($field, $value);
+        $user = new WP_User();
+        $user->init((object) array('ID' => 5, 'user_login' => 'bound'));
+        $user->allcaps = array('read' => true);
+        return $user;
+    }
+}
+final class Guide_Repository implements SpeedySpec\WpUsers\UserRepository {
+    public static $seen = array();
+    public function engine() { return 'php'; }
+    public function find_by($field, $value) {
+        self::$seen[] = array($field, $value);
+        return array('ID' => '77', 'user_login' => 'ghost', 'user_pass' => '', 'user_nicename' => 'ghost',
+            'user_email' => 'ghost@example.org', 'user_url' => '', 'user_registered' => '2026-01-01 00:00:00',
+            'user_activation_key' => '', 'user_status' => '0', 'display_name' => 'ghost');
+    }
+    public function find_many($ids) { return array(); }
+}
+final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
+    public static $seen = array();
+    public function sanitize_user($name, $strict) { self::$seen[] = $name; return 'ed'; }
+    public function esc_html($text) { return $text; }
+    public function esc_attr($text) { return $text; }
+    public function esc_url($url) { return $url; }
+    public function esc_js($text) { return $text; }
+}
+"#;
+
+/// A `Sites` over the request's own, whose `sites()` and `base_prefix()` are its own answers.
+const SITES_PORT: &str = r#"
+final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
+    public static $seen = array();
+    public static $base = null;
+    public function is_multisite() { return is_multisite(); }
+    public function current_blog_id() { return get_current_blog_id(); }
+    public function blog_prefix($site) { return $GLOBALS['wpdb']->get_blog_prefix($site); }
+    public function blog_option($site, $name, $default) { return get_blog_option($site, $name, $default); }
+    public function update_blog_option($site, $name, $value) { return update_blog_option($site, $name, $value); }
+    public function base_prefix() { return self::$base ?? $GLOBALS['wpdb']->base_prefix; }
+    public function switch_to_blog($site) { return switch_to_blog($site); }
+    public function restore_current_blog() { return restore_current_blog(); }
+    public function site($id) {
+        return array('id' => $id, 'domain' => 'bound.example', 'path' => '/', 'network_id' => 1, 'archived' => '0',
+            'mature' => '0', 'spam' => '0', 'deleted' => '0');
+    }
+    public function sites($ids, $all) {
+        self::$seen[] = array($ids, $all);
+        return array(array('id' => 42, 'domain' => 'bound.example', 'path' => '/bound/', 'network_id' => 1,
+            'blogname' => 'Bound', 'siteurl' => 'http://bound.example/bound', 'archived' => '0', 'mature' => '0',
+            'spam' => '0', 'deleted' => '0'));
+    }
 }
 "#;
 
@@ -57,6 +120,70 @@ fn main() {
                  && array('edit_others_posts') === map_meta_cap('edit_post', 8, 12345);",
         );
     }
+    // The user ports, over compat/users-read's fixture.
+    let read = format!(
+        "{} {USER_PORTS}",
+        support::area_fixture_code("users-read", &support::prepared(), false)
+    );
+    let ed = "$GLOBALS['speedyspec_compat_users_ids']['user:ed']";
+    for (name, code) in [
+        (
+            "bound_user_by_field_is_what_get_userdata_and_user_can_reach",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserByField', fn () => new Guide_By_Field(), true); \
+                 $found = get_userdata({ed}); $can = user_can(5, 'read'); \
+                 return 'bound' === $found->user_login && 5 === $found->ID && $can \
+                     && array(array('id', {ed}), array('id', 5)) === Guide_By_Field::$seen;"
+            ),
+        ),
+        (
+            "bound_repository_answers_a_cache_miss",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserRepository', fn () => new Guide_Repository(), true); \
+             $ghost = get_user_by('login', 'ghost'); \
+             return $ghost instanceof WP_User && 77 === $ghost->ID && 'ghost' === $ghost->user_login \
+                 && '77' === $ghost->data->ID && array(array('login', 'ghost')) === Guide_Repository::$seen \
+                 && 77 === wp_cache_get('ghost', 'userlogins') - 0;"
+                .to_owned(),
+        ),
+        (
+            "bound_formatting_changes_the_sanitized_login",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Formatting', fn () => new Guide_Formatting(), true); \
+             $found = get_user_by('login', 'anything at all'); \
+             return $found instanceof WP_User && 'ed' === $found->user_login && array('anything at all') === Guide_Formatting::$seen;"
+                .to_owned(),
+        ),
+    ] {
+        support::yes(php, &read, &mut failures, name, &code);
+    }
+
+    // A PHP `Sites` bound at its key is what the multisite membership functions reach: its `sites()` and its
+    // `base_prefix()`, not the contract's defaults.
+    let network = format!(
+        "{} {SITES_PORT}",
+        support::area_fixture_code("users-read", &support::prepared(), true)
+    );
+    for (name, code) in [
+        (
+            "bound_sites_answer_get_blogs_of_user",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+                 $blogs = get_blogs_of_user({ed}, true); \
+                 return array(42) === array_keys($blogs) && 'bound.example' === $blogs[42]->domain \
+                     && 'Bound' === $blogs[42]->blogname && array(array(array(1, 2), true)) === Guide_Sites::$seen;"
+            ),
+        ),
+        (
+            "bound_sites_base_prefix_keys_is_user_member_of_blog",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+                 $before = is_user_member_of_blog({ed}, 1); Guide_Sites::$base = 'bound_'; \
+                 return true === $before && false === is_user_member_of_blog({ed}, 1);"
+            ),
+        ),
+    ] {
+        support::yes(php, &network, &mut failures, name, &code);
+    }
+
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.
     php.restart_request().unwrap();
     php.eval("speedyspec://users/setup", &setup).unwrap();

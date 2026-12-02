@@ -178,3 +178,93 @@ pub(crate) fn contains_str(array: &PhpValue, value: &[u8]) -> bool {
 pub(crate) fn skey(name: &[u8]) -> PhpKey {
     PhpKey::Str(name.to_vec())
 }
+
+/// PHP 8's `is_numeric()` for a string: optional leading and trailing whitespace, a sign, digits with an optional
+/// fraction, and an optional exponent. Hex (`0x1A`) is not numeric.
+pub(crate) fn numeric_string(bytes: &[u8]) -> bool {
+    let ws = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c');
+    let start = bytes.iter().position(|b| !ws(b)).unwrap_or(bytes.len());
+    let end = bytes.iter().rposition(|b| !ws(b)).map_or(start, |e| e + 1);
+    let s = &bytes[start..end];
+    let mut i = 0;
+    if matches!(s.first(), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let int_digits = s[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+    i += int_digits;
+    let mut frac_digits = 0;
+    if s.get(i) == Some(&b'.') {
+        frac_digits = s[i + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
+        i += 1 + frac_digits;
+    }
+    if int_digits + frac_digits == 0 {
+        return false;
+    }
+    if matches!(s.get(i), Some(b'e' | b'E')) {
+        let mut j = i + 1;
+        if matches!(s.get(j), Some(b'+' | b'-')) {
+            j += 1;
+        }
+        let exp = s[j..].iter().take_while(|b| b.is_ascii_digit()).count();
+        if exp == 0 {
+            return false;
+        }
+        i = j + exp;
+    }
+    i == s.len()
+}
+
+/// `is_numeric( $value )`.
+pub(crate) fn is_numeric(value: &PhpValue) -> bool {
+    match value {
+        PhpValue::Int(_) | PhpValue::Float(_) => true,
+        PhpValue::Str(s) => numeric_string(s),
+        _ => false,
+    }
+}
+
+/// `gettype( $value )`'s name.
+pub(crate) fn gettype(value: &PhpValue) -> &'static str {
+    match value {
+        PhpValue::Null => "NULL",
+        PhpValue::Bool(_) => "boolean",
+        PhpValue::Int(_) => "integer",
+        PhpValue::Float(_) => "double",
+        PhpValue::Str(_) => "string",
+        PhpValue::Array(_) => "array",
+        _ => "object",
+    }
+}
+
+/// `trim( $value )` without `strict_types`: a scalar is coerced (a `null` passes as `''`, with PHP's deprecation),
+/// an array or an object is PHP's `TypeError`.
+pub(crate) fn trim(value: &PhpValue) -> Result<Vec<u8>, UserError> {
+    let text = match value {
+        PhpValue::Array(_) => {
+            return Err(UserError::Type(
+                "trim(): Argument #1 ($string) must be of type string, array given".into(),
+            ));
+        }
+        PhpValue::Object { class, .. } | PhpValue::Custom { class, .. } => {
+            return Err(UserError::Type(format!(
+                "trim(): Argument #1 ($string) must be of type string, {class} given"
+            )));
+        }
+        other => to_php_string(other),
+    };
+    let cut = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\0' | b'\x0b');
+    let start = text.iter().position(|b| !cut(b)).unwrap_or(text.len());
+    let end = text.iter().rposition(|b| !cut(b)).map_or(start, |e| e + 1);
+    Ok(text[start..end].to_vec())
+}
+
+/// A property of a `stdClass` (or any object) held as a PHP value, `None` when it lacks it.
+pub(crate) fn prop<'a>(object: &'a PhpValue, name: &str) -> Option<&'a PhpValue> {
+    match object {
+        PhpValue::Object { properties, .. } => properties
+            .iter()
+            .find(|(k, _)| matches!(k, PhpKey::Str(s) if s == name.as_bytes()))
+            .map(|(_, v)| v),
+        _ => None,
+    }
+}

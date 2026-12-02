@@ -17,13 +17,16 @@ use speedyspec_php_ext::{Key, PhpObject, PortError, Value, php_port};
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_users::UserDataMapper;
 use speedyspec_wp_users_contracts::{
-    BlockContextFacts, Capabilities, CapabilityPosts, CapabilityTerms, Comments, Constants,
-    FileMods, Notices, ObjectMeta, PostFacts, PostTypeFacts, RoleEntry, RoleSet, RoleStore, Roles,
-    SiteId, Sites, StatusFacts, TermFacts, Translator, UserError, UserLookup,
+    BlockContextFacts, CacheCleaners, Capabilities, CapabilityPosts, CapabilityTerms, Comments,
+    Constants, FileMods, Formatting, Microtime, Notices, ObjectMeta, PostFacts, PostTypeFacts,
+    RoleEntry, RoleSet, RoleStore, Roles, SiteFacts, SiteId, Sites, StatusFacts, TermFacts,
+    Translator, User, UserByField, UserById, UserCacheWarmer, UserError, UserField, UserId,
+    UserLookup, UserRepository, Users,
 };
 
-use crate::adapters::{block_facts, failed, post_facts, status_facts, type_facts};
+use crate::adapters::{block_facts, failed, post_facts, site_facts, status_facts, type_facts};
 use crate::codec::{Thrown, from_php, string, to_php};
 
 #[php_port(name = "SpeedySpec\\WpUsers\\RoleStore")]
@@ -48,6 +51,15 @@ pub trait RolesTwin {
 pub trait CapabilitiesTwin {
     fn map_meta_cap(&self, cap: Value, user_id: Value, args: Value) -> Result<Value, PortError>;
     fn is_super_admin(&self, user: Value) -> Result<Value, PortError>;
+    fn user_can(&self, user: Value, capability: Value, args: Value) -> Result<Value, PortError>;
+    fn author_can(&self, post: Value, capability: Value, args: Value) -> Result<Value, PortError>;
+    fn user_can_for_site(
+        &self,
+        user: Value,
+        site: Value,
+        capability: Value,
+        args: Value,
+    ) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\CapabilityPosts")]
@@ -87,6 +99,7 @@ pub trait FileModsTwin {
 #[php_port(name = "SpeedySpec\\WpUsers\\Constants")]
 pub trait ConstantsTwin {
     fn is_true(&self, name: Value) -> Result<Value, PortError>;
+    fn is_defined(&self, name: Value) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\Sites")]
@@ -101,6 +114,11 @@ pub trait SitesTwin {
         name: Value,
         value: Value,
     ) -> Result<Value, PortError>;
+    fn base_prefix(&self) -> Result<Value, PortError>;
+    fn switch_to_blog(&self, site: Value) -> Result<Value, PortError>;
+    fn restore_current_blog(&self) -> Result<Value, PortError>;
+    fn site(&self, id: Value) -> Result<Value, PortError>;
+    fn sites(&self, ids: Value, all: Value) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\UserLookup")]
@@ -108,6 +126,8 @@ pub trait UserLookupTwin {
     fn user_login(&self, user: Value) -> Result<Value, PortError>;
     fn has_cap(&self, user: Value, cap: Value) -> Result<Value, PortError>;
     fn user_can(&self, user_id: Value, cap: Value) -> Result<Value, PortError>;
+    fn current_user_id(&self) -> Result<Value, PortError>;
+    fn current_user(&self) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\Translator")]
@@ -135,6 +155,71 @@ pub trait NoticesTwin {
         version: Value,
         replacement: Value,
     ) -> Result<Value, PortError>;
+    fn deprecated_argument(
+        &self,
+        function: Value,
+        version: Value,
+        message: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// `wp_users`. `find_by()` gets the field's name (`id`, `slug`, `email` or `login`) and the value as a string, and
+/// answers the row (an array or an object of its columns) or `null`; `find_many()` gets a list of ints and answers a
+/// list of rows.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserRepository")]
+pub trait UserRepositoryTwin {
+    fn engine(&self) -> Result<Value, PortError>;
+    fn find_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+    fn find_many(&self, ids: Value) -> Result<Value, PortError>;
+}
+
+/// The users read surface. `data_by()` answers the cache entry (a `stdClass`) or `false`; `user_by()` gets the
+/// field's name and the value, and answers the row or `null`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Users")]
+pub trait UsersTwin {
+    fn data_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+    fn user_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+}
+
+/// `get_userdata()`: a `WP_User` or `false`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserById")]
+pub trait UserByIdTwin {
+    fn get_userdata(&self, user_id: Value) -> Result<Value, PortError>;
+}
+
+/// `get_user_by()`: a `WP_User` or `false`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserByField")]
+pub trait UserByFieldTwin {
+    fn get_user_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
+}
+
+/// `cache_users()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserCacheWarmer")]
+pub trait UserCacheWarmerTwin {
+    fn cache_users(&self, ids: Value) -> Result<Value, PortError>;
+}
+
+/// `sanitize_user()` and the escapers.
+#[php_port(name = "SpeedySpec\\WpUsers\\Formatting")]
+pub trait FormattingTwin {
+    fn sanitize_user(&self, name: Value, strict: Value) -> Result<Value, PortError>;
+    fn esc_html(&self, text: Value) -> Result<Value, PortError>;
+    fn esc_attr(&self, text: Value) -> Result<Value, PortError>;
+    fn esc_url(&self, url: Value) -> Result<Value, PortError>;
+    fn esc_js(&self, text: Value) -> Result<Value, PortError>;
+}
+
+/// `microtime()`: `"0.12345600 1700000000"`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Microtime")]
+pub trait MicrotimeTwin {
+    fn microtime(&self) -> Result<Value, PortError>;
+}
+
+/// `clean_post_cache()` and `clean_bookmark_cache()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\CacheCleaners")]
+pub trait CacheCleanersTwin {
+    fn clean_post_cache(&self, id: Value) -> Result<Value, PortError>;
+    fn clean_bookmark_cache(&self, id: Value) -> Result<Value, PortError>;
 }
 
 /// A PHP object bound at a users port's key, as that port.
@@ -184,6 +269,17 @@ fn site(id: SiteId) -> Value {
     Value::Int(id.0 as i64)
 }
 
+/// `args` as a PHP list.
+fn list(args: &[HookValue]) -> Value {
+    Value::Array(
+        args.iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (Key::Int(i as i64), v))
+            .collect(),
+    )
+}
+
 impl RoleStore for PhpBound {
     fn load(&self, s: SiteId, key: &[u8]) -> Result<PhpValue, UserError> {
         self.call("load", vec![site(s), string(key)])
@@ -226,18 +322,45 @@ impl Capabilities for PhpBound {
         user_id: &PhpValue,
         args: &[HookValue],
     ) -> Result<HookValue, UserError> {
-        let list = Value::Array(
-            args.iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (Key::Int(i as i64), v))
-                .collect(),
-        );
-        self.raw("map_meta_cap", vec![php(cap)?, php(user_id)?, list])
+        self.raw("map_meta_cap", vec![php(cap)?, php(user_id)?, list(args)])
     }
 
     fn is_super_admin(&self, user: &PhpValue) -> Result<bool, UserError> {
         self.yes("is_super_admin", vec![php(user)?])
+    }
+
+    fn user_can(
+        &self,
+        user: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.yes("user_can", vec![user.clone(), php(capability)?, list(args)])
+    }
+
+    fn author_can(
+        &self,
+        post: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.yes(
+            "author_can",
+            vec![post.clone(), php(capability)?, list(args)],
+        )
+    }
+
+    fn user_can_for_site(
+        &self,
+        user: &HookValue,
+        s: &PhpValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.yes(
+            "user_can_for_site",
+            vec![user.clone(), php(s)?, php(capability)?, list(args)],
+        )
     }
 }
 
@@ -337,6 +460,10 @@ impl Constants for PhpBound {
     fn is_true(&self, name: &str) -> Result<bool, UserError> {
         self.yes("is_true", vec![Value::Str(name.into())])
     }
+
+    fn is_defined(&self, name: &str) -> Result<bool, UserError> {
+        self.yes("is_defined", vec![Value::Str(name.into())])
+    }
 }
 
 impl Sites for PhpBound {
@@ -367,6 +494,35 @@ impl Sites for PhpBound {
             vec![Value::Int(s as i64), string(name), php(value)?],
         )
     }
+
+    fn base_prefix(&self) -> Result<Vec<u8>, UserError> {
+        Ok(to_php_string(&self.call("base_prefix", Vec::new())?))
+    }
+
+    fn switch_to_blog(&self, s: i64) -> Result<bool, UserError> {
+        self.yes("switch_to_blog", vec![Value::Int(s)])
+    }
+
+    fn restore_current_blog(&self) -> Result<bool, UserError> {
+        self.yes("restore_current_blog", Vec::new())
+    }
+
+    fn site(&self, id: i64) -> Result<Option<SiteFacts>, UserError> {
+        Ok(site_facts(&self.call("site", vec![Value::Int(id)])?))
+    }
+
+    fn sites(&self, ids: &[i64], all: bool) -> Result<Vec<SiteFacts>, UserError> {
+        let ids = Value::Array(
+            ids.iter()
+                .enumerate()
+                .map(|(i, id)| (Key::Int(i as i64), Value::Int(*id)))
+                .collect(),
+        );
+        Ok(match self.call("sites", vec![ids, Value::Bool(all)])? {
+            PhpValue::Array(found) => found.iter().filter_map(|(_, s)| site_facts(s)).collect(),
+            _ => Vec::new(),
+        })
+    }
 }
 
 impl UserLookup for PhpBound {
@@ -382,6 +538,14 @@ impl UserLookup for PhpBound {
 
     fn user_can(&self, user_id: &PhpValue, cap: &[u8]) -> Result<bool, UserError> {
         self.yes("user_can", vec![php(user_id)?, string(cap)])
+    }
+
+    fn current_user_id(&self) -> Result<i64, UserError> {
+        Ok(to_php_int(&self.call("current_user_id", Vec::new())?))
+    }
+
+    fn current_user(&self) -> Result<HookValue, UserError> {
+        self.raw("current_user", Vec::new())
     }
 }
 
@@ -435,6 +599,141 @@ impl Notices for PhpBound {
                 .to_vec(),
         )
     }
+
+    fn deprecated_argument(
+        &self,
+        function: &str,
+        version: &str,
+        message: &str,
+    ) -> Result<(), UserError> {
+        self.none(
+            "deprecated_argument",
+            [function, version, message]
+                .map(|s| Value::Str(s.into()))
+                .to_vec(),
+        )
+    }
+}
+
+/// A field's name as the twins pass it.
+fn field_name(field: UserField) -> Value {
+    Value::Str(
+        match field {
+            UserField::Id => "id",
+            UserField::Slug => "slug",
+            UserField::Email => "email",
+            UserField::Login => "login",
+        }
+        .into(),
+    )
+}
+
+/// A row a PHP implementation answered (an array or an object of its columns), as a [`User`].
+fn row(value: PhpValue) -> Option<User> {
+    let data = match value {
+        PhpValue::Array(properties) => PhpValue::Object {
+            class: "stdClass".into(),
+            properties,
+        },
+        object @ PhpValue::Object { .. } => object,
+        _ => return None,
+    };
+    UserDataMapper::from_data(&data)
+}
+
+impl UserRepository for PhpBound {
+    fn engine(&self) -> String {
+        self.call("engine", Vec::new())
+            .map(|v| String::from_utf8_lossy(&to_php_string(&v)).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn find_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        Ok(self
+            .maybe("find_by", vec![field_name(field), string(value)])?
+            .and_then(row))
+    }
+
+    fn find_many(&self, ids: &[UserId]) -> Result<Vec<User>, UserError> {
+        let list = Value::Array(
+            ids.iter()
+                .enumerate()
+                .map(|(i, id)| (Key::Int(i as i64), Value::Int(id.0)))
+                .collect(),
+        );
+        Ok(match self.call("find_many", vec![list])? {
+            PhpValue::Array(rows) => rows.into_iter().filter_map(|(_, r)| row(r)).collect(),
+            _ => Vec::new(),
+        })
+    }
+}
+
+impl Users for PhpBound {
+    fn data_by(&self, field: &PhpValue, value: &PhpValue) -> Result<Option<PhpValue>, UserError> {
+        self.maybe("data_by", vec![php(field)?, php(value)?])
+    }
+
+    fn user_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        Ok(self
+            .maybe("user_by", vec![field_name(field), string(value)])?
+            .and_then(row))
+    }
+}
+
+impl UserById for PhpBound {
+    fn get_userdata(&self, user_id: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("get_userdata", vec![user_id.clone()])
+    }
+}
+
+impl UserByField for PhpBound {
+    fn get_user_by(&self, field: &HookValue, value: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("get_user_by", vec![field.clone(), value.clone()])
+    }
+}
+
+impl UserCacheWarmer for PhpBound {
+    fn cache_users(&self, ids: &HookValue) -> Result<(), UserError> {
+        self.none("cache_users", vec![ids.clone()])
+    }
+}
+
+impl Formatting for PhpBound {
+    fn sanitize_user(&self, name: &PhpValue, strict: bool) -> Result<PhpValue, UserError> {
+        self.call("sanitize_user", vec![php(name)?, Value::Bool(strict)])
+    }
+
+    fn esc_html(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_html", vec![php(text)?])
+    }
+
+    fn esc_attr(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_attr", vec![php(text)?])
+    }
+
+    fn esc_url(&self, url: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_url", vec![php(url)?])
+    }
+
+    fn esc_js(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("esc_js", vec![php(text)?])
+    }
+}
+
+impl Microtime for PhpBound {
+    fn microtime(&self) -> Result<Vec<u8>, UserError> {
+        Ok(to_php_string(&self.call("microtime", Vec::new())?))
+    }
+}
+
+impl CacheCleaners for PhpBound {
+    fn clean_post_cache(&self, id: i64) -> Result<(), UserError> {
+        self.none("clean_post_cache", vec![Value::Int(id)])
+    }
+
+    fn clean_bookmark_cache(&self, id: i64) -> Result<(), UserError> {
+        self.none("clean_bookmark_cache", vec![Value::Int(id)])
+    }
 }
 
 /// The twins' adapters for the container ports.
@@ -487,5 +786,37 @@ pub(crate) fn translator(object: PhpObject) -> Rc<dyn Translator> {
 }
 
 pub(crate) fn notices(object: PhpObject) -> Rc<dyn Notices> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_repository(object: PhpObject) -> Rc<dyn UserRepository> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn users(object: PhpObject) -> Rc<dyn Users> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_by_id(object: PhpObject) -> Rc<dyn UserById> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_by_field(object: PhpObject) -> Rc<dyn UserByField> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_cache_warmer(object: PhpObject) -> Rc<dyn UserCacheWarmer> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn formatting(object: PhpObject) -> Rc<dyn Formatting> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn microtime(object: PhpObject) -> Rc<dyn Microtime> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn cache_cleaners(object: PhpObject) -> Rc<dyn CacheCleaners> {
     Rc::new(PhpBound::new(object))
 }

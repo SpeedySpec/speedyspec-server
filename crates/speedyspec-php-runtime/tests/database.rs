@@ -245,6 +245,29 @@ async fn users_roles_declared() {
     );
 }
 
+/// The users area reads users natively in every worker: `get_userdata()`, `get_user_by()` and `user_can()` are the
+/// area's, over the worker's wpdb, object cache and user meta.
+#[tokio::test(flavor = "current_thread")]
+async fn users_read_declared() {
+    let Some(env) = mysql_env("usersread_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-read-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({ "reads": true }),
+        "{}",
+        answer.stdout
+    );
+}
+
 /// The query area in a worker: `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` are declared, and
 /// `get_meta_sql()` answers what WordPress 7.2-RC2 recorded for the same call (`compat/meta-query`, scenario
 /// `get-meta-sql`, step 0). The prefix is `wp_`, the one the recording used.

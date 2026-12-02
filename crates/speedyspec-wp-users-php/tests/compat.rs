@@ -1,7 +1,9 @@
-//! WordPress's roles and capabilities, recorded from 7.2-RC2 (`compat/users-capabilities`, single site and
-//! multisite), replayed through the native `WP_Roles`, `WP_Role` and capability functions. Every recorded step must
-//! be equal: the answer, `$wp_roles`' properties, the stored roles, `default_role` and `site_admins`, and every role
-//! and capability hook and notice in order with its arguments.
+//! WordPress's roles and capabilities (`compat/users-capabilities`) and its user reads (`compat/users-read`),
+//! recorded from 7.2-RC2 single site and multisite, replayed through the native `WP_Roles`, `WP_Role`, `WP_User` and
+//! user functions. Every recorded step must be equal: the answer, the objects' properties, the stored roles and user
+//! meta, the statements `$wpdb` ran, the user cache entries, and every hook and notice in order with its arguments.
+//!
+//! Both areas run on one database (`<database>_users_read`): each scenario's setup drops and makes its own tables.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -23,16 +25,31 @@ fn without_php_errors(step: &StepResult) -> StepResult {
 }
 
 fn main() {
-    let Some(url) = support::mysql("users_capabilities") else {
+    let Some(url) = support::mysql("users_read") else {
         return;
     };
     let booted = support::boot(&url);
     let multisite = Rc::new(Cell::new(false));
-    let mut runner = support::runner(booted.php, support::prepared(), multisite.clone());
+    let area = Rc::new(Cell::new("users-capabilities"));
+    let mut runner = support::runner(
+        booted.php,
+        support::prepared(),
+        multisite.clone(),
+        area.clone(),
+    );
     let only = std::env::var("SPEEDYSPEC_COMPAT_ONLY").ok();
-    let name = "users-capabilities";
+    let only_area = std::env::var("SPEEDYSPEC_COMPAT_AREA").ok();
     let mut failed = 0;
-    for network in [false, true] {
+    for (name, network) in [
+        ("users-capabilities", false),
+        ("users-capabilities", true),
+        ("users-read", false),
+        ("users-read", true),
+    ] {
+        if only_area.as_ref().is_some_and(|a| a != name) {
+            continue;
+        }
+        area.set(name);
         multisite.set(network);
         let (catalogue, fixture, breaks) =
             speedyspec_compat::load_for(name, network).expect("the compat files load");

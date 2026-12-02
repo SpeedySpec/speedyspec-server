@@ -1,7 +1,8 @@
-//! WordPress's roles and capability suites (tests/php/wordpress/users, from 7.2-RC2) run with PHPUnit inside the
-//! embedded PHP, over the native roles and `map_meta_cap()` beside the native post, meta, options and taxonomy
-//! functions, single site and multisite, each run in a process of its own. A test marked `@group documented-break`
-//! must be listed in compat/users-capabilities/breaks.json.
+//! WordPress's roles, capability and user read suites (tests/php/wordpress/users, from 7.2-RC2) run with PHPUnit
+//! inside the embedded PHP, over the native roles, `map_meta_cap()`, `WP_User` and user read functions beside the
+//! native post, meta, options and taxonomy functions, single site and multisite, each run in a process of its own. A
+//! test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json or
+//! compat/users-read/breaks.json.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
 //! that it was skipped.
@@ -104,11 +105,11 @@ struct Run {
     min_tests: i64,
 }
 
-/// The suite's directory, its config and testsuite, and the compat area whose breaks.json lists its breaks.
+/// The suite's directory, its config and testsuite, and the compat areas whose breaks.json files list its breaks.
 const DIR: &str = "wordpress/users";
 const CONFIG: &str = "tests/php/phpunit-users.xml";
 const TESTSUITE: &str = "wordpress-users";
-const AREA: &str = "users-capabilities";
+const AREAS: &[&str] = &["users-capabilities", "users-read"];
 
 /// Tests the stub test case cannot run (none so far): a PHPUnit `--exclude-filter` pattern, or empty for none.
 const EXCLUDE_FILTER: &str = "";
@@ -118,32 +119,33 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 90,
+        min_tests: 950,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 90,
+        min_tests: 980,
     },
 ];
 
 const RUN_VAR: &str = "SPEEDYSPEC_WORDPRESS_USERS_RUN";
 
 fn unlisted_breaks() -> Vec<String> {
-    let breaks: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root().join(format!("compat/{AREA}/breaks.json"))).unwrap(),
-    )
-    .unwrap();
-    let listed: Vec<String> = breaks["wordpress_tests"]
-        .as_array()
-        .map(|tests| {
-            tests
-                .iter()
-                .filter_map(|t| t["test"].as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut listed: Vec<String> = Vec::new();
+    for area in AREAS {
+        let breaks: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root().join(format!("compat/{area}/breaks.json"))).unwrap(),
+        )
+        .unwrap();
+        if let Some(tests) = breaks["wordpress_tests"].as_array() {
+            listed.extend(
+                tests
+                    .iter()
+                    .filter_map(|t| t["test"].as_str().map(str::to_string)),
+            );
+        }
+    }
     marked_breaks(DIR)
         .into_iter()
         .filter(|t| !listed.contains(t))

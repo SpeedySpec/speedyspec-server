@@ -11,7 +11,10 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::{Key, Value};
+
+use crate::native::thrown;
 use speedyspec_php_serialize::semantics::is_integer_key;
 use speedyspec_php_serialize::{OpaquePhpValue, PhpKey, PhpValue, serialize};
 
@@ -202,6 +205,45 @@ pub fn from_php(value: &Value) -> Result<PhpValue, Thrown> {
             Some(carried) => carried.0.clone(),
             None => keep(&read)?,
         },
+    })
+}
+
+/// A PHP value as a stored copy: an object (anywhere inside) is copied through PHP's own `serialize()`, as
+/// `maybe_serialize()` and the object cache store one, so the copy holds what PHP would write rather than the live
+/// object. For meta values and user cache entries. An object whose `serialize()` text can't be read back is an
+/// `Error`, so nothing is written silently.
+pub fn copied(value: &Value) -> Result<PhpValue, NativeError> {
+    let read = value.read();
+    Ok(match &*read {
+        Value::Array(items) => PhpValue::Array(
+            items
+                .iter()
+                .map(|(k, v)| {
+                    let key = match k {
+                        Key::Int(i) => PhpKey::Int(*i),
+                        Key::Str(s) => PhpKey::Str(s.as_bytes().to_vec()),
+                    };
+                    Ok((key, copied(v)?))
+                })
+                .collect::<Result<_, NativeError>>()?,
+        ),
+        Value::Opaque(any) => match any.downcast_ref::<OpaquePhpValue>() {
+            Some(carried) => carried.0.clone(),
+            None if speedyspec_php::object_id(&read).is_some() => {
+                let text = php("serialize", std::slice::from_ref(&*read)).map_err(thrown)?;
+                let bytes = bytes_of(&text).ok_or_else(|| {
+                    NativeError::throw("Error", "serialize() of the value answered no string")
+                })?;
+                speedyspec_php_serialize::unserialize(&bytes).map_err(|e| {
+                    NativeError::throw(
+                        "Error",
+                        format!("the value's serialize() text can't be read back: {e}"),
+                    )
+                })?
+            }
+            None => keep(&read).map_err(thrown)?,
+        },
+        _ => from_php(&read).map_err(thrown)?,
     })
 }
 

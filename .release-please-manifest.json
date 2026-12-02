@@ -125,5 +125,6 @@
   "crates/speedyspec-wp-taxonomy": "0.2.0",
   "crates/speedyspec-wp-taxonomy-php": "0.2.0",
   "crates/speedyspec-wp-users": "0.1.0",
-  "crates/speedyspec-wp-users-php": "0.1.0"
+  "crates/speedyspec-wp-users-php": "0.1.0",
+  "crates/speedyspec-wp-users-sql": "0.1.0"
 }

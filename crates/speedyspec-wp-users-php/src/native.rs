@@ -36,16 +36,16 @@ thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
-type R = Result<Value, NativeError>;
-type Native = fn(&[Value]) -> R;
+pub(crate) type R = Result<Value, NativeError>;
+pub(crate) type Native = fn(&[Value]) -> R;
 
-fn a(args: &[Value], i: usize) -> Value {
+pub(crate) fn a(args: &[Value], i: usize) -> Value {
     args.get(i)
         .map(|v| v.read().into_owned())
         .unwrap_or(Value::Null)
 }
 
-fn thrown(t: Thrown) -> NativeError {
+pub(crate) fn thrown(t: Thrown) -> NativeError {
     match t.0 {
         Some(exception) => NativeError::Rethrow(exception),
         None => NativeError::Silent,
@@ -54,7 +54,7 @@ fn thrown(t: Thrown) -> NativeError {
 
 /// A port's or rule's failure as PHP sees it: the parked exception (rethrown by [`guarded`]), or the error WordPress's
 /// own code would raise.
-fn port_error(error: UserError) -> NativeError {
+pub(crate) fn port_error(error: UserError) -> NativeError {
     if is_parked() {
         return NativeError::Silent;
     }
@@ -65,26 +65,26 @@ fn port_error(error: UserError) -> NativeError {
     }
 }
 
-fn call_helper(name: &str, args: &[Value]) -> R {
+pub(crate) fn call_helper(name: &str, args: &[Value]) -> R {
     helper(name, args)
         .map(|v| v.read().into_owned())
         .map_err(thrown)
 }
 
-fn call_php(name: &str, args: &[Value]) -> R {
+pub(crate) fn call_php(name: &str, args: &[Value]) -> R {
     php(name, args)
         .map(|v| v.read().into_owned())
         .map_err(thrown)
 }
 
-fn call_method(object: &Value, name: &str, args: &[Value]) -> R {
+pub(crate) fn call_method(object: &Value, name: &str, args: &[Value]) -> R {
     method(object, name, args)
         .map(|v| v.read().into_owned())
         .map_err(thrown)
 }
 
 /// `$object->$name( ...$args )` from inside its class: a protected method runs, and an override wins.
-fn call_in(object: &Value, name: &str, args: Vec<Value>) -> R {
+pub(crate) fn call_in(object: &Value, name: &str, args: Vec<Value>) -> R {
     let list = Value::Array(
         args.into_iter()
             .enumerate()
@@ -94,19 +94,19 @@ fn call_in(object: &Value, name: &str, args: Vec<Value>) -> R {
     call_helper("call_in", &[object.clone(), word(name), list])
 }
 
-fn word(text: &str) -> Value {
+pub(crate) fn word(text: &str) -> Value {
     Value::Str(text.into())
 }
 
-fn rust(value: &Value) -> Result<PhpValue, NativeError> {
+pub(crate) fn rust(value: &Value) -> Result<PhpValue, NativeError> {
     from_php(value).map_err(thrown)
 }
 
-fn back(value: &PhpValue) -> R {
+pub(crate) fn back(value: &PhpValue) -> R {
     to_php(value).map_err(thrown)
 }
 
-fn hook_name(name: &str) -> HookName {
+pub(crate) fn hook_name(name: &str) -> HookName {
     HookName::from(HookValue::Str(name.into()))
 }
 
@@ -130,7 +130,7 @@ fn assign(object: &Value, props: Vec<(&str, PhpValue)>) -> Result<(), NativeErro
 }
 
 /// A global's value, or `None` when it is unset.
-fn global(name: &str) -> Result<Option<Value>, NativeError> {
+pub(crate) fn global(name: &str) -> Result<Option<Value>, NativeError> {
     match call_helper("global_value", &[word(name)])? {
         Value::Array(mut items) if items.len() == 1 => Ok(Some(items.remove(0).1)),
         _ => Ok(None),
@@ -615,24 +615,41 @@ fn grant_site_health_function(args: &[Value]) -> R {
     back(&grant_site_health(allcaps, ok))
 }
 
-/// Runs `f`, then rethrows the first exception a port parked; a call nested in another (from a hook callback)
-/// keeps the outer call's parked exception for it.
+/// Runs `f`, then rethrows the first exception the work met: the callback's own, a port's parked one, or one `wpdb`
+/// hid behind an empty answer (`take_hook_error()`, a `query` callback's). A call nested in another (from a hook
+/// callback) keeps the outer call's parked exception, and `wpdb`'s, for it.
 fn guarded(f: Native, args: &[Value]) -> R {
     let depth = DEPTH.with(|d| {
         d.set(d.get() + 1);
         d.get()
     });
     let outer = take_parked().filter(|_| depth > 1);
+    let outer_hidden = speedyspec_wp_db_contracts::take_hook_error().filter(|_| depth > 1);
     let result = crate::codec::entered(|| f(args));
     let parked = take_parked();
+    let hidden = speedyspec_wp_db_contracts::take_hook_error();
     if let Some(outer) = outer {
         restore_parked(outer);
     }
+    if let Some(outer) = outer_hidden {
+        // The `From` conversion puts it back in `wpdb`'s side channel.
+        let _: speedyspec_wp_db_contracts::WpDbError = outer.into();
+    }
     DEPTH.with(|d| d.set(d.get() - 1));
-    match (result, parked) {
-        (Err(NativeError::Rethrow(exception)), _) => Err(NativeError::Rethrow(exception)),
-        (_, Some(exception)) => Err(NativeError::Rethrow(exception)),
-        (other, None) => other,
+    match (result, parked, hidden) {
+        (Err(NativeError::Rethrow(exception)), _, _) => Err(NativeError::Rethrow(exception)),
+        (_, Some(exception), _) => Err(NativeError::Rethrow(exception)),
+        (_, None, Some(hook)) => Err(
+            match hook
+                .payload
+                .as_ref()
+                .and_then(|p| p.downcast_ref::<Value>())
+            {
+                Some(exception) => NativeError::Rethrow(exception.clone()),
+                None => NativeError::throw("Error", hook.message),
+            },
+        ),
+        (other, None, None) => other,
     }
 }
 
@@ -691,6 +708,7 @@ const ENTRIES: &[(&str, Native)] = &[
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     ENTRIES
         .iter()
+        .chain(crate::user_native::ENTRIES)
         .map(|&(name, f)| {
             native::function(&format!("{NATIVE}{name}"), move |args: &[Value]| {
                 guarded(f, args)
