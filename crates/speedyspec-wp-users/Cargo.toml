@@ -18,6 +18,8 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 
 [dev-dependencies]
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-users-contracts = { workspace = true, features = ["conformance"] }
 serde_json = "1"
 base64 = "0.22"
