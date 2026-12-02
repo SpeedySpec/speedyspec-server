@@ -1,0 +1,131 @@
+//! An exception thrown in a role or capability hook reaches the caller unchanged, and leaves what WordPress leaves.
+//!
+//! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
+
+mod support;
+
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
+use speedyspec_wp_users_contracts::{CAPABILITIES, Capabilities};
+
+fn main() {
+    let Some(url) = support::mysql("users_errors") else {
+        return;
+    };
+    let booted = support::boot(&url);
+    let php = &booted.php;
+    let setup = support::fixture_code(&support::prepared(), false);
+    let mut failures = 0;
+    let mut yes = |name: &str, code: &str| support::yes(php, &setup, &mut failures, name, code);
+    let throws = |hook: &str, accepted: u8, call: &str| {
+        format!(
+            "class Guide_Thrown extends RuntimeException {{}} \
+             function guide_throw(...$a) {{ throw new Guide_Thrown('from {hook}'); }} \
+             add_filter('{hook}', 'guide_throw', 10, {accepted}); \
+             try {{ {call}; return false; }} catch (Guide_Thrown $e) {{ return 'from {hook}' === $e->getMessage(); }}"
+        )
+    };
+    yes(
+        "map_meta_cap_throws",
+        &throws("map_meta_cap", 4, "map_meta_cap('edit_posts', 1)"),
+    );
+    yes(
+        "auth_meta_throws",
+        &throws(
+            "auth_post_meta_public_key",
+            6,
+            "map_meta_cap('edit_post_meta', 1, $GLOBALS['speedyspec_compat_caps_ids']['post:publish'], 'public_key')",
+        ),
+    );
+    yes(
+        "role_has_cap_throws",
+        &throws("role_has_cap", 3, "get_role('author')->has_cap('read')"),
+    );
+    yes(
+        "wp_roles_init_throws_after_the_objects",
+        &format!(
+            "{} ",
+            throws("wp_roles_init", 1, "$GLOBALS['wp_roles']->init_roles()")
+                .replace("return 'from wp_roles_init' === $e->getMessage();", "return 'from wp_roles_init' === $e->getMessage() && get_role('author') instanceof WP_Role;")
+        ),
+    );
+    // Option filters that throw while roles are saved or read: the exception reaches the caller unchanged, and the
+    // option keeps what it had (the filter runs before the write).
+    yes(
+        "pre_update_option_throws_from_add_role",
+        &throws(
+            "pre_update_option_wp_user_roles",
+            3,
+            "add_role('temp', 'Temp', array('read'))",
+        )
+        .replace(
+            "return 'from pre_update_option_wp_user_roles' === $e->getMessage();",
+            "return 'from pre_update_option_wp_user_roles' === $e->getMessage() && !isset(get_option('wp_user_roles')['temp']);",
+        ),
+    );
+    yes(
+        "option_filter_throws_from_new_roles",
+        &throws("option_wp_user_roles", 2, "new WP_Roles()"),
+    );
+    // The super-admin actions, on multisite: a throw in grant_super_admin leaves site_admins alone; one in
+    // revoked_super_admin comes after the write, as in WordPress.
+    let multisite = support::fixture_code(&support::prepared(), true);
+    let ed = "$GLOBALS['speedyspec_compat_caps_ids']['user:ed']";
+    support::yes(
+        php,
+        &multisite,
+        &mut failures,
+        "grant_super_admin_throws_before_the_write",
+        &throws("grant_super_admin", 1, &format!("grant_super_admin({ed})")).replace(
+            "return 'from grant_super_admin' === $e->getMessage();",
+            "return 'from grant_super_admin' === $e->getMessage() && !in_array('ed', get_super_admins(), true);",
+        ),
+    );
+    support::yes(
+        php,
+        &multisite,
+        &mut failures,
+        "revoked_super_admin_throws_after_the_write",
+        &format!("grant_super_admin({ed}); {}", throws("revoked_super_admin", 1, &format!("revoke_super_admin({ed})")))
+            .replace(
+                "return 'from revoked_super_admin' === $e->getMessage();",
+                "return 'from revoked_super_admin' === $e->getMessage() && !in_array('ed', get_super_admins(), true);",
+            ),
+    );
+
+    // A Rust caller of the capabilities port: a throwing callback answers an error, and the next call, with the
+    // callback gone, answers normally (nothing from the first call is left parked).
+    php.restart_request().unwrap();
+    php.eval("speedyspec://users/setup", &setup).unwrap();
+    php.eval(
+        "speedyspec://users/throwing",
+        "function guide_rust_throw($caps) { throw new RuntimeException('from map_meta_cap'); } \
+         add_filter('map_meta_cap', 'guide_rust_throw'); return true;",
+    )
+    .unwrap();
+    let capabilities = booted
+        .container
+        .make_port::<dyn Capabilities>(CAPABILITIES)
+        .expect("bound");
+    let cap = PhpValue::Str(b"edit_posts".to_vec());
+    let first = capabilities.map_meta_cap(&cap, &PhpValue::Int(1), &[]);
+    support::check(
+        &mut failures,
+        "rust_caller_gets_the_error",
+        first.is_err(),
+        &first,
+    );
+    php.eval(
+        "speedyspec://users/unthrow",
+        "remove_filter('map_meta_cap', 'guide_rust_throw'); return true;",
+    )
+    .unwrap();
+    let second = capabilities.map_meta_cap(&cap, &PhpValue::Int(1), &[]);
+    let edit_posts = PhpValue::Array(vec![(PhpKey::Int(0), cap.clone())]);
+    support::check(
+        &mut failures,
+        "rust_caller_recovers",
+        matches!(&second, Ok(v) if from_hook_value(v).ok() == Some(edit_posts.clone())),
+        &second,
+    );
+    support::finish(failures);
+}

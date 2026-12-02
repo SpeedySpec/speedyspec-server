@@ -123,5 +123,7 @@
   "crates/speedyspec-http-pipeline": "0.1.4",
   "crates/speedyspec-wp-posts-tests": "0.1.4",
   "crates/speedyspec-wp-taxonomy": "0.2.0",
-  "crates/speedyspec-wp-taxonomy-php": "0.2.0"
+  "crates/speedyspec-wp-taxonomy-php": "0.2.0",
+  "crates/speedyspec-wp-users": "0.1.0",
+  "crates/speedyspec-wp-users-php": "0.1.0"
 }

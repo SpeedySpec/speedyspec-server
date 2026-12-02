@@ -216,6 +216,35 @@ async fn taxonomy_registry_declared() {
     );
 }
 
+/// The users area: every worker declares `WP_Roles`, `WP_Role` and `map_meta_cap()`, stores roles in the role option,
+/// and adds default-filters.php's `user_has_cap` filters at the start of each request.
+#[tokio::test(flavor = "current_thread")]
+async fn users_roles_declared() {
+    let Some(env) = mysql_env("usersworker_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "declared": true,
+            "role_cap": true,
+            "stored": ["guide_admin"],
+            "customize": ["edit_theme_options"],
+            "grants": 1,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
 /// The query area in a worker: `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` are declared, and
 /// `get_meta_sql()` answers what WordPress 7.2-RC2 recorded for the same call (`compat/meta-query`, scenario
 /// `get-meta-sql`, step 0). The prefix is `wp_`, the one the recording used.
