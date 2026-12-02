@@ -144,6 +144,10 @@ const CASES: &[(&str, Case)] = &[
         case_data_callback_logs_with_wp_debug,
     ),
     ("page_redirect_class", case_page_redirect_class),
+    (
+        "prepared_release_keeps_the_native_redirect_class",
+        case_prepared_release_redirect_class,
+    ),
     ("capability_callback_filters", case_capability_callback),
     ("unregister_admin_page", case_unregister),
     ("redirect_target_from_php", case_redirect_target),
@@ -715,10 +719,52 @@ fn case_data_callback_logs_with_wp_debug(php: &Php, area: &AdminArea) -> Result<
         .map_err(|e| e.to_string())?;
     check(reply.body == neutral_map([]), || format!("{:?}", reply))?;
     let logged = std::fs::read(&log).map_err(|e| format!("no log: {e}"))?;
+    // Leave nothing for later cases: a fresh request drops WP_DEBUG and the ini settings.
+    let _ = std::fs::remove_file(&log);
+    reset(php)?;
     let want = b"The data callback of a\xffb failed: boom";
     check(logged.windows(want.len()).any(|w| w == want), || {
         format!("{:?}", String::from_utf8_lossy(&logged))
     })
+}
+
+/// A release holding the reference's `class-wp-admin-page-redirect.php` prepares without the declaration, so requiring
+/// it beside the native class is no redeclaration.
+fn case_prepared_release_redirect_class(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let base = admin_root().join("release-prep");
+    let _ = std::fs::remove_dir_all(&base);
+    let release = base.join("release");
+    let out = base.join("out");
+    let includes = release.join("wp-admin/includes");
+    let admin = release.join("wp-includes/admin");
+    for dir in [&includes, &admin, &out] {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut plugin = String::from("<?php\n");
+    for name in speedyspec_admin_php::PORTED_FUNCTIONS {
+        plugin.push_str(&format!("function {name}() {{\n}}\n"));
+    }
+    std::fs::write(includes.join("plugin.php"), plugin).map_err(|e| e.to_string())?;
+    let class_file = release.join(speedyspec_admin_php::PAGE_REDIRECT_CLASS_FILE);
+    std::fs::write(
+        &class_file,
+        "<?php\nfinal class WP_Admin_Page_Redirect {\n\tpublic function __construct( string $path ) {}\n}\n",
+    )
+    .map_err(|e| e.to_string())?;
+    speedyspec_admin_php::prepare_release(&release, &out)?;
+    reset(php)?;
+    expect_php(
+        php,
+        &format!(
+            "require {:?}; return (new WP_Admin_Page_Redirect('edit.php'))->get_path();",
+            out.join(speedyspec_admin_php::PAGE_REDIRECT_CLASS_FILE)
+                .display()
+                .to_string()
+        ),
+        s("edit.php"),
+    )?;
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
 }
 
 fn case_page_redirect_class(php: &Php, _: &AdminArea) -> Result<(), String> {

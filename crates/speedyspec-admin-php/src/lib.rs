@@ -42,7 +42,7 @@ pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
-pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
+pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
