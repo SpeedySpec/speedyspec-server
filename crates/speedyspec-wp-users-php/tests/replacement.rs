@@ -29,6 +29,9 @@ final class Guide_Posts implements SpeedySpec\WpUsers\CapabilityPosts {
 final class Guide_Capabilities implements SpeedySpec\WpUsers\Capabilities {
     public function map_meta_cap($cap, $user_id, $args) { return array('bound'); }
     public function is_super_admin($user) { return true; }
+    public function user_can($user, $capability, $args) { return false; }
+    public function author_can($post, $capability, $args) { return false; }
+    public function user_can_for_site($user, $site, $capability, $args) { return false; }
 }
 "#;
 
@@ -61,6 +64,32 @@ final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
     public function esc_attr($text) { return $text; }
     public function esc_url($url) { return $url; }
     public function esc_js($text) { return $text; }
+}
+"#;
+
+/// A `Sites` over the request's own, whose `sites()` and `base_prefix()` are its own answers.
+const SITES_PORT: &str = r#"
+final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
+    public static $seen = array();
+    public static $base = null;
+    public function is_multisite() { return is_multisite(); }
+    public function current_blog_id() { return get_current_blog_id(); }
+    public function blog_prefix($site) { return $GLOBALS['wpdb']->get_blog_prefix($site); }
+    public function blog_option($site, $name, $default) { return get_blog_option($site, $name, $default); }
+    public function update_blog_option($site, $name, $value) { return update_blog_option($site, $name, $value); }
+    public function base_prefix() { return self::$base ?? $GLOBALS['wpdb']->base_prefix; }
+    public function switch_to_blog($site) { return switch_to_blog($site); }
+    public function restore_current_blog() { return restore_current_blog(); }
+    public function site($id) {
+        return array('id' => $id, 'domain' => 'bound.example', 'path' => '/', 'network_id' => 1, 'archived' => '0',
+            'mature' => '0', 'spam' => '0', 'deleted' => '0');
+    }
+    public function sites($ids, $all) {
+        self::$seen[] = array($ids, $all);
+        return array(array('id' => 42, 'domain' => 'bound.example', 'path' => '/bound/', 'network_id' => 1,
+            'blogname' => 'Bound', 'siteurl' => 'http://bound.example/bound', 'archived' => '0', 'mature' => '0',
+            'spam' => '0', 'deleted' => '0'));
+    }
 }
 "#;
 
@@ -125,6 +154,34 @@ fn main() {
         ),
     ] {
         support::yes(php, &read, &mut failures, name, &code);
+    }
+
+    // A PHP `Sites` bound at its key is what the multisite membership functions reach: its `sites()` and its
+    // `base_prefix()`, not the contract's defaults.
+    let network = format!(
+        "{} {SITES_PORT}",
+        support::area_fixture_code("users-read", &support::prepared(), true)
+    );
+    for (name, code) in [
+        (
+            "bound_sites_answer_get_blogs_of_user",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+                 $blogs = get_blogs_of_user({ed}, true); \
+                 return array(42) === array_keys($blogs) && 'bound.example' === $blogs[42]->domain \
+                     && 'Bound' === $blogs[42]->blogname && array(array(array(1, 2), true)) === Guide_Sites::$seen;"
+            ),
+        ),
+        (
+            "bound_sites_base_prefix_keys_is_user_member_of_blog",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+                 $before = is_user_member_of_blog({ed}, 1); Guide_Sites::$base = 'bound_'; \
+                 return true === $before && false === is_user_member_of_blog({ed}, 1);"
+            ),
+        ),
+    ] {
+        support::yes(php, &network, &mut failures, name, &code);
     }
 
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.
