@@ -19,7 +19,7 @@ speedyspec-operation = { path = "../speedyspec-operation" }
 speedyspec-operation-dispatch = { path = "../speedyspec-operation-dispatch" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-xmlrpc-contracts.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 indexmap = "2"
 quick-xml = "0.42.0"

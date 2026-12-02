@@ -5491,7 +5491,7 @@ dependencies = [
 name = "speedyspec-php-runtime"
 version = "1.7.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "clap",
  "futures-util",
@@ -5721,7 +5721,7 @@ dependencies = [
 name = "speedyspec-secrets"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "libc",
  "speedyspec-secrets-contracts",
  "speedyspec-secrets-sodium",
@@ -5745,7 +5745,7 @@ dependencies = [
 name = "speedyspec-secrets-options"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "postgres",
  "redis",
  "speedyspec-cache",
@@ -5802,7 +5802,7 @@ dependencies = [
 name = "speedyspec-secrets-vault"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde",
  "serde_json",
  "speedyspec-secrets-contracts",
@@ -6145,7 +6145,7 @@ checksum = "8b8707255ea528b010182789d5388c40e0eba1659821a7708f1dea056e1b2059"
 name = "speedyspec-wp-crypto-php"
 version = "0.7.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde_json",
  "sha2 0.11.1",
  "speedyspec-compat",
@@ -6169,7 +6169,7 @@ dependencies = [
 name = "speedyspec-wp-crypto-sodium"
 version = "0.6.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "libsodium-sys-stable",
  "serde_json",
  "speedyspec-hooks",
@@ -6377,7 +6377,7 @@ dependencies = [
 name = "speedyspec-wp-i18n-tests"
 version = "0.1.8"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde_json",
  "speedyspec-hooks",
  "speedyspec-wp-hooks",
@@ -6478,7 +6478,7 @@ dependencies = [
 name = "speedyspec-wp-kses-testkit"
 version = "0.5.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "flate2",
  "indexmap",
  "memchr",
@@ -6874,7 +6874,7 @@ dependencies = [
 name = "speedyspec-wp-password"
 version = "0.4.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "hmac 0.13.0",
  "serde_json",
  "sha2 0.11.1",
@@ -7230,7 +7230,7 @@ dependencies = [
 name = "speedyspec-wp-taxonomy"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "indexmap",
  "serde_json",
  "speedyspec-php-serialize",
@@ -7320,7 +7320,7 @@ checksum = "4282f1fe84e452793f052ea8f3b97032d53180a2cbe80e6e14004bdf793e6c20"
 name = "speedyspec-wp-text-corpus"
 version = "0.6.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "criterion",
  "serde",
  "serde_json",
@@ -7360,7 +7360,7 @@ dependencies = [
 name = "speedyspec-wp-text-diff-php"
 version = "0.4.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "criterion",
  "serde_json",
  "sha2 0.11.1",
@@ -7613,7 +7613,7 @@ dependencies = [
 name = "speedyspec-xmlrpc"
 version = "0.5.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "indexmap",
  "quick-xml",
@@ -7641,7 +7641,7 @@ dependencies = [
 name = "speedyspec-xmlrpc-php"
 version = "0.5.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "indexmap",
  "serde_json",

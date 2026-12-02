@@ -22,7 +22,7 @@ speedyspec-wp-text-diff-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 
 [dev-dependencies]
-base64 = "0.22"
+base64 = "0.23"
 criterion = { version = "0.8", default-features = false }
 speedyspec-compat.workspace = true
 speedyspec-hooks-memory.workspace = true
