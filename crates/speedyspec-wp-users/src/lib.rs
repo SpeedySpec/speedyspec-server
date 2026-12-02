@@ -19,6 +19,10 @@
 //!   [`sanitize_user_field`], [`UserDataMapper`] between a cached entry and a
 //!   [`User`](speedyspec_wp_users_contracts::User), and [`NativeUsers`], the Rust read surface.
 //!
+//! - `WP_User`'s role and capability methods as pure steps ([`role_caps`], [`set_role_start`] and the rest), the
+//!   site membership steps ([`capability_site_ids`], [`member_key`], [`new_primary`]) and the author reassignment
+//!   ([`reassign_author`], a Table Data Gateway).
+//!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
 //! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]).
@@ -28,13 +32,16 @@ mod get_data_by;
 mod grants;
 mod has_cap;
 mod map_meta_cap;
+mod membership;
 mod php;
 mod ports;
+mod reassign;
 mod role_store;
 mod roles;
 mod roles_mapper;
 mod sanitize;
 mod super_admins;
+mod user_caps;
 mod user_data;
 mod values;
 
@@ -48,7 +55,11 @@ pub use grants::{
 };
 pub use has_cap::{HasCapStart, has_cap_finish, has_cap_start};
 pub use map_meta_cap::{MapMetaCap, Reenter};
+pub use membership::{
+    capability_site_ids, is_spammy, member_key, new_primary, single_site_blogs, site_entries,
+};
 pub use ports::CapabilityPorts;
+pub use reassign::reassign_author;
 pub use role_store::{OptionRoleStore, RoleReader};
 pub use roles::{
     RoleWrite, add_cap, add_role, finish_add_role, normalize_capabilities, remove_cap, remove_role,
@@ -57,4 +68,8 @@ pub use roles::{
 pub use roles_mapper::RolesMapper;
 pub use sanitize::{back_compat_keys, sanitize_user_field};
 pub use super_admins::{grant_super_admin, is_super_admin, revoke_super_admin, super_admins};
+pub use user_caps::{
+    SetRoleActions, add_cap_change, add_role_change, level_reduction, remove_cap_change,
+    remove_role_change, role_caps, set_role_actions, set_role_start, valid_site_id,
+};
 pub use user_data::UserDataMapper;
