@@ -830,6 +830,10 @@ final class WP_UnitTest_Factory_For_Term
 /**
  * Makes sites as `wp_blogs` rows on the current network, for the meta tests on multisite. WordPress's
  *  `wp_insert_site()` (which also makes the site's tables) is not run.
+ *
+ * With `SPEEDYSPEC_FACTORY_SITE_TABLES` defined (the roles tests' bootstrap), the site also gets what
+ *  `wp_initialize_site()` gives it that the tests read: its tables (`wp_get_db_schema( 'blog', $id )`), WordPress's
+ *  default roles (`populate_roles()`), and the `user_id` given as its administrator.
  */
 final class WP_UnitTest_Factory_For_Blog
 {
@@ -848,12 +852,42 @@ final class WP_UnitTest_Factory_For_Blog
     {
         global $wpdb;
         $n = self::$next++;
-        return WP_UnitTest_Factory::insert($wpdb->blogs, array(
+        $id = WP_UnitTest_Factory::insert($wpdb->blogs, array(
             'site_id' => get_current_network_id(),
             'domain' => $args['domain'] ?? 'example.org',
             'path' => $args['path'] ?? "/testpath$n/",
             'registered' => '2026-01-01 00:00:00',
             'last_updated' => '2026-01-01 00:00:00',
         ));
+        if (defined('SPEEDYSPEC_FACTORY_SITE_TABLES') && SPEEDYSPEC_FACTORY_SITE_TABLES)
+        {
+            self::initialize($id, $args['user_id'] ?? 0);
+        }
+        return $id;
+    }
+
+    /**
+     * What `wp_initialize_site()` gives a new site that the tests read: its tables, the default roles, and its
+     *  administrator.
+     */
+    private static function initialize(int $id, $user_id): void
+    {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/schema.php';
+        foreach (preg_split('/;\s*\n/', wp_get_db_schema('blog', $id)) as $statement)
+        {
+            $statement = trim($statement);
+            if ('' !== $statement)
+            {
+                $wpdb->query(preg_replace('/^CREATE TABLE /', 'CREATE TABLE IF NOT EXISTS ', $statement));
+            }
+        }
+        switch_to_blog($id);
+        populate_roles();
+        if ($user_id)
+        {
+            (new WP_User($user_id))->set_role('administrator');
+        }
+        restore_current_blog();
     }
 }

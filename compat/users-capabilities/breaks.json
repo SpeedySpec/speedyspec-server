@@ -1,4 +1,13 @@
 {
   "breaks": [],
-  "wordpress_tests": []
+  "wordpress_tests": [
+    {
+      "test": "Tests_User_MapMetaCapDisallowUnfilteredHtml::test_file_edit_caps_not_reliant_on_unfiltered_html_constant",
+      "why": "@runInSeparateProcess: PHPUnit would start another PHP binary, which the embedded PHP cannot. compat/users-capabilities' constant_disallow_unfiltered_html_on scenarios check the same answers (update_core and edit_plugins with DISALLOW_UNFILTERED_HTML defined) against the natives."
+    },
+    {
+      "test": "Tests_User_Capabilities::test_meta_caps_tests_are_correct",
+      "why": "The test reads map_meta_cap()'s PHP source from wp-includes/capabilities.php and checks every meta capability has a case there. The native area declares map_meta_cap(), so the prepared release's capabilities.php no longer has it and the regular expression finds nothing. The 86 case labels are the Rust table (speedyspec-wp-users' map_meta_cap.rs), and compat/users-capabilities records and replays every one of them."
+    }
+  ]
 }
