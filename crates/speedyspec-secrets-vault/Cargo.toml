@@ -1,0 +1,29 @@
+[package]
+name = "speedyspec-secrets-vault"
+version = "0.1.0"
+publish = false
+description = "The Secrets API's Vault/OpenBao adapters: KV v2 storage and the Transit keyring, configured from the environment."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "secrets"
+role = "adapter"
+
+[features]
+# The fake transport, for tests here and in the runtime.
+testing = []
+
+[dependencies]
+speedyspec-secrets-contracts = "0.1.0"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
+
+[dev-dependencies]
+speedyspec-secrets-contracts = { version = "0.1.0", features = ["conformance"] }
+tempfile = "3"
+# The crate itself with its fake transport, so `cargo test -p speedyspec-secrets-vault` needs no flag.
+speedyspec-secrets-vault = { path = ".", features = ["testing"] }

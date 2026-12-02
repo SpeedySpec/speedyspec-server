@@ -83,6 +83,7 @@ speedyspec-secrets-contracts = "0.1.0"
 speedyspec-secrets-options = { path = "../speedyspec-secrets-options" }
 speedyspec-secrets-php = { path = "../speedyspec-secrets-php" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
+speedyspec-secrets-vault = { path = "../speedyspec-secrets-vault" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-operation-php = { path = "../speedyspec-operation-php" }
 speedyspec-transport = { path = "../speedyspec-transport" }
@@ -95,6 +96,7 @@ speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
 
 [dev-dependencies]
+base64 = "0.22"
 tempfile = "3"
 bytes = "1"
 futures-util = "0.3"

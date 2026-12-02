@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Barrier};
 
 use speedyspec_secrets::{
-    KEY_ENV, KEY_PREVIOUS_ENV, LocalKeyring, MasterKeySource, ResolvedKeys, STORAGE_ENV,
-    SecretsConfig, StorageKind,
+    KEY_ENV, KEY_PREVIOUS_ENV, KeyringKind, LocalKeyring, MasterKeySource, ResolvedKeys,
+    STORAGE_ENV, SecretsConfig, StorageKind,
 };
 use speedyspec_secrets_contracts::conformance::keyring_suite;
 use speedyspec_secrets_contracts::{DataKey, Keyring, Scope, SecretsError};
@@ -368,10 +368,18 @@ fn config_rejects_unknown_storage_naming_the_variable() {
         Err(SecretsError::Invalid(m)) => assert!(m.contains(STORAGE_ENV), "{m}"),
         other => panic!("expected Invalid, got {other:?}"),
     }
-    match SecretsConfig::from_env(&env(&[(STORAGE_ENV, "vault")])) {
-        Err(SecretsError::Invalid(m)) => assert!(m.contains("phase 3"), "{m}"),
-        other => panic!("expected Invalid, got {other:?}"),
-    }
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[(STORAGE_ENV, "vault")]))
+            .unwrap()
+            .storage,
+        StorageKind::Vault
+    );
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[("SPEEDYSPEC_SECRETS_KEYRING", "vault-transit")]))
+            .unwrap()
+            .keyring,
+        KeyringKind::VaultTransit
+    );
     assert!(matches!(
         SecretsConfig::from_env(&env(&[("SPEEDYSPEC_SECRETS_KEYRING", "kms")])),
         Err(SecretsError::Invalid(m)) if m.contains("SPEEDYSPEC_SECRETS_KEYRING")

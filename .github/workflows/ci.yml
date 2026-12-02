@@ -205,6 +205,66 @@ jobs:
           scripts/linux-php.sh cargo test -p speedyspec-wp-options-tests --test conditional
           scripts/linux-php.sh cargo test -p speedyspec-wp-cron -p speedyspec-wp-cron-options -p speedyspec-wp-cron-php
 
+  # The Secrets API over Vault/OpenBao (they print "skip" elsewhere): a pinned OpenBao dev server, started as a step
+  # because a service container can't be given `server -dev`, and MySQL for the options-with-Transit test.
+  vault:
+    name: vault (linux-x86_64)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: speedyspec_test
+        ports:
+          - 33306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ppassword"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      SPEEDYSPEC_LINUX_PLATFORM: linux/amd64
+      SPEEDYSPEC_TEST_MYSQL_URL: mysql://root:password@127.0.0.1:33306/speedyspec_test
+      SPEEDYSPEC_TEST_VAULT_ADDR: http://127.0.0.1:18200
+      SPEEDYSPEC_TEST_VAULT_TOKEN: root
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start OpenBao
+        run: |
+          docker run -d --name openbao -p 18200:8200 -e BAO_DEV_ROOT_TOKEN_ID=root \
+            openbao/openbao:2.4.4 server -dev -dev-listen-address=0.0.0.0:8200
+          for _ in $(seq 1 60); do
+            curl -sf "$SPEEDYSPEC_TEST_VAULT_ADDR/v1/sys/health" >/dev/null && break
+            sleep 1
+          done
+          curl -sf "$SPEEDYSPEC_TEST_VAULT_ADDR/v1/sys/health" >/dev/null
+          scripts/vault-test-setup.sh
+      - name: PHP version
+        id: phpver
+        run: |
+          v="$(scripts/linux-php.sh scripts/php-version.sh)"
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - name: Cache static PHP
+        uses: actions/cache@v4
+        with:
+          path: |
+            .php-build-linux/spc
+            .php-build-linux/buildroot
+          key: php-linux-x86_64-${{ steps.phpver.outputs.v }}-${{ hashFiles('scripts/build-php.sh') }}
+      - name: Cache static FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: .php-build-linux/ffmpeg/prefix
+          key: ffmpeg-linux-x86_64-${{ steps.phpver.outputs.v }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/build-php.sh') }}
+      - name: Build static PHP
+        env:
+          SPEEDYSPEC_ALLOW_HOST_INSTALL: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/linux-php.sh scripts/build-php.sh
+      - name: Test with OpenBao
+        run: |
+          scripts/linux-php.sh cargo test -p speedyspec-secrets-vault
+          scripts/linux-php.sh cargo test -p speedyspec-php-runtime --test vault
+
   kubernetes:
     runs-on: ubuntu-latest
     steps:

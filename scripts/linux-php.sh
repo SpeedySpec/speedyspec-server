@@ -89,6 +89,13 @@ mysql_flags=()
 if [ -n "${SPEEDYSPEC_TEST_MYSQL_URL:-}" ]; then
     mysql_flags=(--network host --env SPEEDYSPEC_TEST_MYSQL_URL)
 fi
+# The Vault tests reach the OpenBao the host serves the same way.
+if [ -n "${SPEEDYSPEC_TEST_VAULT_ADDR:-}" ]; then
+    if [ ${#mysql_flags[@]} -eq 0 ]; then
+        mysql_flags=(--network host)
+    fi
+    mysql_flags+=(--env SPEEDYSPEC_TEST_VAULT_ADDR --env SPEEDYSPEC_TEST_VAULT_TOKEN)
+fi
 
 # --init: an init (tini) as PID 1 reaps orphans, as a host does; the keeper tests watch orphaned generations exit.
 exec docker run --rm --init ${tty_flag[@]+"${tty_flag[@]}"} \

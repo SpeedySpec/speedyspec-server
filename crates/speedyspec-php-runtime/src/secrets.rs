@@ -17,6 +17,11 @@ use speedyspec_secrets_contracts::{Keyring, SecretStorage, SecretsError};
 use speedyspec_secrets_options::{NetworkOptionCache, OptionNames, OptionsSecretStorage};
 use speedyspec_secrets_php::{PhpCurrentScope, SecretsArea, Unavailable};
 use speedyspec_secrets_sodium::SodiumCipher;
+use speedyspec_secrets_vault::client::VaultClient;
+use speedyspec_secrets_vault::config::VaultConfig;
+use speedyspec_secrets_vault::kv::VaultKvStorage;
+use speedyspec_secrets_vault::transit::TransitKeyring;
+use speedyspec_secrets_vault::transport::UreqTransport;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_options::{NetworkOptionsApi, OptionRepository, SitemetaRepository};
 use speedyspec_wp_options_contracts::OptionsError;
@@ -67,10 +72,30 @@ impl NetworkOptionCache for ForgetCachedNetwork {
     }
 }
 
+/// The Vault client and its settings, shared by the KV storage and the Transit keyring when both are chosen.
+struct Vault {
+    client: Rc<VaultClient>,
+    config: VaultConfig,
+}
+
+impl Vault {
+    /// Reads the Vault settings and builds the client. It never contacts Vault: the first secrets call logs in, so
+    /// a worker boots while Vault is down and its calls fail as `secrets_unavailable` until Vault answers.
+    fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Result<Vault, String> {
+        let config = VaultConfig::from_env(env).map_err(|e| e.to_string())?;
+        let transport = UreqTransport::new(&config).map_err(|e| e.to_string())?;
+        Ok(Vault {
+            client: Rc::new(VaultClient::new(&config, Rc::new(transport))),
+            config,
+        })
+    }
+}
+
 /// The sealed records' storage `kind` names.
 fn storage(
     kind: StorageKind,
     database: Option<&WorkerDatabase>,
+    vault: Option<&Vault>,
 ) -> Result<Rc<dyn SecretStorage>, String> {
     match kind {
         StorageKind::Options => {
@@ -89,6 +114,14 @@ fn storage(
             )))
         }
         StorageKind::Memory => Ok(Rc::new(MemorySecretStorage::new())),
+        StorageKind::Vault => match vault {
+            Some(v) => Ok(Rc::new(VaultKvStorage::new(
+                v.client.clone(),
+                &v.config.kv_mount,
+                &v.config.kv_prefix,
+            ))),
+            None => Err("the vault storage needs the Vault settings".into()),
+        },
         _ => Err("the configured storage is not built into this runtime".into()),
     }
 }
@@ -107,6 +140,13 @@ pub fn secrets_area(
     database: Option<&WorkerDatabase>,
 ) -> Result<SecretsBoot, String> {
     let config = SecretsConfig::from_env(env).map_err(|e| e.to_string())?;
+    // A Vault setting that is missing or wrong refuses the boot, naming the variable.
+    let vault =
+        if config.storage == StorageKind::Vault || config.keyring == KeyringKind::VaultTransit {
+            Some(Vault::from_env(env)?)
+        } else {
+            None
+        };
     let cipher = Rc::new(SodiumCipher::new());
     let mut unavailable = Vec::new();
     let mut generated = None;
@@ -131,9 +171,18 @@ pub fn secrets_area(
                 }
             }
         }
+        // The master key never leaves Vault, so no key file is read or generated.
+        KeyringKind::VaultTransit => match &vault {
+            Some(v) => Rc::new(TransitKeyring::new(
+                v.client.clone(),
+                &v.config.transit_mount,
+                &v.config.transit_key,
+            )),
+            None => return Err("the vault-transit keyring needs the Vault settings".into()),
+        },
         _ => return Err("the configured keyring is not built into this runtime".into()),
     };
-    let storage = storage(config.storage, database).unwrap_or_else(|why| {
+    let storage = storage(config.storage, database, vault.as_ref()).unwrap_or_else(|why| {
         unavailable.push(why.clone());
         Rc::new(Unavailable::new(why))
     });
