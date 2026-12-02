@@ -112,6 +112,17 @@ const CASES: &[(&str, Case)] = &[
     ("screen_callbacks_stored", case_screen_callbacks_stored),
     ("resolve_legacy_core_screen", case_resolve_legacy),
     ("importer_screen_answers", case_importer_screen),
+    (
+        "importer_registered_on_admin_init",
+        case_importer_on_admin_init,
+    ),
+    ("admin_init_fired_once_after_menu", case_admin_init_once),
+    (
+        "served_menu_order_filter_with_native_pages",
+        case_served_menu_order,
+    ),
+    ("served_natcase_order", case_served_natcase),
+    ("served_native_positions_interleave", case_served_positions),
 ];
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -855,10 +866,11 @@ fn case_separators_skipped(php: &Php, area: &AdminArea) -> Result<(), String> {
 
 fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
-    // Core's wp-admin/menu.php never runs, so options-general.php is in $submenu's keys but not in $menu.
+    // Core's wp-admin/menu.php never runs: the registered page takes core's place in $menu, and a plugin's
+    // add_options_page() on admin_menu puts the parent's own item first, as add_submenu_page() does.
     run(
         php,
-        "add_options_page('Acme', 'Acme', 'manage_options', 'acme', 'phpinfo'); register_admin_page('options-general.php', ['title' => 'Settings', 'capability' => 'manage_options', 'component' => 'core/settings', 'menu' => ['label' => 'Settings']]);",
+        "add_action('admin_menu', function () { add_options_page('Acme', 'Acme', 'manage_options', 'acme', 'phpinfo'); }); register_admin_page('options-general.php', ['title' => 'Settings', 'capability' => 'manage_options', 'component' => 'core/settings', 'menu' => ['label' => 'Settings']]);",
     )?;
     let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
     let settings = menu
@@ -868,8 +880,12 @@ fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
         .ok_or_else(|| format!("{menu:?}"))?;
     check(
         settings.label == "Settings"
-            && settings.children.len() == 1
-            && settings.children[0].label == "Acme",
+            && settings
+                .children
+                .iter()
+                .map(|c| c.label.as_str())
+                .collect::<Vec<_>>()
+                == ["Settings", "Acme"],
         || format!("{settings:?}"),
     )
 }
@@ -1112,8 +1128,12 @@ fn case_screen_callbacks_stored(php: &Php, area: &AdminArea) -> Result<(), Strin
 }
 
 /// A `wp-admin/` with the screen files the legacy cases name, as `ABSPATH`.
+fn admin_root() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("ss-admin-php-{}", std::process::id()))
+}
+
 fn admin_files(php: &Php) -> Result<(), String> {
-    let root = std::env::temp_dir().join(format!("ss-admin-php-{}", std::process::id()));
+    let root = admin_root();
     let admin = root.join("wp-admin");
     std::fs::create_dir_all(&admin).map_err(|e| e.to_string())?;
     for file in [
@@ -1257,6 +1277,134 @@ fn case_importer_screen(php: &Php, area: &AdminArea) -> Result<(), String> {
     )
 }
 
+fn case_importer_on_admin_init(php: &Php, area: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_contracts::ClassicAdmin;
+    use speedyspec_operation_contracts::Value as Neutral;
+    reset(php)?;
+    admin_files(php)?;
+    // As the WordPress Importer registers itself.
+    run(
+        php,
+        "$GLOBALS['caps']['import'] = true; add_action('admin_init', function () { $GLOBALS['wp_importers']['wordpress'] = ['WordPress', 'Import posts', 'phpinfo']; });",
+    )?;
+    let screen = area
+        .classic_admin()
+        .importer_screen("admin.php?import=wordpress")
+        .ok_or("no importer screen")?;
+    check(
+        matches!(&screen, Neutral::Map(m) if m.contains_key("legacy")),
+        || format!("{screen:?}"),
+    )
+}
+
+fn case_admin_init_once(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['order'] = []; add_action('admin_menu', function () { $GLOBALS['order'][] = 'admin_menu'; }); add_action('admin_init', function () { $GLOBALS['order'][] = 'admin_init:' . ($GLOBALS['pagenow'] ?? 'null'); });
+         $GLOBALS['pagenow'] = 'edit.php';",
+    )?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    // After the menu, with the request's globals back.
+    expect_php(
+        php,
+        "return implode(',', $GLOBALS['order']);",
+        s("admin_menu,admin_init:edit.php"),
+    )?;
+    // Not again when something already fired it.
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['inits'] = 0; add_action('admin_init', function () { $GLOBALS['inits']++; }); do_action('admin_init');",
+    )?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['inits'];", Value::Int(1))?;
+    // Not for a user the dashboard refuses.
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['inits'] = 0; add_action('admin_init', function () { $GLOBALS['inits']++; }); add_action('admin_menu', function () { $GLOBALS['_wp_menu_nopriv']['index.php'] = true; });",
+    )?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['inits'];", Value::Int(0))
+}
+
+const NATIVE_PAGES: &str = "register_admin_page('index.php', ['title' => 'Dashboard', 'capability' => 'read', 'component' => 'core/dashboard', 'menu' => ['label' => 'Dashboard', 'position' => 2]]);
+     register_admin_page('upload.php', ['title' => 'Media', 'capability' => 'read', 'component' => 'core/upload', 'menu' => ['label' => 'Media', 'position' => 10]]);";
+
+fn served(area: &AdminArea) -> Result<Vec<String>, String> {
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    Ok(menu.0.iter().map(|e| e.path.as_str().to_owned()).collect())
+}
+
+fn case_served_menu_order(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, NATIVE_PAGES)?;
+    run(
+        php,
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 30); });
+         add_filter('custom_menu_order', '__return_true');
+         add_filter('menu_order', function ($order) { return ['acme', 'upload.php']; });",
+    )?;
+    let paths = served(area)?;
+    // menu_order's items first, in its order; the rest after, in the menu's order.
+    check(
+        paths == ["admin.php?page=acme", "upload.php", "index.php"],
+        || format!("{paths:?}"),
+    )
+}
+
+fn case_served_natcase(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('native.php', ['title' => 'Native', 'capability' => 'read', 'component' => 'core/native', 'menu' => ['label' => 'Native', 'position' => 26]]);
+         $GLOBALS['menu']['26.1234'] = ['Late', 'read', 'late.php', '', 'menu-top', 'late', ''];
+         $GLOBALS['menu']['26.5'] = ['Early', 'read', 'early.php', '', 'menu-top', 'early', ''];",
+    )?;
+    let paths = served(area)?;
+    check(paths == ["native.php", "early.php", "late.php"], || {
+        format!("{paths:?}")
+    })
+}
+
+fn case_served_positions(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, NATIVE_PAGES)?;
+    run(
+        php,
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 3); add_menu_page('Last', 'Last', 'read', 'last', 'phpinfo'); add_submenu_page('upload.php', 'Tool', 'Tool', 'read', 'media-tool', 'phpinfo'); });",
+    )?;
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    let paths: Vec<&str> = menu.0.iter().map(|e| e.path.as_str()).collect();
+    check(
+        paths
+            == [
+                "index.php",
+                "admin.php?page=acme",
+                "upload.php",
+                "admin.php?page=last",
+            ],
+        || format!("{paths:?}"),
+    )?;
+    // No wp-admin/upload.php here (no ABSPATH), so the plugin page links through admin.php, as
+    // _wp_admin_menu_sub_item_path() decides.
+    let media: Vec<&str> = menu.0[2].children.iter().map(|c| c.path.as_str()).collect();
+    check(
+        menu.0[2].label == "Media" && media == ["upload.php", "admin.php?page=media-tool"],
+        || format!("{:?}", menu.0[2]),
+    )
+}
+
 fn php_values(values: Vec<Value>) -> Value {
     Value::Array(
         values
@@ -1302,6 +1450,7 @@ fn main() -> ExitCode {
         }
     }
     drop(php);
+    let _ = std::fs::remove_dir_all(admin_root());
     if failed == 0 {
         ExitCode::SUCCESS
     } else {

@@ -359,3 +359,15 @@ pub(crate) fn query_text(query: &[(String, QueryValue)], key: &str) -> Option<Va
         .find(|(k, _)| k == key)
         .and_then(|(_, v)| v.text())
 }
+
+/// `constant( $name )` when `defined( $name )`, as text.
+pub(crate) fn constant(name: &str) -> Option<String> {
+    let defined = call("defined", &[Value::Str(name.into())]).is_ok_and(|v| truthy(&v));
+    defined
+        .then(|| {
+            call("constant", &[Value::Str(name.into())])
+                .ok()
+                .map(|v| text_of(&v))
+        })
+        .flatten()
+}

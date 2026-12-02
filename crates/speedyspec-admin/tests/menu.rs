@@ -1,5 +1,6 @@
-//! The menu builder: registered pages and classic sources merge by path (later wins), entries the user lacks the
-//! capability for are pruned, and each level sorts by position.
+//! The menu builder: registered pages and classic sources merge by path (later wins) as the router's
+//! `merge_pages_into_menu()` merges them, entries the user lacks the capability for are pruned, and the classic order
+//! is kept.
 
 use std::rc::Rc;
 
@@ -205,7 +206,7 @@ fn parent_without_capability_takes_child_path() {
 }
 
 #[test]
-fn positions_sort() {
+fn new_entries_go_before_the_first_added_with_a_greater_position() {
     let source = Fixed(vec![
         entry("a.php", "A", "read", Some(80.0), vec![]),
         entry("b.php", "B", "read", Some(2.0), vec![]),
@@ -216,6 +217,43 @@ fn positions_sort() {
         .build(Some(1))
         .unwrap();
     assert_eq!(paths(&menu.0), ["b.php", "d.php", "a.php", "c.php"]);
+}
+
+#[test]
+fn source_order_is_kept_and_pages_placed_among_added_entries() {
+    // The classic tree comes in WordPress's order (no positions); a registered page is placed only relative to the
+    // entries added with a position, else at the end; a registered child goes at its index.
+    let classic = Fixed(vec![
+        entry("z.php", "Z", "read", None, vec![]),
+        entry(
+            "a.php",
+            "A",
+            "read",
+            None,
+            vec![
+                entry("a1.php", "A1", "read", None, vec![]),
+                entry("a2.php", "A2", "read", None, vec![]),
+            ],
+        ),
+    ]);
+    let pages = Rc::new(MemoryPageRegistry::new());
+    pages
+        .register(page("late.php", "read", None, Some(90.0)))
+        .unwrap();
+    pages
+        .register(page("early.php", "read", None, Some(5.0)))
+        .unwrap();
+    pages
+        .register(page("a0.php", "read", Some("a.php"), Some(0.0)))
+        .unwrap();
+    let menu = MenuBuilder::new(
+        vec![Rc::new(classic), Rc::new(PagesMenuSource::new(pages))],
+        identity(),
+    )
+    .build(Some(1))
+    .unwrap();
+    assert_eq!(paths(&menu.0), ["z.php", "a.php", "early.php", "late.php"]);
+    assert_eq!(paths(&menu.0[1].children), ["a0.php", "a1.php", "a2.php"]);
 }
 
 #[test]

@@ -156,3 +156,16 @@ pub(crate) fn set_global_2(name: &str, outer: Key, inner: Key, value: Value) {
         set(items, outer, Value::Array(nested));
     });
 }
+
+/// `$GLOBALS[$name]`'s items (none when it is not an array).
+pub(crate) fn global_items(name: &str) -> Vec<(Key, Value)> {
+    items(speedyspec_php::global(name))
+}
+
+/// `$item[$i]`, or `null`.
+pub(crate) fn field(item: &Value, i: i64) -> Value {
+    match item {
+        Value::Array(fields) => get(fields, &Key::Int(i)).cloned().unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
+}

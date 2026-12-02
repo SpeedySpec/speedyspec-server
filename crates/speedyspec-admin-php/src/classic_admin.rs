@@ -17,10 +17,10 @@ use speedyspec_php::native::NativeError;
 
 use crate::classic_menu::{ClassicMenu, RequestGlobals, parse_label};
 use crate::menu_functions::{get_admin_page_parent, get_plugin_page_hookname};
-use crate::php_array::{get, items, key_of, key_of_str};
+use crate::php_array::{field, get, global_items, items, key_of, key_of_str};
 use crate::wp::{
-    QueryValue, call, current_user_can, current_user_id, empty, error_log, html_entity_decode,
-    parse_query, php_int, query_text, same_string, text_of, translate, truthy,
+    QueryValue, call, constant, current_user_can, current_user_id, empty, error_log,
+    html_entity_decode, parse_query, php_int, query_text, same_string, text_of, translate, truthy,
 };
 
 /// The `ClassicAdmin` port over WordPress's menu globals.
@@ -61,18 +61,6 @@ fn global(name: &str) -> Option<Value> {
     speedyspec_php::global(name).filter(|v| !matches!(v, Value::Null))
 }
 
-fn global_items(name: &str) -> Vec<(Key, Value)> {
-    items(speedyspec_php::global(name))
-}
-
-/// `$item[$i]`, or `null`.
-fn field(item: &Value, i: i64) -> Value {
-    match item {
-        Value::Array(fields) => get(fields, &Key::Int(i)).cloned().unwrap_or(Value::Null),
-        _ => Value::Null,
-    }
-}
-
 /// `isset( $array[$key] )`.
 fn isset(items: &[(Key, Value)], key: &str) -> bool {
     get(items, &key_of_str(key)).is_some_and(|v| !matches!(v, Value::Null))
@@ -99,7 +87,7 @@ fn plugin_page() -> Option<String> {
 }
 
 /// `wp_admin_page_exists()`.
-fn wp_admin_page_exists() -> Result<bool, NativeError> {
+pub(crate) fn wp_admin_page_exists() -> Result<bool, NativeError> {
     let Some(plugin_page) = plugin_page() else {
         return Ok(true);
     };
@@ -111,7 +99,7 @@ fn wp_admin_page_exists() -> Result<bool, NativeError> {
 }
 
 /// `user_can_access_admin_page()`.
-fn user_can_access_admin_page() -> Result<bool, NativeError> {
+pub(crate) fn user_can_access_admin_page() -> Result<bool, NativeError> {
     let parent = get_admin_page_parent("")?;
     let pagenow = global("pagenow").map(|v| text_of(&v)).unwrap_or_default();
     let plugin_page = plugin_page();
@@ -186,7 +174,14 @@ fn get_admin_page_title() -> Result<String, NativeError> {
                 return found(field(item, 0));
             }
             if same_string(&field(item, 2), &pagenow)
-                || (is(&field(item, 2), &plugin_page) && is(&field(item, 5), &hook))
+                || (is(&field(item, 2), &plugin_page) && {
+                    // `$hook === $menu_array[5]`: both null is a match too.
+                    let id = field(item, 5);
+                    match &hook {
+                        Some(hook) => same_string(&id, hook),
+                        None => matches!(id, Value::Null),
+                    }
+                })
             {
                 return found(title);
             }
@@ -294,17 +289,6 @@ const NOT_SCREENS: &[&str] = &[
     "widgets-form-blocks.php",
     "widgets-form.php",
 ];
-
-fn constant(name: &str) -> Option<String> {
-    let defined = call("defined", &[Value::Str(name.into())]).is_ok_and(|v| truthy(&v));
-    defined
-        .then(|| {
-            call("constant", &[Value::Str(name.into())])
-                .ok()
-                .map(|v| text_of(&v))
-        })
-        .flatten()
-}
 
 /// `_wp_admin_parse_legacy_path()` for the site admin: a screen file directly in `wp-admin/`.
 fn parse_legacy_path(path: &str) -> Option<LegacyScreen> {
@@ -549,7 +533,10 @@ impl PhpClassicAdmin {
             slugs.push(screen.file.clone());
             let capability = match menu_capability(&slugs)? {
                 MenuCapability::Refused => return Ok(None),
-                MenuCapability::Unlisted => Value::Str("read".into()),
+                // `null === $capability`: an unlisted screen, or a listed one without a capability, needs `read`.
+                MenuCapability::Unlisted | MenuCapability::Listed(Value::Null) => {
+                    Value::Str("read".into())
+                }
                 MenuCapability::Listed(capability) => capability,
             };
             if !current_user_can(&capability)? {

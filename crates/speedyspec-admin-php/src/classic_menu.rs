@@ -11,14 +11,20 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use speedyspec_admin_contracts::{AdminError, AdminPath, MenuEntry, MenuSource};
+use speedyspec_admin_contracts::{
+    AdminError, AdminPage, AdminPath, MenuEntry, MenuSource, PageRegistry,
+};
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
+use crate::classic_admin::{user_can_access_admin_page, wp_admin_page_exists};
 use crate::menu_functions::get_plugin_page_hookname;
-use crate::php_array::{self, compare_keys, get, items, key_of, key_of_str, key_text, set};
+use crate::php_array::{
+    self, compare_keys, field, get, global_items, items, key_of, key_of_str, key_text, list,
+    position_key, push, set,
+};
 use crate::wp::{
-    apply_filters, call, current_user_can, did_action, do_action, empty, error_log,
+    apply_filters, call, constant, current_user_can, did_action, do_action, empty, error_log,
     function_exists, html_entity_decode, is_string, parse_query, query_text, same_string, text_of,
     truthy,
 };
@@ -31,20 +37,8 @@ fn failed(err: impl std::fmt::Debug) -> AdminError {
     }
 }
 
-/// `$item[$i]`, or `null`.
-fn field_value(item: &Value, i: i64) -> Value {
-    match item {
-        Value::Array(fields) => get(fields, &Key::Int(i)).cloned().unwrap_or(Value::Null),
-        _ => Value::Null,
-    }
-}
-
-fn field(item: &[(Key, Value)], i: i64) -> String {
+fn field_text(item: &[(Key, Value)], i: i64) -> String {
     get(item, &Key::Int(i)).map(text_of).unwrap_or_default()
-}
-
-fn global_items(name: &str) -> Vec<(Key, Value)> {
-    items(speedyspec_php::global(name))
 }
 
 fn set_global_items(name: &str, value: Vec<(Key, Value)>) {
@@ -104,32 +98,177 @@ impl Drop for RequestGlobals {
 #[derive(Clone)]
 pub(crate) struct ClassicMenu {
     built: Rc<Cell<bool>>,
+    pages: Rc<dyn PageRegistry>,
 }
 
 impl ClassicMenu {
-    pub(crate) fn new(built: Rc<Cell<bool>>) -> Self {
-        ClassicMenu { built }
+    pub(crate) fn new(built: Rc<Cell<bool>>, pages: Rc<dyn PageRegistry>) -> Self {
+        ClassicMenu { built, pages }
     }
 
     /// Builds the menu, unless it was built in this request: by this area, or by whatever fired `admin_menu` first
-    /// (the menu is then used as it is).
+    /// (the menu is then used as it is). Then fires `admin_init`, once per request, when the user may use the admin
+    /// (the dashboard's access check passes), as `wp_admin_load_classic_menu()` does: importers register there.
     pub(crate) fn load(&self) -> Result<(), AdminError> {
         if self.built.replace(true) || did_action("admin_menu").map_err(failed)? {
             return Ok(());
         }
-        // As the dashboard, which every admin user may see, so the menu's hooks see no other screen.
-        let _request = RequestGlobals::enter(
-            Value::Str("index.php".into()),
-            Value::Null,
-            Value::Str(String::new()),
-            Value::Null,
-        );
-        build().map_err(failed)
+        let can_access = {
+            // As the dashboard, which every admin user may see, so the menu's hooks see no other screen.
+            let _request = RequestGlobals::enter(
+                Value::Str("index.php".into()),
+                Value::Null,
+                Value::Str(String::new()),
+                Value::Null,
+            );
+            build(self.pages.as_ref()).map_err(failed)?;
+            // wp-includes/admin/menu.php's access check, which ends the menu file with wp_die() when it fails.
+            wp_admin_page_exists().map_err(failed)?
+                && user_can_access_admin_page().map_err(failed)?
+        };
+        if can_access && !did_action("admin_init").map_err(failed)? {
+            do_action("admin_init", &[]).map_err(failed)?;
+        }
+        Ok(())
     }
 }
 
-/// `wp-includes/admin/menu.php` for the site admin, up to (not including) its access check.
-fn build() -> Result<(), NativeError> {
+/// `wp-admin/menu.php`'s back-compat globals: `$compat` (the hook names of old top-level files) and the old
+/// top-level files' parents.
+fn core_menu_globals() {
+    if speedyspec_php::global("compat").is_none() {
+        let compat = [
+            ("index", "dashboard"),
+            ("edit", "posts"),
+            ("post", "posts"),
+            ("upload", "media"),
+            ("link-manager", "links"),
+            ("edit-pages", "pages"),
+            ("page", "pages"),
+            ("edit-comments", "comments"),
+            ("options-general", "settings"),
+            ("themes", "appearance"),
+        ];
+        set_global_items(
+            "compat",
+            compat
+                .iter()
+                .map(|(k, v)| (key_of_str(k), Value::Str((*v).into())))
+                .collect(),
+        );
+    }
+    let parents = [
+        ("post.php", "edit.php"),
+        ("post-new.php", "edit.php"),
+        ("edit-pages.php", "edit.php?post_type=page"),
+        ("page-new.php", "edit.php?post_type=page"),
+        ("wpmu-admin.php", "tools.php"),
+        ("ms-admin.php", "tools.php"),
+    ];
+    php_array::with_global("_wp_real_parent_file", |real| {
+        for (file, parent) in parents {
+            if get(real, &key_of_str(file)).is_none() {
+                set(real, key_of_str(file), Value::Str(parent.into()));
+            }
+        }
+    });
+}
+
+/// A registered page's capability, its `capability_callback` applied.
+fn page_capability(page: &AdminPage) -> String {
+    match &page.capability_filter {
+        Some(filter) => filter.capability(&page.capability),
+        None => page.capability.clone(),
+    }
+}
+
+/// Whether `$menu` has an item for `path` (its slug, or a plugin page slug served as `admin.php?page=<slug>`).
+fn in_menu(menu: &[(Key, Value)], path: &str) -> bool {
+    let plugin_slug = path.strip_prefix("admin.php?page=");
+    menu.iter().any(|(_, item)| {
+        let slug = field(item, 2);
+        same_string(&slug, path) || plugin_slug.is_some_and(|p| same_string(&slug, p))
+    })
+}
+
+/// The registered pages with a menu placement, put in `$menu` and `$submenu` where `wp-admin/menu.php` puts core's
+/// items (SpeedySpec's core screens are registered pages, and the core menu file never runs): a top-level page at
+/// its position's key (or appended), a child under its parent at its position as an index (or appended). So the
+/// menu's hooks, `uksort()` and `menu_order` see them as WordPress's see core's. A page already in the menu, or
+/// whose parent is not, is left to the router's merge.
+fn add_registered_pages(pages: &dyn PageRegistry) {
+    let mut menu = global_items("menu");
+    let mut submenu = global_items("submenu");
+    let registered = pages.pages();
+    for page in &registered {
+        let Some(placement) = page.menu.as_ref().filter(|m| m.parent.is_none()) else {
+            continue;
+        };
+        let path = page.path.as_str();
+        if in_menu(&menu, path) {
+            continue;
+        }
+        let item = list(vec![
+            Value::Str(placement.label.clone()),
+            Value::Str(page_capability(page)),
+            Value::Str(path.to_owned()),
+            Value::Str(page.title.clone()),
+            Value::Str("menu-top".into()),
+            Value::Str(String::new()),
+            Value::Str(placement.icon.clone().unwrap_or_default()),
+        ]);
+        match placement
+            .position
+            .filter(|p| p.is_finite())
+            .map(position_key)
+        {
+            Some(key) if get(&menu, &key).is_none() => set(&mut menu, key, item),
+            _ => push(&mut menu, item),
+        }
+    }
+    for page in &registered {
+        let Some((placement, parent)) = page
+            .menu
+            .as_ref()
+            .and_then(|m| m.parent.as_ref().map(|p| (m, p.as_str())))
+        else {
+            continue;
+        };
+        if !in_menu(&menu, parent) {
+            continue;
+        }
+        let mut subs: Vec<Value> = items(get(&submenu, &key_of_str(parent)).cloned())
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect();
+        if subs
+            .iter()
+            .any(|sub| same_string(&field(sub, 2), page.path.as_str()))
+        {
+            continue;
+        }
+        let item = list(vec![
+            Value::Str(placement.label.clone()),
+            Value::Str(page_capability(page)),
+            Value::Str(page.path.as_str().to_owned()),
+            Value::Str(page.title.clone()),
+        ]);
+        let offset = placement
+            .position
+            .filter(|p| p.is_finite())
+            .map_or(subs.len(), |p| (p.max(0.0) as usize).min(subs.len()));
+        subs.insert(offset, item);
+        set(&mut submenu, key_of_str(parent), list(subs));
+    }
+    set_global_items("menu", menu);
+    set_global_items("submenu", submenu);
+}
+
+/// `wp-admin/menu.php` (the registered pages in core's place, and its globals), then `wp-includes/admin/menu.php`
+/// for the site admin, up to (not including) its access check.
+fn build(pages: &dyn PageRegistry) -> Result<(), NativeError> {
+    core_menu_globals();
+    add_registered_pages(pages);
     do_action("_admin_menu", &[])?;
     admin_page_hooks()?;
     prune_submenus()?;
@@ -160,7 +299,7 @@ fn basename_php(path: &str) -> String {
 fn admin_page_hooks() -> Result<(), NativeError> {
     let compat = global_items("compat");
     for (_, item) in global_items("menu") {
-        let slug_value = field_value(&item, 2);
+        let slug_value = field(&item, 2);
         let slug = text_of(&slug_value);
         let name = match slug.split_once('?') {
             Some((file, args)) => {
@@ -192,15 +331,11 @@ fn prune_submenus() -> Result<(), NativeError> {
     for (parent, subs) in global_items("submenu") {
         let mut kept = Vec::new();
         for (index, data) in items(Some(subs)) {
-            if current_user_can(&field_value(&data, 1))? {
+            if current_user_can(&field(&data, 1))? {
                 kept.push((index, data));
             } else {
                 let mut pages = items(get(&nopriv, &parent).cloned());
-                set(
-                    &mut pages,
-                    key_of(&field_value(&data, 2)),
-                    Value::Bool(true),
-                );
+                set(&mut pages, key_of(&field(&data, 2)), Value::Bool(true));
                 set(&mut nopriv, parent.clone(), Value::Array(pages));
             }
         }
@@ -221,13 +356,13 @@ fn reparent() {
     let mut real = global_items("_wp_real_parent_file");
     let mut nopriv = global_items("_wp_submenu_nopriv");
     for (_, item) in menu.iter_mut() {
-        let old = field_value(item, 2);
+        let old = field(item, 2);
         let old_key = key_of(&old);
         let subs = match get(&submenu, &old_key) {
             Some(Value::Array(subs)) if !subs.is_empty() => subs.clone(),
             _ => continue,
         };
-        let new = field_value(&subs[0].1, 2);
+        let new = field(&subs[0].1, 2);
         if new == old {
             continue;
         }
@@ -259,14 +394,14 @@ fn prune_menu() -> Result<(), NativeError> {
     let mut nopriv = global_items("_wp_menu_nopriv");
     let mut menu = Vec::new();
     for (id, data) in global_items("menu") {
-        let slug = field_value(&data, 2);
+        let slug = field(&data, 2);
         let key = key_of(&slug);
-        if !current_user_can(&field_value(&data, 1))? {
+        if !current_user_can(&field(&data, 1))? {
             set(&mut nopriv, key.clone(), Value::Bool(true));
         }
         if let Some(Value::Array(subs)) = get(&submenu, &key)
             && subs.len() == 1
-            && field_value(&subs[0].1, 2) == slug
+            && field(&subs[0].1, 2) == slug
         {
             php_array::remove(&mut submenu, &key);
         }
@@ -288,7 +423,15 @@ fn strnatcasecmp(a: &str, b: &str) -> Ordering {
         "strnatcasecmp",
         &[Value::Str(a.to_owned()), Value::Str(b.to_owned())],
     )
-    .map_or(0, |v| crate::wp::php_int(&v));
+    .map_or_else(
+        |error| {
+            error_log(&format!(
+                "SpeedySpec admin: strnatcasecmp() failed: {error:?}"
+            ));
+            0
+        },
+        |v| crate::wp::php_int(&v),
+    );
     order.cmp(&0)
 }
 
@@ -330,13 +473,13 @@ fn custom_menu_order() -> Result<(), NativeError> {
         return Ok(());
     }
     let menu = global_items("menu");
-    let order = php_array::list(menu.iter().map(|(_, item)| field_value(item, 2)).collect());
+    let order = php_array::list(menu.iter().map(|(_, item)| field(item, 2)).collect());
     let filtered = apply_filters("menu_order", order.clone())?;
     let (menu_order, default_order) = (flip(&filtered), flip(&order));
     set_global_items("menu_order", menu_order.clone());
     set_global_items("default_menu_order", default_order.clone());
     let position = |order: &[(Key, Value)], item: &Value| {
-        get(order, &key_of(&field_value(item, 2)))
+        get(order, &key_of(&field(item, 2)))
             .filter(|v| !matches!(v, Value::Null))
             .cloned()
     };
@@ -362,7 +505,7 @@ fn drop_separators() {
     let mut menu: Vec<(Key, Value)> = global_items("menu")
         .into_iter()
         .filter(|(_, data)| {
-            let separator = text_of(&field_value(data, 4))
+            let separator = text_of(&field(data, 4))
                 .to_ascii_lowercase()
                 .contains("wp-menu-separator");
             let keep = !(separator && previous_was_separator);
@@ -372,7 +515,7 @@ fn drop_separators() {
         .collect();
     if menu
         .last()
-        .is_some_and(|(_, data)| same_string(&field_value(data, 4), "wp-menu-separator"))
+        .is_some_and(|(_, data)| same_string(&field(data, 4), "wp-menu-separator"))
     {
         menu.pop();
     }
@@ -388,19 +531,6 @@ impl ClassicMenuSource {
     pub(crate) fn new(menu: ClassicMenu) -> Self {
         ClassicMenuSource { menu }
     }
-}
-
-fn constant(name: &str) -> Option<String> {
-    let defined = call("defined", &[Value::Str(name.into())])
-        .ok()
-        .is_some_and(|v| truthy(&v));
-    defined
-        .then(|| {
-            call("constant", &[Value::Str(name.into())])
-                .ok()
-                .map(|v| text_of(&v))
-        })
-        .flatten()
 }
 
 fn file_exists(path: &str) -> bool {
@@ -595,28 +725,28 @@ impl MenuSource for ClassicMenuSource {
         let submenu = global_items("submenu");
         let mut out = Vec::new();
         let mut listed: Vec<String> = Vec::new();
-        for (key, item) in menu {
+        for (_, item) in menu {
             let Value::Array(item) = item else { continue };
             let slug_value = get(&item, &Key::Int(2)).cloned().unwrap_or(Value::Null);
             if !is_string(&slug_value) || empty(&slug_value) {
                 continue;
             }
             let slug = text_of(&slug_value);
-            if field(&item, 4).contains("wp-menu-separator") {
+            if field_text(&item, 4).contains("wp-menu-separator") {
                 continue;
             }
             listed.push(slug.clone());
             let subs = sub_items(get(&submenu, &key_of_str(&slug)));
             let (path, admin_is_parent, capability) = match subs.first() {
                 Some(first) => {
-                    let first_slug = field(first, 2);
+                    let first_slug = field_text(first, 2);
                     let admin = is_plugin_page(&first_slug, &slug)?;
                     let path = if admin {
                         format!("admin.php?page={first_slug}")
                     } else {
                         first_slug
                     };
-                    (path, admin, field(first, 1))
+                    (path, admin, field_text(first, 1))
                 }
                 None if current_user_can(get(&item, &Key::Int(1)).unwrap_or(&Value::Null))
                     .map_err(failed)? =>
@@ -627,19 +757,19 @@ impl MenuSource for ClassicMenuSource {
                     } else {
                         slug.clone()
                     };
-                    (path, admin, field(&item, 1))
+                    (path, admin, field_text(&item, 1))
                 }
                 // The classic menu shows no link either.
                 None => continue,
             };
             let children = children(&subs, &slug, admin_is_parent)?;
-            let position = crate::wp::numeric(&Value::Str(key_text(&key)));
             out.extend(entry(
                 &path,
-                &field(&item, 0),
-                &field(&item, 6),
+                &field_text(&item, 0),
+                &field_text(&item, 6),
                 &capability,
-                position,
+                // The tree carries no position: its order is the menu's (`uksort()`, `menu_order`).
+                None,
                 children,
             )?);
         }
@@ -667,7 +797,7 @@ impl MenuSource for ClassicMenuSource {
                 label: String::new(),
                 icon: None,
                 count: None,
-                capability: field(first, 1),
+                capability: field_text(first, 1),
                 position: None,
                 children: children(&subs, &parent, false)?,
             });
@@ -701,12 +831,12 @@ fn children(
         if !current_user_can(get(sub, &Key::Int(1)).unwrap_or(&Value::Null)).map_err(failed)? {
             continue;
         }
-        let child_path = sub_item_path(&field(sub, 2), parent, admin_is_parent)?;
+        let child_path = sub_item_path(&field_text(sub, 2), parent, admin_is_parent)?;
         children.extend(entry(
             &child_path,
-            &field(sub, 0),
+            &field_text(sub, 0),
             "",
-            &field(sub, 1),
+            &field_text(sub, 1),
             None,
             Vec::new(),
         )?);
