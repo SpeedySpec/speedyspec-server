@@ -3808,10 +3808,6 @@
                           "7"
                         ],
                         [
-                          "useremail",
-                          false
-                        ],
-                        [
                           "userslugs",
                           "7"
                         ],
@@ -4476,10 +4472,6 @@
                         [
                           "userlogins",
                           "7"
-                        ],
-                        [
-                          "useremail",
-                          false
                         ],
                         [
                           "userslugs",

@@ -1,0 +1,34 @@
+[package]
+name = "speedyspec-wp-users-tests"
+version = "0.1.0"
+publish = false
+description = "Replays compat/users-read through speedyspec-wp-users's read rules with the Rust Hook API, object cache, metadata API, text API and the in-memory user repository. A crate of its own so speedyspec-wp-users depends on contracts only."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "identity"
+role = "test"
+
+[dev-dependencies]
+base64 = "0.22"
+serde_json = "1"
+speedyspec-php-serialize.workspace = true
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-kses = { path = "../speedyspec-wp-kses" }
+speedyspec-wp-meta = { path = "../speedyspec-wp-meta" }
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-meta-memory = { path = "../speedyspec-wp-meta-memory" }
+speedyspec-wp-object-cache = { path = "../speedyspec-wp-object-cache" }
+speedyspec-wp-object-cache-contracts.workspace = true
+speedyspec-wp-shortcode-contracts.workspace = true
+speedyspec-wp-text = { path = "../speedyspec-wp-text" }
+speedyspec-wp-text-contracts.workspace = true
+speedyspec-wp-text-escape = { path = "../speedyspec-wp-text-escape" }
+speedyspec-wp-text-memory = { path = "../speedyspec-wp-text-memory" }
+speedyspec-wp-users = { path = "../speedyspec-wp-users" }
+speedyspec-wp-users-contracts.workspace = true
+speedyspec-wp-users-memory = { path = "../speedyspec-wp-users-memory" }

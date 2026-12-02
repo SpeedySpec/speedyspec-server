@@ -2,7 +2,7 @@
 name = "speedyspec-wp-users"
 version = "0.1.0"
 publish = false
-description = "WordPress's roles and capabilities rules: WP_Roles' steps, the role option store, map_meta_cap(), has_cap() and the super admins."
+description = "WordPress's users rules: WP_Roles' steps, the role option store, map_meta_cap(), has_cap(), the super admins, and reading users (get_data_by(), the user caches, sanitize_user_field())."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,6 +15,9 @@ role = "implementation"
 speedyspec-wp-users-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-db-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 
 [dev-dependencies]

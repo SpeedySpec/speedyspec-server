@@ -410,6 +410,8 @@ function speedyspec_compat_users_cache(): array
         foreach ([['users', $id], ['userlogins', $login], ['useremail', $email], ['userslugs', $nicename],
             ['user_meta', $id]] as [$group, $key])
         {
+            // wp_cache_get() leaves $found as it was for an invalid key (an empty email), so it starts false.
+            $found = false;
             $value = wp_cache_get($key, $group, false, $found);
             if ($found)
             {
