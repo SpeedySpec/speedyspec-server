@@ -10,7 +10,7 @@ use speedyspec_admin_contracts::{
     RouteRegistry,
 };
 use speedyspec_admin_rest::{
-    AdminOperationHandler, AdminOperationRoute, AdminRestRoutes, backend_route,
+    AdminOperationHandler, AdminOperationRoute, AdminRestRoutes, RestUrl, backend_route,
     bind_operation_routes, operation_call,
 };
 use speedyspec_operation_contracts::{Caller, Identity, Value};
@@ -557,32 +557,68 @@ fn disabled_rebinding_changes_nothing() {
     assert!(store.binding("ss-admin-api/old", "rest").is_none());
 }
 
+fn rest_url() -> RestUrl {
+    Rc::new(|| "https://example.com/wp-json".to_owned())
+}
+
+/// What stock WordPress answers for `GET /wp-json/<namespace>`: the namespace's own index route, listed with
+/// `get_data_for_route()`'s shape, and `up` to the REST root.
+fn expected_index() -> Value {
+    let arg = |default: &str| {
+        Value::map([
+            ("default", Value::from(default)),
+            ("required", Value::Bool(false)),
+        ])
+    };
+    let get = || Value::List(vec![Value::from("GET")]);
+    let link = |rel: &str, href: &str| {
+        Value::map([(
+            rel,
+            Value::List(vec![Value::map([("href", Value::from(href))])]),
+        )])
+    };
+    Value::map([
+        ("namespace", Value::from("ss-admin-api/v1")),
+        (
+            "routes",
+            Value::map([(
+                "/ss-admin-api/v1",
+                Value::map([
+                    ("namespace", Value::from("ss-admin-api/v1")),
+                    ("methods", get()),
+                    (
+                        "endpoints",
+                        Value::List(vec![Value::map([
+                            ("methods", get()),
+                            (
+                                "args",
+                                Value::map([
+                                    ("namespace", arg("ss-admin-api/v1")),
+                                    ("context", arg("view")),
+                                ]),
+                            ),
+                        ])]),
+                    ),
+                    (
+                        "_links",
+                        link("self", "https://example.com/wp-json/ss-admin-api/v1"),
+                    ),
+                ]),
+            )]),
+        ),
+        ("_links", link("up", "https://example.com/wp-json/")),
+    ])
+}
+
 #[test]
 fn namespace_index_answers() {
-    let routes =
-        AdminRestRoutes::new(registry(), true).with_rest_url("https://example.com/wp-json");
+    let routes = AdminRestRoutes::new(registry(), true).with_rest_url(rest_url());
     for path in ["/ss-admin-api/v1", "/ss-admin-api/v1/", "/SS-Admin-API/v1"] {
         let response = routes
             .answer(&request(RestMethod::Get, path), &caller())
             .unwrap_or_else(|| panic!("{path} answered"));
         assert_eq!(response.status, 200);
-        assert_eq!(
-            response.data,
-            Value::map([
-                ("namespace", Value::from("ss-admin-api/v1")),
-                ("routes", Value::List(vec![])),
-                (
-                    "_links",
-                    Value::map([(
-                        "up",
-                        Value::List(vec![Value::map([(
-                            "href",
-                            Value::from("https://example.com/wp-json/")
-                        )])])
-                    )])
-                ),
-            ])
-        );
+        assert_eq!(response.data, expected_index(), "{path}");
     }
     assert!(
         routes
@@ -594,6 +630,14 @@ fn namespace_index_answers() {
             .answer(&request(RestMethod::Post, "/ss-admin-api/v1"), &caller())
             .is_none()
     );
+    for path in ["//ss-admin-api/v1", "/ss-admin-api/v1//", "ss-admin-api/v1"] {
+        assert!(
+            routes
+                .answer(&request(RestMethod::Get, path), &caller())
+                .is_none(),
+            "{path}"
+        );
+    }
     // Not the admin API app, or no route registered: no such namespace.
     assert!(
         AdminRestRoutes::new(registry(), false)
@@ -604,5 +648,27 @@ fn namespace_index_answers() {
         AdminRestRoutes::new(Rc::new(MemoryRouteRegistry::new()), true)
             .answer(&request(RestMethod::Get, "/ss-admin-api/v1"), &caller())
             .is_none()
+    );
+}
+
+#[test]
+fn namespace_index_reads_the_rest_url_when_asked() {
+    let url = Rc::new(RefCell::new("https://a.test/wp-json".to_owned()));
+    let seen = url.clone();
+    let routes = AdminRestRoutes::new(registry(), true)
+        .with_rest_url(Rc::new(move || seen.borrow().clone()));
+    *url.borrow_mut() = "https://b.test/wp-json".to_owned();
+    let response = routes
+        .answer(&request(RestMethod::Get, "/ss-admin-api/v1"), &caller())
+        .unwrap();
+    assert_eq!(
+        response.data.get("_links"),
+        Some(&Value::map([(
+            "up",
+            Value::List(vec![Value::map([(
+                "href",
+                Value::from("https://b.test/wp-json/")
+            )])])
+        )]))
     );
 }

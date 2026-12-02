@@ -13,6 +13,7 @@ role = "adapter"
 
 [dependencies]
 indexmap = "2"
+speedyspec-container.workspace = true
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
@@ -22,4 +23,8 @@ speedyspec-rest-contracts.workspace = true
 speedyspec-transport-contracts.workspace = true
 
 [dev-dependencies]
+speedyspec-http.workspace = true
+speedyspec-http-message = { path = "../speedyspec-http-message" }
+speedyspec-operation = { path = "../speedyspec-operation" }
+serde_json = "1"
 speedyspec-transport = { path = "../speedyspec-transport" }

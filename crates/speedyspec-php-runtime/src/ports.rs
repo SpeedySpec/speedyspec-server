@@ -89,10 +89,10 @@ pub fn transport_areas(
         identity.clone(),
         Rc::new(rest_base_url),
     )
-    .with_native_routes(Rc::new(AdminRestRoutes::new(
-        admin_routes.clone(),
-        serves_admin,
-    )))
+    .with_native_routes(Rc::new(
+        AdminRestRoutes::new(admin_routes.clone(), serves_admin)
+            .with_rest_url(Rc::new(rest_base_url)),
+    ))
     .with_preparer(Rc::new(move |bindings: &dyn BindingStore| {
         bind_operation_routes(admin_routes.as_ref(), bindings, serves_admin)
     }));

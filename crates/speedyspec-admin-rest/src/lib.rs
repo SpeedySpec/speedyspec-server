@@ -12,8 +12,9 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, PlainRouteHandler, RouteHandler,
     RouteName, RouteRegistry, unavailable_reply,
 };
+use speedyspec_container::Container;
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
-use speedyspec_operation_dispatch::OperationHandler;
+use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
 use speedyspec_rest::{NativeRoutes, answer, current_request};
 use speedyspec_rest_contracts::{
     RestBinding, RestMethod, RestRequest, RestResponse, SharedRequest,
@@ -36,8 +37,11 @@ pub struct AdminRestRoutes {
     router: AdminRouter,
     routes: Rc<dyn RouteRegistry>,
     enabled: bool,
-    rest_url: String,
+    rest_url: RestUrl,
 }
+
+/// The REST root (`https://example.com/wp-json`, no trailing slash), read when a link is written.
+pub type RestUrl = Rc<dyn Fn() -> String>;
 
 impl AdminRestRoutes {
     /// Routes from `routes`; when not `enabled` (not the admin API app) nothing is ever answered.
@@ -46,31 +50,68 @@ impl AdminRestRoutes {
             router: AdminRouter::new(routes.clone()),
             routes,
             enabled,
-            rest_url: String::new(),
+            rest_url: Rc::new(String::new),
         }
     }
 
-    /// The REST root (`https://example.com/wp-json`) the namespace index links up to.
-    pub fn with_rest_url(mut self, rest_url: &str) -> Self {
-        self.rest_url = rest_url.trim_end_matches('/').to_owned();
+    /// The REST root the namespace index links to (`up`, and its own route's `self`): WordPress's `rest_url()`.
+    pub fn with_rest_url(mut self, rest_url: RestUrl) -> Self {
+        self.rest_url = rest_url;
         self
     }
 
-    /// `GET /ss-admin-api/v1`: WordPress's namespace index (`WP_REST_Server::get_namespace_index()`) for a namespace
-    /// whose routes are all hidden from indexes: the namespace, no routes (an empty PHP array, so `[]`) and the `up`
-    /// link to the REST root (`rest_url( '/' )`). `None` while no route is registered: WordPress has no such namespace
-    /// then.
+    /// `GET /ss-admin-api/v1`: WordPress's namespace index (`WP_REST_Server::get_namespace_index()`). The namespace's
+    /// only route is its own index route, which `register_route()` adds with `show_in_index` true, so the index lists
+    /// it as `get_data_for_route()` shapes it, and links `up` to the REST root. Hook-free like the other plain
+    /// routes: it ignores `context` and does not fire `rest_namespace_index`. `None` while no route is registered:
+    /// WordPress has no such namespace then.
     fn namespace_index(&self, method: RestMethod, path: &str) -> Option<RestResponse> {
+        let index = format!("/{NAMESPACE}");
         if !matches!(method, RestMethod::Get | RestMethod::Head)
-            || !path.trim_matches('/').eq_ignore_ascii_case(NAMESPACE)
+            || !path
+                .strip_suffix('/')
+                .unwrap_or(path)
+                .eq_ignore_ascii_case(&index)
             || self.routes.routes().is_empty()
         {
             return None;
         }
-        let up = Value::map([("href", Value::from(format!("{}/", self.rest_url)))]);
+        let base = (self.rest_url)();
+        let get = || Value::List(vec![Value::from("GET")]);
+        let arg = |default: &str| {
+            Value::map([
+                ("default", Value::from(default)),
+                ("required", Value::Bool(false)),
+            ])
+        };
+        let own = Value::map([
+            ("namespace", Value::from(NAMESPACE)),
+            ("methods", get()),
+            (
+                "endpoints",
+                Value::List(vec![Value::map([
+                    ("methods", get()),
+                    (
+                        "args",
+                        Value::map([("namespace", arg(NAMESPACE)), ("context", arg("view"))]),
+                    ),
+                ])]),
+            ),
+            (
+                "_links",
+                Value::map([(
+                    "self",
+                    Value::List(vec![Value::map([(
+                        "href",
+                        Value::from(format!("{base}{index}")),
+                    )])]),
+                )]),
+            ),
+        ]);
+        let up = Value::map([("href", Value::from(format!("{base}/")))]);
         Some(RestResponse::ok(Value::map([
             ("namespace", Value::from(NAMESPACE)),
-            ("routes", Value::List(Vec::new())),
+            ("routes", Value::map([(index.as_str(), own)])),
             ("_links", Value::map([("up", Value::List(vec![up]))])),
         ])))
     }
@@ -122,6 +163,7 @@ fn build_call(
 
 /// The shell's handler of an operation route: it takes the call, as a plain route's handler does.
 pub trait AdminOperationHandler {
+    /// Answers `call`; an error answers as it would from a plain route.
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError>;
 }
 
@@ -134,6 +176,7 @@ pub struct AdminOperationRoute {
 }
 
 impl AdminOperationRoute {
+    /// The handler of `route` (named in its [`AdminCall`]), answered by `handler`.
     pub fn new(route: RouteName, handler: Rc<dyn AdminOperationHandler>) -> Self {
         AdminOperationRoute { route, handler }
     }
@@ -178,39 +221,6 @@ impl OperationHandler for AdminOperationRoute {
     }
 }
 
-fn category_of(status: u16) -> Category {
-    match status {
-        401 => Category::Unauthenticated,
-        403 => Category::PermissionDenied,
-        404 => Category::NotFound,
-        409 => Category::Conflict,
-        429 => Category::ResourceExhausted,
-        503 => Category::Unavailable,
-        400..=499 => Category::InvalidArgument,
-        _ => Category::Internal,
-    }
-}
-
-fn operation_error(error: AdminError) -> OperationError {
-    match error {
-        AdminError::Unavailable { area } => OperationError::new(
-            "ss_admin_unavailable",
-            Category::Unavailable,
-            format!("the {area} area is not available yet"),
-        ),
-        AdminError::Handler {
-            code,
-            message,
-            status,
-        } => {
-            let mut error = OperationError::new(code, category_of(status), message);
-            error.details = Box::new(Value::map([("status", Value::Int(i64::from(status)))]));
-            error
-        }
-        other => OperationError::new("ss_admin_error", Category::Internal, other.to_string()),
-    }
-}
-
 fn reply_response(reply: AdminReply) -> RestResponse {
     let mut response = RestResponse::ok(reply.body);
     response.status = reply.status;
@@ -249,6 +259,29 @@ fn error_response(error: AdminError) -> RestResponse {
             headers: Vec::new(),
         }),
     }
+}
+
+/// `error` as the dispatcher's error, so an operation route answers it exactly as a plain route does: the REST server
+/// renders `{code, message, data: {status, ..}}` from it again, `data.area` and all.
+fn operation_error(error: AdminError) -> OperationError {
+    let response = error_response(error);
+    let text = |key: &str| match response.data.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let category = match response.status {
+        401 => Category::Unauthenticated,
+        403 => Category::PermissionDenied,
+        404 => Category::NotFound,
+        409 => Category::Conflict,
+        429 => Category::ResourceExhausted,
+        503 => Category::Unavailable,
+        400..=499 => Category::InvalidArgument,
+        _ => Category::Internal,
+    };
+    let mut out = OperationError::new(text("code"), category, text("message"));
+    out.details = Box::new(response.data.get("data").cloned().unwrap_or(Value::Null));
+    out
 }
 
 /// WordPress's answer to a refused `permission_callback`: `rest_forbidden` with `rest_authorization_required_code()`.
@@ -368,4 +401,18 @@ pub fn backend_route() -> AdminRoute {
         capability: None,
         hooks: Vec::new(),
     }
+}
+
+/// Binds `handler` as the handler of the admin operation `operation`: the operation dispatcher runs it, inside a REST
+/// dispatch, with the [`AdminCall`] built from the request (headers and raw body included).
+pub fn bind_admin_operation(
+    container: &Container,
+    operation: &str,
+    route: RouteName,
+    handler: Rc<dyn AdminOperationHandler>,
+) {
+    let route = Rc::new(AdminOperationRoute::new(route, handler));
+    bind_handler(container, operation, move |_, _| {
+        Ok(route.clone() as Rc<dyn OperationHandler>)
+    });
 }
