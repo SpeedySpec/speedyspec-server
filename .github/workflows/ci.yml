@@ -61,6 +61,8 @@ jobs:
           --exclude speedyspec-wp-kses-php --exclude speedyspec-wp-text-php --exclude speedyspec-wp-kses
           --exclude speedyspec-wp-kses-testkit
           --exclude speedyspec-wp-crypto-sodium --exclude speedyspec-wp-crypto-php --exclude speedyspec-wp-password-php
+          --exclude speedyspec-secrets --exclude speedyspec-secrets-sodium --exclude speedyspec-secrets-options
+          --exclude speedyspec-secrets-php
           --exclude speedyspec-operation-php --exclude speedyspec-rest-php --exclude speedyspec-xmlrpc-php --exclude speedyspec-abilities-php --exclude speedyspec-wp-theme-json-php
           --exclude speedyspec-pcre2-link-test --exclude speedyspec-ffmpeg-sys
           --exclude speedyspec-wp-media-ffmpeg --exclude speedyspec-wp-media-isolate --exclude speedyspec-wp-media-corpus
