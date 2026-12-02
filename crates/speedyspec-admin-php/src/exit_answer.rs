@@ -7,6 +7,8 @@
 //!
 //! - a classic screen that exited ([`latch`], from [`crate::classic`]): its answer for the parts captured so far,
 //!   the interrupted hook's partial output included, as WordPress would have printed them;
+//! - a page's data callback that exited ([`crate::callables`]): the answer of a failed data callback, empty data
+//!   (the reference has none: its `_wp_admin_capture_value()` lets an `exit` end the request);
 //! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
@@ -114,13 +116,34 @@ fn answer() -> Result<Option<(u16, Value)>, NativeError> {
         let printed = drain_above(latched.level);
         let mut parts = latched.parts;
         if let Some(hook) = latched.hook {
-            parts.push((hook, String::from_utf8_lossy(&printed).into_owned()));
+            let printed = String::from_utf8_lossy(&printed).into_owned();
+            // A hook whose earlier callbacks were captured (capture_action) keeps one part.
+            match parts.last_mut() {
+                Some((last, html)) if *last == hook => html.push_str(&printed),
+                _ => parts.push((hook, printed)),
+            }
         }
         let (status, body) = (latched.answer)(&parts);
-        return Ok(Some((status, crate::convert::to_php(&body))));
+        return Ok(Some((status, json_value(&body))));
     }
     let error = crate::admin_init_guard::exit_response()?;
     Ok((!matches!(error, Value::Null)).then_some((409, error)))
+}
+
+/// A neutral value as the PHP value `json_encode()` prints as it: an empty map is an object (`{}`), not `[]`.
+fn json_value(value: &Neutral) -> Value {
+    match value {
+        Neutral::Map(map) if map.is_empty() => {
+            try_call("json_decode", &[Value::Str("{}".into())]).unwrap_or(Value::Array(Vec::new()))
+        }
+        Neutral::Map(map) => Value::Array(
+            map.iter()
+                .map(|(k, v)| (crate::php_array::key_of_str(k), json_value(v)))
+                .collect(),
+        ),
+        Neutral::List(items) => crate::php_array::list(items.iter().map(json_value).collect()),
+        other => crate::convert::to_php(other),
+    }
 }
 
 /// `$name( ...$args )`, its failure ignored (a WordPress helper the release may not have).
@@ -134,7 +157,8 @@ pub(crate) fn exit_handler() -> Result<Value, NativeError> {
     let Some((status, body)) = answer()? else {
         return Ok(Value::Null);
     };
-    // Whatever was buffered is the plugin's page, not the API's answer.
+    // Whatever was buffered is the plugin's page, not the API's answer. Then the headers check, in the reference's
+    // order (`_wp_admin_admin_init_exit_handler()`).
     drain_above(0);
     if try_call("headers_sent", &[]).is_none_or(|sent| truthy(&sent)) {
         return Ok(Value::Null);

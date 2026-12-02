@@ -10,7 +10,8 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminError, CapturedOutput, ClassicEnvironment, FormPost, Interrupted, ScreenEntry,
+    AdminCall, AdminError, AdminPath, CapturedOutput, ClassicEnvironment, FormPost, Interrupted,
+    PageData, PageRegistry, RouteName, ScreenEntry,
 };
 use speedyspec_admin_php::{AdminArea, PhpClassicEnvironment};
 use speedyspec_container::Container;
@@ -312,11 +313,16 @@ const CASES: &[(&str, Case)] = &[
     ("die_outside_a_screen_dies", case_die_outside_screen),
     ("capture_assets_styles_rtl_and_conditional", case_styles),
     ("snapshot_wins_over_screen_restore", case_snapshot_wins),
-    // Serves a web request: no request is open afterwards, so it runs last.
+    // These serve web requests: no request is open afterwards, so they run last.
     (
         "exit_under_native_callback_answers_json",
         case_exit_under_native,
     ),
+    (
+        "exit_in_captured_action_keeps_one_part",
+        case_exit_in_captured_action,
+    ),
+    ("data_callback_exit_answers_json", case_data_callback_exit),
 ];
 
 fn case_enter_and_restore(php: &Php, env: &Env) -> Result<(), String> {
@@ -706,47 +712,76 @@ impl speedyspec_php::WebRequest for Collected {
     }
 }
 
-/// Renders the acme screen from a native function, as the admin API's REST callback does.
-struct ScreenRoute(PhpClassicEnvironment);
+/// Runs the admin's PHP-facing work from native functions, as the admin API's REST callback does.
+struct ScreenRoute {
+    classic: PhpClassicEnvironment,
+    pages: Rc<dyn PageRegistry>,
+}
+
+fn native_error(e: impl std::fmt::Display) -> speedyspec_php::native::NativeError {
+    speedyspec_php::native::NativeError::throw("Error", e.to_string())
+}
 
 impl NativeArea for ScreenRoute {
     fn functions(&self) -> Vec<speedyspec_php::ext_php_rs::builders::FunctionBuilder<'static>> {
-        let classic = self.0.clone();
-        vec![speedyspec_php::native::function(
-            "test_render_screen",
-            move |_| {
-                let scope = classic.enter_screen(&acme(), None).map_err(|e| {
-                    speedyspec_php::native::NativeError::throw("Error", e.to_string())
-                })?;
-                let head = scope.do_action("acme_head", &[]);
-                let body = scope.call_page("acme_hook");
-                Ok(Value::Str(format!("{head:?} {body:?}")))
-            },
-        )]
+        let classic = self.classic.clone();
+        let render = speedyspec_php::native::function("test_render_screen", move |_| {
+            let scope = classic.enter_screen(&acme(), None).map_err(native_error)?;
+            let head = scope.do_action("acme_head", &[]);
+            let body = scope.call_page("acme_hook");
+            Ok(Value::Str(format!("{head:?} {body:?}")))
+        });
+        let classic = self.classic.clone();
+        let notices = speedyspec_php::native::function("test_render_notices", move |_| {
+            let scope = classic.enter_screen(&acme(), None).map_err(native_error)?;
+            let captured = scope.capture_action("acme_notices", &[]);
+            Ok(Value::Str(format!("{captured:?}")))
+        });
+        let pages = self.pages.clone();
+        let data = speedyspec_php::native::function("test_page_data", move |_| {
+            let page = pages
+                .get(&AdminPath::new("admin.php?page=acme").map_err(native_error)?)
+                .ok_or_else(|| native_error("not registered"))?;
+            let PageData::Source(source) = page.data else {
+                return Err(native_error("no data source"));
+            };
+            let call = AdminCall {
+                route: RouteName::new("ss-admin-api/router").map_err(native_error)?,
+                method: speedyspec_rest_contracts::RestMethod::Get,
+                path_params: Default::default(),
+                query: BTreeMap::from([(
+                    "path".to_owned(),
+                    speedyspec_operation_contracts::Value::from("admin.php?page=acme"),
+                )]),
+                body: speedyspec_operation_contracts::Value::Null,
+                user: Some(1),
+                headers: Default::default(),
+                raw_body: Vec::new(),
+            };
+            let reply = source.data(&call).map_err(native_error)?;
+            Ok(Value::Str(format!("{reply:?}")))
+        });
+        vec![render, notices, data]
     }
 }
 
-/// Under a native callback an `exit` cannot come back as `Interrupted`: the script ends, and the shutdown function
-/// answers with the screen's JSON (the parts so far, the interrupted hook's partial output last), not its HTML.
-fn case_exit_under_native(php: &Php, _env: &Env) -> Result<(), String> {
+/// Serves `code` (after the stand-ins) as a web request: the status, the headers and the body.
+fn serve(php: &Php, code: &str) -> Result<(u16, Vec<String>, String), String> {
     let dir = std::env::temp_dir().join(format!("ss-admin-classic-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let script = dir.join("index.php");
-    let code = format!(
-        "<?php\n{WORDPRESS}\ntest_request();
-         add_action('acme_head', function () {{ echo '<style>h</style>'; }});
-         add_action('acme_hook', function () {{ ob_start(); echo '<p>half</p>'; exit; }});
-         test_render_screen();
-         echo 'unreached';"
-    );
-    std::fs::write(&script, code).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &script,
+        format!("<?php\n{WORDPRESS}\ntest_request();\n{code}"),
+    )
+    .map_err(|e| e.to_string())?;
     let mut request = Collected {
         params: vec![
             ("SCRIPT_FILENAME".into(), script.display().to_string()),
             ("REQUEST_METHOD".into(), "GET".into()),
             (
                 "REQUEST_URI".into(),
-                "/wp-json/ss-admin-api/v1/screens/acme".into(),
+                "/wp-json/ss-admin-api/v1/router".into(),
             ),
         ],
         ..Collected::default()
@@ -754,16 +789,66 @@ fn case_exit_under_native(php: &Php, _env: &Env) -> Result<(), String> {
     let served = php.serve(&mut request, &script);
     let _ = std::fs::remove_dir_all(&dir);
     served.result.map_err(|e| e.to_string())?;
-    let body = String::from_utf8_lossy(&request.body).into_owned();
+    Ok((
+        request.status,
+        request.headers,
+        String::from_utf8_lossy(&request.body).into_owned(),
+    ))
+}
+
+/// The answer is `want`, as JSON with status 200.
+fn json_answer(served: (u16, Vec<String>, String), want: &str) -> Result<(), String> {
+    let (status, headers, body) = served;
     check(
-        request.status == 200
-            && request
-                .headers
+        status == 200
+            && headers
                 .iter()
                 .any(|h| h.starts_with("Content-Type: application/json"))
-            && body
-                == r#"{"exited":true,"parts":[{"hook":"acme_head","html":"<style>h<\/style>"},{"hook":"acme_hook","html":"<p>half<\/p>"}]}"#,
-        || format!("{} {:?}\n{body}", request.status, request.headers),
+            && body == want,
+        || format!("{status} {headers:?}\n{body}"),
+    )
+}
+
+/// Under a native callback an `exit` cannot come back as `Interrupted`: the script ends, and the shutdown function
+/// answers with the screen's JSON (the parts so far, the interrupted hook's partial output last), not its HTML.
+fn case_exit_under_native(php: &Php, _env: &Env) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "add_action('acme_head', function () { echo '<style>h</style>'; });
+             add_action('acme_hook', function () { ob_start(); echo '<p>half</p>'; exit; });
+             test_render_screen();
+             echo 'unreached';",
+        )?,
+        r#"{"exited":true,"parts":[{"hook":"acme_head","html":"<style>h<\/style>"},{"hook":"acme_hook","html":"<p>half<\/p>"}]}"#,
+    )
+}
+
+/// A callback of a captured action that exits: its hook is one part, the earlier callbacks' output then its own.
+fn case_exit_in_captured_action(php: &Php, _env: &Env) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "add_action('acme_notices', function () { echo 'a'; });
+             add_action('acme_notices', function () { echo 'b'; exit; });
+             test_render_notices();
+             echo 'unreached';",
+        )?,
+        r#"{"exited":true,"parts":[{"hook":"acme_notices","html":"ab"}]}"#,
+    )
+}
+
+/// A page's data callback that exits under the native callback answers as a failed data callback, `{}`, not with its
+/// output.
+fn case_data_callback_exit(php: &Php, _env: &Env) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'data_callback' => function ($request) { echo '<html>welcome</html>'; exit; }]);
+             test_page_data();
+             echo 'unreached';",
+        )?,
+        "{}",
     )
 }
 
@@ -824,10 +909,14 @@ fn main() -> ExitCode {
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
     let classic = PhpClassicEnvironment::from_container(&container);
+    let pages = admin.pages();
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(hooks),
         Rc::new(admin),
-        Rc::new(ScreenRoute(classic.clone())),
+        Rc::new(ScreenRoute {
+            classic: classic.clone(),
+            pages,
+        }),
     ];
     let php = match Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),

@@ -81,8 +81,10 @@ fn path_bytes(call: &AdminCall) -> Vec<u8> {
 /// when it threw (the failure is logged under `WP_DEBUG`, never shown) or died (`wp_die()` throws while it runs, as
 /// on a classic screen the detached admin enters).
 fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Value> {
-    use crate::classic::capture::{log_failure, ob_level, unwind_to};
-    // Unintercepted, a die would end the request: the callback does not run.
+    use crate::classic::capture::{exit_pending, log_failure, ob_level, unwind_to};
+    // Unintercepted, a die would end the request, and an exit would print the callback's output as the answer: the
+    // callback does not run.
+    crate::exit_answer::ensure_handler().ok()?;
     let die = crate::classic::die::Interception::begin(false).ok()?;
     // Only buffers this call opened are cleaned; when the level is unknown nothing is buffered and nothing cleaned, so
     // the caller's buffers are never touched.
@@ -91,6 +93,19 @@ fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Va
         let _ = php("ob_start", &[]);
     }
     let result = callback.call(args);
+    if let (Some(level), Err(failure)) = (level, &result)
+        && matches!(failure.error, speedyspec_php::PhpError::Exit(_))
+        && exit_pending()
+    {
+        // The exit ends the script (under the admin API's native callback): the shared exit answer gives the answer
+        // of a failed data callback, and what it printed is discarded.
+        crate::exit_answer::latch(crate::exit_answer::Latched {
+            level,
+            hook: None,
+            parts: Vec::new(),
+            answer: Rc::new(|_| (200, failed_data_body())),
+        });
+    }
     if let Some(level) = level {
         unwind_to(level);
     }
@@ -98,6 +113,11 @@ fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Va
     result
         .inspect_err(|failure| log_failure(label, failure))
         .ok()
+}
+
+/// The data of a page whose callback failed: empty (`{}`).
+fn failed_data_body() -> OperationValue {
+    OperationValue::map(Vec::<(String, OperationValue)>::new())
 }
 
 /// `$name( ...$args )`, `None` when PHP could not call it.
@@ -131,7 +151,7 @@ fn redirect_path(value: &Value) -> Option<Vec<u8>> {
 
 /// The reply of a data callback's return value (`None`: it failed).
 fn reply_for(returned: Option<Value>) -> AdminReply {
-    let empty = || AdminReply::ok(OperationValue::map(Vec::<(String, OperationValue)>::new()));
+    let empty = || AdminReply::ok(failed_data_body());
     let Some(value) = returned else {
         return empty();
     };
