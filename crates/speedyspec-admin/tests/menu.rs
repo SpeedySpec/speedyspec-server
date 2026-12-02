@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::{MemoryPageRegistry, MenuBuilder};
 use speedyspec_admin_contracts::{
-    AdminError, AdminPage, AdminPath, ContractId, MenuEntry, MenuPlacement, MenuSource, PageData,
+    AdminError, AdminPage, AdminPath, ComponentId, MenuEntry, MenuPlacement, MenuSource, PageData,
     PageRegistry,
 };
 use speedyspec_operation::identity::MemoryIdentity;
@@ -28,11 +28,11 @@ fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> Admi
         title: p.into(),
         capability: cap.into(),
         capability_filter: None,
-        component: ContractId::new("acme/x").unwrap(),
+        component: ComponentId::new("acme/x").unwrap(),
         module: None,
         menu: Some(MenuPlacement {
             parent: parent.map(path),
-            label: p.into(),
+            label: Some(p.into()),
             icon: None,
             position,
             current: None,
@@ -277,11 +277,36 @@ fn registered_page_in_the_tree_keeps_its_place() {
 }
 
 #[test]
+fn unset_page_label_keeps_the_trees_label() {
+    let classic = Fixed(vec![entry(
+        "upload.php",
+        "Media (classic)",
+        "read",
+        None,
+        vec![],
+    )]);
+    let pages = Rc::new(MemoryPageRegistry::new());
+    let mut unset = page("upload.php", "read", None, None);
+    unset.menu.as_mut().unwrap().label = None;
+    pages.register(unset).unwrap();
+    let mut fresh = page("fresh.php", "read", None, None);
+    fresh.menu.as_mut().unwrap().label = None;
+    pages.register(fresh).unwrap();
+    let menu = MenuBuilder::new(vec![Rc::new(classic)], identity())
+        .with_pages(pages)
+        .build(Some(1))
+        .unwrap();
+    // The entry in the tree keeps its own label; a new one takes the page's title.
+    assert_eq!(menu.0[0].label, "Media (classic)");
+    assert_eq!(menu.0[1].label, "fresh.php");
+}
+
+#[test]
 fn core_pages_are_not_merged() {
     // The classic menu places the core screens where wp-admin/menu.php puts core's items.
     let pages = Rc::new(MemoryPageRegistry::new());
     let mut core = page("index.php", "read", None, Some(2.0));
-    core.component = ContractId::new("core/dashboard").unwrap();
+    core.component = ComponentId::new("core/dashboard").unwrap();
     pages.register(core).unwrap();
     let menu = MenuBuilder::new(vec![], identity())
         .with_pages(pages)

@@ -3,7 +3,7 @@
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin_contracts::{
-    AdminContext, AdminPage, AdminPath, ContractId, HelpTab, PageData, PageRegistry,
+    AdminContext, AdminPage, AdminPath, ComponentId, HelpTab, PageData, PageRegistry,
 };
 
 fn path(p: &str) -> AdminPath {
@@ -16,7 +16,7 @@ fn page(p: &str, title: &str) -> AdminPage {
         title: title.into(),
         capability: "read".into(),
         capability_filter: None,
-        component: ContractId::new("core/upload").unwrap(),
+        component: ComponentId::new("core/upload").unwrap(),
         module: None,
         menu: None,
         text_domains: vec![],

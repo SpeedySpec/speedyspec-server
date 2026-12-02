@@ -3,6 +3,7 @@
 //!
 //! PHP boots once per process, so this file has its own `main()` (`harness = false`).
 
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::rc::Rc;
 
@@ -111,6 +112,9 @@ const CASES: &[(&str, Case)] = &[
         case_help_tab_priority_zero,
     ),
     ("screen_callbacks_stored", case_screen_callbacks_stored),
+    ("screen_callback_gets_args", case_screen_callback_gets_args),
+    ("component_is_any_string", case_component_is_any_string),
+    ("menu_label_unset_is_none", case_menu_label_unset_is_none),
     ("resolve_legacy_core_screen", case_resolve_legacy),
     ("importer_screen_answers", case_importer_screen),
     (
@@ -228,7 +232,7 @@ fn case_register_round_trip(php: &Php, area: &AdminArea) -> Result<(), String> {
     })?;
     let menu = page.menu.ok_or("no menu")?;
     check(
-        menu.label == "Media"
+        menu.label.as_deref() == Some("Media")
             && menu.position == Some(10.0)
             && menu.icon.as_deref() == Some("dashicons-admin-media"),
         || format!("{menu:?}"),
@@ -1139,13 +1143,76 @@ fn case_screen_callbacks_stored(php: &Php, area: &AdminArea) -> Result<(), Strin
         .ok_or("not registered")?;
     let setup = page.screen_setup.ok_or("screen_setup not stored")?;
     let scripts = page.screen_scripts.ok_or("screen_scripts not stored")?;
-    setup.call().map_err(|e| e.to_string())?;
-    scripts.call().map_err(|e| e.to_string())?;
+    setup
+        .call("toplevel_page_acme", &BTreeMap::new())
+        .map_err(|e| e.to_string())?;
+    scripts
+        .call("toplevel_page_acme", &BTreeMap::new())
+        .map_err(|e| e.to_string())?;
     expect_php(
         php,
         "return implode(',', $GLOBALS['ran']);",
         s("setup,scripts"),
     )
+}
+
+fn case_screen_callback_gets_args(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('args.php', ['title' => 'A', 'capability' => 'read', 'component' => 'core/args', 'screen_setup' => function ($id = '', $query = []) { $GLOBALS['seen'] = $id . '|' . json_encode($query); }]);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("args.php").unwrap())
+        .ok_or("not registered")?;
+    let setup = page.screen_setup.ok_or("screen_setup not stored")?;
+    let query = BTreeMap::from([("page".to_owned(), "acme".to_owned())]);
+    setup
+        .call("toplevel_page_acme", &query)
+        .map_err(|e| e.to_string())?;
+    expect_php(
+        php,
+        "return $GLOBALS['seen'];",
+        s("toplevel_page_acme|{\"page\":\"acme\"}"),
+    )
+}
+
+fn case_component_is_any_string(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('plain.php', ['title' => 'P', 'capability' => 'read', 'component' => 'Plain_Component', 'module' => 'm.js']);",
+        Value::Bool(true),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_component_replacement('Plain_Component', 'acme/p.js', ['implements' => '1.0.0']);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("plain.php").unwrap())
+        .ok_or("not registered")?;
+    check(page.component.as_str() == "Plain_Component", || {
+        format!("{:?}", page.component)
+    })
+}
+
+fn case_menu_label_unset_is_none(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('nolabel.php', ['title' => 'T', 'capability' => 'read', 'component' => 'core/x', 'menu' => ['position' => 5]]);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("nolabel.php").unwrap())
+        .ok_or("not registered")?;
+    let label = page.menu.ok_or("no menu")?.label;
+    check(label.is_none(), || format!("{label:?}"))
 }
 
 /// A `wp-admin/` with the screen files the legacy cases name, as `ABSPATH`.

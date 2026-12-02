@@ -71,7 +71,9 @@ fn page_capability(page: &AdminPage) -> String {
 
 /// `override_menu_item()`: the page's label and icon on the entry already in the tree.
 fn override_entry(entry: &mut MenuEntry, menu: &MenuPlacement) {
-    entry.label = menu.label.clone();
+    if let Some(label) = &menu.label {
+        entry.label = label.clone();
+    }
     if menu.icon.is_some() {
         entry.icon = menu.icon.clone();
     }
@@ -86,7 +88,7 @@ fn merge_pages(tree: &mut Vec<MenuEntry>, pages: Vec<(AdminPage, String)>) {
         let position = menu.position.filter(|p| p.is_finite() && p.fract() == 0.0);
         let item = MenuEntry {
             path: page.path.clone(),
-            label: menu.label.clone(),
+            label: menu.label.clone().unwrap_or_else(|| page.title.clone()),
             icon: menu.icon.clone(),
             count: None,
             capability,

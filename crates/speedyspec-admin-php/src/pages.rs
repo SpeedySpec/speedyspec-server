@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin_contracts::{
-    AdminContext, AdminPage, AdminPath, ComponentReplacement, ContractId, HelpTab, MenuPlacement,
-    PageData, PageRegistry, SlotModule,
+    AdminContext, AdminPage, AdminPath, ComponentId, ComponentReplacement, ContractId, HelpTab,
+    MenuPlacement, PageData, PageRegistry, SlotModule,
 };
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::Callable;
@@ -149,8 +149,7 @@ pub(crate) fn register_admin_page(
             }
         },
     };
-    let Ok(component_id) = ContractId::new(&component) else {
-        // The reference stores any string; a component that is no contract id can never be served.
+    let Ok(component_id) = ComponentId::new(&component) else {
         return wrong_with(
             F,
             "Admin page argument %s is required and must be a string.",
@@ -161,7 +160,11 @@ pub(crate) fn register_admin_page(
         return wrong(F, "Admin page path must be a non-empty string.");
     };
     for other in pages.pages() {
-        if other.path != admin_path && parts.contains(&other.component) {
+        if other.path != admin_path
+            && parts
+                .iter()
+                .any(|part| part.as_str() == other.component.as_str())
+        {
             return wrong_with(
                 F,
                 "Admin page argument <code>parts</code> lists %s, the component of another admin page.",
@@ -173,7 +176,12 @@ pub(crate) fn register_admin_page(
         }
     }
     for other in pages.pages() {
-        if other.path != admin_path && other.parts.contains(&component_id) {
+        if other.path != admin_path
+            && other
+                .parts
+                .iter()
+                .any(|part| part.as_str() == component_id.as_str())
+        {
             return wrong_with(
                 F,
                 "Admin page component %1$s is a part of the admin page %2$s.",
@@ -266,9 +274,7 @@ pub(crate) fn register_admin_page(
     let menu = match menu {
         Some(Value::Array(m)) if !m.is_empty() => Some(MenuPlacement {
             parent: field(m, "parent").and_then(|p| AdminPath::new(&text_of(p)).ok()),
-            label: field(m, "label")
-                .map(text_of)
-                .unwrap_or_else(|| title.clone()),
+            label: field(m, "label").filter(|l| is_string(l)).map(text_of),
             icon: field(m, "icon").map(text_of).filter(|i| !i.is_empty()),
             // `is_int( $menu['position'] )`: a float or a numeric string is no position.
             position: match field(m, "position") {
@@ -334,7 +340,7 @@ pub(crate) fn register_replacement(
             &["<code>implements</code>"],
         );
     };
-    let Ok(contract) = ContractId::new(&text_of(&contract)) else {
+    let Ok(contract) = ComponentId::new(&text_of(&contract)) else {
         return wrong(F, "Contract id and module must be non-empty strings.");
     };
     let priority = field(&args, "priority").map_or(10, php_int);

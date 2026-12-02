@@ -399,7 +399,7 @@ pub(crate) fn add_core_pages(pages: &dyn PageRegistry) -> Result<(), NativeError
             |table: Option<&str>| table.map_or_else(|| page_capability(page), str::to_owned);
         if let Some(entry) = tops.iter().find(|t| t.path == path) {
             let item = list(vec![
-                s(&menu_args.label),
+                s(menu_args.label.as_deref().unwrap_or(&page.title)),
                 s(&capability(entry.capability)),
                 s(path),
                 s(""),
@@ -420,7 +420,7 @@ pub(crate) fn add_core_pages(pages: &dyn PageRegistry) -> Result<(), NativeError
         } else if menu_args.parent.is_none() && !SUB.iter().any(|(_, _, sub, _)| *sub == path) {
             // A core screen menu.php does not list: at its position, as menu.php places a post type's menu.
             let item = list(vec![
-                s(&menu_args.label),
+                s(menu_args.label.as_deref().unwrap_or(&page.title)),
                 s(&page_capability(page)),
                 s(path),
                 s(""),
@@ -466,7 +466,11 @@ pub(crate) fn add_core_pages(pages: &dyn PageRegistry) -> Result<(), NativeError
         if duplicate {
             continue;
         }
-        let item = list(vec![s(&menu_args.label), s(&capability), s(path)]);
+        let item = list(vec![
+            s(menu_args.label.as_deref().unwrap_or(&page.title)),
+            s(&capability),
+            s(path),
+        ]);
         add_sub(&mut submenu, &parent, key, item);
     }
     let _ = speedyspec_php::set_global("menu", &Value::Array(menu));
