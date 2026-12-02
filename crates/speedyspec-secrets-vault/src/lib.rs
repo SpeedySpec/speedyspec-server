@@ -26,4 +26,5 @@ pub mod config;
 pub mod kv;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod transit;
 pub mod transport;
