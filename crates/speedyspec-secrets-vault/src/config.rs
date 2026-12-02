@@ -32,6 +32,7 @@ pub const TIMEOUT_MS_ENV: &str = "SPEEDYSPEC_SECRETS_VAULT_TIMEOUT_MS";
 pub const DEFAULT_K8S_TOKEN_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/token";
 
 /// How the client gets a Vault token (Strategy).
+#[derive(Clone)]
 #[non_exhaustive]
 pub enum VaultAuth {
     /// A token given as is; it is never renewed or replaced.

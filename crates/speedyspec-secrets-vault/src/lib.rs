@@ -21,4 +21,8 @@
 //! authenticate to Vault is [`speedyspec_secrets_contracts::SecretsError::Unavailable`]; nothing falls back to
 //! another backend.
 
+pub mod client;
 pub mod config;
+#[cfg(feature = "testing")]
+pub mod testing;
+pub mod transport;
