@@ -284,3 +284,111 @@ fn a_missing_ca_bundle_names_the_variable() {
         Ok(_) => panic!("expected Invalid, got a transport"),
     }
 }
+
+/// Answers one HTTP request on a loopback port with `response`, then closes. Returns the port.
+fn serve_once(response: Vec<u8>) -> u16 {
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => seen.extend_from_slice(&buf[..n]),
+                }
+            }
+            let _ = stream.write_all(&response);
+        }
+    });
+    port
+}
+
+#[test]
+fn redirects_are_never_followed() {
+    // Where a redirect would send the token: count anything that connects.
+    let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+    let elsewhere_port = elsewhere.local_addr().unwrap().port();
+    elsewhere.set_nonblocking(true).unwrap();
+    let port = serve_once(
+        format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{elsewhere_port}/v1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes(),
+    );
+    let err = real_client(format!("http://127.0.0.1:{port}"))
+        .call(get("x"))
+        .unwrap_err();
+    assert!(matches!(err, SecretsError::Unavailable(_)), "{err:?}");
+    assert_no_secrets(&err);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        elsewhere.accept().is_err(),
+        "the client followed the redirect (and sent the token)"
+    );
+}
+
+#[test]
+fn post_bodies_are_allocated_once() {
+    #[derive(serde::Serialize)]
+    struct Login<'a> {
+        secret_id: &'a str,
+    }
+    let long = "s".repeat(10_000);
+    let req = VaultRequest::post("auth/approle/login", &Login { secret_id: &long });
+    let body = req.body.as_ref().unwrap();
+    assert_eq!(
+        body.capacity(),
+        body.len(),
+        "a body that grew left unwiped copies behind"
+    );
+}
+
+#[test]
+fn answers_are_read_into_one_allocation() {
+    use speedyspec_secrets_vault::client::Method;
+    use speedyspec_secrets_vault::transport::{RESPONSE_LIMIT, VaultTransport};
+    let body = format!("{{\"data\":\"{}\"}}", "k".repeat(50_000));
+    let port = serve_once(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes(),
+    );
+    let mut c = config(token_auth(), None);
+    c.addr = format!("http://127.0.0.1:{port}");
+    let transport = UreqTransport::new(&c).unwrap();
+    let answer = transport
+        .send(
+            &VaultRequest::new(Method::Get, "x", None),
+            Some(TOKEN),
+            None,
+        )
+        .unwrap();
+    assert_eq!(answer.body.len(), body.len());
+    assert_eq!(
+        answer.body.capacity(),
+        RESPONSE_LIMIT + 1,
+        "the answer buffer grew, leaving unwiped copies behind"
+    );
+}
+
+#[test]
+fn oversized_answers_are_refused() {
+    use speedyspec_secrets_vault::transport::RESPONSE_LIMIT;
+    let body = "x".repeat(RESPONSE_LIMIT + 10);
+    let port = serve_once(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes(),
+    );
+    let err = real_client(format!("http://127.0.0.1:{port}"))
+        .call(get("x"))
+        .unwrap_err();
+    assert!(matches!(err, SecretsError::Unavailable(_)), "{err:?}");
+}

@@ -11,6 +11,9 @@ use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
 use crate::client::{Method, VaultRequest, VaultResponse};
 use crate::config::{CACERT_ENV, VaultConfig};
 
+/// The largest answer read, in bytes.
+pub const RESPONSE_LIMIT: usize = 1 << 20;
+
 /// Why a request got no answer. It never carries the address, a header or a body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -21,6 +24,8 @@ pub enum TransportError {
     Timeout,
     /// The TLS handshake or certificate check failed.
     Tls,
+    /// The answer was larger than [`RESPONSE_LIMIT`].
+    TooLarge,
     /// Anything else between sending and reading the answer.
     Other,
 }
@@ -31,6 +36,7 @@ impl fmt::Display for TransportError {
             TransportError::Connect => "could not connect",
             TransportError::Timeout => "timed out",
             TransportError::Tls => "TLS failed",
+            TransportError::TooLarge => "the answer was too large",
             TransportError::Other => "the request failed",
         })
     }
@@ -80,7 +86,12 @@ impl UreqTransport {
             }
             tls = tls.root_certs(RootCerts::Specific(Arc::new(certs)));
         }
+        // Never follow a redirect: the X-Vault-Token header would go wherever `Location` points, over plain http
+        // too. A 3xx reaches the client as an answer it treats as unavailable.
+        let https = config.addr.to_ascii_lowercase().starts_with("https://");
         let agent: Agent = Agent::config_builder()
+            .max_redirects(0)
+            .https_only(https)
             .http_status_as_error(false)
             .timeout_global(Some(config.timeout))
             .tls_config(tls.build())
@@ -128,12 +139,20 @@ impl VaultTransport for UreqTransport {
         let request = builder.body(body).map_err(|_| TransportError::Other)?;
         let mut response = self.agent.run(request).map_err(classify)?;
         let status = response.status().as_u16();
-        let mut buf = Zeroizing::new(Vec::new());
+        // One allocation, sized up front: a buffer that grew would free its earlier copies (a data key, a token)
+        // unwiped. Spare capacity is never exhausted, so `read_to_end` never reallocates.
+        let mut buf = Zeroizing::new(Vec::with_capacity(RESPONSE_LIMIT + 1));
         response
             .body_mut()
-            .as_reader()
+            .with_config()
+            .limit(RESPONSE_LIMIT as u64 + 1)
+            .reader()
+            .take(RESPONSE_LIMIT as u64 + 1)
             .read_to_end(&mut buf)
             .map_err(|_| TransportError::Other)?;
+        if buf.len() > RESPONSE_LIMIT {
+            return Err(TransportError::TooLarge);
+        }
         Ok(VaultResponse { status, body: buf })
     }
 }

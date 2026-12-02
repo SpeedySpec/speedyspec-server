@@ -121,16 +121,16 @@ fn create_after_soft_delete_sets_cas_to_that_version() {
     let (fake, client) = fake_client();
     let kv = VaultKvStorage::new(client, "secret", "speedyspec");
     fake.answer(404, r#"{"data":{"data":null,"metadata":{"version":2}}}"#);
-    fake.answer(
-        200,
-        r#"{"data":{"current_version":2,"versions":{"2":{"deletion_time":"2026-12-01T00:00:00Z","destroyed":false}}}}"#,
-    );
+    fake.answer(200, r#"{"data":{"current_version":2,"versions":{}}}"#);
+    // Vault itself says version 2 is gone.
+    fake.answer(404, r#"{"data":{"data":null,"metadata":{"version":2}}}"#);
     fake.answer(200, "{}");
     kv.store_if(&SITE, &name("api"), None, &record(1, b"c"))
         .unwrap();
     let sent = fake.requests();
     assert_eq!(sent[1].path, "secret/metadata/speedyspec/1/5/api");
-    let body: serde_json::Value = serde_json::from_str(sent[2].body.as_deref().unwrap()).unwrap();
+    assert_eq!(sent[2].path, "secret/data/speedyspec/1/5/api?version=2");
+    let body: serde_json::Value = serde_json::from_str(sent[3].body.as_deref().unwrap()).unwrap();
     assert_eq!(body["options"]["cas"], 2);
 }
 
@@ -140,10 +140,25 @@ fn a_create_racing_another_write_conflicts() {
     let (fake, client) = fake_client();
     let kv = VaultKvStorage::new(client, "secret", "speedyspec");
     fake.answer(404, r#"{"errors":[]}"#);
+    fake.answer(200, r#"{"data":{"current_version":1,"versions":{}}}"#);
+    fake.answer(200, &stored(&record(5, b"theirs"), 1));
+    let got = kv.store_if(&SITE, &name("api"), None, &record(1, b"c"));
+    assert!(matches!(got, Err(SecretsError::Conflict)), "{got:?}");
+    assert!(fake.requests().iter().all(|r| r.method != Method::Post));
+}
+
+#[test]
+fn a_live_version_with_a_future_deletion_time_conflicts() {
+    // With delete_version_after, every live version carries a deletion time in the future. Only Vault's own
+    // answer for that version says whether it is gone.
+    let (fake, client) = fake_client();
+    let kv = VaultKvStorage::new(client, "secret", "speedyspec");
+    fake.answer(404, r#"{"errors":[]}"#);
     fake.answer(
         200,
-        r#"{"data":{"current_version":1,"versions":{"1":{"deletion_time":"","destroyed":false}}}}"#,
+        r#"{"data":{"current_version":1,"versions":{"1":{"deletion_time":"2999-01-01T00:00:00Z","destroyed":false}}}}"#,
     );
+    fake.answer(200, &stored(&record(5, b"theirs"), 1));
     let got = kv.store_if(&SITE, &name("api"), None, &record(1, b"c"));
     assert!(matches!(got, Err(SecretsError::Conflict)), "{got:?}");
     assert!(fake.requests().iter().all(|r| r.method != Method::Post));

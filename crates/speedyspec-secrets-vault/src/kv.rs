@@ -54,16 +54,6 @@ struct MetadataAnswer {
 #[derive(serde::Deserialize)]
 struct Metadata {
     current_version: u64,
-    #[serde(default)]
-    versions: std::collections::HashMap<String, VersionState>,
-}
-
-#[derive(serde::Deserialize)]
-struct VersionState {
-    #[serde(default)]
-    deletion_time: String,
-    #[serde(default)]
-    destroyed: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -149,8 +139,10 @@ impl VaultKvStorage {
     }
 
     /// The version a create must check-and-set against, after the data read found no record: 0 when the secret
-    /// has never existed, or its current version when that version is deleted or destroyed (outside SpeedySpec).
-    /// A live current version means another writer created it between the two reads: [`SecretsError::Conflict`].
+    /// has never existed, or its current version when Vault says that version is deleted or destroyed (outside
+    /// SpeedySpec). Vault's own answer for that version decides, never its `deletion_time`, which
+    /// `delete_version_after` sets in the future on live versions. A live current version means another writer
+    /// created it between the two reads: [`SecretsError::Conflict`].
     fn create_version(&self, scope: &Scope, name: &SecretName) -> Result<u64, SecretsError> {
         let Some(response) = self.client.call(VaultRequest::new(
             Method::Get,
@@ -163,15 +155,16 @@ impl VaultKvStorage {
         refuse_client_error(&response)?;
         let answer: MetadataAnswer = response.parse()?;
         let current = answer.data.current_version;
-        let gone = answer
-            .data
-            .versions
-            .get(&current.to_string())
-            .is_some_and(|v| v.destroyed || !v.deletion_time.is_empty());
-        if current == 0 || gone {
-            Ok(current)
-        } else {
-            Err(SecretsError::Conflict)
+        if current == 0 {
+            return Ok(0);
+        }
+        let version = format!("{}?version={current}", self.data_path(scope, name));
+        match self
+            .client
+            .call(VaultRequest::new(Method::Get, version, None))?
+        {
+            None => Ok(current),
+            Some(_) => Err(SecretsError::Conflict),
         }
     }
 

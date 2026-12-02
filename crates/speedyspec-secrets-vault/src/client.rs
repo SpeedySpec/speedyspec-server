@@ -41,10 +41,27 @@ impl VaultRequest {
     /// A `POST` of `body` as JSON, written straight into a zeroizing buffer. Pass structs of borrowed `&str`s, so a
     /// secret is never copied into a plain `String` on the way.
     pub fn post(path: impl Into<String>, body: &impl serde::Serialize) -> VaultRequest {
-        let mut buf = Zeroizing::new(Vec::new());
-        // Writing these plain structs into a Vec can't fail.
+        // Measured first, then written into one allocation of that size: a buffer that grew would free its earlier
+        // copies (a data key, a secret id) unwiped. Writing these plain structs can't fail.
+        let mut counter = ByteCount(0);
+        let _ = serde_json::to_writer(&mut counter, body);
+        let mut buf = Zeroizing::new(Vec::with_capacity(counter.0));
         let _ = serde_json::to_writer(&mut *buf, body);
         VaultRequest::new(Method::Post, path, Some(buf))
+    }
+}
+
+/// Counts the bytes written to it, keeping none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
