@@ -30909,6 +30909,2521 @@
           ]
         }
       ]
+    },
+    {
+      "name": "map_post_objects",
+      "clock": 1767225600,
+      "steps": [
+        {
+          "call": "compat_caps_world"
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "map_post_objects_multisite",
+      "multisite": true,
+      "clock": 1767225600,
+      "steps": [
+        {
+          "call": "compat_caps_world"
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "draft"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:by_editor",
+                "post_status": "private"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:draft",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": "post:private",
+                "post_status": "publish"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "draft",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "post",
+                "post_status": "publish",
+                "post_author": "string:user:ed"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:au",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:ed",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "read_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "edit_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "delete_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        },
+        {
+          "call": "compat_caps_map",
+          "args": [
+            "publish_post",
+            "user:sub",
+            [],
+            {
+              "post_object": {
+                "post": null,
+                "post_type": "page",
+                "post_status": "private",
+                "post_author": "string:user:au"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

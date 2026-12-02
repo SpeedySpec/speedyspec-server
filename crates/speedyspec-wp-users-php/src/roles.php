@@ -106,10 +106,10 @@ namespace SpeedySpec\WpUsers\Php
         );
     }
 
-    /** `get_post_status( $id )`, or false. */
-    function post_status($id)
+    /** `get_post_status( $post )` of what the rule's `get_post()` was given (an id or a `WP_Post`), or false. */
+    function post_status($post)
     {
-        return function_exists('get_post_status') ? get_post_status($id) : false;
+        return function_exists('get_post_status') ? get_post_status($post) : false;
     }
 
     /** `get_post_status_object( $name )`'s `public` and `private`, or null. */

@@ -437,7 +437,26 @@ function compat_caps_map($cap, $user, array $args = [], array $context = []): ar
     {
         $args = [speedyspec_compat_caps_block_context($context['block_context'])];
     }
+    if (isset($context['post_object']))
+    {
+        $args = [speedyspec_compat_caps_post_object($context['post_object'])];
+    }
     return speedyspec_compat_caps_report($context, static fn () => map_meta_cap($cap, $user, ...$args));
+}
+
+/**
+ * A `WP_Post` that isn't the stored row: a fixture post's fields with some changed in memory (`['post' => $label,
+ *  'post_status' => …]`), or an unsaved one (`['post' => null, 'post_type' => …, …]`, ID 0).
+ */
+function speedyspec_compat_caps_post_object(array $spec): WP_Post
+{
+    $fields = isset($spec['post']) ? get_object_vars(get_post(speedyspec_compat_caps_id($spec['post']))) : ['ID' => 0, 'filter' => 'raw'];
+    unset($spec['post']);
+    foreach ($spec as $field => $value)
+    {
+        $fields[$field] = speedyspec_compat_caps_id($value);
+    }
+    return new WP_Post((object) $fields);
 }
 
 /**

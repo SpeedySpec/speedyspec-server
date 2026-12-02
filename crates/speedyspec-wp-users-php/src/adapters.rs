@@ -214,9 +214,9 @@ impl CapabilityPosts for PhpCapabilityPosts {
         )?)?))
     }
 
-    fn post_status(&self, id: i64) -> Result<Option<Vec<u8>>, UserError> {
+    fn post_status(&self, post: &HookValue) -> Result<Option<Vec<u8>>, UserError> {
         Ok(
-            match rust_value(&call_helper("post_status", &[Value::Int(id)])?)? {
+            match rust_value(&call_helper("post_status", std::slice::from_ref(post))?)? {
                 PhpValue::Bool(false) => None,
                 other => Some(to_php_string(&other)),
             },
@@ -794,8 +794,8 @@ impl CapabilityPosts for Resolved<dyn CapabilityPosts> {
         self.port().post(post)
     }
 
-    fn post_status(&self, id: i64) -> Result<Option<Vec<u8>>, UserError> {
-        self.port().post_status(id)
+    fn post_status(&self, post: &HookValue) -> Result<Option<Vec<u8>>, UserError> {
+        self.port().post_status(post)
     }
 
     fn status_object(&self, name: &[u8]) -> Result<Option<StatusFacts>, UserError> {

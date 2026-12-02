@@ -651,11 +651,14 @@ impl<'a> MapMetaCap<'a> {
         let Some(mut post) = self.ports.posts.post(arg)? else {
             return one("do_not_allow");
         };
+        // What get_post() was given, so get_post_status() reads the same post (an object may not be the stored row).
+        let mut post_ref = arg.clone();
         if post.post_type.as_slice() == b"revision" {
             if rule == Rule::DeletePost {
                 return one("do_not_allow");
             }
-            match self.ports.posts.post(&hv(&post.post_parent))? {
+            post_ref = hv(&post.post_parent);
+            match self.ports.posts.post(&post_ref)? {
                 Some(parent) => post = parent,
                 None => return one("do_not_allow"),
             }
@@ -679,7 +682,7 @@ impl<'a> MapMetaCap<'a> {
         let owner = truthy(&hv(&post.post_author)) && same_user(user_id, &hv(&post.post_author));
         let published = |status: &[u8]| matches!(status, b"publish" | b"future");
         if rule == Rule::ReadPost {
-            let status = self.ports.posts.post_status(post.id)?;
+            let status = self.ports.posts.post_status(&post_ref)?;
             let status_object = match &status {
                 Some(name) => self.ports.posts.status_object(name)?,
                 None => None,

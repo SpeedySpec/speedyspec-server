@@ -53,7 +53,7 @@ pub trait CapabilitiesTwin {
 #[php_port(name = "SpeedySpec\\WpUsers\\CapabilityPosts")]
 pub trait CapabilityPostsTwin {
     fn post(&self, post: Value) -> Result<Value, PortError>;
-    fn post_status(&self, id: Value) -> Result<Value, PortError>;
+    fn post_status(&self, post: Value) -> Result<Value, PortError>;
     fn status_object(&self, name: Value) -> Result<Value, PortError>;
     fn post_type(&self, name: Value) -> Result<Value, PortError>;
     fn trash_meta_status(&self, id: Value) -> Result<Value, PortError>;
@@ -246,9 +246,9 @@ impl CapabilityPosts for PhpBound {
         Ok(post_facts(self.call("post", vec![post.clone()])?))
     }
 
-    fn post_status(&self, id: i64) -> Result<Option<Vec<u8>>, UserError> {
+    fn post_status(&self, post: &HookValue) -> Result<Option<Vec<u8>>, UserError> {
         Ok(self
-            .maybe("post_status", vec![Value::Int(id)])?
+            .maybe("post_status", vec![post.clone()])?
             .map(|v| to_php_string(&v)))
     }
 

@@ -633,8 +633,10 @@ impl CapabilityPosts for World {
         Ok(self.posts.get(&int_of(&value)).map(|p| p.facts.clone()))
     }
 
-    fn post_status(&self, id: i64) -> Result<Option<Vec<u8>>, UserError> {
-        Ok(self.posts.get(&id).and_then(|p| p.status.clone()))
+    fn post_status(&self, post: &HookValue) -> Result<Option<Vec<u8>>, UserError> {
+        Ok(hv_int(post)
+            .and_then(|id| self.posts.get(&id))
+            .and_then(|p| p.status.clone()))
     }
 
     fn status_object(&self, name: &[u8]) -> Result<Option<StatusFacts>, UserError> {
