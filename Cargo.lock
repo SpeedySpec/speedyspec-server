@@ -5796,6 +5796,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-secrets-vault"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde_json",
+ "speedyspec-secrets-contracts",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "speedyspec-server"
 version = "0.4.4"
 dependencies = [

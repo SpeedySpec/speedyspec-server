@@ -21,6 +21,8 @@ pub enum StorageKind {
     Options,
     /// Process memory, for tests and throwaway sites.
     Memory,
+    /// Vault/OpenBao KV v2 (`speedyspec-secrets-vault`), holding the same sealed records.
+    Vault,
 }
 
 /// Who wraps data keys.
@@ -30,6 +32,8 @@ pub enum KeyringKind {
     /// [`LocalKeyring`](crate::LocalKeyring), the default.
     #[default]
     Local,
+    /// Vault/OpenBao Transit (`speedyspec-secrets-vault`); the master key never leaves Vault.
+    VaultTransit,
 }
 
 /// The backend choices, from [`STORAGE_ENV`] and [`KEYRING_ENV`]. The master key is read by
@@ -46,33 +50,25 @@ impl SecretsConfig {
     ///
     /// # Errors
     ///
-    /// [`SecretsError::Invalid`] naming the variable when its value is unknown, or names a backend that isn't
-    /// built yet (Vault arrives in phase 3). The message never repeats the value.
+    /// [`SecretsError::Invalid`] naming the variable when its value is unknown. The message never repeats the value.
+    /// The Vault settings themselves are read by `speedyspec-secrets-vault`.
     pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Result<SecretsConfig, SecretsError> {
         let storage = match var(env, STORAGE_ENV).as_deref() {
             None | Some("options") => StorageKind::Options,
             Some("memory") => StorageKind::Memory,
-            Some("vault") => {
-                return Err(SecretsError::Invalid(
-                    "vault storage arrives in phase 3".to_owned(),
-                ));
-            }
+            Some("vault") => StorageKind::Vault,
             Some(_) => {
                 return Err(SecretsError::Invalid(format!(
-                    "{STORAGE_ENV} must be options or memory"
+                    "{STORAGE_ENV} must be options, vault or memory"
                 )));
             }
         };
         let keyring = match var(env, KEYRING_ENV).as_deref() {
             None | Some("local") => KeyringKind::Local,
-            Some("vault-transit") => {
-                return Err(SecretsError::Invalid(
-                    "the vault-transit keyring arrives in phase 3".to_owned(),
-                ));
-            }
+            Some("vault-transit") => KeyringKind::VaultTransit,
             Some(_) => {
                 return Err(SecretsError::Invalid(format!(
-                    "{KEYRING_ENV} must be local"
+                    "{KEYRING_ENV} must be local or vault-transit"
                 )));
             }
         };

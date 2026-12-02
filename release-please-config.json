@@ -214,6 +214,11 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-secrets-vault": {
+      "component": "speedyspec-secrets-vault",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-data-mysql": {
       "component": "speedyspec-data-mysql",
       "skip-github-release": true,

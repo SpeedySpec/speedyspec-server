@@ -77,6 +77,7 @@
   "crates/speedyspec-secrets-options": "0.1.0",
   "crates/speedyspec-secrets-php": "0.1.0",
   "crates/speedyspec-secrets-sodium": "0.1.0",
+  "crates/speedyspec-secrets-vault": "0.1.0",
   "crates/speedyspec-operation-php": "0.5.0",
   "crates/speedyspec-rest": "0.6.0",
   "crates/speedyspec-rest-php": "0.6.0",
