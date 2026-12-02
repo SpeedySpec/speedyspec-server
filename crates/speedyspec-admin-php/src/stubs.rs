@@ -100,6 +100,24 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Gives the target of a redirect as the detached admin follows it: `redirect` (a safe path relative to the admin) or `location` (an absolute URL), the other null.",
         ),
         f(
+            "_wp_admin_remember_admin_init_redirect",
+            vec![p("location", "", None)],
+            "mixed",
+            "Remembers where a redirect during the guarded admin_init goes; the location is returned unchanged.",
+        ),
+        f(
+            "_wp_admin_admin_init_exit_response",
+            vec![],
+            "array|null",
+            "The answer for a request that ended during the guarded admin_init, or null when the guard is not on.",
+        ),
+        f(
+            "_wp_admin_admin_init_exit_handler",
+            vec![],
+            "void",
+            "Answers a request that ended during the guarded admin_init with a JSON error (a shutdown function).",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

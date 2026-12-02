@@ -36,6 +36,7 @@ function get_current_user_id() { return $GLOBALS['user_id'] ?? 1; }
 function is_user_logged_in() { return get_current_user_id() > 0; }
 function post_type_exists($post_type) { return in_array($post_type, ['post', 'page'], true); }
 function __return_true() { return true; }
+function wp_redirect($location, $status = 302) { $location = apply_filters('wp_redirect', $location, $status); if (!$location) { return false; } $GLOBALS['redirected'] = $location; return true; }
 function is_multisite() { return false; }
 function validate_file($file) { return preg_match('/\.\.|[\\\/:]/', $file) ? 1 : 0; }
 function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
@@ -122,7 +123,22 @@ const CASES: &[(&str, Case)] = &[
         case_served_menu_order,
     ),
     ("served_natcase_order", case_served_natcase),
-    ("served_native_positions_interleave", case_served_positions),
+    (
+        "served_native_positions_after_the_tree",
+        case_served_positions,
+    ),
+    (
+        "served_integer_positions_only",
+        case_served_integer_positions,
+    ),
+    (
+        "served_orphan_registered_child_top_level",
+        case_served_orphan_child,
+    ),
+    (
+        "admin_init_redirect_guarded",
+        case_admin_init_redirect_guarded,
+    ),
 ];
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -866,8 +882,8 @@ fn case_separators_skipped(php: &Php, area: &AdminArea) -> Result<(), String> {
 
 fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
-    // Core's wp-admin/menu.php never runs: the registered page takes core's place in $menu, and a plugin's
-    // add_options_page() on admin_menu puts the parent's own item first, as add_submenu_page() does.
+    // Core's wp-admin/menu.php never runs, so options-general.php is in $submenu's keys but not in $menu: its items
+    // go under the registered page at that path.
     run(
         php,
         "add_action('admin_menu', function () { add_options_page('Acme', 'Acme', 'manage_options', 'acme', 'phpinfo'); }); register_admin_page('options-general.php', ['title' => 'Settings', 'capability' => 'manage_options', 'component' => 'core/settings', 'menu' => ['label' => 'Settings']]);",
@@ -880,12 +896,8 @@ fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
         .ok_or_else(|| format!("{menu:?}"))?;
     check(
         settings.label == "Settings"
-            && settings
-                .children
-                .iter()
-                .map(|c| c.label.as_str())
-                .collect::<Vec<_>>()
-                == ["Settings", "Acme"],
+            && settings.children.len() == 1
+            && settings.children[0].label == "Acme",
         || format!("{settings:?}"),
     )
 }
@@ -1330,12 +1342,17 @@ fn case_admin_init_once(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
     run(
         php,
-        "$GLOBALS['inits'] = 0; add_action('admin_init', function () { $GLOBALS['inits']++; }); add_action('admin_menu', function () { $GLOBALS['_wp_menu_nopriv']['index.php'] = true; });",
+        "$GLOBALS['inits'] = 0; $GLOBALS['denied'] = 0; add_action('admin_init', function () { $GLOBALS['inits']++; }); add_action('admin_page_access_denied', function () { $GLOBALS['denied']++; }); add_action('admin_menu', function () { $GLOBALS['_wp_menu_nopriv']['index.php'] = true; });",
     )?;
     area.classic_menu()
         .entries(Some(1))
         .map_err(|e| e.to_string())?;
-    expect_php(php, "return $GLOBALS['inits'];", Value::Int(0))
+    // As menu.php: admin_page_access_denied, then the wp_die() wp_admin_load_classic_menu() catches.
+    expect_php(
+        php,
+        "return [$GLOBALS['inits'], $GLOBALS['denied']];",
+        php_values(vec![Value::Int(0), Value::Int(1)]),
+    )
 }
 
 const NATIVE_PAGES: &str = "register_admin_page('index.php', ['title' => 'Dashboard', 'capability' => 'read', 'component' => 'core/dashboard', 'menu' => ['label' => 'Dashboard', 'position' => 2]]);
@@ -1351,15 +1368,27 @@ fn case_served_menu_order(php: &Php, area: &AdminArea) -> Result<(), String> {
     run(php, NATIVE_PAGES)?;
     run(
         php,
-        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 30); });
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 30); add_menu_page('Beta', 'Beta', 'read', 'beta', 'phpinfo', '', 40); });
          add_filter('custom_menu_order', '__return_true');
-         add_filter('menu_order', function ($order) { return ['acme', 'upload.php']; });",
+         add_filter('menu_order', function ($order) { return array_reverse($order); });",
     )?;
     let paths = served(area)?;
-    // menu_order's items first, in its order; the rest after, in the menu's order.
+    // menu_order orders $menu (WordPress's own items); the registered pages are merged after it, by their positions.
     check(
-        paths == ["admin.php?page=acme", "upload.php", "index.php"],
+        paths
+            == [
+                "admin.php?page=beta",
+                "admin.php?page=acme",
+                "index.php",
+                "upload.php",
+            ],
         || format!("{paths:?}"),
+    )?;
+    // Registered pages never enter $menu.
+    expect_php(
+        php,
+        "return implode(',', array_map(function ($item) { return $item[2]; }, $GLOBALS['menu']));",
+        s("beta,acme"),
     )
 }
 
@@ -1372,7 +1401,7 @@ fn case_served_natcase(php: &Php, area: &AdminArea) -> Result<(), String> {
          $GLOBALS['menu']['26.5'] = ['Early', 'read', 'early.php', '', 'menu-top', 'early', ''];",
     )?;
     let paths = served(area)?;
-    check(paths == ["native.php", "early.php", "late.php"], || {
+    check(paths == ["early.php", "late.php", "native.php"], || {
         format!("{paths:?}")
     })
 }
@@ -1386,22 +1415,92 @@ fn case_served_positions(php: &Php, area: &AdminArea) -> Result<(), String> {
     )?;
     let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
     let paths: Vec<&str> = menu.0.iter().map(|e| e.path.as_str()).collect();
+    // The tree in $menu's order, then the registered pages placed among those added with a position.
     check(
         paths
             == [
-                "index.php",
                 "admin.php?page=acme",
-                "upload.php",
                 "admin.php?page=last",
+                "index.php",
+                "upload.php",
             ],
         || format!("{paths:?}"),
     )?;
-    // No wp-admin/upload.php here (no ABSPATH), so the plugin page links through admin.php, as
-    // _wp_admin_menu_sub_item_path() decides.
-    let media: Vec<&str> = menu.0[2].children.iter().map(|c| c.path.as_str()).collect();
+    // The plugin's submenu page under upload.php (not in $menu) goes under the registered Media page. No
+    // wp-admin/upload.php here (no ABSPATH), so it links through admin.php, as _wp_admin_menu_sub_item_path() decides.
+    let media: Vec<&str> = menu.0[3].children.iter().map(|c| c.path.as_str()).collect();
     check(
-        menu.0[2].label == "Media" && media == ["upload.php", "admin.php?page=media-tool"],
-        || format!("{:?}", menu.0[2]),
+        menu.0[3].label == "Media" && media == ["admin.php?page=media-tool"],
+        || format!("{:?}", menu.0[3]),
+    )
+}
+
+fn case_served_integer_positions(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "foreach (['a' => 10, 'b' => 5.5, 'c' => '3', 'd' => 5] as $name => $position) {
+             register_admin_page(\"$name.php\", ['title' => $name, 'capability' => 'read', 'component' => \"core/$name\", 'menu' => ['label' => $name, 'position' => $position]]);
+         }",
+    )?;
+    let paths = served(area)?;
+    // `is_int()`: 5.5 and '3' are no position, so they are appended.
+    check(paths == ["d.php", "a.php", "b.php", "c.php"], || {
+        format!("{paths:?}")
+    })
+}
+
+fn case_served_orphan_child(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('acme-reports.php', ['title' => 'Reports', 'capability' => 'read', 'component' => 'core/reports', 'menu' => ['label' => 'Reports', 'parent' => 'acme.php']]);",
+    )?;
+    let paths = served(area)?;
+    check(paths == ["acme-reports.php"], || format!("{paths:?}"))
+}
+
+fn case_admin_init_redirect_guarded(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    // An activation welcome screen: redirect and exit on admin_init.
+    run(
+        php,
+        "add_action('admin_init', function () { if (wp_redirect('http://x.test/wp-admin/welcome.php')) { exit; } });",
+    )?;
+    let built = area.classic_menu().entries(Some(1));
+    check(built.is_err(), || {
+        format!("the exit did not end the build: {built:?}")
+    })?;
+    expect_php(
+        php,
+        "$r = _wp_admin_admin_init_exit_response(); return [$r['code'], $r['message'], $r['data']['status'], $r['data']['location']];",
+        php_values(vec![
+            s("admin_init_redirect"),
+            s("A plugin redirected the admin while it started."),
+            Value::Int(409),
+            s("http://x.test/wp-admin/welcome.php"),
+        ]),
+    )?;
+    // The guard stays on for the shutdown handler; turned off here so this test's request ends quietly.
+    run(php, "$GLOBALS['_wp_admin_init_guard'] = null;")?;
+    // A hook that returns turns the guard off, and leaves redirects alone.
+    reset(php)?;
+    run(
+        php,
+        "add_action('admin_init', function () { $GLOBALS['ok'] = true; });",
+    )?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(
+        php,
+        "return _wp_admin_admin_init_exit_response();",
+        Value::Null,
+    )?;
+    expect_php(
+        php,
+        "return has_filter('wp_redirect', '_wp_admin_remember_admin_init_redirect');",
+        Value::Bool(false),
     )
 }
 

@@ -11,17 +11,15 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use speedyspec_admin_contracts::{
-    AdminError, AdminPage, AdminPath, MenuEntry, MenuSource, PageRegistry,
-};
+use speedyspec_admin_contracts::{AdminError, AdminPath, MenuEntry, MenuSource};
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
+use crate::admin_init_guard;
 use crate::classic_admin::{user_can_access_admin_page, wp_admin_page_exists};
 use crate::menu_functions::get_plugin_page_hookname;
 use crate::php_array::{
-    self, compare_keys, field, get, global_items, items, key_of, key_of_str, key_text, list,
-    position_key, push, set,
+    self, compare_keys, field, get, global_items, items, key_of, key_of_str, key_text, set,
 };
 use crate::wp::{
     apply_filters, call, constant, current_user_can, did_action, do_action, empty, error_log,
@@ -98,12 +96,11 @@ impl Drop for RequestGlobals {
 #[derive(Clone)]
 pub(crate) struct ClassicMenu {
     built: Rc<Cell<bool>>,
-    pages: Rc<dyn PageRegistry>,
 }
 
 impl ClassicMenu {
-    pub(crate) fn new(built: Rc<Cell<bool>>, pages: Rc<dyn PageRegistry>) -> Self {
-        ClassicMenu { built, pages }
+    pub(crate) fn new(built: Rc<Cell<bool>>) -> Self {
+        ClassicMenu { built }
     }
 
     /// Builds the menu, unless it was built in this request: by this area, or by whatever fired `admin_menu` first
@@ -121,13 +118,11 @@ impl ClassicMenu {
                 Value::Str(String::new()),
                 Value::Null,
             );
-            build(self.pages.as_ref()).map_err(failed)?;
-            // wp-includes/admin/menu.php's access check, which ends the menu file with wp_die() when it fails.
-            wp_admin_page_exists().map_err(failed)?
-                && user_can_access_admin_page().map_err(failed)?
+            build().map_err(failed)?;
+            access_check().map_err(failed)?
         };
         if can_access && !did_action("admin_init").map_err(failed)? {
-            do_action("admin_init", &[]).map_err(failed)?;
+            guarded_admin_init().map_err(failed)?;
         }
         Ok(())
     }
@@ -174,101 +169,10 @@ fn core_menu_globals() {
     });
 }
 
-/// A registered page's capability, its `capability_callback` applied.
-fn page_capability(page: &AdminPage) -> String {
-    match &page.capability_filter {
-        Some(filter) => filter.capability(&page.capability),
-        None => page.capability.clone(),
-    }
-}
-
-/// Whether `$menu` has an item for `path` (its slug, or a plugin page slug served as `admin.php?page=<slug>`).
-fn in_menu(menu: &[(Key, Value)], path: &str) -> bool {
-    let plugin_slug = path.strip_prefix("admin.php?page=");
-    menu.iter().any(|(_, item)| {
-        let slug = field(item, 2);
-        same_string(&slug, path) || plugin_slug.is_some_and(|p| same_string(&slug, p))
-    })
-}
-
-/// The registered pages with a menu placement, put in `$menu` and `$submenu` where `wp-admin/menu.php` puts core's
-/// items (SpeedySpec's core screens are registered pages, and the core menu file never runs): a top-level page at
-/// its position's key (or appended), a child under its parent at its position as an index (or appended). So the
-/// menu's hooks, `uksort()` and `menu_order` see them as WordPress's see core's. A page already in the menu, or
-/// whose parent is not, is left to the router's merge.
-fn add_registered_pages(pages: &dyn PageRegistry) {
-    let mut menu = global_items("menu");
-    let mut submenu = global_items("submenu");
-    let registered = pages.pages();
-    for page in &registered {
-        let Some(placement) = page.menu.as_ref().filter(|m| m.parent.is_none()) else {
-            continue;
-        };
-        let path = page.path.as_str();
-        if in_menu(&menu, path) {
-            continue;
-        }
-        let item = list(vec![
-            Value::Str(placement.label.clone()),
-            Value::Str(page_capability(page)),
-            Value::Str(path.to_owned()),
-            Value::Str(page.title.clone()),
-            Value::Str("menu-top".into()),
-            Value::Str(String::new()),
-            Value::Str(placement.icon.clone().unwrap_or_default()),
-        ]);
-        match placement
-            .position
-            .filter(|p| p.is_finite())
-            .map(position_key)
-        {
-            Some(key) if get(&menu, &key).is_none() => set(&mut menu, key, item),
-            _ => push(&mut menu, item),
-        }
-    }
-    for page in &registered {
-        let Some((placement, parent)) = page
-            .menu
-            .as_ref()
-            .and_then(|m| m.parent.as_ref().map(|p| (m, p.as_str())))
-        else {
-            continue;
-        };
-        if !in_menu(&menu, parent) {
-            continue;
-        }
-        let mut subs: Vec<Value> = items(get(&submenu, &key_of_str(parent)).cloned())
-            .into_iter()
-            .map(|(_, v)| v)
-            .collect();
-        if subs
-            .iter()
-            .any(|sub| same_string(&field(sub, 2), page.path.as_str()))
-        {
-            continue;
-        }
-        let item = list(vec![
-            Value::Str(placement.label.clone()),
-            Value::Str(page_capability(page)),
-            Value::Str(page.path.as_str().to_owned()),
-            Value::Str(page.title.clone()),
-        ]);
-        let offset = placement
-            .position
-            .filter(|p| p.is_finite())
-            .map_or(subs.len(), |p| (p.max(0.0) as usize).min(subs.len()));
-        subs.insert(offset, item);
-        set(&mut submenu, key_of_str(parent), list(subs));
-    }
-    set_global_items("menu", menu);
-    set_global_items("submenu", submenu);
-}
-
-/// `wp-admin/menu.php` (the registered pages in core's place, and its globals), then `wp-includes/admin/menu.php`
-/// for the site admin, up to (not including) its access check.
-fn build(pages: &dyn PageRegistry) -> Result<(), NativeError> {
+/// `wp-admin/menu.php`'s globals (its core items are not here: SpeedySpec's core screens are registered pages, which
+/// the router merges into the tree), then `wp-includes/admin/menu.php` for the site admin, up to its access check.
+fn build() -> Result<(), NativeError> {
     core_menu_globals();
-    add_registered_pages(pages);
     do_action("_admin_menu", &[])?;
     admin_page_hooks()?;
     prune_submenus()?;
@@ -278,11 +182,49 @@ fn build(pages: &dyn PageRegistry) -> Result<(), NativeError> {
     natcase_sort_menu();
     custom_menu_order()?;
     drop_separators();
+    Ok(())
+}
+
+/// The end of `wp-includes/admin/menu.php`: the access check (`wp_admin_page_not_found` or
+/// `admin_page_access_denied`, then the `wp_die()` that `wp_admin_load_classic_menu()` catches), and, when it passes,
+/// `$menu = add_menu_classes( $menu )`. Whether it passed.
+fn access_check() -> Result<bool, NativeError> {
+    if !wp_admin_page_exists()? {
+        do_action("wp_admin_page_not_found", &[])?;
+        return Ok(false);
+    }
+    if !user_can_access_admin_page()? {
+        do_action("admin_page_access_denied", &[])?;
+        return Ok(false);
+    }
     if function_exists("add_menu_classes") {
         let menu = call("add_menu_classes", &[Value::Array(global_items("menu"))])?;
         set_global_items("menu", items(Some(menu)));
     }
-    Ok(())
+    Ok(true)
+}
+
+/// `do_action( 'admin_init' )` inside `_wp_admin_guard_admin_init()`: an `exit` (a plugin's redirect) leaves the
+/// guard on, as the reference's skipped `finally` does, so the shutdown handler answers with the JSON error.
+fn guarded_admin_init() -> Result<(), NativeError> {
+    admin_init_guard::guard(true, "")?;
+    let fired = speedyspec_php::call_catching(
+        &Value::Str("do_action".into()),
+        &[Value::Str("admin_init".into())],
+    );
+    match fired {
+        Ok(_) => admin_init_guard::guard(false, ""),
+        Err(failure) if matches!(failure.error, speedyspec_php::PhpError::Exit(_)) => {
+            Err(NativeError::Silent)
+        }
+        Err(failure) => {
+            admin_init_guard::guard(false, "")?;
+            Err(match failure.exception {
+                Some(exception) => NativeError::Rethrow(exception),
+                None => NativeError::throw("Error", failure.error.to_string()),
+            })
+        }
+    }
 }
 
 /// `basename( $path, '.php' )`.

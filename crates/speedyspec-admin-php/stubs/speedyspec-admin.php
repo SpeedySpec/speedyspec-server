@@ -46,6 +46,21 @@ function register_admin_help_sidebar(string $path, string $content, string $cont
 function wp_admin_redirect_target(string $url, string $fallback): array {}
 
 /**
+ * Remembers where a redirect during the guarded admin_init goes; the location is returned unchanged.
+ */
+function _wp_admin_remember_admin_init_redirect($location): mixed {}
+
+/**
+ * The answer for a request that ended during the guarded admin_init, or null when the guard is not on.
+ */
+function _wp_admin_admin_init_exit_response(): array|null {}
+
+/**
+ * Answers a request that ended during the guarded admin_init with a JSON error (a shutdown function).
+ */
+function _wp_admin_admin_init_exit_handler(): void {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

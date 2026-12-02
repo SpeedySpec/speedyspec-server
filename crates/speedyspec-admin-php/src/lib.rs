@@ -8,6 +8,7 @@
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port; PHP callables behind the contracts' ports); Registry (the page
 //! and route registries in the container); Memento (the screen globals the classic menu sets and puts back).
 
+mod admin_init_guard;
 mod callables;
 mod classic_admin;
 mod classic_menu;
@@ -23,7 +24,7 @@ mod wp;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, MenuBuilder, PagesMenuSource};
+use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, MenuBuilder};
 use speedyspec_admin_contracts::{PageRegistry, Registrar, RouteRegistry};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -79,6 +80,9 @@ impl AdminArea {
         "unregister_admin_help_tab",
         "register_admin_help_sidebar",
         "wp_admin_redirect_target",
+        "_wp_admin_remember_admin_init_redirect",
+        "_wp_admin_admin_init_exit_response",
+        "_wp_admin_admin_init_exit_handler",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -146,19 +150,14 @@ impl AdminArea {
 
     /// The request's classic menu, built once whoever asks first.
     fn loader(&self) -> ClassicMenu {
-        ClassicMenu::new(self.state.menu_built.clone(), self.pages())
+        ClassicMenu::new(self.state.menu_built.clone())
     }
 
     /// The admin menu: the classic menu, then registered pages (which win at the same path), pruned by
     /// `current_user_can()`.
     pub fn menu(&self) -> MenuBuilder {
-        MenuBuilder::new(
-            vec![
-                Rc::new(self.classic_menu()),
-                Rc::new(PagesMenuSource::new(self.pages())),
-            ],
-            Rc::new(PhpCurrentUser),
-        )
+        MenuBuilder::new(vec![Rc::new(self.classic_menu())], Rc::new(PhpCurrentUser))
+            .with_pages(self.pages())
     }
 
     /// The PHP functions' declarations, for PHPStorm stubs.
@@ -191,6 +190,15 @@ impl AdminArea {
             }),
             ("wp_admin_redirect_target", |_, a| {
                 pages::wp_admin_redirect_target(a)
+            }),
+            (admin_init_guard::REMEMBER_REDIRECT, |_, a| {
+                admin_init_guard::remember_redirect(a)
+            }),
+            (admin_init_guard::EXIT_RESPONSE, |_, _| {
+                admin_init_guard::exit_response()
+            }),
+            (admin_init_guard::EXIT_HANDLER, |_, _| {
+                admin_init_guard::exit_handler()
             }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
@@ -271,5 +279,6 @@ impl NativeArea for AdminArea {
         self.state.pages.clear();
         self.state.routes.clear();
         self.state.menu_built.set(false);
+        admin_init_guard::request_end();
     }
 }

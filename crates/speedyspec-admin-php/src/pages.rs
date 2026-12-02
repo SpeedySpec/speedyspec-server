@@ -16,8 +16,8 @@ use speedyspec_php::native::NativeError;
 use crate::callables::{PhpCapabilityFilter, PhpPageData, PhpScreenCallback};
 use crate::php_array::{get, key_text};
 use crate::wp::{
-    doing_it_wrong, empty, esc_html, is_callable, is_string, numeric, php_bytes, php_int,
-    php_string, text_of, translate,
+    doing_it_wrong, empty, esc_html, is_callable, is_string, php_bytes, php_int, php_string,
+    text_of, translate,
 };
 
 const VERSION: &str = "7.3.0";
@@ -270,7 +270,11 @@ pub(crate) fn register_admin_page(
                 .map(text_of)
                 .unwrap_or_else(|| title.clone()),
             icon: field(m, "icon").map(text_of).filter(|i| !i.is_empty()),
-            position: field(m, "position").and_then(numeric),
+            // `is_int( $menu['position'] )`: a float or a numeric string is no position.
+            position: match field(m, "position") {
+                Some(Value::Int(position)) => Some(*position as f64),
+                _ => None,
+            },
             current: menu_current,
         }),
         _ => None,

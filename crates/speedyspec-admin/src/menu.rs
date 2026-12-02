@@ -1,179 +1,189 @@
-//! The menu builder: entries from every source, merged by path as the detached admin's router merges registered pages
-//! into `wp_admin_get_menu_tree()` (`merge_pages_into_menu()`), then pruned by capability. The order is never sorted
-//! again: the classic menu comes in the order WordPress built it (`strnatcasecmp`, `menu_order`).
+//! The menu builder, as the detached admin's router builds the menu it serves: the menu tree of its sources
+//! (`wp_admin_get_menu_tree()`, in the order WordPress built `$menu`), then the registered pages merged in as
+//! `merge_pages_into_menu()` merges them. Nothing is sorted afterwards.
 
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminError, AdminPath, MenuEntry, MenuSource, MenuTree, PageRegistry,
+    AdminError, AdminPage, AdminPath, MenuEntry, MenuPlacement, MenuSource, MenuTree, PageRegistry,
 };
 use speedyspec_operation_contracts::Identity;
 
-/// Registered pages that have a menu placement, as menu entries: top-level pages first, then each child under its
-/// parent. A child whose parent is not a registered page becomes a parent stub, so another source's entry for that
-/// path merges with it.
-pub struct PagesMenuSource {
-    pages: Rc<dyn PageRegistry>,
-}
-
-impl PagesMenuSource {
-    pub fn new(pages: Rc<dyn PageRegistry>) -> Self {
-        PagesMenuSource { pages }
-    }
-}
-
-impl MenuSource for PagesMenuSource {
-    fn entries(&self, _user: Option<u64>) -> Result<Vec<MenuEntry>, AdminError> {
-        let pages = self.pages.pages();
-        let mut top: Vec<MenuEntry> = Vec::new();
-        let mut children: Vec<(MenuEntry, &speedyspec_admin_contracts::AdminPath)> = Vec::new();
-        for page in &pages {
-            let Some(menu) = &page.menu else { continue };
-            let entry = MenuEntry {
-                path: page.path.clone(),
-                label: menu.label.clone(),
-                icon: menu.icon.clone(),
-                count: None,
-                capability: page.capability.clone(),
-                position: menu.position,
-                children: Vec::new(),
-            };
-            match &menu.parent {
-                None => top.push(entry),
-                Some(parent) => children.push((entry, parent)),
-            }
-        }
-        for (child, parent) in children {
-            match top.iter_mut().find(|e| &e.path == parent) {
-                // At its position as an index among its siblings, as the router splices it in.
-                Some(parent) => {
-                    let count = parent.children.len();
-                    let offset = child
-                        .position
-                        .filter(|p| p.is_finite())
-                        .map_or(count, |p| (p.max(0.0) as usize).min(count));
-                    parent.children.insert(offset, child);
-                }
-                None => top.push(MenuEntry {
-                    path: parent.clone(),
-                    label: String::new(),
-                    icon: None,
-                    count: None,
-                    capability: child.capability.clone(),
-                    position: None,
-                    children: vec![child],
-                }),
-            }
-        }
-        Ok(top)
-    }
-}
-
-/// Builds the admin menu from its sources, in order, each merged into the tree as the router's
-/// `merge_pages_into_menu()` merges registered pages: an entry already in the tree (top level or child) keeps its place
-/// and takes the incoming label, capability, icon and count; a new top-level entry goes before the first entry added
-/// with a greater position, else at the end; a new child goes at its position as an index among its siblings, else
-/// at the end. An unlabeled entry is a parent stub: its children merge under that path.
+/// Builds the admin menu.
+///
+/// 1. The tree: every source's entries, merged by path (a later source's entry takes the fields it sets, children
+///    merged the same way), in their order, pruned by capability. An unlabeled entry is a parent stub (submenu items
+///    whose parent is not in the menu); stubs wait for step 3.
+/// 2. The registered pages with a menu placement, in registry order, as `merge_pages_into_menu()` merges them: a page
+///    the user may not open is skipped; a page already in the tree (top level, or a child) takes the page's label and
+///    icon and keeps its place; a page whose parent is a top-level entry is spliced in among its children at its
+///    position (as an index), else appended; any other page is a top-level entry, placed before the first entry added
+///    here with a greater position, else appended. Only integer positions count.
+/// 3. Each stub's children go under the top-level entry at the stub's path, after its own; a stub with no such
+///    entry is not shown (WordPress never shows a submenu whose parent is not in the menu).
 pub struct MenuBuilder {
     sources: Vec<Rc<dyn MenuSource>>,
+    pages: Option<Rc<dyn PageRegistry>>,
     identity: Rc<dyn Identity>,
 }
 
-/// The tree being merged, with the positions of the top-level entries added with one.
-struct Merge {
-    top: Vec<MenuEntry>,
-    positions: Vec<(AdminPath, f64)>,
-}
-
-/// The incoming fields an entry already in the tree takes (an unlabeled stub owns none but its children).
-fn take_fields(existing: &mut MenuEntry, entry: &MenuEntry) {
-    if !entry.label.is_empty() {
-        existing.label = entry.label.clone();
-        existing.capability = entry.capability.clone();
-    }
-    if entry.icon.is_some() {
-        existing.icon = entry.icon.clone();
-    }
-    if entry.count.is_some() {
-        existing.count = entry.count;
-    }
-}
-
-impl Merge {
-    /// The entry at `path` anywhere in the tree.
-    fn find(&mut self, path: &AdminPath) -> Option<&mut MenuEntry> {
-        if let Some(i) = self.top.iter().position(|e| &e.path == path) {
-            return Some(&mut self.top[i]);
-        }
-        self.top
-            .iter_mut()
-            .flat_map(|e| e.children.iter_mut())
-            .find(|c| &c.path == path)
-    }
-
-    /// `children` under `parent`, a top-level entry of the tree.
-    fn add_children(&mut self, parent: &AdminPath, children: Vec<MenuEntry>) {
-        for child in children {
-            if let Some(existing) = self.find(&child.path) {
-                take_fields(existing, &child);
-                continue;
+/// `incoming` merged into `level` by path: the same path takes the fields that are set (the capability only with a
+/// label), children merge recursively; a new path is appended.
+fn merge(level: &mut Vec<MenuEntry>, incoming: Vec<MenuEntry>) {
+    for entry in incoming {
+        match level.iter_mut().find(|e| e.path == entry.path) {
+            Some(existing) => {
+                if !entry.label.is_empty() {
+                    existing.label = entry.label;
+                    existing.capability = entry.capability;
+                }
+                if entry.icon.is_some() {
+                    existing.icon = entry.icon;
+                }
+                if entry.count.is_some() {
+                    existing.count = entry.count;
+                }
+                if entry.position.is_some() {
+                    existing.position = entry.position;
+                }
+                merge(&mut existing.children, entry.children);
             }
-            let Some(parent) = self.top.iter_mut().find(|e| &e.path == parent) else {
-                continue;
-            };
-            let count = parent.children.len();
-            let offset = child
-                .position
-                .filter(|p| p.is_finite())
-                .map_or(count, |p| (p.max(0.0) as usize).min(count));
-            parent.children.insert(offset, child);
+            None => level.push(entry),
         }
     }
+}
 
-    fn add(&mut self, mut entry: MenuEntry) {
-        if let Some(existing) = self.find(&entry.path) {
-            take_fields(existing, &entry);
-            let path = entry.path.clone();
-            self.add_children(&path, std::mem::take(&mut entry.children));
-            return;
+/// A registered page's capability, its `capability_callback` applied (`_wp_admin_page_capability()`).
+fn page_capability(page: &AdminPage) -> String {
+    match &page.capability_filter {
+        Some(filter) => filter.capability(&page.capability),
+        None => page.capability.clone(),
+    }
+}
+
+/// `override_menu_item()`: the page's label and icon on the entry already in the tree.
+fn override_entry(entry: &mut MenuEntry, menu: &MenuPlacement) {
+    entry.label = menu.label.clone();
+    if menu.icon.is_some() {
+        entry.icon = menu.icon.clone();
+    }
+}
+
+/// `merge_pages_into_menu()`: `pages` (each with the capability the user was checked for) into `tree`.
+fn merge_pages(tree: &mut Vec<MenuEntry>, pages: Vec<(AdminPage, String)>) {
+    let mut positions: Vec<(AdminPath, f64)> = Vec::new();
+    for (page, capability) in pages {
+        let Some(menu) = &page.menu else { continue };
+        // `is_int( $menu['position'] )`: a fraction is no position.
+        let position = menu.position.filter(|p| p.is_finite() && p.fract() == 0.0);
+        let item = MenuEntry {
+            path: page.path.clone(),
+            label: menu.label.clone(),
+            icon: menu.icon.clone(),
+            count: None,
+            capability,
+            position,
+            children: Vec::new(),
+        };
+
+        // Replace the label and icon of an item that is already in the menu.
+        let mut existing = false;
+        for top in tree.iter_mut() {
+            if top.path == page.path {
+                override_entry(top, menu);
+                existing = true;
+                break;
+            }
+            if let Some(child) = top.children.iter_mut().find(|c| c.path == page.path) {
+                override_entry(child, menu);
+                existing = true;
+                break;
+            }
         }
-        let mut offset = self.top.len();
-        if let Some(position) = entry.position {
-            let after = |e: &MenuEntry| {
-                self.positions
+        if existing {
+            continue;
+        }
+
+        if let Some(parent) = &menu.parent
+            && let Some(top) = tree.iter_mut().find(|e| &e.path == parent)
+        {
+            let count = top.children.len();
+            let offset = position.map_or(count, |p| (p.max(0.0) as usize).min(count));
+            top.children.insert(offset, item);
+            continue;
+        }
+
+        // Top level: before the first added item with a greater position, otherwise at the end.
+        let mut offset = tree.len();
+        if let Some(position) = position {
+            if let Some(i) = tree.iter().position(|e| {
+                positions
                     .iter()
-                    .any(|(p, at)| *p == e.path && *at > position)
-            };
-            if let Some(i) = self.top.iter().position(after) {
+                    .any(|(path, at)| *path == e.path && *at > position)
+            }) {
                 offset = i;
             }
-            self.positions.push((entry.path.clone(), position));
+            positions.push((page.path.clone(), position));
         }
-        self.top.insert(offset, entry);
+        tree.insert(offset, item);
     }
 }
 
 impl MenuBuilder {
+    /// A builder over `sources` (the classic menu, or any other tree), without registered pages.
     pub fn new(sources: Vec<Rc<dyn MenuSource>>, identity: Rc<dyn Identity>) -> Self {
-        MenuBuilder { sources, identity }
+        MenuBuilder {
+            sources,
+            pages: None,
+            identity,
+        }
+    }
+
+    /// The same, with `pages` merged into the tree.
+    pub fn with_pages(mut self, pages: Rc<dyn PageRegistry>) -> Self {
+        self.pages = Some(pages);
+        self
     }
 
     /// The menu `user` sees.
     pub fn build(&self, user: Option<u64>) -> Result<MenuTree, AdminError> {
-        let mut merge = Merge {
-            top: Vec::new(),
-            positions: Vec::new(),
-        };
+        let mut tree: Vec<MenuEntry> = Vec::new();
+        let mut stubs: Vec<MenuEntry> = Vec::new();
         for source in &self.sources {
-            for entry in source.entries(user)? {
-                merge.add(entry);
+            let (labeled, unlabeled): (Vec<_>, Vec<_>) = source
+                .entries(user)?
+                .into_iter()
+                .partition(|e| !e.label.is_empty());
+            merge(&mut tree, labeled);
+            merge(&mut stubs, unlabeled);
+        }
+        let mut tree = self.prune(tree, user);
+        if let Some(pages) = &self.pages {
+            let visible = pages
+                .pages()
+                .into_iter()
+                .filter(|page| page.menu.is_some())
+                .map(|page| {
+                    let capability = page_capability(&page);
+                    (page, capability)
+                })
+                .filter(|(_, capability)| self.can(user, capability))
+                .collect();
+            merge_pages(&mut tree, visible);
+        }
+        for stub in stubs {
+            let Some(top) = tree.iter_mut().find(|e| e.path == stub.path) else {
+                continue;
+            };
+            for child in stub.children {
+                if self.can(user, &child.capability)
+                    && !top.children.iter().any(|c| c.path == child.path)
+                {
+                    top.children.push(child);
+                }
             }
         }
-        let mut top = merge.top;
-        // A parent stub no source labeled has no menu item: WordPress never shows a submenu whose parent is not in
-        // the menu.
-        top.retain(|entry| !entry.label.is_empty());
-        Ok(MenuTree(self.prune(top, user)))
+        Ok(MenuTree(tree))
     }
 
     fn can(&self, user: Option<u64>, capability: &str) -> bool {
