@@ -5491,6 +5491,7 @@ dependencies = [
 name = "speedyspec-php-runtime"
 version = "1.7.0"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
  "clap",
  "futures-util",
@@ -5526,6 +5527,7 @@ dependencies = [
  "speedyspec-secrets-options",
  "speedyspec-secrets-php",
  "speedyspec-secrets-sodium",
+ "speedyspec-secrets-vault",
  "speedyspec-transport",
  "speedyspec-transport-contracts",
  "speedyspec-wp-cron",
