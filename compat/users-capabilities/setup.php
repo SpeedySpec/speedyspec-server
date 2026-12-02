@@ -983,6 +983,10 @@ function speedyspec_compat_caps_user(string $login, string $role): void
     {
         throw new RuntimeException($id->get_error_message());
     }
+    // A fixed hash: the steps report user objects, and a fresh hash's salt differs on every run.
+    global $wpdb;
+    $wpdb->update($wpdb->users, ['user_pass' => '$generic$compat-fixture'], ['ID' => $id]);
+    clean_user_cache($id);
     $GLOBALS['speedyspec_compat_caps_ids']["user:$login"] = $id;
 }
 

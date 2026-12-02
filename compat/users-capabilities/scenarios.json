@@ -3,6 +3,7 @@
   "scenarios": [
     {
       "name": "map_simple",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -2850,6 +2851,7 @@
     {
       "name": "map_simple_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -5696,6 +5698,7 @@
     },
     {
       "name": "map_posts",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -10577,6 +10580,7 @@
     {
       "name": "map_posts_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -13833,6 +13837,7 @@
     },
     {
       "name": "map_meta",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -16145,6 +16150,7 @@
     },
     {
       "name": "map_meta_auth_filters",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -17113,6 +17119,7 @@
     },
     {
       "name": "map_terms",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -18381,6 +18388,7 @@
     },
     {
       "name": "map_comments",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -18549,6 +18557,7 @@
     },
     {
       "name": "map_block_binding",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -18785,6 +18794,7 @@
     },
     {
       "name": "map_user_id_types",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -19354,6 +19364,7 @@
     {
       "name": "map_user_id_types_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -19922,6 +19933,7 @@
     },
     {
       "name": "map_filters",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -21462,6 +21474,7 @@
     },
     {
       "name": "map_options",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -21703,6 +21716,7 @@
     {
       "name": "map_network_options_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -23051,6 +23065,7 @@
     },
     {
       "name": "constant_disallow_unfiltered_html_on",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -23307,6 +23322,7 @@
     {
       "name": "constant_disallow_unfiltered_html_on_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -23562,6 +23578,7 @@
     },
     {
       "name": "constant_disallow_unfiltered_html_off",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -23818,6 +23835,7 @@
     {
       "name": "constant_disallow_unfiltered_html_off_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -24073,6 +24091,7 @@
     },
     {
       "name": "constant_disallow_file_edit_on",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -24329,6 +24348,7 @@
     {
       "name": "constant_disallow_file_edit_on_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -24584,6 +24604,7 @@
     },
     {
       "name": "constant_disallow_file_edit_off",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -24840,6 +24861,7 @@
     {
       "name": "constant_disallow_file_edit_off_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -25095,6 +25117,7 @@
     },
     {
       "name": "constant_disallow_file_mods_on",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -25351,6 +25374,7 @@
     {
       "name": "constant_disallow_file_mods_on_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -25606,6 +25630,7 @@
     },
     {
       "name": "constant_disallow_file_mods_off",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -25862,6 +25887,7 @@
     {
       "name": "constant_disallow_file_mods_off_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -26117,6 +26143,7 @@
     },
     {
       "name": "constant_allow_unfiltered_uploads_on",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -26373,6 +26400,7 @@
     {
       "name": "constant_allow_unfiltered_uploads_on_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -26628,6 +26656,7 @@
     },
     {
       "name": "constant_allow_unfiltered_uploads_off",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -26884,6 +26913,7 @@
     {
       "name": "constant_allow_unfiltered_uploads_off_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_define",
@@ -27139,6 +27169,7 @@
     },
     {
       "name": "user_can",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -27802,6 +27833,7 @@
     {
       "name": "user_can_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -28464,6 +28496,7 @@
     },
     {
       "name": "roles",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -28990,6 +29023,7 @@
     },
     {
       "name": "roles_live_mutation",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -29079,6 +29113,7 @@
     },
     {
       "name": "roles_global_override",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -29151,6 +29186,7 @@
     {
       "name": "roles_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -29261,6 +29297,7 @@
     },
     {
       "name": "super_admins",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -29378,6 +29415,7 @@
     {
       "name": "super_admins_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -29602,6 +29640,7 @@
     },
     {
       "name": "grants",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -30151,6 +30190,7 @@
     {
       "name": "grants_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -30699,6 +30739,7 @@
     },
     {
       "name": "throws",
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"
@@ -30787,6 +30828,7 @@
     {
       "name": "throws_multisite",
       "multisite": true,
+      "clock": 1767225600,
       "steps": [
         {
           "call": "compat_caps_world"

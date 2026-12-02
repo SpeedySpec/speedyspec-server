@@ -53473,7 +53473,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$EtcCwv.z9gOZ4j7W.p0pDeD0qQ2eEGohbpJpgdsrIgdZfTDtVzu0O"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -53489,7 +53489,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -55016,7 +55016,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -55032,7 +55032,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -55402,7 +55402,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -55418,7 +55418,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -57187,7 +57187,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -57203,7 +57203,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -58172,7 +58172,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$EtcCwv.z9gOZ4j7W.p0pDeD0qQ2eEGohbpJpgdsrIgdZfTDtVzu0O"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -58188,7 +58188,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -59243,7 +59243,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$F84gFmMn4KNW4Ngsm.zAVO6UmKezwQU7MhBNDvPkDcsCsCQ9U1tB6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -59259,7 +59259,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -59821,7 +59821,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$F84gFmMn4KNW4Ngsm.zAVO6UmKezwQU7MhBNDvPkDcsCsCQ9U1tB6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -59837,7 +59837,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -60619,7 +60619,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -60635,7 +60635,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -61005,7 +61005,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -61021,7 +61021,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -61911,7 +61911,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$EtcCwv.z9gOZ4j7W.p0pDeD0qQ2eEGohbpJpgdsrIgdZfTDtVzu0O"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -61927,7 +61927,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -62982,7 +62982,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$F84gFmMn4KNW4Ngsm.zAVO6UmKezwQU7MhBNDvPkDcsCsCQ9U1tB6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -62998,7 +62998,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -63560,7 +63560,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$F84gFmMn4KNW4Ngsm.zAVO6UmKezwQU7MhBNDvPkDcsCsCQ9U1tB6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -63576,7 +63576,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:51"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -64358,7 +64358,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -64374,7 +64374,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -64744,7 +64744,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$zD5AN3qmcZdYRT3FU0NkGu/PCVR2QbXTK04Lic6ELK3Md6UOHoHa."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -64760,7 +64760,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:52"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -106934,7 +106934,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -106950,7 +106950,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -112305,7 +112305,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -112321,7 +112321,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -112739,7 +112739,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -112755,7 +112755,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -113173,7 +113173,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -113189,7 +113189,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -113607,7 +113607,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -113623,7 +113623,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -114041,7 +114041,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -114057,7 +114057,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -114475,7 +114475,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -114491,7 +114491,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -115136,7 +115136,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -115152,7 +115152,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -115522,7 +115522,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$SPtQ.twKuqP/pPIqHVIrfuk4u4./MOdtm0Wuq5xiqUABQIrM/E4n6"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -115538,7 +115538,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:47"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -116006,7 +116006,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -116022,7 +116022,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -121277,7 +121277,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -121293,7 +121293,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -121611,7 +121611,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -121627,7 +121627,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -121945,7 +121945,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -121961,7 +121961,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -122279,7 +122279,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -122295,7 +122295,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -122613,7 +122613,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -122629,7 +122629,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -122947,7 +122947,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -122963,7 +122963,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -123508,7 +123508,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -123524,7 +123524,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -123794,7 +123794,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$eQghbr4c/o5aRrYhwCgTaOPl5z3d6s2ykgjXg4oU/QQcXgPAvgbke"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -123810,7 +123810,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:48"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -133956,7 +133956,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$iM5ghNF/IKR/uCEQp/GkzOx7VsFg1AgT9M9ADCi8mc1i91w1ixOGm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -133972,7 +133972,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:50"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -134774,7 +134774,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$iM5ghNF/IKR/uCEQp/GkzOx7VsFg1AgT9M9ADCi8mc1i91w1ixOGm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -134790,7 +134790,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:50"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -135352,7 +135352,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$iM5ghNF/IKR/uCEQp/GkzOx7VsFg1AgT9M9ADCi8mc1i91w1ixOGm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -135368,7 +135368,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:50"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -135930,7 +135930,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$iM5ghNF/IKR/uCEQp/GkzOx7VsFg1AgT9M9ADCi8mc1i91w1ixOGm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -135946,7 +135946,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:50"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -136508,7 +136508,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$iM5ghNF/IKR/uCEQp/GkzOx7VsFg1AgT9M9ADCi8mc1i91w1ixOGm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -136524,7 +136524,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:50"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -137326,7 +137326,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$iM5ghNF/IKR/uCEQp/GkzOx7VsFg1AgT9M9ADCi8mc1i91w1ixOGm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -137342,7 +137342,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:51:50"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -167863,7 +167863,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -167879,7 +167879,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -168386,7 +168386,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -168402,7 +168402,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -168909,7 +168909,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -168925,7 +168925,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -169432,7 +169432,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -169448,7 +169448,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -169955,7 +169955,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -169971,7 +169971,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -170478,7 +170478,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -170494,7 +170494,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -171001,7 +171001,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -171017,7 +171017,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -171524,7 +171524,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -171540,7 +171540,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -172047,7 +172047,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -172063,7 +172063,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -172570,7 +172570,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -172586,7 +172586,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -173110,7 +173110,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -173126,7 +173126,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -173792,7 +173792,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$HKfbSueLiGqU4mTCZ8G34uwZURJTQI8rqldZXZihG78B9hz/uhvIu"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -173808,7 +173808,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -174219,7 +174219,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -174235,7 +174235,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -174550,7 +174550,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -174566,7 +174566,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -174881,7 +174881,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -174897,7 +174897,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -175212,7 +175212,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -175228,7 +175228,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -175543,7 +175543,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -175559,7 +175559,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -175874,7 +175874,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -175890,7 +175890,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -176205,7 +176205,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -176221,7 +176221,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -176536,7 +176536,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -176552,7 +176552,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -176867,7 +176867,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -176883,7 +176883,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -177198,7 +177198,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -177214,7 +177214,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -177538,7 +177538,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -177554,7 +177554,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -178016,7 +178016,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$bYxPqKPjWtAV9zKKDyz42O9033EG4sxoumRv8b.IUTgt7sl8M.Hnm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -178032,7 +178032,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -178327,7 +178327,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -178343,7 +178343,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -178618,7 +178618,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -178634,7 +178634,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -178909,7 +178909,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -178925,7 +178925,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -179200,7 +179200,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -179216,7 +179216,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -179491,7 +179491,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -179507,7 +179507,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -179782,7 +179782,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -179798,7 +179798,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -180073,7 +180073,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -180089,7 +180089,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -180364,7 +180364,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -180380,7 +180380,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -180655,7 +180655,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -180671,7 +180671,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -180946,7 +180946,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -180962,7 +180962,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -181254,7 +181254,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -181270,7 +181270,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -181704,7 +181704,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$gFLODNOul0wB9Wx9nXCveOYuQNGLj3.EKNYIxaZlX93zcV2il0aOa"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -181720,7 +181720,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -181983,7 +181983,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -181999,7 +181999,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -182250,7 +182250,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -182266,7 +182266,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -182517,7 +182517,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -182533,7 +182533,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -182784,7 +182784,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -182800,7 +182800,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -183051,7 +183051,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -183067,7 +183067,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -183318,7 +183318,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -183334,7 +183334,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -183585,7 +183585,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -183601,7 +183601,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -183852,7 +183852,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -183868,7 +183868,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -184119,7 +184119,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -184135,7 +184135,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -184386,7 +184386,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -184402,7 +184402,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -184670,7 +184670,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -184686,7 +184686,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -185096,7 +185096,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$ahQh/olv5u54auHymIHW4ePmrr34.yKhTQRE/ZGYbQyEMwNDkfui."
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -185112,7 +185112,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:05"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -185350,7 +185350,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -185366,7 +185366,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -185581,7 +185581,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -185597,7 +185597,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -185812,7 +185812,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -185828,7 +185828,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -186043,7 +186043,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -186059,7 +186059,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -186274,7 +186274,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -186290,7 +186290,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -186505,7 +186505,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -186521,7 +186521,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -186736,7 +186736,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -186752,7 +186752,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -186967,7 +186967,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -186983,7 +186983,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -187198,7 +187198,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -187214,7 +187214,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -187429,7 +187429,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -187445,7 +187445,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -187677,7 +187677,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -187693,7 +187693,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
@@ -188067,7 +188067,7 @@
                                                       ],
                                                       [
                                                         "user_pass",
-                                                        "$wp$2y$12$anSJKFE0rOTSot3FEV5ws.d4mBxdOu/zZe.G3XRQ49Hjx0X5yWQZm"
+                                                        "$generic$compat-fixture"
                                                       ],
                                                       [
                                                         "user_nicename",
@@ -188083,7 +188083,7 @@
                                                       ],
                                                       [
                                                         "user_registered",
-                                                        "2026-12-02 09:52:06"
+                                                        "2026-01-01 00:00:00"
                                                       ],
                                                       [
                                                         "user_activation_key",
