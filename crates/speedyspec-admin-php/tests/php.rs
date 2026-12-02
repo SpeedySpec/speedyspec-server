@@ -28,7 +28,16 @@ function sanitize_title($title) { return strtolower(preg_replace('/[^A-Za-z0-9]+
 function sanitize_html_class($class) { return preg_replace('/[^A-Za-z0-9_-]/', '', $class); }
 function set_url_scheme($url) { return $url; }
 function admin_url($path = '') { return 'http://x.test/wp-admin/' . $path; }
-function add_query_arg($key, $value, $url) { return $url . (str_contains($url, '?') ? '&' : '?') . $key . '=' . $value; }
+function add_query_arg(...$a) {
+    if (is_array($a[0])) { $url = $a[1]; foreach ($a[0] as $k => $v) { $url .= (str_contains($url, '?') ? '&' : '?') . $k . '=' . $v; } return $url; }
+    return $a[2] . (str_contains($a[2], '?') ? '&' : '?') . $a[0] . '=' . $a[1];
+}
+function get_current_user_id() { return $GLOBALS['user_id'] ?? 1; }
+function is_user_logged_in() { return get_current_user_id() > 0; }
+function post_type_exists($post_type) { return in_array($post_type, ['post', 'page'], true); }
+function __return_true() { return true; }
+function is_multisite() { return false; }
+function validate_file($file) { return preg_match('/\.\.|[\\\/:]/', $file) ? 1 : 0; }
 function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
 function wp_validate_redirect($location, $fallback = '') { return 'x.test' === parse_url($location, PHP_URL_HOST) ? $location : $fallback; }
 "#;
@@ -79,6 +88,30 @@ const CASES: &[(&str, Case)] = &[
         "orphan_submenu_under_registered_parent",
         case_orphan_submenu,
     ),
+    (
+        "admin_menu_not_refired_after_did_action",
+        case_admin_menu_not_refired,
+    ),
+    ("menu_order_filter_applies", case_menu_order_filter),
+    ("submenu_natcase_sorted", case_natcase_sorted),
+    ("globals_restored_after_menu", case_globals_restored),
+    ("entity_paths_decoded", case_entity_paths_decoded),
+    (
+        "user_can_access_admin_page_matches_wordpress",
+        case_user_can_access,
+    ),
+    ("plugin_page_hook_for_add_menu_page", case_plugin_page_hook),
+    (
+        "register_admin_page_accepts_reference_paths",
+        case_register_reference_paths,
+    ),
+    (
+        "help_tab_priority_null_or_text_is_zero",
+        case_help_tab_priority_zero,
+    ),
+    ("screen_callbacks_stored", case_screen_callbacks_stored),
+    ("resolve_legacy_core_screen", case_resolve_legacy),
+    ("importer_screen_answers", case_importer_screen),
 ];
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -584,7 +617,11 @@ fn case_submenu_before_parent(php: &Php, area: &AdminArea) -> Result<(), String>
         "return $GLOBALS['submenu']['acme'][0];",
         php_list(&["Sub", "read", "acme-sub", "Sub"]),
     )?;
-    run(php, "add_menu_page('Acme', 'Acme', 'read', 'acme');")?;
+    // On admin_menu, as plugins add pages: wp-admin/menu.php re-parents only items added before it fires.
+    run(
+        php,
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme'); });",
+    )?;
     let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
     let acme = menu
         .0
@@ -834,6 +871,389 @@ fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
             && settings.children.len() == 1
             && settings.children[0].label == "Acme",
         || format!("{settings:?}"),
+    )
+}
+
+fn case_admin_menu_not_refired(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['fired'] = 0; add_action('admin_menu', function () { $GLOBALS['fired']++; }); do_action('admin_menu', '');",
+    )?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['fired'];", Value::Int(1))
+}
+
+fn case_menu_order_filter(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 30); add_menu_page('Beta', 'Beta', 'read', 'beta', 'phpinfo', '', 40); });
+         add_filter('custom_menu_order', '__return_true');
+         add_filter('menu_order', function ($order) { return array_reverse($order); });",
+    )?;
+    let entries = area
+        .classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+    check(
+        paths == ["admin.php?page=beta", "admin.php?page=acme"],
+        || format!("{paths:?}"),
+    )?;
+    expect_php(
+        php,
+        "return implode(',', array_keys($GLOBALS['menu']));",
+        s("0,1"),
+    )
+}
+
+fn case_natcase_sorted(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    // strnatcasecmp orders "26.5" before "26.1234" (5 < 1234), where a numeric sort would not.
+    run(
+        php,
+        "$GLOBALS['menu']['26.1234'] = ['Late', 'read', 'late.php', '', 'menu-top', 'late', ''];
+         $GLOBALS['menu']['26.5'] = ['Early', 'read', 'early.php', '', 'menu-top', 'early', ''];
+         $GLOBALS['submenu']['b10.php'][0] = ['Ten', 'read', 'ten.php'];
+         $GLOBALS['submenu']['B9.php'][0] = ['Nine', 'read', 'nine.php'];",
+    )?;
+    let entries = area
+        .classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+    check(
+        paths == ["early.php", "late.php", "B9.php", "b10.php"],
+        || format!("{paths:?}"),
+    )?;
+    expect_php(
+        php,
+        "return implode(',', array_keys($GLOBALS['menu']));",
+        s("26.5,26.1234"),
+    )
+}
+
+fn case_globals_restored(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['pagenow'] = 'edit.php'; $GLOBALS['plugin_page'] = 'acme'; $GLOBALS['typenow'] = 'post'; $GLOBALS['parent_file'] = 'edit.php';
+         add_action('_admin_menu', function () { $GLOBALS['seen'][] = 'early'; });
+         add_action('admin_menu', function () { $GLOBALS['seen'][] = var_export([$GLOBALS['pagenow'], $GLOBALS['plugin_page'], $GLOBALS['typenow'], $GLOBALS['parent_file']], true); });",
+    )?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(
+        php,
+        "return implode('|', $GLOBALS['seen']);",
+        s("early|array (\n  0 => 'index.php',\n  1 => NULL,\n  2 => '',\n  3 => NULL,\n)"),
+    )?;
+    expect_php(
+        php,
+        "return implode(',', [$GLOBALS['pagenow'], $GLOBALS['plugin_page'], $GLOBALS['typenow'], $GLOBALS['parent_file']]);",
+        s("edit.php,acme,post,edit.php"),
+    )
+}
+
+fn case_entity_paths_decoded(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$GLOBALS['menu'][5] = ['Things', 'read', 'edit.php?post_type=a&amp;b', '', 'menu-top', 'things', ''];
+         $GLOBALS['submenu']['edit.php?post_type=a&amp;b'][5] = ['All', 'read', 'edit.php?post_type=a&amp;b'];
+         $GLOBALS['submenu']['edit.php?post_type=a&amp;b'][10] = ['New', 'read', 'post-new.php?post_type=a&amp;b'];",
+    )?;
+    let entries = area
+        .classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    let things = entries.first().ok_or("no entries")?;
+    let children: Vec<&str> = things.children.iter().map(|c| c.path.as_str()).collect();
+    check(
+        things.path.as_str() == "edit.php?post_type=a&b"
+            && children == ["edit.php?post_type=a&b", "post-new.php?post_type=a&b"],
+        || format!("{entries:?}"),
+    )
+}
+
+fn case_user_can_access(php: &Php, area: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_contracts::ClassicAdmin;
+    let page = AdminPath::new("options-general.php?page=acme").unwrap();
+    reset(php)?;
+    run(
+        php,
+        "add_action('admin_menu', function () { add_options_page('Acme', 'Acme', 'manage_options', 'acme', 'phpinfo'); });",
+    )?;
+    let admin = area.classic_admin();
+    check(admin.user_can_access(&page, Some(1)), || {
+        "refused a user with manage_options".into()
+    })?;
+    check(!admin.user_can_access(&page, None), || {
+        "allowed a signed-out user".into()
+    })?;
+    check(
+        !admin.user_can_access(
+            &AdminPath::new("options-general.php?page=nope").unwrap(),
+            Some(1),
+        ),
+        || "allowed an unregistered page".into(),
+    )?;
+    reset(php)?;
+    run(
+        php,
+        "unset($GLOBALS['caps']['manage_options']); add_action('admin_menu', function () { add_options_page('Acme', 'Acme', 'manage_options', 'acme', 'phpinfo'); });",
+    )?;
+    check(
+        !area.classic_admin().user_can_access(&page, Some(1)),
+        || "allowed a user without manage_options".into(),
+    )?;
+    // A top-level page the user lacks the capability for: the menu marks it no-priv, as wp-admin/menu.php does.
+    reset(php)?;
+    run(
+        php,
+        "unset($GLOBALS['caps']['manage_options']); add_action('admin_menu', function () { add_menu_page('Top', 'Top', 'manage_options', 'top', 'phpinfo'); });",
+    )?;
+    check(
+        !area
+            .classic_admin()
+            .user_can_access(&AdminPath::new("admin.php?page=top").unwrap(), Some(1)),
+        || "allowed a top-level page without its capability".into(),
+    )
+}
+
+fn case_plugin_page_hook(php: &Php, area: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_contracts::ClassicAdmin;
+    reset(php)?;
+    run(
+        php,
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo'); add_submenu_page('acme', 'Sub', 'Sub', 'read', 'acme-sub', 'phpinfo'); });",
+    )?;
+    let admin = area.classic_admin();
+    check(
+        admin.plugin_page_hook("acme").as_deref() == Some("toplevel_page_acme"),
+        || format!("{:?}", admin.plugin_page_hook("acme")),
+    )?;
+    check(
+        admin.plugin_page_hook("acme-sub").as_deref() == Some("acme_page_acme-sub"),
+        || format!("{:?}", admin.plugin_page_hook("acme-sub")),
+    )?;
+    check(admin.plugin_page_hook("nope").is_none(), || {
+        "a hook for an unregistered page".into()
+    })
+}
+
+fn case_register_reference_paths(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    for path in ["/acme.php", "acme page.php", " lead.php"] {
+        expect_php(
+            php,
+            &format!(
+                "return register_admin_page('{path}', ['title' => 'A', 'capability' => 'read', 'component' => 'core/a{}']);",
+                path.len()
+            ),
+            Value::Bool(true),
+        )?;
+        check(
+            area.pages().get(&AdminPath::new(path).unwrap()).is_some(),
+            || format!("{path} not stored as given"),
+        )?;
+    }
+    Ok(())
+}
+
+fn case_help_tab_priority_zero(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_help_tab('upload.php', ['id' => 'a', 'title' => 'A', 'priority' => null]);
+         register_admin_help_tab('upload.php', ['id' => 'b', 'title' => 'B', 'priority' => 'soon']);
+         register_admin_help_tab('upload.php', ['id' => 'c', 'title' => 'C', 'priority' => '7 days']);
+         register_admin_help_tab('upload.php', ['id' => 'd', 'title' => 'D']);",
+    )?;
+    let tabs = area.pages().help_tabs(
+        &AdminPath::new("upload.php").unwrap(),
+        speedyspec_admin_contracts::AdminContext::Site,
+    );
+    let priorities: Vec<(String, i64)> = tabs.iter().map(|t| (t.id.clone(), t.priority)).collect();
+    let want = |id: &str| priorities.iter().find(|(i, _)| i == id).map(|(_, p)| *p);
+    check(
+        want("a") == Some(0)
+            && want("b") == Some(0)
+            && want("c") == Some(7)
+            && want("d") == Some(10),
+        || format!("{priorities:?}"),
+    )
+}
+
+fn case_screen_callbacks_stored(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('acme.php', ['title' => 'A', 'capability' => 'read', 'component' => 'core/acme', 'screen_setup' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'setup'; }, 'screen_scripts' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'scripts'; }]);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("acme.php").unwrap())
+        .ok_or("not registered")?;
+    let setup = page.screen_setup.ok_or("screen_setup not stored")?;
+    let scripts = page.screen_scripts.ok_or("screen_scripts not stored")?;
+    setup.call().map_err(|e| e.to_string())?;
+    scripts.call().map_err(|e| e.to_string())?;
+    expect_php(
+        php,
+        "return implode(',', $GLOBALS['ran']);",
+        s("setup,scripts"),
+    )
+}
+
+/// A `wp-admin/` with the screen files the legacy cases name, as `ABSPATH`.
+fn admin_files(php: &Php) -> Result<(), String> {
+    let root = std::env::temp_dir().join(format!("ss-admin-php-{}", std::process::id()));
+    let admin = root.join("wp-admin");
+    std::fs::create_dir_all(&admin).map_err(|e| e.to_string())?;
+    for file in [
+        "options-general.php",
+        "admin.php",
+        "admin-ajax.php",
+        "post.php",
+    ] {
+        std::fs::write(admin.join(file), "<?php\n").map_err(|e| e.to_string())?;
+    }
+    run(
+        php,
+        &format!(
+            "if (!defined('ABSPATH')) {{ define('ABSPATH', '{}/'); }}",
+            root.display()
+        ),
+    )?;
+    Ok(())
+}
+
+fn case_resolve_legacy(php: &Php, area: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_contracts::ClassicAdmin;
+    use speedyspec_operation_contracts::Value as Neutral;
+    reset(php)?;
+    admin_files(php)?;
+    run(
+        php,
+        "$GLOBALS['submenu']['options-general.php'][10] = ['General', 'manage_options', 'options-general.php'];",
+    )?;
+    let admin = area.classic_admin();
+    let page = admin
+        .resolve_legacy("options-general.php", Some(1))
+        .ok_or("options-general.php did not resolve")?;
+    let want = Neutral::map([
+        (
+            "path".to_owned(),
+            Neutral::String("options-general.php".into()),
+        ),
+        ("title".to_owned(), Neutral::String("General".into())),
+        (
+            "component".to_owned(),
+            Neutral::String("core/legacy".into()),
+        ),
+        (
+            "legacy".to_owned(),
+            Neutral::map([(
+                "src".to_owned(),
+                Neutral::String("/wp-admin/options-general.php".into()),
+            )]),
+        ),
+    ]);
+    check(page == want, || format!("{page:?}"))?;
+    // An unlisted screen needs `read`; a request handler, a missing file or no user never resolves.
+    check(
+        admin.resolve_legacy("post.php?post=1", Some(1)).is_some(),
+        || "post.php refused".into(),
+    )?;
+    check(
+        admin.resolve_legacy("admin-ajax.php", Some(1)).is_none(),
+        || "admin-ajax.php resolved".into(),
+    )?;
+    check(admin.resolve_legacy("nope.php", Some(1)).is_none(), || {
+        "nope.php resolved".into()
+    })?;
+    check(
+        admin.resolve_legacy("../wp-config.php", Some(1)).is_none(),
+        || "traversal resolved".into(),
+    )?;
+    check(
+        admin.resolve_legacy("options-general.php", None).is_none(),
+        || "resolved signed out".into(),
+    )?;
+    reset(php)?;
+    admin_files(php)?;
+    run(
+        php,
+        "unset($GLOBALS['caps']['manage_options']); $GLOBALS['submenu']['options-general.php'][10] = ['General', 'manage_options', 'options-general.php'];",
+    )?;
+    check(
+        area.classic_admin()
+            .resolve_legacy("options-general.php", Some(1))
+            .is_none(),
+        || "resolved without manage_options".into(),
+    )
+}
+
+fn case_importer_screen(php: &Php, area: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_contracts::ClassicAdmin;
+    use speedyspec_operation_contracts::Value as Neutral;
+    reset(php)?;
+    admin_files(php)?;
+    run(
+        php,
+        "$GLOBALS['caps']['import'] = true; $GLOBALS['wp_importers']['wordpress'] = ['WordPress', 'Import posts', 'phpinfo'];",
+    )?;
+    let admin = area.classic_admin();
+    let screen = admin
+        .importer_screen("admin.php?import=wordpress")
+        .ok_or("no importer screen")?;
+    let field = |v: &Neutral, k: &str| match v {
+        Neutral::Map(m) => m.get(k).cloned(),
+        _ => None,
+    };
+    check(
+        field(&screen, "menuCurrent") == Some(Neutral::String("import.php".into()))
+            && field(&screen, "title") == Some(Neutral::String("Import".into())),
+        || format!("{screen:?}"),
+    )?;
+    check(
+        admin.resolve_legacy("admin.php?import=wordpress", Some(1)) == Some(screen),
+        || "resolve_legacy differs from the importer screen".into(),
+    )?;
+    let invalid = admin
+        .importer_screen("admin.php?import=no%20such")
+        .ok_or("no answer for an invalid importer")?;
+    check(
+        field(&invalid, "redirect") == Some(Neutral::String("import.php?invalid=no%20such".into())),
+        || format!("{invalid:?}"),
+    )?;
+    check(
+        admin
+            .resolve_legacy("admin.php?import=nope", Some(1))
+            .is_none(),
+        || "resolve_legacy gave an importer redirect".into(),
+    )?;
+    check(
+        admin
+            .importer_screen("admin.php?page=x&import=wordpress")
+            .is_none(),
+        || "a plugin page answered as an importer".into(),
+    )?;
+    reset(php)?;
+    admin_files(php)?;
+    let refused = area
+        .classic_admin()
+        .importer_screen("admin.php?import=wordpress")
+        .ok_or("no answer without import")?;
+    check(
+        field(&refused, "code") == Some(Neutral::String("rest_forbidden".into())),
+        || format!("{refused:?}"),
     )
 }
 

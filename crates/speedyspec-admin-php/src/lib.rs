@@ -4,10 +4,12 @@
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
 //!
-//! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries; PHP
-//! callables behind the contracts' ports); Registry (the page and route registries in the container).
+//! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
+//! [`PhpClassicAdmin`] behind the `ClassicAdmin` port; PHP callables behind the contracts' ports); Registry (the page
+//! and route registries in the container); Memento (the screen globals the classic menu sets and puts back).
 
 mod callables;
+mod classic_admin;
 mod classic_menu;
 mod convert;
 mod keys;
@@ -22,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, MenuBuilder, PagesMenuSource};
-use speedyspec_admin_contracts::{PageRegistry, RouteRegistry};
+use speedyspec_admin_contracts::{PageRegistry, Registrar, RouteRegistry};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Identity;
@@ -31,12 +33,11 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use classic_admin::PhpClassicAdmin;
+use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
-
-/// Registers Rust pages and routes at the start of every request.
-pub type Registrar = Rc<dyn Fn(&dyn PageRegistry, &dyn RouteRegistry)>;
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -55,7 +56,7 @@ impl Identity for PhpCurrentUser {
 struct State {
     pages: Rc<MemoryPageRegistry>,
     routes: Rc<MemoryRouteRegistry>,
-    admin_menu_fired: Rc<Cell<bool>>,
+    menu_built: Rc<Cell<bool>>,
     registrars: RefCell<Vec<Registrar>>,
 }
 
@@ -114,7 +115,7 @@ impl AdminArea {
             state: Rc::new(State {
                 pages,
                 routes,
-                admin_menu_fired: Rc::new(Cell::new(false)),
+                menu_built: Rc::new(Cell::new(false)),
                 registrars: RefCell::new(Vec::new()),
             }),
         }
@@ -135,7 +136,17 @@ impl AdminArea {
 
     /// The classic menu (`$menu`, `$submenu`) as a menu source.
     pub fn classic_menu(&self) -> ClassicMenuSource {
-        ClassicMenuSource::new(self.state.admin_menu_fired.clone())
+        ClassicMenuSource::new(self.loader())
+    }
+
+    /// The classic admin's menu and page globals, behind the `ClassicAdmin` port.
+    pub fn classic_admin(&self) -> PhpClassicAdmin {
+        PhpClassicAdmin::new(self.loader())
+    }
+
+    /// The request's classic menu, built once whoever asks first.
+    fn loader(&self) -> ClassicMenu {
+        ClassicMenu::new(self.state.menu_built.clone())
     }
 
     /// The admin menu: the classic menu, then registered pages (which win at the same path), pruned by
@@ -259,6 +270,6 @@ impl NativeArea for AdminArea {
     fn request_end(&self) {
         self.state.pages.clear();
         self.state.routes.clear();
-        self.state.admin_menu_fired.set(false);
+        self.state.menu_built.set(false);
     }
 }

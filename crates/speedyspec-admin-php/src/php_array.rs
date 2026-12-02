@@ -92,7 +92,7 @@ pub(crate) fn renumber(items: Vec<(Key, Value)>) -> Vec<(Key, Value)> {
 }
 
 /// PHP 8's comparison of two array keys, as `ksort` uses it: numbers (and numeric strings) by value, else as strings.
-fn compare_keys(a: &Key, b: &Key) -> Ordering {
+pub(crate) fn compare_keys(a: &Key, b: &Key) -> Ordering {
     let number = |k: &Key| match k {
         Key::Int(i) => Some(*i as f64),
         Key::Str(s) => numeric(&Value::Str(s.clone())),

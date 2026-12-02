@@ -13,9 +13,12 @@ use speedyspec_hooks::{Key, Value};
 use speedyspec_php::Callable;
 use speedyspec_php::native::NativeError;
 
-use crate::callables::{PhpCapabilityFilter, PhpPageData};
+use crate::callables::{PhpCapabilityFilter, PhpPageData, PhpScreenCallback};
 use crate::php_array::{get, key_text};
-use crate::wp::{doing_it_wrong, empty, esc_html, is_callable, numeric, text_of, translate};
+use crate::wp::{
+    doing_it_wrong, empty, esc_html, is_callable, is_string, numeric, php_bytes, php_int,
+    php_string, text_of, translate,
+};
 
 const VERSION: &str = "7.3.0";
 
@@ -26,10 +29,6 @@ fn arg(args: &[Value], i: usize) -> Value {
 /// `$args[$key]` when `$args` is an array and the key is set (not `null`), as `isset()` reads it.
 fn field<'a>(args: &'a [(Key, Value)], key: &str) -> Option<&'a Value> {
     get(args, &Key::Str(key.to_owned())).filter(|v| !matches!(v, Value::Null))
-}
-
-fn is_string(value: &Value) -> bool {
-    matches!(value, Value::Str(_) | Value::Bytes(_))
 }
 
 /// A non-empty string, as `! empty( $v ) && is_string( $v )` checks it.
@@ -213,6 +212,16 @@ pub(crate) fn register_admin_page(
             );
         }
     }
+    let screen_callback = |hook: &str| {
+        field(&args, hook).map(|c| {
+            Rc::new(PhpScreenCallback(Callable::new(c.clone())))
+                as Rc<dyn speedyspec_admin_contracts::ScreenCallback>
+        })
+    };
+    let (screen_setup, screen_scripts) = (
+        screen_callback("screen_setup"),
+        screen_callback("screen_scripts"),
+    );
     let capability_filter = field(&args, "capability_callback").map(|c| {
         Rc::new(PhpCapabilityFilter(Callable::new(c.clone())))
             as Rc<dyn speedyspec_admin_contracts::PageCapabilityFilter>
@@ -280,8 +289,8 @@ pub(crate) fn register_admin_page(
         data,
         writes: Vec::new(),
         legacy_queries,
-        screen_setup: None,
-        screen_scripts: None,
+        screen_setup,
+        screen_scripts,
     };
     Ok(Value::Bool(pages.register(page).is_ok()))
 }
@@ -324,9 +333,7 @@ pub(crate) fn register_replacement(
     let Ok(contract) = ContractId::new(&text_of(&contract)) else {
         return wrong(F, "Contract id and module must be non-empty strings.");
     };
-    let priority = field(&args, "priority")
-        .and_then(numeric)
-        .map_or(10, |p| p as i64);
+    let priority = field(&args, "priority").map_or(10, php_int);
     pages.add_replacement(ComponentReplacement {
         contract,
         module: text_of(&module),
@@ -350,7 +357,7 @@ pub(crate) fn register_slot_module(
     let Ok(contract) = ContractId::new(&text_of(&contract)) else {
         return wrong(F, "Contract id, slot and module must be non-empty strings.");
     };
-    let priority = a.get(3).and_then(numeric).map_or(10, |p| p as i64);
+    let priority = a.get(3).map_or(10, php_int);
     pages.add_slot_module(SlotModule {
         contract,
         slot: text_of(&slot),
@@ -458,9 +465,8 @@ pub(crate) fn register_help_tab(
         .filter(|c| is_string(c))
         .map(text_of)
         .unwrap_or_default();
-    let priority = field(&args, "priority")
-        .and_then(numeric)
-        .map_or(10, |p| p as i64);
+    // wp_parse_args() keeps a given null, and (int) makes it, or text that is no number, 0.
+    let priority = get(&args, &Key::Str("priority".into())).map_or(10, php_int);
     let title = text_of(field(&args, "title").unwrap_or(&Value::Null));
     let tab = HelpTab {
         id: id.clone(),
@@ -517,23 +523,6 @@ pub(crate) fn register_help_sidebar(
         pages.set_help_sidebar(&path, text_of(&arg(a, 1)), context);
     }
     Ok(Value::Null)
-}
-
-/// A PHP string's bytes, as WordPress's redirect functions read them (`(string)` for other scalars).
-fn php_bytes(value: &Value) -> Vec<u8> {
-    match value {
-        Value::Str(s) => s.as_bytes().to_vec(),
-        Value::Bytes(b) => b.clone(),
-        other => text_of(other).into_bytes(),
-    }
-}
-
-/// The PHP string of `bytes`.
-fn php_string(bytes: Vec<u8>) -> Value {
-    match String::from_utf8(bytes) {
-        Ok(text) => Value::Str(text),
-        Err(error) => Value::Bytes(error.into_bytes()),
-    }
 }
 
 /// `admin_url()` and `wp_validate_redirect()` from PHP. The first exception one of them throws is kept, to be

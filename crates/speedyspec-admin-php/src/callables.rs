@@ -1,14 +1,16 @@
-//! PHP callables behind the admin contracts' ports: a plugin page's `data_callback` and `capability_callback`.
+//! PHP callables behind the admin contracts' ports: a plugin page's `data_callback`, `capability_callback`,
+//! `screen_setup` and `screen_scripts`.
 
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, PageCapabilityFilter, PageDataSource,
+    AdminCall, AdminError, AdminReply, PageCapabilityFilter, PageDataSource, ScreenCallback,
 };
-use speedyspec_hooks::Value;
+use speedyspec_hooks::{Key, Value};
 use speedyspec_php::Callable;
 
 use crate::convert::{from_php, to_php};
 use crate::php_array::key_of_str;
-use crate::wp::text_of;
+use crate::php_array::{get, items};
+use crate::wp::{call, function_exists, text_of};
 
 /// A `data_callback`: called with the call (route, method, path params, query, body) as an array; its array is the
 /// page data.
@@ -55,5 +57,45 @@ impl PageCapabilityFilter for PhpCapabilityFilter {
             // A failing callback grants nothing: an empty capability is refused (fail closed).
             Err(_) => String::new(),
         }
+    }
+}
+
+/// A page's `screen_setup` or `screen_scripts`, called inside the screen's scope as `_wp_admin_run_screen_hook()`
+/// calls it: with the current screen's ID and the page's query (`$_GET`, unslashed).
+pub(crate) struct PhpScreenCallback(pub(crate) Callable);
+
+/// `get_current_screen()->id`, or `""` when no screen is current.
+fn current_screen_id() -> Value {
+    if !function_exists("get_current_screen") {
+        return Value::Str(String::new());
+    }
+    let id = call("get_current_screen", &[])
+        .ok()
+        .filter(|screen| matches!(screen, Value::Opaque(_)))
+        .and_then(|screen| call("get_object_vars", &[screen]).ok())
+        .and_then(|vars| get(&items(Some(vars)), &Key::Str("id".into())).cloned());
+    id.unwrap_or(Value::Str(String::new()))
+}
+
+/// The screen's query: `$_GET`, unslashed as WordPress's query parsing leaves it.
+fn current_query() -> Value {
+    let query = Value::Array(items(speedyspec_php::global("_GET")));
+    if function_exists("wp_unslash") {
+        call("wp_unslash", std::slice::from_ref(&query)).unwrap_or(query)
+    } else {
+        query
+    }
+}
+
+impl ScreenCallback for PhpScreenCallback {
+    fn call(&self) -> Result<(), AdminError> {
+        self.0
+            .call(&[current_screen_id(), current_query()])
+            .map(|_| ())
+            .map_err(|failure| AdminError::Handler {
+                code: "ss_admin_screen_callback_failed".into(),
+                message: failure.error.to_string(),
+                status: 500,
+            })
     }
 }
