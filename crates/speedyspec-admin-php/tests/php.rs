@@ -2121,7 +2121,7 @@ fn case_admin_init_redirect_guarded(php: &Php, area: &AdminArea) -> Result<(), S
     )?;
     expect_php(
         php,
-        "return has_filter('wp_redirect', '_wp_admin_remember_admin_init_redirect');",
+        "return has_filter('wp_redirect', '_wp_admin_redirect_filter');",
         Value::Bool(false),
     )
 }

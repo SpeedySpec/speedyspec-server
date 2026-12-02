@@ -30,3 +30,22 @@ pub(crate) fn from_php(value: &Php) -> Value {
         }
     }
 }
+
+/// A neutral value as a PHP value: a list as keys 0…n-1, a map's numeric-string keys as PHP stores them.
+pub(crate) fn to_php(value: &Value) -> Php {
+    match value {
+        Value::Null => Php::Null,
+        Value::Bool(b) => Php::Bool(*b),
+        Value::Int(i) => Php::Int(*i),
+        Value::Float(f) => Php::Float(*f),
+        Value::String(s) => Php::Str(s.clone()),
+        Value::Binary(b) => Php::Bytes(b.clone()),
+        Value::DateTime(d) => Php::Str(d.to_string()),
+        Value::List(items) => crate::php_array::list(items.iter().map(to_php).collect()),
+        Value::Map(map) => Php::Array(
+            map.iter()
+                .map(|(k, v)| (crate::php_array::key_of_str(k), to_php(v)))
+                .collect(),
+        ),
+    }
+}

@@ -56,9 +56,9 @@ function _wp_admin_remember_admin_init_redirect($location): mixed {}
 function _wp_admin_admin_init_exit_response(): array|null {}
 
 /**
- * Answers a request that ended during the guarded admin_init with a JSON error (a shutdown function).
+ * Answers an admin API request that plugin code ended with exit (a classic screen, or the guarded admin_init) with its JSON, discarding what was buffered (a shutdown function).
  */
-function _wp_admin_admin_init_exit_handler(): void {}
+function _wp_admin_exit_handler(): void {}
 
 /**
  * The wp_die() handler while the detached admin runs a classic screen's callbacks: _wp_admin_throw_die, else the handler unchanged.
@@ -71,9 +71,9 @@ function _wp_admin_die_handler($handler): mixed {}
 function _wp_admin_throw_die($message = '', $title = '', $args = array()): never {}
 
 /**
- * Records a redirect made while a classic screen's callback runs and throws instead of redirecting; otherwise the location is returned unchanged.
+ * The admin's one wp_redirect filter: records the redirect and throws while a classic screen's callback runs, remembers it during the guarded admin_init; otherwise the location is returned unchanged.
  */
-function _wp_admin_throw_redirect($location, $status = 302): mixed {}
+function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 
 /**
  * Adds a top-level menu page.

@@ -112,10 +112,10 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "The answer for a request that ended during the guarded admin_init, or null when the guard is not on.",
         ),
         f(
-            "_wp_admin_admin_init_exit_handler",
+            "_wp_admin_exit_handler",
             vec![],
             "void",
-            "Answers a request that ended during the guarded admin_init with a JSON error (a shutdown function).",
+            "Answers an admin API request that plugin code ended with exit (a classic screen, or the guarded admin_init) with its JSON, discarding what was buffered (a shutdown function).",
         ),
         f(
             "_wp_admin_die_handler",
@@ -134,10 +134,10 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Records the wp_die() message and throws a RuntimeException instead of ending the request.",
         ),
         f(
-            "_wp_admin_throw_redirect",
+            "_wp_admin_redirect_filter",
             vec![p("location", "", None), p("status", "", Some("302"))],
             "mixed",
-            "Records a redirect made while a classic screen's callback runs and throws instead of redirecting; otherwise the location is returned unchanged.",
+            "The admin's one wp_redirect filter: records the redirect and throws while a classic screen's callback runs, remembers it during the guarded admin_init; otherwise the location is returned unchanged.",
         ),
         f(
             "add_menu_page",

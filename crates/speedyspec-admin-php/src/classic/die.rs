@@ -1,16 +1,21 @@
-//! `wp_die()` and `wp_redirect()` as exceptions while the detached admin runs a classic screen's callbacks
-//! (`_wp_admin_throw_on_die()` and the `wp_redirect` guard of `wp_admin_bulk_in_screen()`), so that a callback that
-//! dies or redirects (and would then exit) fails alone instead of ending the request.
+//! `wp_die()` and `wp_redirect()` while the detached admin runs plugin code: the one place both are caught in
+//! admin-php.
 //!
-//! Each [`Interception`] in place has a slot, innermost last; the die handler and the redirect filter record the
-//! first interruption into the innermost slot and throw a `RuntimeException`. The filters are added when the first
-//! interception starts and removed when the last one ends, so nesting needs no closures: the inner one is the one
-//! that records while both are in place, and ending it leaves the outer one in place.
+//! - While an [`Interception`] is in place (a classic screen's callbacks, a page's data callback), `wp_die()` and,
+//!   for one that takes redirects, `wp_redirect()` record what happened into the innermost interception's slot and
+//!   throw a `RuntimeException` (`_wp_admin_throw_on_die()` and the `wp_redirect` guard of
+//!   `wp_admin_bulk_in_screen()`), so the callback fails alone instead of ending the request.
+//! - While the classic menu's `admin_init` is guarded ([`crate::admin_init_guard`]), the same `wp_redirect` filter
+//!   remembers the location instead (`_wp_admin_remember_admin_init_redirect()`), for the shared exit answer
+//!   ([`crate::exit_answer`]).
 //!
-//! Patterns: Strategy (the native die handler WordPress's `wp_die_*_handler` filters select); Memento-like guard (the
-//! filters are put back when the last [`Interception`] drops).
+//! The filters are added when the first user starts and removed when the last one ends, so nesting needs no
+//! closures: the inner interception records while both are in place, and ending it leaves the outer one.
+//!
+//! Patterns: Strategy (the native die handler WordPress's `wp_die_*_handler` filters select); guard objects that put
+//! the filters back when the last one drops.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use speedyspec_admin_contracts::Interrupted;
 use speedyspec_hooks::{Key, Value};
@@ -23,8 +28,9 @@ use crate::wp::{call, is_string, php_bytes, php_int, text_of, truthy};
 pub(crate) const DIE_HANDLER_FILTER: &str = "_wp_admin_die_handler";
 /// The die handler that records the message and throws.
 pub(crate) const THROW_DIE: &str = "_wp_admin_throw_die";
-/// The `wp_redirect` filter that records the location and status and throws.
-pub(crate) const THROW_REDIRECT: &str = "_wp_admin_throw_redirect";
+/// The one `wp_redirect` filter: throws inside an interception that takes redirects, remembers the location while
+/// `admin_init` is guarded.
+pub(crate) const REDIRECT_FILTER: &str = "_wp_admin_redirect_filter";
 
 /// Every `wp_die()` handler filter, so that `wp_die()` throws whichever handler it picks.
 const DIE_FILTERS: [&str; 6] = [
@@ -39,6 +45,7 @@ const PHP_INT_MAX: i64 = i64::MAX;
 
 /// One interception in place.
 struct Slot {
+    id: u64,
     /// Whether `wp_redirect()` throws while this one is innermost.
     redirects: bool,
     /// The first interruption seen while this one was innermost.
@@ -47,11 +54,15 @@ struct Slot {
 
 thread_local! {
     static SLOTS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
+    static NEXT_ID: Cell<u64> = const { Cell::new(0) };
+    /// The users of the `wp_redirect` filter: interceptions that take redirects, and the `admin_init` guard.
+    static REDIRECT_USERS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Forgets every interception (the request ended; its hooks went with it).
+/// Forgets every interception and redirect user (the request ended; its hooks went with it).
 pub(crate) fn request_end() {
     SLOTS.with(|s| s.borrow_mut().clear());
+    REDIRECT_USERS.with(|u| u.set(0));
 }
 
 fn filter_args(hook: &str, callback: &str) -> [Value; 3] {
@@ -62,52 +73,80 @@ fn filter_args(hook: &str, callback: &str) -> [Value; 3] {
     ]
 }
 
+/// Adds the `wp_redirect` filter for one more user (the first one adds it).
+pub(crate) fn hold_redirect_filter() -> Result<(), NativeError> {
+    if REDIRECT_USERS.with(Cell::get) == 0 {
+        let mut args = filter_args("wp_redirect", REDIRECT_FILTER).to_vec();
+        args.push(Value::Int(2));
+        call("add_filter", &args)?;
+    }
+    REDIRECT_USERS.with(|u| u.set(u.get() + 1));
+    Ok(())
+}
+
+/// One user of the `wp_redirect` filter is done (the last one removes it).
+pub(crate) fn release_redirect_filter() {
+    let left = REDIRECT_USERS.with(|u| {
+        let left = u.get().saturating_sub(1);
+        u.set(left);
+        left
+    });
+    if left == 0 {
+        let _ = call(
+            "remove_filter",
+            &filter_args("wp_redirect", REDIRECT_FILTER),
+        );
+    }
+}
+
 /// `wp_die()` (and, with `redirects`, `wp_redirect()`) throw until this is dropped.
 pub(crate) struct Interception {
-    index: usize,
+    id: u64,
+    redirects: bool,
 }
 
 impl Interception {
-    /// Starts intercepting. Fails (nothing changed) when the filters could not be added.
+    /// Starts intercepting. Fails (nothing changed) when the filters could not be added; the caller must then not run
+    /// the code it meant to guard.
     pub(crate) fn begin(redirects: bool) -> Result<Self, NativeError> {
-        let (first, first_redirect) = SLOTS.with(|s| {
-            let s = s.borrow();
-            (
-                s.is_empty(),
-                redirects && !s.iter().any(|slot| slot.redirects),
-            )
-        });
+        let first = SLOTS.with(|s| s.borrow().is_empty());
         if first {
-            for hook in DIE_FILTERS {
-                call("add_filter", &filter_args(hook, DIE_HANDLER_FILTER))?;
-            }
-        }
-        if first_redirect {
-            let mut args = filter_args("wp_redirect", THROW_REDIRECT).to_vec();
-            args.push(Value::Int(2));
-            if let Err(err) = call("add_filter", &args) {
-                if first {
-                    remove_die_filters();
+            for (i, hook) in DIE_FILTERS.iter().enumerate() {
+                if let Err(err) = call("add_filter", &filter_args(hook, DIE_HANDLER_FILTER)) {
+                    for added in &DIE_FILTERS[..i] {
+                        let _ = call("remove_filter", &filter_args(added, DIE_HANDLER_FILTER));
+                    }
+                    return Err(err);
                 }
-                return Err(err);
             }
         }
-        let index = SLOTS.with(|s| {
-            let mut s = s.borrow_mut();
-            s.push(Slot {
+        if redirects && let Err(err) = hold_redirect_filter() {
+            if first {
+                remove_die_filters();
+            }
+            return Err(err);
+        }
+        let id = NEXT_ID.with(|n| {
+            let id = n.get();
+            n.set(id + 1);
+            id
+        });
+        SLOTS.with(|s| {
+            s.borrow_mut().push(Slot {
+                id,
                 redirects,
                 seen: None,
-            });
-            s.len() - 1
+            })
         });
-        Ok(Interception { index })
+        Ok(Interception { id, redirects })
     }
 
     /// What interrupted the code run under this interception, if a die or redirect did.
     pub(crate) fn take(&self) -> Option<Interrupted> {
         SLOTS.with(|s| {
             s.borrow_mut()
-                .get_mut(self.index)
+                .iter_mut()
+                .find(|slot| slot.id == self.id)
                 .and_then(|slot| slot.seen.take())
         })
     }
@@ -121,20 +160,16 @@ fn remove_die_filters() {
 
 impl Drop for Interception {
     fn drop(&mut self) {
-        let (redirects, last, last_redirect) = SLOTS.with(|s| {
+        let last = SLOTS.with(|s| {
             let mut s = s.borrow_mut();
-            // Inner ones end first; one left behind by a panic ends with this one.
-            let from = self.index.min(s.len());
-            let ours = s.drain(from..).collect::<Vec<_>>();
-            let redirects = ours.iter().any(|slot| slot.redirects);
-            (
-                redirects,
-                s.is_empty(),
-                !s.iter().any(|slot| slot.redirects),
-            )
+            // Inner ones end first; one an unwinding panic left behind ends with this one.
+            if let Some(at) = s.iter().position(|slot| slot.id == self.id) {
+                s.truncate(at);
+            }
+            s.is_empty()
         });
-        if redirects && last_redirect {
-            let _ = call("remove_filter", &filter_args("wp_redirect", THROW_REDIRECT));
+        if self.redirects {
+            release_redirect_filter();
         }
         if last {
             remove_die_filters();
@@ -168,13 +203,7 @@ pub(crate) fn die_handler_filter(args: &[Value]) -> Result<Value, NativeError> {
 
 /// `$value->$method()`.
 fn method(object: &Value, name: &str) -> Result<Value, NativeError> {
-    call(
-        "call_user_func",
-        &[Value::Array(vec![
-            (Key::Int(0), object.clone()),
-            (Key::Int(1), Value::Str(name.to_owned())),
-        ])],
-    )
+    super::capture::method(object, name, &[]).map_err(|_| NativeError::Silent)
 }
 
 fn is_wp_error(value: &Value) -> bool {
@@ -253,10 +282,10 @@ fn location_text(bytes: Vec<u8>) -> String {
     }
 }
 
-/// `_wp_admin_throw_redirect( $location, $status )`: while an interception that takes redirects is innermost,
-/// records the location and status and throws; otherwise (or for an empty location, which `wp_redirect()` refuses
-/// anyway) the location is returned unchanged.
-pub(crate) fn throw_redirect(args: &[Value]) -> Result<Value, NativeError> {
+/// `_wp_admin_redirect_filter( $location, $status )`: while an interception that takes redirects is innermost,
+/// records the location and status and throws; while `admin_init` is guarded, remembers the location; otherwise (or
+/// for an empty location, which `wp_redirect()` refuses anyway) the location is returned unchanged.
+pub(crate) fn redirect_filter(args: &[Value]) -> Result<Value, NativeError> {
     let location = args.first().cloned().unwrap_or(Value::Null);
     if !is_string(&location) || php_bytes(&location).is_empty() {
         return Ok(location);
@@ -275,7 +304,7 @@ pub(crate) fn throw_redirect(args: &[Value]) -> Result<Value, NativeError> {
         true,
     );
     if !taken {
-        return Ok(location);
+        return crate::admin_init_guard::remember_redirect(args);
     }
     Err(NativeError::throw(
         "RuntimeException",

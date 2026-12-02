@@ -18,7 +18,7 @@ pub(crate) fn php(name: &str, args: &[Value]) -> Result<Value, CallFailure> {
 }
 
 /// `$object->$name( ...$args )`.
-fn method(object: &Value, name: &str, args: &[Value]) -> Result<Value, CallFailure> {
+pub(crate) fn method(object: &Value, name: &str, args: &[Value]) -> Result<Value, CallFailure> {
     speedyspec_php::call_catching(
         &Value::Array(vec![
             (Key::Int(0), object.clone()),
@@ -31,6 +31,12 @@ fn method(object: &Value, name: &str, args: &[Value]) -> Result<Value, CallFailu
 /// `ob_get_level()`, `None` when PHP cannot be called.
 pub(crate) fn ob_level() -> Option<i64> {
     php("ob_get_level", &[]).ok().map(|v| php_int(&v))
+}
+
+/// Whether an `exit` (or a fatal error) is on its way out of the script: PHP refuses to run until it has unwound.
+/// An `exit` from a top-level call returns to the caller and leaves PHP usable; one below a native function does not.
+pub(crate) fn exit_pending() -> bool {
+    ob_level().is_none()
 }
 
 /// Closes every output buffer above `level`, discarding what they hold.
@@ -67,8 +73,8 @@ pub(crate) fn log_failure(label: &[u8], failure: &CallFailure) {
 
 /// Why a run failed: the die or redirect the interception saw, an `exit`, else a die with no message (an uncaught
 /// exception; its text is only logged).
-fn interrupted(interception: Option<&Interception>, failure: &CallFailure) -> Interrupted {
-    if let Some(seen) = interception.and_then(Interception::take) {
+fn interrupted(interception: &Interception, failure: &CallFailure) -> Interrupted {
+    if let Some(seen) = interception.take() {
         return seen;
     }
     match failure.error {
@@ -87,7 +93,13 @@ pub(crate) fn buffered(
     label: &[u8],
     run: impl FnOnce() -> Result<Value, CallFailure>,
 ) -> Result<String, Interrupted> {
-    let interception = Interception::begin(true).ok();
+    let Ok(interception) = Interception::begin(true) else {
+        // Unintercepted, a die or redirect would end the request: the run does not start.
+        return Err(Interrupted::Died {
+            message: String::new(),
+            status: 500,
+        });
+    };
     let Some(level) = ob_level() else {
         return Err(Interrupted::Died {
             message: String::new(),
@@ -106,7 +118,7 @@ pub(crate) fn buffered(
         Err(failure) => {
             unwind_to(level);
             log_failure(label, &failure);
-            Err(interrupted(interception.as_ref(), &failure))
+            Err(interrupted(&interception, &failure))
         }
     }
 }
@@ -131,14 +143,17 @@ fn collect(level: i64) -> String {
 }
 
 /// `wp_admin_capture_callback()`: one callback's output, or an error (its buffers closed) when it threw, died,
-/// redirected or exited.
-fn capture_callback(callback: &Value, args: &[Value], label: &[u8]) -> CapturedOutput {
+/// redirected or exited; and whether the exit is ending the script.
+fn capture_callback(callback: &Value, args: &[Value], label: &[u8]) -> (CapturedOutput, bool) {
     match buffered(label, || speedyspec_php::call_catching(callback, args)) {
-        Ok(html) => CapturedOutput { html, error: false },
-        Err(_) => CapturedOutput {
-            html: String::new(),
-            error: true,
-        },
+        Ok(html) => (CapturedOutput { html, error: false }, false),
+        Err(why) => (
+            CapturedOutput {
+                html: String::new(),
+                error: true,
+            },
+            why == Interrupted::Exited && exit_pending(),
+        ),
     }
 }
 
@@ -227,8 +242,9 @@ fn priority_number(key: &Key) -> f64 {
 
 /// `_wp_admin_capture_action( $hook_name, $args )`: fires the action as `do_action()` does, capturing each callback
 /// on its own, in the order they ran. The `all` listeners run first (their output discarded); the priorities are
-/// read again before each next one, and the callbacks of a priority run from a copy taken when it starts.
-pub(crate) fn capture_action(name: &str, args: &[Value]) -> Vec<CapturedOutput> {
+/// read again before each next one, and the callbacks of a priority run from a copy taken when it starts. True with
+/// them when a callback's `exit` is ending the script (nothing after it runs).
+pub(crate) fn capture_action(name: &str, args: &[Value]) -> (Vec<CapturedOutput>, bool) {
     count_action(name);
     let pushed = speedyspec_php::global_push("wp_current_filter", &Value::Str(name.to_owned()))
         .unwrap_or(false);
@@ -236,11 +252,14 @@ pub(crate) fn capture_action(name: &str, args: &[Value]) -> Vec<CapturedOutput> 
     if hook_global_entry("wp_filter", "all").is_some() {
         let mut all = vec![Value::Str(name.to_owned())];
         all.extend_from_slice(args);
-        let _ = capture_callback(
+        let (_, ending) = capture_callback(
             &Value::Str("_wp_call_all_hook".into()),
             &[list(all)],
             b"The all hook",
         );
+        if ending {
+            return (captured, true);
+        }
     }
     // As do_action() passes them: an action without argument gives its callbacks an empty string.
     let passed: Vec<Value> = if args.is_empty() {
@@ -274,11 +293,15 @@ pub(crate) fn capture_action(name: &str, args: &[Value]) -> Vec<CapturedOutput> 
                 .clamp(0, passed.len() as i64) as usize;
             let mut label = b"Callback ".to_vec();
             label.extend_from_slice(&callback_name(&function));
-            captured.push(capture_callback(&function, &passed[..accepted], &label));
+            let (output, ending) = capture_callback(&function, &passed[..accepted], &label);
+            captured.push(output);
+            if ending {
+                return (captured, true);
+            }
         }
     }
     if pushed {
         let _ = speedyspec_php::global_pop("wp_current_filter");
     }
-    captured
+    (captured, false)
 }

@@ -12,10 +12,11 @@
 //! `wp_die()` handler, [`die`]).
 
 mod assets;
-mod capture;
+pub(crate) mod capture;
 pub(crate) mod die;
 mod snapshot;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
@@ -30,6 +31,8 @@ use speedyspec_operation_contracts::Value as Neutral;
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_scripts_contracts::Dependencies;
 
+use crate::convert::to_php;
+use crate::exit_answer::{ExitAnswer, Latched, default_exit_answer};
 use crate::php_array::{get, get_mut, key_of_str, push, set};
 use crate::wp::{constant, is_string, php_bytes, php_string, text_of, truthy};
 use capture::php;
@@ -45,6 +48,8 @@ pub struct PhpClassicEnvironment {
     /// The detached admin's origin (`scheme://host[:port]`), when known: asset URLs are root-relative only when it is
     /// the site's (Ruling R5).
     admin_origin: Option<String>,
+    /// What a screen that exits answers (the shared exit answer, [`crate::exit_answer`]).
+    exit_answer: ExitAnswer,
 }
 
 impl PhpClassicEnvironment {
@@ -59,6 +64,7 @@ impl PhpClassicEnvironment {
             scripts,
             styles,
             admin_origin: None,
+            exit_answer: default_exit_answer(),
         }
     }
 
@@ -82,6 +88,13 @@ impl PhpClassicEnvironment {
     /// root-relative only when it is the site's own.
     pub fn with_admin_origin(mut self, origin: Option<String>) -> Self {
         self.admin_origin = origin;
+        self
+    }
+
+    /// What the request answers when a screen's callback calls `exit` (default: [`default_exit_answer`]): built from
+    /// the parts captured so far, the interrupted hook's partial output last.
+    pub fn with_exit_answer(mut self, answer: ExitAnswer) -> Self {
+        self.exit_answer = answer;
         self
     }
 }
@@ -313,25 +326,6 @@ fn form_array(form: &FormPost) -> Vec<(Key, Value)> {
     post
 }
 
-/// A neutral value as a PHP value.
-fn to_php(value: &Neutral) -> Value {
-    match value {
-        Neutral::Null => Value::Null,
-        Neutral::Bool(b) => Value::Bool(*b),
-        Neutral::Int(i) => Value::Int(*i),
-        Neutral::Float(f) => Value::Float(*f),
-        Neutral::String(s) => Value::Str(s.clone()),
-        Neutral::Binary(b) => Value::Bytes(b.clone()),
-        Neutral::DateTime(d) => Value::Str(d.to_string()),
-        Neutral::List(items) => crate::php_array::list(items.iter().map(to_php).collect()),
-        Neutral::Map(map) => Value::Array(
-            map.iter()
-                .map(|(k, v)| (key_of_str(k), to_php(v)))
-                .collect(),
-        ),
-    }
-}
-
 impl ClassicEnvironment for PhpClassicEnvironment {
     fn enter_screen(
         &self,
@@ -345,6 +339,8 @@ impl ClassicEnvironment for PhpClassicEnvironment {
                 area: "screen".into(),
             })?;
         let level = capture::ob_level().ok_or_else(screen_failed)?;
+        // A callback that exits under the admin API's native callback is answered by the shutdown function.
+        crate::exit_answer::ensure_handler().map_err(|_| screen_failed())?;
         let previous = screens.current();
         let snapshot = Snapshot::take();
         // From here on, dropping the scope puts everything back.
@@ -357,6 +353,9 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             scripts: self.scripts.clone(),
             styles: self.styles.clone(),
             admin_origin: self.admin_origin.clone(),
+            exit_answer: self.exit_answer.clone(),
+            parts: RefCell::new(Vec::new()),
+            exited: RefCell::new(None),
         };
         scope.die = Some(Interception::begin(false).map_err(|_| screen_failed())?);
 
@@ -423,6 +422,7 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             ("title", &entry.title),
             ("parent_file", &entry.parent_file),
             ("submenu_file", &entry.submenu_file),
+            // As wp-admin/admin.php sets it before set_current_screen(), which then sets it from the screen.
             ("typenow", &entry.typenow),
         ] {
             if let Some(value) = value {
@@ -452,6 +452,23 @@ impl ClassicEnvironment for PhpClassicEnvironment {
         match entered {
             Ok(_) => Ok(Box::new(scope)),
             Err(why) => {
+                if capture::exit_pending() {
+                    // A current_screen callback exited: the shutdown function answers with the failure.
+                    *scope.exited.borrow_mut() = Some(None);
+                    scope.exit_answer = Rc::new(|_| {
+                        (
+                            500,
+                            Neutral::map([
+                                ("code", Neutral::String("ss_admin_screen_failed".into())),
+                                (
+                                    "message",
+                                    Neutral::String("A current_screen callback failed.".into()),
+                                ),
+                                ("data", Neutral::map([("status", Neutral::Int(500))])),
+                            ]),
+                        )
+                    });
+                }
                 drop(scope);
                 let mut label = b"A current_screen callback for ".to_vec();
                 label.extend_from_slice(entry.screen_id.as_bytes());
@@ -479,6 +496,20 @@ struct PhpScreenScope {
     scripts: Option<Rc<dyn Dependencies>>,
     styles: Option<Rc<dyn Dependencies>>,
     admin_origin: Option<String>,
+    exit_answer: ExitAnswer,
+    /// What the hooks run so far printed, `(hook, html)` in order: the exit answer's parts.
+    parts: RefCell<Vec<(String, String)>>,
+    /// Set when a callback exited and the exit is on its way out of the script: the hook it interrupted, if any.
+    exited: RefCell<Option<Option<String>>>,
+}
+
+impl PhpScreenScope {
+    /// Notes that `hook` exited, when the exit is ending the script (under a native callback).
+    fn note_exit(&self, hook: &str) {
+        if capture::exit_pending() {
+            *self.exited.borrow_mut() = Some(Some(hook.to_owned()));
+        }
+    }
 }
 
 impl ScreenScope for PhpScreenScope {
@@ -487,14 +518,33 @@ impl ScreenScope for PhpScreenScope {
         all.extend(args.iter().map(to_php));
         let mut label = b"The action ".to_vec();
         label.extend_from_slice(hook.as_bytes());
-        capture::buffered(&label, || {
+        let ran = capture::buffered(&label, || {
             speedyspec_php::call_catching(&Value::Str("do_action".into()), &all)
-        })
+        });
+        match &ran {
+            Ok(html) => self
+                .parts
+                .borrow_mut()
+                .push((hook.to_owned(), html.clone())),
+            Err(Interrupted::Exited) => self.note_exit(hook),
+            Err(_) => {}
+        }
+        ran
     }
 
     fn capture_action(&self, hook: &str, args: &[Neutral]) -> Vec<CapturedOutput> {
         let args: Vec<Value> = args.iter().map(to_php).collect();
-        capture::capture_action(hook, &args)
+        let (captured, exited) = capture::capture_action(hook, &args);
+        if exited {
+            self.note_exit(hook);
+        }
+        let html: String = captured
+            .iter()
+            .filter(|c| !c.error)
+            .map(|c| c.html.as_str())
+            .collect();
+        self.parts.borrow_mut().push((hook.to_owned(), html));
+        captured
     }
 
     fn capture_assets(&self, run: &mut dyn FnMut()) -> CapturedAssets {
@@ -513,13 +563,25 @@ impl ScreenScope for PhpScreenScope {
 
 impl Drop for PhpScreenScope {
     fn drop(&mut self) {
-        // As the reference's restore: the die handlers first, then the request, then the screen.
+        if let Some(hook) = self.exited.borrow_mut().take() {
+            // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
+            // takes its globals with it.
+            crate::exit_answer::latch(Latched {
+                level: self.level,
+                hook,
+                parts: self.parts.take(),
+                answer: self.exit_answer.clone(),
+            });
+        }
+        // As the reference's restore: the die handlers first, then the buffers, the screen, and last the globals and
+        // superglobals, so that the snapshot's `$current_screen`, `$typenow` and `$taxnow` win over whatever
+        // restoring the screen sets.
         self.die.take();
         capture::unwind_to(self.level);
+        self.screens.restore(self.previous.take());
         if let Some(snapshot) = self.snapshot.take() {
             snapshot.restore();
         }
-        self.screens.restore(self.previous.take());
     }
 }
 

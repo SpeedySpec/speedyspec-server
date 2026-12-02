@@ -1,0 +1,162 @@
+//! The one exit path of admin-php: what an admin API request answers when plugin code calls `exit` under it.
+//!
+//! An `exit` below a native function cannot be handed back to the code that called the plugin: the runtime carries
+//! it up and the script ends, and PHP's request shutdown would then flush whatever the plugin left buffered as the
+//! response. A shutdown function, registered once per request by whoever runs plugin code that may exit, answers
+//! with JSON instead, after discarding the buffers:
+//!
+//! - a classic screen that exited ([`latch`], from [`crate::classic`]): its answer for the parts captured so far,
+//!   the interrupted hook's partial output included, as WordPress would have printed them;
+//! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
+//!   `admin_init_redirect` error;
+//! - else nothing: the request ended on its own terms.
+//!
+//! Pattern: Strategy (the answer a screen run latches is the environment's [`ExitAnswer`]).
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use speedyspec_hooks::Value;
+use speedyspec_operation_contracts::Value as Neutral;
+use speedyspec_php::native::NativeError;
+
+use crate::classic::capture::{ob_level, php};
+use crate::wp::{php_bytes, text_of, truthy};
+
+/// The shutdown function.
+pub(crate) const EXIT_HANDLER: &str = "_wp_admin_exit_handler";
+
+/// Builds a classic screen's answer from the parts captured so far (`(hook, html)` in the order they ran): the HTTP
+/// status and the JSON body.
+pub type ExitAnswer = Rc<dyn Fn(&[(String, String)]) -> (u16, Neutral)>;
+
+/// The default [`ExitAnswer`]: `200 {"exited": true, "parts": [{"hook", "html"}, …]}`.
+pub fn default_exit_answer() -> ExitAnswer {
+    Rc::new(|parts| {
+        let parts = parts
+            .iter()
+            .map(|(hook, html)| {
+                Neutral::map([
+                    ("hook", Neutral::String(hook.clone())),
+                    ("html", Neutral::String(html.clone())),
+                ])
+            })
+            .collect();
+        (
+            200,
+            Neutral::map([
+                ("exited", Neutral::Bool(true)),
+                ("parts", Neutral::List(parts)),
+            ]),
+        )
+    })
+}
+
+/// A classic screen that exited, waiting for the shutdown function.
+pub(crate) struct Latched {
+    /// `ob_get_level()` when the screen was entered: what is buffered above it is the interrupted hook's output.
+    pub(crate) level: i64,
+    /// The hook that was running, when one was.
+    pub(crate) hook: Option<String>,
+    pub(crate) parts: Vec<(String, String)>,
+    pub(crate) answer: ExitAnswer,
+}
+
+thread_local! {
+    static REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static LATCHED: RefCell<Option<Latched>> = const { RefCell::new(None) };
+}
+
+/// Registers the shutdown function, once per request.
+pub(crate) fn ensure_handler() -> Result<(), NativeError> {
+    if REGISTERED.with(Cell::get) {
+        return Ok(());
+    }
+    crate::wp::call(
+        "register_shutdown_function",
+        &[Value::Str(EXIT_HANDLER.into())],
+    )?;
+    REGISTERED.with(|r| r.set(true));
+    Ok(())
+}
+
+/// Makes `latched` the request's answer (the first screen to exit wins).
+pub(crate) fn latch(latched: Latched) {
+    LATCHED.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.is_none() {
+            *l = Some(latched);
+        }
+    });
+}
+
+/// Forgets the request's registration and answer.
+pub(crate) fn request_end() {
+    REGISTERED.with(|r| r.set(false));
+    LATCHED.with(|l| l.borrow_mut().take());
+}
+
+/// Closes every buffer above `level`, giving what they held, outer buffer first.
+fn drain_above(level: i64) -> Vec<u8> {
+    let mut chunks = Vec::new();
+    while ob_level().is_some_and(|now| now > level) {
+        match php("ob_get_clean", &[]) {
+            Ok(held) => chunks.push(php_bytes(&held)),
+            Err(_) => break,
+        }
+    }
+    chunks.into_iter().rev().flatten().collect()
+}
+
+/// The answer, if the request ended where one is owed.
+fn answer() -> Result<Option<(u16, Value)>, NativeError> {
+    if let Some(latched) = LATCHED.with(|l| l.borrow_mut().take()) {
+        let printed = drain_above(latched.level);
+        let mut parts = latched.parts;
+        if let Some(hook) = latched.hook {
+            parts.push((hook, String::from_utf8_lossy(&printed).into_owned()));
+        }
+        let (status, body) = (latched.answer)(&parts);
+        return Ok(Some((status, crate::convert::to_php(&body))));
+    }
+    let error = crate::admin_init_guard::exit_response()?;
+    Ok((!matches!(error, Value::Null)).then_some((409, error)))
+}
+
+/// `$name( ...$args )`, its failure ignored (a WordPress helper the release may not have).
+fn try_call(name: &str, args: &[Value]) -> Option<Value> {
+    php(name, args).ok()
+}
+
+/// `_wp_admin_exit_handler()`: answers a request that ended where an answer is owed with its JSON, discarding what
+/// was buffered; nothing when no answer is owed, or when the response has already started.
+pub(crate) fn exit_handler() -> Result<Value, NativeError> {
+    let Some((status, body)) = answer()? else {
+        return Ok(Value::Null);
+    };
+    // Whatever was buffered is the plugin's page, not the API's answer.
+    drain_above(0);
+    if try_call("headers_sent", &[]).is_none_or(|sent| truthy(&sent)) {
+        return Ok(Value::Null);
+    }
+    try_call("header_remove", &[Value::Str("Location".into())]);
+    if try_call("status_header", &[Value::Int(i64::from(status))]).is_none() {
+        try_call("http_response_code", &[Value::Int(i64::from(status))]);
+    }
+    let charset = try_call("get_option", &[Value::Str("blog_charset".into())])
+        .map(|c| text_of(&c))
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "UTF-8".into());
+    try_call(
+        "header",
+        &[Value::Str(format!(
+            "Content-Type: application/json; charset={charset}"
+        ))],
+    );
+    try_call("nocache_headers", &[]);
+    let json = try_call("wp_json_encode", std::slice::from_ref(&body))
+        .or_else(|| try_call("json_encode", &[body]))
+        .unwrap_or(Value::Str("null".into()));
+    try_call("printf", &[Value::Str("%s".into()), json]);
+    Ok(Value::Null)
+}

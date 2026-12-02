@@ -9,11 +9,11 @@
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{CapturedAsset, CapturedAssets};
-use speedyspec_hooks::{Key, Value};
-use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind};
+use speedyspec_hooks::Value;
+use speedyspec_wp_scripts_contracts::{Dependencies, Dependency, DependencyKind};
 
 use super::capture::php;
-use crate::wp::{is_string, php_bytes, text_of, truthy};
+use crate::wp::{is_string, php_bytes, text_of};
 
 /// A URL's parts, as far as origins and root-relative URLs need them.
 struct Url<'a> {
@@ -69,11 +69,16 @@ fn origin(url: &str) -> String {
     })
 }
 
-/// The site's origins and whether URLs on them are made root-relative.
+/// The site's origins, and the one origin whose URLs are made root-relative.
+///
+/// `sameOrigin` counts the site's and the home's origins (not the admin's own, which under Ruling R5 is either the
+/// site's or one with no proxy). A URL is made root-relative only when its origin is the site's and the admin is
+/// served from that same origin: a home origin that differs from the site's would otherwise load from the admin's
+/// host.
 struct Origins {
     site_scheme: String,
     site: Vec<String>,
-    root_relative: bool,
+    relative: Option<String>,
 }
 
 impl Origins {
@@ -85,11 +90,13 @@ impl Origins {
             .into_iter()
             .filter(|o| !o.is_empty())
             .collect();
+        let relative = (!site_origin.is_empty()
+            && admin_origin.is_some_and(|admin| origin(admin) == site_origin))
+        .then_some(site_origin);
         Origins {
             site_scheme: parse_url(&site_url).map_or_else(|| "http".into(), |u| u.scheme),
-            root_relative: !site_origin.is_empty()
-                && admin_origin.is_some_and(|admin| origin(admin) == site_origin),
             site,
+            relative,
         }
     }
 
@@ -105,11 +112,9 @@ impl Origins {
             return None;
         }
         let here = format!("{}://{}:{}", parsed.scheme, parsed.host, parsed.port);
-        if !self.site.contains(&here) {
-            return Some((url, false));
-        }
-        if !self.root_relative {
-            return Some((url, true));
+        let same_origin = self.site.contains(&here);
+        if self.relative.as_ref() != Some(&here) {
+            return Some((url, same_origin));
         }
         let path_query = if parsed.path_query.starts_with('/') {
             parsed.path_query.to_owned()
@@ -169,54 +174,20 @@ fn asset_src(
     }
 }
 
-/// `wp_styles()->$name( ...$args )` when the prepared release has that method; `None` otherwise.
-fn styles_call(name: &str, args: &[Value]) -> Option<Value> {
-    let exists = php("function_exists", &[Value::Str("wp_styles".into())]).ok()?;
-    if !truthy(&exists) {
-        return None;
-    }
-    let styles = php("wp_styles", &[]).ok()?;
-    let has = php(
-        "method_exists",
-        &[styles.clone(), Value::Str(name.to_owned())],
-    )
-    .ok()?;
-    if !truthy(&has) {
-        return None;
-    }
-    speedyspec_php::call_catching(
-        &Value::Array(vec![
-            (Key::Int(0), styles),
-            (Key::Int(1), Value::Str(name.to_owned())),
-        ]),
-        args,
-    )
-    .ok()
-}
-
-/// `wp_styles()->get_data( $handle, $key )` as text (empty when there is none).
-fn style_data(handle: &str, key: &str) -> Value {
-    styles_call(
-        "get_data",
-        &[Value::Str(handle.to_owned()), Value::Str(key.to_owned())],
-    )
-    .unwrap_or(Value::Null)
-}
-
-/// `_wp_admin_captured_rtl_style()`: the entries that replace a style's entry when the text direction is
-/// right-to-left and it has a right-to-left stylesheet; `None` otherwise.
-fn rtl_style(origins: &Origins, asset: &CapturedAsset) -> Option<Vec<CapturedAsset>> {
-    let rtl_src = styles_call("get_rtl_src", &[Value::Str(asset.handle.clone())])?;
-    if !is_string(&rtl_src) {
-        return None;
-    }
-    let (src, same_origin) = origins.resolve(&text_of(&rtl_src))?;
+/// `_wp_admin_captured_rtl_style()`: the entries that replace a style's entry when it has a right-to-left stylesheet
+/// for the current text direction; `None` otherwise.
+fn rtl_style(
+    origins: &Origins,
+    registered: &Dependency,
+    asset: &CapturedAsset,
+) -> Option<Vec<CapturedAsset>> {
+    let (src, same_origin) = origins.resolve(registered.rtl_src.as_deref()?)?;
     let mut rtl = CapturedAsset {
         src,
         same_origin,
         ..asset.clone()
     };
-    if text_of(&style_data(&asset.handle, "rtl")) == "replace" {
+    if registered.rtl_replace {
         return Some(vec![rtl]);
     }
     rtl.handle = format!("{}-rtl", asset.handle);
@@ -239,7 +210,7 @@ fn captured(
         let Some(registered) = dependencies.registered(&handle) else {
             continue;
         };
-        if !scripts && truthy(&style_data(&handle, "conditional")) {
+        if !scripts && !registered.conditional.is_empty() {
             // As WP_Styles::do_item(): conditional styles are not printed.
             continue;
         }
@@ -277,7 +248,7 @@ fn captured(
             };
             asset.src = url;
             asset.same_origin = same_origin;
-            if !scripts && let Some(entries) = rtl_style(origins, &asset) {
+            if !scripts && let Some(entries) = rtl_style(origins, &registered, &asset) {
                 assets.extend(entries);
                 continue;
             }
@@ -338,9 +309,18 @@ mod tests {
     fn origins(root_relative: bool) -> Origins {
         Origins {
             site_scheme: "https".into(),
-            site: vec!["https://example.test:443".into()],
-            root_relative,
+            site: vec![
+                "https://example.test:443".into(),
+                "https://www.example.test:443".into(),
+            ],
+            relative: root_relative.then(|| "https://example.test:443".into()),
         }
+    }
+
+    #[test]
+    fn a_home_origin_apart_from_the_site_stays_absolute() {
+        let home = "https://www.example.test/wp-content/x.js";
+        assert_eq!(origins(true).resolve(home), Some((home.into(), true)));
     }
 
     #[test]

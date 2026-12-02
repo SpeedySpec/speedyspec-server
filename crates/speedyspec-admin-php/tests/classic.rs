@@ -79,6 +79,10 @@ function test_request() {
 struct FakeScreens {
     current: RefCell<Option<ScreenInfo>>,
     restored: Cell<u32>,
+    /// `$typenow` as set_current found it (admin.php sets it before set_current_screen()).
+    typenow_seen: RefCell<Option<Value>>,
+    /// Whether `restore` sets `$current_screen` and `$typenow` as an adapter over PHP might.
+    restore_writes_globals: Cell<bool>,
 }
 
 impl Screens for FakeScreens {
@@ -96,6 +100,8 @@ impl Screens for FakeScreens {
         };
         speedyspec_php::set_global("current_screen", &Value::Str(format!("screen:{screen_id}")))
             .map_err(|e| e.to_string())?;
+        *self.typenow_seen.borrow_mut() = speedyspec_php::global("typenow");
+        // As set_current_screen(): `$typenow` is the screen's post type.
         speedyspec_php::set_global("typenow", &Value::Str(String::new()))
             .map_err(|e| e.to_string())?;
         speedyspec_php::call_catching(
@@ -116,6 +122,10 @@ impl Screens for FakeScreens {
 
     fn restore(&self, previous: Option<ScreenInfo>) {
         self.restored.set(self.restored.get() + 1);
+        if self.restore_writes_globals.get() {
+            let _ = speedyspec_php::set_global("current_screen", &Value::Null);
+            let _ = speedyspec_php::set_global("typenow", &Value::Str("restored".into()));
+        }
         *self.current.borrow_mut() = previous;
     }
 
@@ -126,6 +136,7 @@ impl Screens for FakeScreens {
 
 /// A script registry whose queue the test changes.
 struct FakeScripts {
+    kind: DependencyKind,
     queue: RefCell<Vec<String>>,
     registered: Vec<Dependency>,
 }
@@ -141,12 +152,15 @@ fn dependency(handle: &str, src: &str, deps: &[&str]) -> Dependency {
         before: Vec::new(),
         after: Vec::new(),
         translations_path: String::new(),
+        conditional: String::new(),
+        rtl_src: None,
+        rtl_replace: false,
     }
 }
 
 impl Dependencies for FakeScripts {
     fn kind(&self) -> DependencyKind {
-        DependencyKind::Scripts
+        self.kind
     }
 
     fn queue(&self) -> Vec<String> {
@@ -192,6 +206,7 @@ impl Dependencies for FakeScripts {
 struct Env {
     screens: Rc<FakeScreens>,
     scripts: Rc<FakeScripts>,
+    styles: Rc<FakeScripts>,
     classic: PhpClassicEnvironment,
 }
 
@@ -295,6 +310,13 @@ const CASES: &[(&str, Case)] = &[
     ("form_post_slashed", case_form_post_slashed),
     ("screen_unbound_is_unavailable", case_screen_unbound),
     ("die_outside_a_screen_dies", case_die_outside_screen),
+    ("capture_assets_styles_rtl_and_conditional", case_styles),
+    ("snapshot_wins_over_screen_restore", case_snapshot_wins),
+    // Serves a web request: no request is open afterwards, so it runs last.
+    (
+        "exit_under_native_callback_answers_json",
+        case_exit_under_native,
+    ),
 ];
 
 fn case_enter_and_restore(php: &Php, env: &Env) -> Result<(), String> {
@@ -324,6 +346,12 @@ fn case_enter_and_restore(php: &Php, env: &Env) -> Result<(), String> {
         check(env.screens.current.borrow().is_some(), || {
             "no current screen".into()
         })?;
+        // The entry's `$typenow` is set before the screen, which then sets its own (as admin.php and
+        // set_current_screen() do).
+        check(
+            *env.screens.typenow_seen.borrow() == Some(Value::Str("post".into())),
+            || format!("typenow seen {:?}", env.screens.typenow_seen.borrow()),
+        )?;
         let _ = scope;
     }
     let after = state(php)?;
@@ -596,10 +624,154 @@ fn case_die_outside_screen(php: &Php, env: &Env) -> Result<(), String> {
     )
 }
 
+fn case_styles(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    let assets = {
+        let scope = env
+            .classic
+            .enter_screen(&acme(), None)
+            .map_err(|e| e.to_string())?;
+        let styles = env.styles.clone();
+        scope.capture_assets(&mut || {
+            styles.queue.borrow_mut().extend([
+                "follows".to_owned(),
+                "replaced".to_owned(),
+                "conditional".to_owned(),
+            ])
+        })
+    };
+    let got: Vec<(&str, &str, &str, &str)> = assets
+        .styles
+        .iter()
+        .map(|a| {
+            (
+                a.handle.as_str(),
+                a.src.as_str(),
+                a.after.as_str(),
+                a.media.as_str(),
+            )
+        })
+        .collect();
+    check(
+        got == [
+            ("follows", "http://x.test/f.css?ver=1", "", "all"),
+            ("follows-rtl", "http://x.test/f-rtl.css", ".f{}", "all"),
+            ("replaced", "http://x.test/r-rtl.css", "", "print"),
+        ],
+        || format!("{assets:?}"),
+    )
+}
+
+/// A `Screens` adapter whose restore writes PHP globals does not override the snapshot.
+fn case_snapshot_wins(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    let before = state(php)?;
+    env.screens.restore_writes_globals.set(true);
+    drop(
+        env.classic
+            .enter_screen(&acme(), None)
+            .map_err(|e| e.to_string())?,
+    );
+    env.screens.restore_writes_globals.set(false);
+    let after = state(php)?;
+    check(before == after, || {
+        format!("before {before:?}\n after {after:?}")
+    })
+}
+
+/// A web request's answer, collected.
+#[derive(Default)]
+struct Collected {
+    status: u16,
+    headers: Vec<String>,
+    body: Vec<u8>,
+    params: Vec<(String, String)>,
+}
+
+impl speedyspec_php::WebRequest for Collected {
+    fn params(&self) -> &[(String, String)] {
+        &self.params
+    }
+    fn read_body(&mut self, _buf: &mut [u8]) -> usize {
+        0
+    }
+    fn send_headers(&mut self, status: u16, headers: &[String]) -> bool {
+        self.status = status;
+        self.headers = headers.to_vec();
+        true
+    }
+    fn write(&mut self, data: &[u8]) -> bool {
+        self.body.extend_from_slice(data);
+        true
+    }
+}
+
+/// Renders the acme screen from a native function, as the admin API's REST callback does.
+struct ScreenRoute(PhpClassicEnvironment);
+
+impl NativeArea for ScreenRoute {
+    fn functions(&self) -> Vec<speedyspec_php::ext_php_rs::builders::FunctionBuilder<'static>> {
+        let classic = self.0.clone();
+        vec![speedyspec_php::native::function(
+            "test_render_screen",
+            move |_| {
+                let scope = classic.enter_screen(&acme(), None).map_err(|e| {
+                    speedyspec_php::native::NativeError::throw("Error", e.to_string())
+                })?;
+                let head = scope.do_action("acme_head", &[]);
+                let body = scope.call_page("acme_hook");
+                Ok(Value::Str(format!("{head:?} {body:?}")))
+            },
+        )]
+    }
+}
+
+/// Under a native callback an `exit` cannot come back as `Interrupted`: the script ends, and the shutdown function
+/// answers with the screen's JSON (the parts so far, the interrupted hook's partial output last), not its HTML.
+fn case_exit_under_native(php: &Php, _env: &Env) -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("ss-admin-classic-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let script = dir.join("index.php");
+    let code = format!(
+        "<?php\n{WORDPRESS}\ntest_request();
+         add_action('acme_head', function () {{ echo '<style>h</style>'; }});
+         add_action('acme_hook', function () {{ ob_start(); echo '<p>half</p>'; exit; }});
+         test_render_screen();
+         echo 'unreached';"
+    );
+    std::fs::write(&script, code).map_err(|e| e.to_string())?;
+    let mut request = Collected {
+        params: vec![
+            ("SCRIPT_FILENAME".into(), script.display().to_string()),
+            ("REQUEST_METHOD".into(), "GET".into()),
+            (
+                "REQUEST_URI".into(),
+                "/wp-json/ss-admin-api/v1/screens/acme".into(),
+            ),
+        ],
+        ..Collected::default()
+    };
+    let served = php.serve(&mut request, &script);
+    let _ = std::fs::remove_dir_all(&dir);
+    served.result.map_err(|e| e.to_string())?;
+    let body = String::from_utf8_lossy(&request.body).into_owned();
+    check(
+        request.status == 200
+            && request
+                .headers
+                .iter()
+                .any(|h| h.starts_with("Content-Type: application/json"))
+            && body
+                == r#"{"exited":true,"parts":[{"hook":"acme_head","html":"<style>h<\/style>"},{"hook":"acme_hook","html":"<p>half<\/p>"}]}"#,
+        || format!("{} {:?}\n{body}", request.status, request.headers),
+    )
+}
+
 fn main() -> ExitCode {
     let container = Rc::new(Container::new());
     let screens = Rc::new(FakeScreens::default());
     let scripts = Rc::new(FakeScripts {
+        kind: DependencyKind::Scripts,
         queue: RefCell::new(Vec::new()),
         registered: vec![
             dependency("before", "/wp-includes/before.js", &[]),
@@ -607,6 +779,38 @@ fn main() -> ExitCode {
             dependency("inside", "https://cdn.test/inside.js", &["dep"]),
         ],
     });
+    let style = |handle: &str, src: &str| Dependency {
+        media: "all".into(),
+        ver: None,
+        ..dependency(handle, src, &[])
+    };
+    let styles = Rc::new(FakeScripts {
+        kind: DependencyKind::Styles,
+        queue: RefCell::new(Vec::new()),
+        registered: vec![
+            Dependency {
+                ver: Some("1".into()),
+                after: vec![".f{}".into()],
+                rtl_src: Some("http://x.test/f-rtl.css".into()),
+                ..style("follows", "/f.css")
+            },
+            Dependency {
+                media: "print".into(),
+                rtl_src: Some("http://x.test/r-rtl.css".into()),
+                rtl_replace: true,
+                ..style("replaced", "/r.css")
+            },
+            Dependency {
+                conditional: "lt IE 9".into(),
+                ..style("conditional", "/c.css")
+            },
+        ],
+    });
+    let bound_styles: Rc<dyn Dependencies> = styles.clone();
+    container.singleton_port::<dyn Dependencies>(
+        speedyspec_wp_scripts_contracts::keys::STYLES,
+        move |_, _| Ok(bound_styles.clone()),
+    );
     let bound_screens: Rc<dyn Screens> = screens.clone();
     container.singleton_port::<dyn Screens>(
         speedyspec_wp_screen_contracts::keys::SCREENS,
@@ -619,7 +823,12 @@ fn main() -> ExitCode {
     );
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
-    let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin)];
+    let classic = PhpClassicEnvironment::from_container(&container);
+    let areas: Vec<Rc<dyn NativeArea>> = vec![
+        Rc::new(hooks),
+        Rc::new(admin),
+        Rc::new(ScreenRoute(classic.clone())),
+    ];
     let php = match Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
@@ -634,7 +843,8 @@ fn main() -> ExitCode {
     let env = Env {
         screens,
         scripts,
-        classic: PhpClassicEnvironment::from_container(&container),
+        styles,
+        classic,
     };
     let mut failed = 0;
     for (name, case) in CASES {

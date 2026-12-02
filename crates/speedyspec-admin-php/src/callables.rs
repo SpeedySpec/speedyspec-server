@@ -16,7 +16,7 @@ use speedyspec_php::Callable;
 use speedyspec_rest_contracts::{RestRequest, SharedRequest};
 
 use crate::convert::from_php;
-use crate::wp::{doing_it_wrong, php_bytes, php_int, php_string, text_of, translate, truthy};
+use crate::wp::{doing_it_wrong, php_bytes, php_string, text_of, translate, truthy};
 
 /// Builds the `WP_REST_Request` a data callback is given from the request the bridge builds; the runtime injects it
 /// (the REST transport's PHP adapter owns the proxy class), so this crate does not depend on that adapter.
@@ -81,59 +81,28 @@ fn path_bytes(call: &AdminCall) -> Vec<u8> {
 /// when it threw (the failure is logged under `WP_DEBUG`, never shown) or died (`wp_die()` throws while it runs, as
 /// on a classic screen the detached admin enters).
 fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Value> {
-    let die = crate::classic::die::Interception::begin(false).ok();
+    use crate::classic::capture::{log_failure, ob_level, unwind_to};
+    // Unintercepted, a die would end the request: the callback does not run.
+    let die = crate::classic::die::Interception::begin(false).ok()?;
     // Only buffers this call opened are cleaned; when the level is unknown nothing is buffered and nothing cleaned, so
     // the caller's buffers are never touched.
-    let level = php("ob_get_level", &[]).map(|v| php_int(&v));
+    let level = ob_level();
     if level.is_some() {
         let _ = php("ob_start", &[]);
     }
     let result = callback.call(args);
     if let Some(level) = level {
-        while php("ob_get_level", &[]).is_some_and(|v| php_int(&v) > level) {
-            if php("ob_end_clean", &[]).is_none() {
-                break;
-            }
-        }
+        unwind_to(level);
     }
     drop(die);
-    match result {
-        Ok(value) => Some(value),
-        Err(failure) => {
-            if debugging() {
-                let message = match &failure.exception {
-                    Some(exception) => speedyspec_php::call(
-                        &Value::Array(vec![
-                            (Key::Int(0), exception.clone()),
-                            (Key::Int(1), Value::Str("getMessage".into())),
-                        ]),
-                        &[],
-                    )
-                    .map(|m| php_bytes(&m))
-                    .unwrap_or_default(),
-                    None => failure.error.to_string().into_bytes(),
-                };
-                let mut line = label.to_vec();
-                line.extend_from_slice(b" failed: ");
-                line.extend_from_slice(&message);
-                let _ = php("error_log", &[php_string(line)]);
-            }
-            None
-        }
-    }
+    result
+        .inspect_err(|failure| log_failure(label, failure))
+        .ok()
 }
 
 /// `$name( ...$args )`, `None` when PHP could not call it.
 fn php(name: &str, args: &[Value]) -> Option<Value> {
     speedyspec_php::call(&Value::Str(name.to_owned()), args).ok()
-}
-
-/// `defined( 'WP_DEBUG' ) && WP_DEBUG`.
-fn debugging() -> bool {
-    php("defined", &[Value::Str("WP_DEBUG".into())])
-        .filter(truthy)
-        .and_then(|_| php("constant", &[Value::Str("WP_DEBUG".into())]))
-        .is_some_and(|v| truthy(&v))
 }
 
 /// The safe path of a `WP_Admin_Page_Redirect` the callback returned, `None` for any other value (the object checks

@@ -17,6 +17,7 @@ mod classic_admin;
 mod classic_menu;
 mod convert;
 mod core_menu;
+mod exit_answer;
 mod keys;
 mod menu_functions;
 mod pages;
@@ -45,6 +46,7 @@ pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
+pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 
@@ -91,10 +93,10 @@ impl AdminArea {
         "wp_admin_redirect_target",
         "_wp_admin_remember_admin_init_redirect",
         "_wp_admin_admin_init_exit_response",
-        "_wp_admin_admin_init_exit_handler",
+        "_wp_admin_exit_handler",
         "_wp_admin_die_handler",
         "_wp_admin_throw_die",
-        "_wp_admin_throw_redirect",
+        "_wp_admin_redirect_filter",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -213,15 +215,15 @@ impl AdminArea {
             (admin_init_guard::EXIT_RESPONSE, |_, _| {
                 admin_init_guard::exit_response()
             }),
-            (admin_init_guard::EXIT_HANDLER, |_, _| {
-                admin_init_guard::exit_handler()
+            (exit_answer::EXIT_HANDLER, |_, _| {
+                exit_answer::exit_handler()
             }),
             (classic::die::DIE_HANDLER_FILTER, |_, a| {
                 classic::die::die_handler_filter(a)
             }),
             (classic::die::THROW_DIE, |_, a| classic::die::throw_die(a)),
-            (classic::die::THROW_REDIRECT, |_, a| {
-                classic::die::throw_redirect(a)
+            (classic::die::REDIRECT_FILTER, |_, a| {
+                classic::die::redirect_filter(a)
             }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
@@ -308,5 +310,6 @@ impl NativeArea for AdminArea {
         self.state.menu_built.set(false);
         admin_init_guard::request_end();
         classic::die::request_end();
+        exit_answer::request_end();
     }
 }
