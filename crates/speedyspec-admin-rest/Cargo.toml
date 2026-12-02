@@ -16,6 +16,7 @@ indexmap = "2"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
+speedyspec-operation-dispatch = { path = "../speedyspec-operation-dispatch" }
 speedyspec-rest = { path = "../speedyspec-rest" }
 speedyspec-rest-contracts.workspace = true
 speedyspec-transport-contracts.workspace = true

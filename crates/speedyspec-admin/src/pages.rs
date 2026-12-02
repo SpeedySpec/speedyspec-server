@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use speedyspec_admin_contracts::{
-    AdminError, AdminPage, AdminPath, ComponentReplacement, HelpContext, HelpTab, PageRegistry,
+    AdminContext, AdminError, AdminPage, AdminPath, ComponentReplacement, HelpTab, PageRegistry,
     SlotModule,
 };
 
@@ -13,7 +13,7 @@ struct State {
     pages: Vec<AdminPage>,
     unregistered: std::collections::HashSet<AdminPath>,
     help: HashMap<AdminPath, Vec<HelpTab>>,
-    sidebars: HashMap<(AdminPath, HelpContext), String>,
+    sidebars: HashMap<(AdminPath, AdminContext), String>,
     replacements: Vec<ComponentReplacement>,
     slots: Vec<SlotModule>,
 }
@@ -84,7 +84,7 @@ impl PageRegistry for MemoryPageRegistry {
         true
     }
 
-    fn remove_help_tab(&self, path: &AdminPath, id: &str, context: HelpContext) -> bool {
+    fn remove_help_tab(&self, path: &AdminPath, id: &str, context: AdminContext) -> bool {
         let mut state = self.state.borrow_mut();
         let Some(tabs) = state.help.get_mut(path) else {
             return false;
@@ -94,7 +94,7 @@ impl PageRegistry for MemoryPageRegistry {
         tabs.len() != before
     }
 
-    fn help_tabs(&self, path: &AdminPath, context: HelpContext) -> Vec<HelpTab> {
+    fn help_tabs(&self, path: &AdminPath, context: AdminContext) -> Vec<HelpTab> {
         let state = self.state.borrow();
         let mut tabs: Vec<HelpTab> = state
             .help
@@ -111,14 +111,14 @@ impl PageRegistry for MemoryPageRegistry {
         tabs
     }
 
-    fn set_help_sidebar(&self, path: &AdminPath, content: String, context: HelpContext) {
+    fn set_help_sidebar(&self, path: &AdminPath, content: String, context: AdminContext) {
         self.state
             .borrow_mut()
             .sidebars
             .insert((path.clone(), context), content);
     }
 
-    fn help_sidebar(&self, path: &AdminPath, context: HelpContext) -> Option<String> {
+    fn help_sidebar(&self, path: &AdminPath, context: AdminContext) -> Option<String> {
         self.state
             .borrow()
             .sidebars

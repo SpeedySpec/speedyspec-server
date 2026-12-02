@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin_contracts::{
-    AdminPage, AdminPath, ComponentReplacement, ContractId, HelpContext, HelpTab, MenuPlacement,
+    AdminContext, AdminPage, AdminPath, ComponentReplacement, ContractId, HelpTab, MenuPlacement,
     PageData, PageRegistry, SlotModule,
 };
 use speedyspec_hooks::{Key, Value};
@@ -279,6 +279,8 @@ pub(crate) fn register_admin_page(
         data,
         writes: Vec::new(),
         legacy_queries,
+        screen_setup: None,
+        screen_scripts: None,
     };
     Ok(Value::Bool(pages.register(page).is_ok()))
 }
@@ -357,27 +359,27 @@ pub(crate) fn register_slot_module(
     Ok(Value::Bool(true))
 }
 
-fn help_context(value: &Value) -> Option<HelpContext> {
+fn help_context(value: &Value) -> Option<AdminContext> {
     match text_of(value).as_str() {
-        "site" if is_string(value) => Some(HelpContext::Site),
-        "network" if is_string(value) => Some(HelpContext::Network),
-        "user" if is_string(value) => Some(HelpContext::User),
+        "site" if is_string(value) => Some(AdminContext::Site),
+        "network" if is_string(value) => Some(AdminContext::Network),
+        "user" if is_string(value) => Some(AdminContext::User),
         _ => None,
     }
 }
 
-fn context_name(context: HelpContext) -> &'static str {
+fn context_name(context: AdminContext) -> &'static str {
     match context {
-        HelpContext::Site => "site",
-        HelpContext::Network => "network",
-        HelpContext::User => "user",
+        AdminContext::Site => "site",
+        AdminContext::Network => "network",
+        AdminContext::User => "user",
     }
 }
 
 /// `_wp_admin_help_path()`: a `network/` or `user/` path without its area, when the context matches it.
 fn help_path(
     path: &str,
-    context: HelpContext,
+    context: AdminContext,
     function: &str,
 ) -> Result<Option<AdminPath>, NativeError> {
     for area in ["network", "user"] {

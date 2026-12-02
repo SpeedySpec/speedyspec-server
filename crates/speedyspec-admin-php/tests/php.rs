@@ -242,6 +242,8 @@ fn case_data_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
         query: Default::default(),
         body: speedyspec_operation_contracts::Value::Null,
         user: Some(1),
+        headers: Default::default(),
+        raw_body: Vec::new(),
     };
     let reply = source.data(&call).map_err(|e| e.to_string())?;
     check(
@@ -329,14 +331,14 @@ fn case_help_tabs(php: &Php, area: &AdminArea) -> Result<(), String> {
     let path = AdminPath::new("upload.php").unwrap();
     let tabs = area
         .pages()
-        .help_tabs(&path, speedyspec_admin_contracts::HelpContext::Site);
+        .help_tabs(&path, speedyspec_admin_contracts::AdminContext::Site);
     check(
         tabs.len() == 1 && tabs[0].priority == 5 && tabs[0].content == "<p>Hi</p>",
         || format!("{tabs:?}"),
     )?;
     check(
         area.pages()
-            .help_sidebar(&path, speedyspec_admin_contracts::HelpContext::Site)
+            .help_sidebar(&path, speedyspec_admin_contracts::AdminContext::Site)
             .as_deref()
             == Some("<p>More</p>"),
         || "no sidebar".into(),
@@ -374,7 +376,7 @@ fn case_help_tab_other_area(php: &Php, area: &AdminArea) -> Result<(), String> {
     )?;
     let tabs = area.pages().help_tabs(
         &AdminPath::new("sites.php").unwrap(),
-        speedyspec_admin_contracts::HelpContext::Network,
+        speedyspec_admin_contracts::AdminContext::Network,
     );
     check(tabs.len() == 1, || format!("{tabs:?}"))
 }

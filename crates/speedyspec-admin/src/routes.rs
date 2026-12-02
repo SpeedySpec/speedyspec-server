@@ -2,12 +2,16 @@
 
 use std::cell::{Cell, RefCell};
 
-use regex::Regex;
+use regex::bytes::Regex;
 use speedyspec_admin_contracts::{AdminError, AdminRoute, NAMESPACE, RouteName, RouteRegistry};
 
-/// The full pattern of `route`: anchored, case-insensitive, an optional trailing slash, as REST routes match.
-pub(crate) fn full_pattern(route: &str) -> String {
-    format!("(?i)^/{NAMESPACE}{route}/?$")
+/// The compiled pattern of `route`: anchored, case-insensitive, an optional trailing slash, as REST routes match.
+///
+/// WordPress matches routes with PCRE without `/u`: bytes, with ASCII classes and ASCII case folding. This is a
+/// byte regex with Unicode mode off to match: `\d` and `\w` are ASCII, `(?i)` folds ASCII only (the Kelvin sign is
+/// not `k`, nor U+017F `s`), and `[^/]` is allowed.
+pub(crate) fn compile(route: &str) -> Result<Regex, regex::Error> {
+    Regex::new(&format!("(?i-u)^/{NAMESPACE}{route}/?$"))
 }
 
 /// The admin routes of one worker, kept in memory.
@@ -41,8 +45,7 @@ impl RouteRegistry for MemoryRouteRegistry {
                 route.route
             )));
         }
-        Regex::new(&full_pattern(&route.route))
-            .map_err(|err| AdminError::InvalidRoute(err.to_string()))?;
+        compile(&route.route).map_err(|err| AdminError::InvalidRoute(err.to_string()))?;
         let mut routes = self.routes.borrow_mut();
         match routes.iter_mut().find(|r| r.name == route.name) {
             Some(existing) => *existing = route,

@@ -9,10 +9,13 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, RouteHandler, RouteName,
     RouteRegistry,
 };
-use speedyspec_admin_rest::{AdminRestRoutes, backend_route, bind_operation_routes};
+use speedyspec_admin_rest::{
+    AdminOperationHandler, AdminOperationRoute, AdminRestRoutes, backend_route,
+    bind_operation_routes, operation_call,
+};
 use speedyspec_operation_contracts::{Caller, Identity, Value};
 use speedyspec_rest::NativeRoutes;
-use speedyspec_rest_contracts::{RestMethod, RestRequest};
+use speedyspec_rest_contracts::{RestMethod, RestRequest, SharedRequest};
 use speedyspec_transport::MemoryBindingStore;
 use speedyspec_transport_contracts::BindingStore;
 
@@ -336,4 +339,270 @@ fn route_capability_lets_user_with_it_through() {
         )
         .expect("answered");
     assert_eq!(response.status, 200);
+}
+
+/// Reports the call's header `x-ss-admin-base` and raw body length.
+struct Inspect;
+impl PlainRouteHandler for Inspect {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        Ok(AdminReply::ok(inspect(call)))
+    }
+}
+
+fn inspect(call: &AdminCall) -> Value {
+    Value::map([
+        (
+            "base",
+            call.header("X-SS-Admin-Base")
+                .map_or(Value::Null, Value::from),
+        ),
+        (
+            "key",
+            Value::List(
+                call.headers
+                    .keys()
+                    .map(|k| Value::from(k.as_str()))
+                    .collect(),
+            ),
+        ),
+        (
+            "raw",
+            Value::from(String::from_utf8_lossy(&call.raw_body).into_owned()),
+        ),
+    ])
+}
+
+fn inspecting() -> Rc<MemoryRouteRegistry> {
+    let r = Rc::new(MemoryRouteRegistry::new());
+    r.register(plain(
+        "ss-admin-api/inspect",
+        "/inspect",
+        &[RestMethod::Post],
+        Rc::new(Inspect),
+    ))
+    .unwrap();
+    r
+}
+
+fn with_headers_and_body(path: &str) -> SharedRequest {
+    let r = request(RestMethod::Post, path);
+    r.borrow_mut().headers.insert(
+        "x_ss_admin_base".into(),
+        vec!["https://admin.example".into()],
+    );
+    r.borrow_mut().body = b"a=1&b=2".to_vec();
+    r
+}
+
+#[test]
+fn headers_reach_the_call() {
+    let routes = AdminRestRoutes::new(inspecting(), true);
+    let plain = routes
+        .answer(
+            &with_headers_and_body("/ss-admin-api/v1/inspect"),
+            &caller(),
+        )
+        .expect("answered");
+    assert_eq!(
+        plain.data.get("base"),
+        Some(&Value::from("https://admin.example"))
+    );
+    assert_eq!(
+        plain.data.get("key"),
+        Some(&Value::List(vec![Value::from("x_ss_admin_base")]))
+    );
+
+    let operation = operation_call(
+        &with_headers_and_body("/ss-admin-api/v1/inspect"),
+        &RouteName::new("ss-admin-api/inspect").unwrap(),
+        &caller(),
+    );
+    assert_eq!(
+        inspect(&operation).get("base"),
+        Some(&Value::from("https://admin.example"))
+    );
+    assert_eq!(
+        operation.header("x-ss-admin-base"),
+        Some("https://admin.example")
+    );
+}
+
+#[test]
+fn raw_body_reaches_the_call() {
+    let routes = AdminRestRoutes::new(inspecting(), true);
+    let plain = routes
+        .answer(
+            &with_headers_and_body("/ss-admin-api/v1/inspect"),
+            &caller(),
+        )
+        .expect("answered");
+    assert_eq!(plain.data.get("raw"), Some(&Value::from("a=1&b=2")));
+
+    let operation = operation_call(
+        &with_headers_and_body("/ss-admin-api/v1/inspect"),
+        &RouteName::new("ss-admin-api/inspect").unwrap(),
+        &caller(),
+    );
+    assert_eq!(operation.raw_body, b"a=1&b=2");
+    assert_eq!(operation.user, Some(7));
+}
+
+#[test]
+fn operation_call_takes_the_route_parameters_from_the_request() {
+    let r = with_headers_and_body("/ss-admin-api/v1/settings/general");
+    r.borrow_mut()
+        .url_params
+        .insert("page".into(), Value::from("general"));
+    r.borrow_mut()
+        .query_params
+        .insert("q".into(), Value::from("x"));
+    r.borrow_mut()
+        .json_params
+        .insert("title".into(), Value::from("T"));
+    let call = operation_call(
+        &r,
+        &RouteName::new("ss-admin-api/settings-update").unwrap(),
+        &caller(),
+    );
+    assert_eq!(call.method, RestMethod::Post);
+    assert_eq!(call.path_params.get("page"), Some(&Value::from("general")));
+    assert_eq!(call.query.get("q"), Some(&Value::from("x")));
+    assert_eq!(call.body.get("title"), Some(&Value::from("T")));
+}
+
+#[test]
+fn operation_handler_needs_a_dispatching_request() {
+    struct Never;
+    impl AdminOperationHandler for Never {
+        fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+            panic!("no request is being dispatched");
+        }
+    }
+    let route = AdminOperationRoute::new(
+        RouteName::new("ss-admin-api/settings-update").unwrap(),
+        Rc::new(Never),
+    );
+    use speedyspec_operation_dispatch::OperationHandler;
+    assert!(route.neutral());
+    let error = route
+        .handle_neutral(&Value::Null, &caller())
+        .expect_err("outside a REST dispatch");
+    assert_eq!(error.code, "ss_admin_no_request");
+}
+
+fn operation_route(name: &str, pattern: &str) -> AdminRoute {
+    AdminRoute {
+        name: RouteName::new(name).unwrap(),
+        route: pattern.into(),
+        methods: vec![RestMethod::Post],
+        handler: RouteHandler::Operation(name.into()),
+        capability: None,
+        hooks: vec![],
+    }
+}
+
+#[test]
+fn rebinding_drops_removed_operation_routes() {
+    let r = Rc::new(MemoryRouteRegistry::new());
+    r.register(operation_route("ss-admin-api/one", "/one"))
+        .unwrap();
+    r.register(operation_route("ss-admin-api/two", "/two"))
+        .unwrap();
+    let store = MemoryBindingStore::new();
+    // A binding that is not the admin's stays.
+    store.bind("acme/report", "rest", Value::from("kept"));
+    store.bind("ss-admin-api/one", "xmlrpc", Value::from("other transport"));
+    bind_operation_routes(r.as_ref(), &store, true);
+    assert!(store.binding("ss-admin-api/one", "rest").is_some());
+    assert!(store.binding("ss-admin-api/two", "rest").is_some());
+
+    r.unregister(&RouteName::new("ss-admin-api/two").unwrap());
+    bind_operation_routes(r.as_ref(), &store, true);
+    assert!(store.binding("ss-admin-api/one", "rest").is_some());
+    assert!(
+        store.binding("ss-admin-api/two", "rest").is_none(),
+        "a route that is gone is unbound"
+    );
+    assert_eq!(
+        store.binding("acme/report", "rest"),
+        Some(Value::from("kept"))
+    );
+    assert!(store.binding("ss-admin-api/one", "xmlrpc").is_some());
+
+    // A route that turns plain no longer has an operation to bind.
+    r.register(plain(
+        "ss-admin-api/one",
+        "/one",
+        &[RestMethod::Get],
+        Rc::new(Echo),
+    ))
+    .unwrap();
+    bind_operation_routes(r.as_ref(), &store, true);
+    assert!(store.binding("ss-admin-api/one", "rest").is_none());
+}
+
+#[test]
+fn disabled_rebinding_changes_nothing() {
+    let r = Rc::new(MemoryRouteRegistry::new());
+    let store = MemoryBindingStore::new();
+    let old = Value::map([
+        ("namespace", Value::from("ss-admin-api/v1")),
+        ("route", Value::from("/old")),
+        ("methods", Value::List(vec![Value::from("GET")])),
+    ]);
+    store.bind("ss-admin-api/old", "rest", old);
+    bind_operation_routes(r.as_ref(), &store, false);
+    assert!(store.binding("ss-admin-api/old", "rest").is_some());
+    bind_operation_routes(r.as_ref(), &store, true);
+    assert!(store.binding("ss-admin-api/old", "rest").is_none());
+}
+
+#[test]
+fn namespace_index_answers() {
+    let routes =
+        AdminRestRoutes::new(registry(), true).with_rest_url("https://example.com/wp-json");
+    for path in ["/ss-admin-api/v1", "/ss-admin-api/v1/", "/SS-Admin-API/v1"] {
+        let response = routes
+            .answer(&request(RestMethod::Get, path), &caller())
+            .unwrap_or_else(|| panic!("{path} answered"));
+        assert_eq!(response.status, 200);
+        assert_eq!(
+            response.data,
+            Value::map([
+                ("namespace", Value::from("ss-admin-api/v1")),
+                ("routes", Value::List(vec![])),
+                (
+                    "_links",
+                    Value::map([(
+                        "up",
+                        Value::List(vec![Value::map([(
+                            "href",
+                            Value::from("https://example.com/wp-json/")
+                        )])])
+                    )])
+                ),
+            ])
+        );
+    }
+    assert!(
+        routes
+            .answer(&request(RestMethod::Head, "/ss-admin-api/v1"), &caller())
+            .is_some()
+    );
+    assert!(
+        routes
+            .answer(&request(RestMethod::Post, "/ss-admin-api/v1"), &caller())
+            .is_none()
+    );
+    // Not the admin API app, or no route registered: no such namespace.
+    assert!(
+        AdminRestRoutes::new(registry(), false)
+            .answer(&request(RestMethod::Get, "/ss-admin-api/v1"), &caller())
+            .is_none()
+    );
+    assert!(
+        AdminRestRoutes::new(Rc::new(MemoryRouteRegistry::new()), true)
+            .answer(&request(RestMethod::Get, "/ss-admin-api/v1"), &caller())
+            .is_none()
+    );
 }

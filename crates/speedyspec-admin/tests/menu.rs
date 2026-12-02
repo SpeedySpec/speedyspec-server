@@ -43,6 +43,8 @@ fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> Admi
         data: PageData::None,
         writes: vec![],
         legacy_queries: vec![],
+        screen_setup: None,
+        screen_scripts: None,
     }
 }
 
