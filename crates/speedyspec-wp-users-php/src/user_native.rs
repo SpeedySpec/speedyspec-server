@@ -34,8 +34,7 @@ use speedyspec_wp_users_contracts::{UserError, UserState, UserWriteError};
 
 use crate::adapters::{key_value, truthy};
 use crate::native::{
-    Native, R, a, back, call_helper, call_method, call_php, hook_name, port_error, rust, thrown,
-    word,
+    Native, R, a, back, call_helper, call_method, call_php, hook_name, port_error, rust, word,
 };
 use crate::shared;
 
@@ -215,7 +214,7 @@ fn meta_add(user_id: &Value, key: &Value, value: &Value, unique: bool) -> R {
     let (true, Some(object)) = (!is_empty(&key), meta_object(&rust(user_id)?)) else {
         return Ok(Value::Bool(false));
     };
-    let value = crate::codec::copied(value).map_err(thrown)?;
+    let value = crate::codec::copied(value)?;
     let shared = shared()?;
     match shared
         .metadata
@@ -233,8 +232,8 @@ fn meta_update(user_id: &Value, key: &Value, value: &Value, prev: &Value) -> R {
     let (true, Some(object)) = (!is_empty(&key), meta_object(&rust(user_id)?)) else {
         return Ok(Value::Bool(false));
     };
-    let value = crate::codec::copied(value).map_err(thrown)?;
-    let prev = crate::codec::copied(prev).map_err(thrown)?;
+    let value = crate::codec::copied(value)?;
+    let prev = crate::codec::copied(prev)?;
     let shared = shared()?;
     Ok(
         match shared
@@ -255,7 +254,7 @@ fn meta_delete(user_id: &Value, key: &Value, value: &Value) -> R {
     let (true, Some(object)) = (!is_empty(&key), meta_object(&rust(user_id)?)) else {
         return Ok(Value::Bool(false));
     };
-    let value = crate::codec::copied(value).map_err(thrown)?;
+    let value = crate::codec::copied(value)?;
     let shared = shared()?;
     Ok(Value::Bool(
         shared
@@ -1028,7 +1027,7 @@ fn update_user_caches(args: &[Value]) -> R {
         }
         data = prop(&data, "data")?;
     }
-    let copy = crate::codec::copied(&data).map_err(thrown)?;
+    let copy = crate::codec::copied(&data)?;
     let shared = shared()?;
     update_caches_rule(&copy, &shared.read_ports()).map_err(port_error)?;
     Ok(Value::Null)
@@ -1310,8 +1309,7 @@ fn remove_user_from_blog(args: &[Value]) -> R {
     let primary = int_of(&rust(&meta_get(&id, &word("primary_blog"), true)?)?);
     if primary == blog_id {
         // Each site's fields as the objects hold them (copied, so `userblog_id` and `domain` read as values).
-        let blogs =
-            crate::codec::copied(&blogs_of_user(&id, &Value::Bool(false))?).map_err(thrown)?;
+        let blogs = crate::codec::copied(&blogs_of_user(&id, &Value::Bool(false))?)?;
         let (new_id, new_domain) = new_primary(&blogs, blog_id);
         meta_update(&id, &word("primary_blog"), &back(&new_id)?, &empty)?;
         meta_update(&id, &word("source_domain"), &back(&new_domain)?, &empty)?;

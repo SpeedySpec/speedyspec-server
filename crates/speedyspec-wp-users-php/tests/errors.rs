@@ -146,6 +146,20 @@ fn main() {
     ] {
         support::yes(php, setup, &mut failures, name, &code);
     }
+    // An object whose serialize() output speedyspec-php-serialize can't read back (a class name that isn't UTF-8,
+    // which PHP allows) is an Error, never a silent null that writes nothing.
+    support::yes(
+        php,
+        &read,
+        &mut failures,
+        "unreadable_serialized_meta_throws",
+        &format!(
+            "eval(\"final class Guide_\\xE9 {{}}\"); $class = \"Guide_\\xE9\"; \
+             try {{ update_user_meta({ed}, 'guide_k', new $class()); return false; }} \
+             catch (Error $e) {{ return str_contains($e->getMessage(), 'serialize') \
+                 && '' === get_user_meta({ed}, 'guide_k', true); }}"
+        ),
+    );
 
     // A Rust caller of the capabilities port: a throwing callback answers an error, and the next call, with the
     // callback gone, answers normally (nothing from the first call is left parked).
