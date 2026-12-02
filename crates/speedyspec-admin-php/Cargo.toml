@@ -12,6 +12,9 @@ seam = "admin"
 role = "php"
 
 [dependencies]
+# The native class (#[php_class]): the version speedyspec-php links.
+ext-php-rs = "=0.16.5"
+indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true

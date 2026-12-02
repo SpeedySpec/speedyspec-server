@@ -6,7 +6,7 @@
 //!
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port; PHP callables behind the contracts' ports); Registry (the page
-//! and route registries in the container); Memento (the screen globals the classic menu sets and puts back).
+//! and route registries in the container); Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic menu sets and puts back).
 
 mod admin_init_guard;
 mod callables;
@@ -18,6 +18,7 @@ mod keys;
 mod menu_functions;
 mod pages;
 mod php_array;
+mod redirect_class;
 mod release;
 mod stubs;
 mod wordpress_files;
@@ -36,6 +37,7 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use callables::RequestObject;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
@@ -61,6 +63,7 @@ struct State {
     routes: Rc<MemoryRouteRegistry>,
     menu_built: Rc<Cell<bool>>,
     registrars: RefCell<Vec<Registrar>>,
+    request_object: RequestObject,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -107,7 +110,10 @@ impl AdminArea {
     ];
 
     /// The area, binding its registries in `container` at [`PAGE_REGISTRY`] and [`ROUTE_REGISTRY`].
-    pub fn new(container: Rc<Container>) -> Self {
+    ///
+    /// `request_object` builds the `WP_REST_Request` a page's `data_callback` is given (the runtime passes the REST
+    /// adapter's proxy, so this crate does not depend on that adapter).
+    pub fn new(container: Rc<Container>, request_object: RequestObject) -> Self {
         let pages = Rc::new(MemoryPageRegistry::new());
         let routes = Rc::new(MemoryRouteRegistry::new());
         let bound_pages: Rc<dyn PageRegistry> = pages.clone();
@@ -123,6 +129,7 @@ impl AdminArea {
                 routes,
                 menu_built: Rc::new(Cell::new(false)),
                 registrars: RefCell::new(Vec::new()),
+                request_object,
             }),
         }
     }
@@ -170,7 +177,7 @@ impl AdminArea {
     fn bodies() -> Vec<(&'static str, Body)> {
         vec![
             ("register_admin_page", |s, a| {
-                pages::register_admin_page(&s.pages, a)
+                pages::register_admin_page(&s.pages, &s.request_object, a)
             }),
             ("unregister_admin_page", |s, a| {
                 pages::unregister_admin_page(&s.pages, a)
@@ -269,6 +276,10 @@ impl NativeArea for AdminArea {
                 native::function(name, move |args| body(&state, args))
             })
             .collect()
+    }
+
+    fn register_classes(&self) -> Result<(), String> {
+        redirect_class::register_classes()
     }
 
     fn request_start(&self) {

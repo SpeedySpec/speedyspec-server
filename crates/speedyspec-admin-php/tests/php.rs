@@ -10,7 +10,7 @@ use std::rc::Rc;
 use speedyspec_admin_contracts::{AdminPath, MenuSource, PageData};
 use speedyspec_admin_php::AdminArea;
 use speedyspec_container::Container;
-use speedyspec_hooks::Value;
+use speedyspec_hooks::{Key, Value};
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
@@ -19,6 +19,15 @@ use speedyspec_wp_hooks_php::WpHooksArea;
 /// The WordPress functions the admin functions call, as small stand-ins (the runtime has WordPress's own).
 const WORDPRESS: &str = r#"
 $GLOBALS['caps'] = ['read' => true, 'manage_options' => true, 'upload_files' => true];
+class Fake_Rest_Request implements ArrayAccess {
+    public function __construct(private string $route, private array $params) {}
+    public function get_route() { return $this->route; }
+    public function offsetExists(mixed $key): bool { return isset($this->params[$key]); }
+    public function offsetGet(mixed $key): mixed { return $this->params[$key] ?? null; }
+    public function offsetSet(mixed $key, mixed $value): void { $this->params[$key] = $value; }
+    public function offsetUnset(mixed $key): void { unset($this->params[$key]); }
+}
+function make_fake_request($route, $params) { return new Fake_Rest_Request($route, $params); }
 function __($text, $domain = 'default') { return $text; }
 function esc_html($text) { return htmlspecialchars($text, ENT_QUOTES); }
 function esc_url($url) { return $url; }
@@ -106,6 +115,35 @@ const CASES: &[(&str, Case)] = &[
         case_register_needs_module,
     ),
     ("plugin_page_data_callback", case_data_callback),
+    (
+        "data_callback_gets_rest_request",
+        case_data_callback_gets_rest_request,
+    ),
+    (
+        "data_callback_throwing_gives_empty",
+        case_data_callback_throwing_gives_empty,
+    ),
+    (
+        "data_callback_list_gives_empty_and_doing_it_wrong",
+        case_data_callback_list_gives_empty_and_doing_it_wrong,
+    ),
+    (
+        "data_callback_redirect_object",
+        case_data_callback_redirect_object,
+    ),
+    (
+        "data_callback_error_text_not_in_body",
+        case_data_callback_error_text_not_in_body,
+    ),
+    (
+        "data_callback_output_is_discarded",
+        case_data_callback_output_discarded,
+    ),
+    (
+        "data_callback_logs_with_wp_debug",
+        case_data_callback_logs_with_wp_debug,
+    ),
+    ("page_redirect_class", case_page_redirect_class),
     ("capability_callback_filters", case_capability_callback),
     ("unregister_admin_page", case_unregister),
     ("redirect_target_from_php", case_redirect_target),
@@ -429,11 +467,70 @@ fn case_register_needs_module(php: &Php, _: &AdminArea) -> Result<(), String> {
     )
 }
 
-fn case_data_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
+/// The request-object factory the runtime injects, with a stand-in class for `WP_REST_Request`: the route and the
+/// string parameters of the request the bridge built.
+fn request_object() -> speedyspec_admin_php::RequestObject {
+    Rc::new(|request| {
+        let request = request.borrow();
+        let params = request
+            .url_params
+            .iter()
+            .chain(request.query_params.iter())
+            .filter_map(|(name, value)| match value {
+                speedyspec_operation_contracts::Value::String(s) => {
+                    Some((Key::Str(name.clone()), Value::Str(s.clone())))
+                }
+                speedyspec_operation_contracts::Value::Binary(b) => {
+                    Some((Key::Str(name.clone()), Value::Bytes(b.clone())))
+                }
+                _ => None,
+            })
+            .collect();
+        let route = request.route.clone().unwrap_or_default();
+        speedyspec_php::call(
+            &Value::Str("make_fake_request".into()),
+            &[Value::Str(route), Value::Array(params)],
+        )
+        .unwrap_or(Value::Null)
+    })
+}
+
+/// The call of the router for page `path` in `context`.
+fn router_call(
+    path: speedyspec_operation_contracts::Value,
+) -> speedyspec_admin_contracts::AdminCall {
+    speedyspec_admin_contracts::AdminCall {
+        route: speedyspec_admin_contracts::RouteName::new("ss-admin-api/router").unwrap(),
+        method: speedyspec_rest_contracts::RestMethod::Get,
+        path_params: Default::default(),
+        query: BTreeMap::from([
+            ("path".to_owned(), path),
+            (
+                "context".to_owned(),
+                speedyspec_operation_contracts::Value::from("site"),
+            ),
+        ]),
+        body: speedyspec_operation_contracts::Value::Null,
+        user: Some(1),
+        headers: Default::default(),
+        raw_body: Vec::new(),
+    }
+}
+
+/// Registers `admin.php?page=acme` with `callback` (PHP source of a callable) as its `data_callback` and asks it for
+/// its data as the router does.
+fn page_data(
+    php: &Php,
+    area: &AdminArea,
+    callback: &str,
+    path: speedyspec_operation_contracts::Value,
+) -> Result<speedyspec_admin_contracts::AdminReply, String> {
     reset(php)?;
     expect_php(
         php,
-        "return register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'data_callback' => function ($request) { return ['x' => 1]; }]);",
+        &format!(
+            "return register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'data_callback' => {callback}]);"
+        ),
         Value::Bool(true),
     )?;
     let page = area
@@ -443,29 +540,220 @@ fn case_data_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
     let PageData::Source(source) = page.data else {
         return Err("no data source".into());
     };
-    let call = speedyspec_admin_contracts::AdminCall {
-        route: speedyspec_admin_contracts::RouteName::new("ss-admin-api/router").unwrap(),
-        method: speedyspec_rest_contracts::RestMethod::Get,
-        path_params: Default::default(),
-        query: Default::default(),
-        body: speedyspec_operation_contracts::Value::Null,
-        user: Some(1),
-        headers: Default::default(),
-        raw_body: Vec::new(),
-    };
-    let reply = source.data(&call).map_err(|e| e.to_string())?;
+    source.data(&router_call(path)).map_err(|e| e.to_string())
+}
+
+fn neutral_map(
+    pairs: impl IntoIterator<Item = (&'static str, speedyspec_operation_contracts::Value)>,
+) -> speedyspec_operation_contracts::Value {
+    speedyspec_operation_contracts::Value::map(pairs)
+}
+
+fn case_data_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let reply = page_data(
+        php,
+        area,
+        "function ($request) { return ['x' => 1]; }",
+        "admin.php?page=acme".into(),
+    )?;
     check(
-        reply.body
-            == speedyspec_operation_contracts::Value::map([(
-                "x",
-                speedyspec_operation_contracts::Value::Int(1),
-            )]),
-        || format!("{:?}", reply.body),
+        reply.status == 200
+            && reply.body == neutral_map([("x", speedyspec_operation_contracts::Value::Int(1))]),
+        || format!("{:?}", reply),
     )?;
     expect_php(
         php,
         "return register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x', 'data_callback' => 'no_such_function']);",
         Value::Bool(false),
+    )
+}
+
+fn case_data_callback_gets_rest_request(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let reply = page_data(
+        php,
+        area,
+        "function ($r) { return ['route' => $r->get_route(), 'path' => $r['path'], 'context' => $r['context']]; }",
+        "admin.php?page=acme".into(),
+    )?;
+    let text = |s: &str| speedyspec_operation_contracts::Value::from(s);
+    check(
+        reply.body
+            == neutral_map([
+                ("route", text("/ss-admin-api/v1/router")),
+                ("path", text("admin.php?page=acme")),
+                ("context", text("site")),
+            ]),
+        || format!("{:?}", reply.body),
+    )
+}
+
+fn case_data_callback_throwing_gives_empty(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let reply = page_data(
+        php,
+        area,
+        "function ($r) { throw new RuntimeException('boom'); }",
+        "admin.php?page=acme".into(),
+    )?;
+    check(reply.status == 200 && reply.body == neutral_map([]), || {
+        format!("{:?}", reply)
+    })
+}
+
+fn case_data_callback_list_gives_empty_and_doing_it_wrong(
+    php: &Php,
+    area: &AdminArea,
+) -> Result<(), String> {
+    for callback in [
+        "function ($r) { return [1, 2]; }",
+        "function ($r) { return 'text'; }",
+        "function ($r) { return null; }",
+        "function ($r) { return new stdClass; }",
+    ] {
+        run(php, "$GLOBALS['wrong'] = [];")?;
+        let reply = page_data(php, area, callback, "admin.php?page=acme".into())?;
+        check(reply.status == 200 && reply.body == neutral_map([]), || {
+            format!("{callback}: {:?}", reply)
+        })?;
+        expect_php(
+            php,
+            "return $GLOBALS['wrong'];",
+            Value::Array(vec![(
+                speedyspec_hooks::Key::Int(0),
+                s("WP_REST_Admin_Router_Controller::get_item|The data callback of an admin page must return an associative array.|7.3.0"),
+            )]),
+        )
+        .map_err(|e| format!("{callback}: {e}"))?;
+    }
+    Ok(())
+}
+
+fn case_data_callback_redirect_object(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let reply = page_data(
+        php,
+        area,
+        "function ($r) { return new WP_Admin_Page_Redirect('edit-comments.php?p=3#comment-4'); }",
+        "admin.php?page=acme".into(),
+    )?;
+    check(
+        reply.status == 303
+            && reply.body
+                == neutral_map([
+                    (
+                        "redirect",
+                        speedyspec_operation_contracts::Value::from(
+                            "edit-comments.php?p=3#comment-4",
+                        ),
+                    ),
+                    ("location", speedyspec_operation_contracts::Value::Null),
+                ]),
+        || format!("{:?}", reply),
+    )
+}
+
+fn case_data_callback_error_text_not_in_body(php: &Php, area: &AdminArea) -> Result<(), String> {
+    for callback in [
+        "function ($r) { throw new RuntimeException('secret /srv/app/db-password'); }",
+        "function ($r) { return 1 / 0; }",
+        "function ($r) { return (new DateTime('not a date at all')); }",
+    ] {
+        let reply = page_data(php, area, callback, "admin.php?page=acme".into())?;
+        let body = format!("{:?}", reply);
+        check(
+            reply.status == 200
+                && reply.body == neutral_map([])
+                && !body.contains("secret")
+                && !body.contains("zero")
+                && !body.contains("DateTime"),
+            || format!("{callback}: {body}"),
+        )?;
+    }
+    Ok(())
+}
+
+fn case_data_callback_output_discarded(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let reply = page_data(
+        php,
+        area,
+        "function ($r) { echo 'noise'; ob_start(); echo 'more'; return ['x' => 1]; }",
+        "admin.php?page=acme".into(),
+    )?;
+    check(
+        reply.body == neutral_map([("x", speedyspec_operation_contracts::Value::Int(1))]),
+        || format!("{:?}", reply),
+    )?;
+    expect_php(php, "return ob_get_level();", Value::Int(0))
+}
+
+fn case_data_callback_logs_with_wp_debug(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let log = admin_root().join("data-callback.log");
+    let _ = std::fs::remove_file(&log);
+    reset(php)?;
+    run(
+        php,
+        &format!(
+            "define('WP_DEBUG', true); ini_set('error_log', '{}'); ini_set('log_errors', '1');",
+            log.display()
+        ),
+    )?;
+    expect_php(
+        php,
+        "return register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'data_callback' => function ($r) { throw new RuntimeException('boom'); }]);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("admin.php?page=acme").unwrap())
+        .ok_or("not registered")?;
+    let PageData::Source(source) = page.data else {
+        return Err("no data source".into());
+    };
+    // A page path that is not UTF-8 is kept as it is.
+    let reply = source
+        .data(&router_call(speedyspec_operation_contracts::Value::Binary(
+            b"a\xffb".to_vec(),
+        )))
+        .map_err(|e| e.to_string())?;
+    check(reply.body == neutral_map([]), || format!("{:?}", reply))?;
+    let logged = std::fs::read(&log).map_err(|e| format!("no log: {e}"))?;
+    let want = b"The data callback of a\xffb failed: boom";
+    check(logged.windows(want.len()).any(|w| w == want), || {
+        format!("{:?}", String::from_utf8_lossy(&logged))
+    })
+}
+
+fn case_page_redirect_class(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "$r = new WP_Admin_Page_Redirect('a/../edit.php?x=1'); return [$r->get_path(), (new ReflectionClass($r))->isFinal()];",
+        Value::Array(vec![
+            (speedyspec_hooks::Key::Int(0), s("edit.php?x=1")),
+            (speedyspec_hooks::Key::Int(1), Value::Bool(true)),
+        ]),
+    )?;
+    expect_php(
+        php,
+        "return (new WP_Admin_Page_Redirect(''))->get_path();",
+        s(""),
+    )?;
+    for unsafe_path in [
+        "https://evil.example/",
+        "//evil.example/x",
+        "../../wp-config.php",
+    ] {
+        expect_php(
+            php,
+            &format!(
+                "try {{ new WP_Admin_Page_Redirect('{unsafe_path}'); return 'no'; }} catch (InvalidArgumentException $e) {{ return $e->getMessage(); }}"
+            ),
+            s("An admin page redirect needs a path relative to the admin that stays in it."),
+        )?;
+    }
+    // Bytes that are not UTF-8 pass through unchanged.
+    expect_php(
+        php,
+        "return bin2hex((new WP_Admin_Page_Redirect(\"a\\xffb.php\"))->get_path());",
+        s("61ff622e706870"),
     )
 }
 
@@ -1858,7 +2146,7 @@ fn main() -> ExitCode {
     }
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
-    let admin = AdminArea::new(container.clone());
+    let admin = AdminArea::new(container.clone(), request_object());
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin.clone())];
     let php = match Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),

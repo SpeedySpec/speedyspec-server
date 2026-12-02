@@ -1,50 +1,213 @@
 //! PHP callables behind the admin contracts' ports: a plugin page's `data_callback`, `capability_callback`,
 //! `screen_setup` and `screen_scripts`.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
+use indexmap::IndexMap;
+use speedyspec_admin::safe_admin_path_bytes;
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, PageCapabilityFilter, PageDataSource, ScreenCallback,
 };
 use speedyspec_hooks::{Key, Value};
+use speedyspec_operation_contracts::Value as OperationValue;
 use speedyspec_php::Callable;
+use speedyspec_rest_contracts::{RestRequest, SharedRequest};
 
-use crate::convert::{from_php, to_php};
-use crate::php_array::key_of_str;
-use crate::wp::text_of;
+use crate::convert::from_php;
+use crate::wp::{doing_it_wrong, php_bytes, php_int, php_string, text_of, translate, truthy};
 
-/// A `data_callback`: called with the call (route, method, path params, query, body) as an array; its array is the
-/// page data.
-pub(crate) struct PhpPageData(pub(crate) Callable);
+/// Builds the `WP_REST_Request` a data callback is given from the request the bridge builds; the runtime injects it
+/// (the REST transport's PHP adapter owns the proxy class), so this crate does not depend on that adapter.
+pub type RequestObject = Rc<dyn Fn(&SharedRequest) -> Value>;
+
+/// The route a data callback's request is for: the router that answers admin pages.
+const ROUTER_ROUTE: &str = "/ss-admin-api/v1/router";
+
+/// A `data_callback`: called with a `WP_REST_Request` for the router call (route, params including `path` and
+/// `context`, headers, body); its associative array is the page data, or a `WP_Admin_Page_Redirect` is a redirect.
+pub(crate) struct PhpPageData {
+    callback: Callable,
+    request_object: RequestObject,
+}
+
+impl PhpPageData {
+    pub(crate) fn new(callback: Callable, request_object: RequestObject) -> Self {
+        PhpPageData {
+            callback,
+            request_object,
+        }
+    }
+}
+
+/// The REST request a call stands for: `PageDataSource::data` has no `SharedRequest`, so one is built from the call.
+fn rest_request(call: &AdminCall) -> RestRequest {
+    let params = |m: &BTreeMap<String, OperationValue>| -> IndexMap<String, OperationValue> {
+        m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    };
+    let mut request = RestRequest::new(call.method, ROUTER_ROUTE);
+    request.route = Some(ROUTER_ROUTE.to_owned());
+    request.url_params = params(&call.path_params);
+    request.query_params = params(&call.query);
+    request.headers = call
+        .headers
+        .iter()
+        .map(|(name, values)| (name.clone(), values.clone()))
+        .collect();
+    request.body = call.raw_body.clone();
+    if let OperationValue::Map(body) = &call.body {
+        request.json_params = body.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        request.json_body = true;
+    }
+    request
+}
+
+/// `(string) $request['path']`, as bytes: the query's `path` wins over the route's, as `WP_REST_Request` orders them.
+fn path_bytes(call: &AdminCall) -> Vec<u8> {
+    let found = call
+        .query
+        .get("path")
+        .or_else(|| call.path_params.get("path"));
+    match found {
+        Some(OperationValue::String(s)) => s.as_bytes().to_vec(),
+        Some(OperationValue::Binary(b)) => b.clone(),
+        Some(OperationValue::Int(i)) => i.to_string().into_bytes(),
+        _ => Vec::new(),
+    }
+}
+
+/// `_wp_admin_capture_value()` for the data callback: the callback's return value, its output discarded; `None`
+/// when it threw (the failure is logged under `WP_DEBUG`, never shown) or died.
+fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Value> {
+    let restore_die = php(
+        "function_exists",
+        &[Value::Str("_wp_admin_throw_on_die".into())],
+    )
+    .filter(truthy)
+    .and_then(|_| php("_wp_admin_throw_on_die", &[]));
+    let level = php("ob_get_level", &[]).map_or(0, |v| php_int(&v));
+    let _ = php("ob_start", &[]);
+    let result = callback.call(args);
+    while php("ob_get_level", &[]).is_some_and(|v| php_int(&v) > level) {
+        if php("ob_end_clean", &[]).is_none() {
+            break;
+        }
+    }
+    if let Some(restore) = restore_die {
+        let _ = speedyspec_php::call(&restore, &[]);
+    }
+    match result {
+        Ok(value) => Some(value),
+        Err(failure) => {
+            if debugging() {
+                let message = match &failure.exception {
+                    Some(exception) => speedyspec_php::call(
+                        &Value::Array(vec![
+                            (Key::Int(0), exception.clone()),
+                            (Key::Int(1), Value::Str("getMessage".into())),
+                        ]),
+                        &[],
+                    )
+                    .map(|m| php_bytes(&m))
+                    .unwrap_or_default(),
+                    None => failure.error.to_string().into_bytes(),
+                };
+                let mut line = label.to_vec();
+                line.extend_from_slice(b" failed: ");
+                line.extend_from_slice(&message);
+                let _ = php("error_log", &[php_string(line)]);
+            }
+            None
+        }
+    }
+}
+
+/// `$name( ...$args )`, `None` when PHP could not call it.
+fn php(name: &str, args: &[Value]) -> Option<Value> {
+    speedyspec_php::call(&Value::Str(name.to_owned()), args).ok()
+}
+
+/// `defined( 'WP_DEBUG' ) && WP_DEBUG`.
+fn debugging() -> bool {
+    php("defined", &[Value::Str("WP_DEBUG".into())])
+        .filter(truthy)
+        .and_then(|_| php("constant", &[Value::Str("WP_DEBUG".into())]))
+        .is_some_and(|v| truthy(&v))
+}
+
+/// The safe path of a `WP_Admin_Page_Redirect` the callback returned, `None` for any other value (the object checks
+/// its path itself; checked again, so that no unsafe path is ever sent).
+fn redirect_path(value: &Value) -> Option<Vec<u8>> {
+    if !matches!(&*value.read(), Value::Opaque(_)) {
+        return None;
+    }
+    let is_redirect = php(
+        "is_a",
+        &[value.clone(), Value::Str("WP_Admin_Page_Redirect".into())],
+    )?;
+    if !truthy(&is_redirect) {
+        return None;
+    }
+    let path = speedyspec_php::call(
+        &Value::Array(vec![
+            (Key::Int(0), value.clone()),
+            (Key::Int(1), Value::Str("get_path".into())),
+        ]),
+        &[],
+    )
+    .ok()?;
+    safe_admin_path_bytes(&php_bytes(&path))
+}
+
+/// The reply of a data callback's return value (`None`: it failed).
+fn reply_for(returned: Option<Value>) -> AdminReply {
+    let empty = || AdminReply::ok(OperationValue::map(Vec::<(String, OperationValue)>::new()));
+    let Some(value) = returned else {
+        return empty();
+    };
+    if let Some(path) = redirect_path(&value) {
+        // 303: the page has no data, the admin site goes to `redirect`.
+        return AdminReply {
+            status: 303,
+            body: OperationValue::map([
+                ("redirect", from_php(&php_string(path))),
+                ("location", OperationValue::Null),
+            ]),
+            headers: Vec::new(),
+        };
+    }
+    let keyed = match &*value.read() {
+        Value::Array(items) => {
+            items.is_empty()
+                || !items
+                    .iter()
+                    .enumerate()
+                    .all(|(i, (k, _))| *k == Key::Int(i as i64))
+        }
+        _ => false,
+    };
+    if keyed {
+        return AdminReply::ok(from_php(&value));
+    }
+    let _ = doing_it_wrong(
+        "WP_REST_Admin_Router_Controller::get_item",
+        &translate("The data callback of an admin page must return an associative array.")
+            .unwrap_or_else(|_| {
+                "The data callback of an admin page must return an associative array.".into()
+            }),
+        "7.3.0",
+    );
+    empty()
+}
 
 impl PageDataSource for PhpPageData {
     fn data(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
-        let params =
-            |m: &std::collections::BTreeMap<String, speedyspec_operation_contracts::Value>| {
-                Value::Array(m.iter().map(|(k, v)| (key_of_str(k), to_php(v))).collect())
-            };
-        let request = Value::Array(vec![
-            (
-                key_of_str("route"),
-                Value::Str(call.route.as_str().to_owned()),
-            ),
-            (
-                key_of_str("method"),
-                Value::Str(format!("{:?}", call.method).to_uppercase()),
-            ),
-            (key_of_str("url_params"), params(&call.path_params)),
-            (key_of_str("query_params"), params(&call.query)),
-            (key_of_str("body"), to_php(&call.body)),
-        ]);
-        let result = self
-            .0
-            .call(&[request])
-            .map_err(|failure| AdminError::Handler {
-                code: "admin_page_data_failed".into(),
-                message: failure.error.to_string(),
-                status: 500,
-            })?;
-        Ok(AdminReply::ok(from_php(&result)))
+        let shared: SharedRequest = Rc::new(RefCell::new(rest_request(call)));
+        let request = (self.request_object)(&shared);
+        let mut label = b"The data callback of ".to_vec();
+        label.extend_from_slice(&path_bytes(call));
+        Ok(reply_for(capture_value(&self.callback, &[request], &label)))
     }
 }
 

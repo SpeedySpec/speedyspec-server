@@ -13,7 +13,7 @@ use speedyspec_hooks::{Key, Value};
 use speedyspec_php::Callable;
 use speedyspec_php::native::NativeError;
 
-use crate::callables::{PhpCapabilityFilter, PhpPageData, PhpScreenCallback};
+use crate::callables::{PhpCapabilityFilter, PhpPageData, PhpScreenCallback, RequestObject};
 use crate::php_array::{get, key_text};
 use crate::wp::{
     doing_it_wrong, empty, esc_html, is_callable, is_string, php_bytes, php_int, php_string,
@@ -71,6 +71,7 @@ fn strings(value: &Value) -> Option<Vec<String>> {
 /// `register_admin_page( $path, $args )`.
 pub(crate) fn register_admin_page(
     pages: &Rc<MemoryPageRegistry>,
+    request_object: &RequestObject,
     a: &[Value],
 ) -> Result<Value, NativeError> {
     const F: &str = "register_admin_page";
@@ -194,9 +195,10 @@ pub(crate) fn register_admin_page(
     }
     let data = match field(&args, "data_callback") {
         None => PageData::None,
-        Some(callback) if is_callable(callback)? => {
-            PageData::Source(Rc::new(PhpPageData(Callable::new(callback.clone()))))
-        }
+        Some(callback) if is_callable(callback)? => PageData::Source(Rc::new(PhpPageData::new(
+            Callable::new(callback.clone()),
+            request_object.clone(),
+        ))),
         Some(_) => {
             return wrong(
                 F,

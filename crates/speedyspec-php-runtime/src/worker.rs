@@ -385,7 +385,11 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     areas.extend(crate::ports::text_areas(&container, &hook_api));
     // The admin route API: its PHP functions in every app (plugins call them anywhere), its routes served only by the
     // admin API app.
-    let admin = speedyspec_admin_php::AdminArea::new(container.clone());
+    // A page's `data_callback` gets a `WP_REST_Request`: the REST adapter builds it, the admin area only asks.
+    let admin = speedyspec_admin_php::AdminArea::new(
+        container.clone(),
+        Rc::new(speedyspec_rest_php::rest_request_object),
+    );
     admin.add_registrar(Rc::new(|_pages, routes| {
         let _ = routes.register(speedyspec_admin_rest::backend_route());
     }));

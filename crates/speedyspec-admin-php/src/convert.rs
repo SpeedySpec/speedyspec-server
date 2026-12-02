@@ -30,28 +30,3 @@ pub(crate) fn from_php(value: &Php) -> Value {
         }
     }
 }
-
-/// A neutral value as a PHP value.
-pub(crate) fn to_php(value: &Value) -> Php {
-    match value {
-        Value::Null => Php::Null,
-        Value::Bool(b) => Php::Bool(*b),
-        Value::Int(i) => Php::Int(*i),
-        Value::Float(f) => Php::Float(*f),
-        Value::String(s) => Php::Str(s.clone()),
-        Value::Binary(b) => Php::Bytes(b.clone()),
-        Value::DateTime(d) => Php::Str(d.to_string()),
-        Value::List(items) => Php::Array(
-            items
-                .iter()
-                .enumerate()
-                .map(|(i, v)| (Key::Int(i as i64), to_php(v)))
-                .collect(),
-        ),
-        Value::Map(map) => Php::Array(
-            map.iter()
-                .map(|(k, v)| (crate::php_array::key_of_str(k), to_php(v)))
-                .collect(),
-        ),
-    }
-}

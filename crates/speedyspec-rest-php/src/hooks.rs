@@ -82,6 +82,13 @@ fn matched_handler(request: &SharedRequest) -> PhpValue {
         .unwrap_or(PhpValue::Array(vec![]))
 }
 
+/// A `WP_REST_Request` (a `SpeedySpec\Rest\RequestProxy`) reading and writing `request` live, for anything outside the
+/// REST server that hands PHP a request (the admin API's `data_callback`). It lives for the PHP request; `null` when
+/// WordPress's `WP_REST_Request` class is not declared.
+pub fn rest_request_object(request: &SharedRequest) -> PhpValue {
+    request_proxy(request)
+}
+
 pub(crate) fn request_proxy(request: &SharedRequest) -> PhpValue {
     area::ensure_proxies();
     let handle = handles::add_request(request.clone());
