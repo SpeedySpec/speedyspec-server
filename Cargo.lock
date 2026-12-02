@@ -7441,7 +7441,9 @@ dependencies = [
  "base64 0.22.1",
  "serde_json",
  "speedyspec-php-serialize",
+ "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-users-contracts",
 ]
@@ -7452,6 +7454,36 @@ version = "0.1.0"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-users-php"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-compat",
+ "speedyspec-container",
+ "speedyspec-container-php",
+ "speedyspec-data",
+ "speedyspec-data-mysql",
+ "speedyspec-data-query",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-php-serialize",
+ "speedyspec-wp-db",
+ "speedyspec-wp-db-php",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
+ "speedyspec-wp-meta-php",
+ "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-options-php",
+ "speedyspec-wp-posts-php",
+ "speedyspec-wp-taxonomy-php",
+ "speedyspec-wp-users",
+ "speedyspec-wp-users-contracts",
 ]
 
 [[package]]
