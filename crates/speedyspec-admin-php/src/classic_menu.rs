@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use speedyspec_admin_contracts::{AdminError, AdminPath, MenuEntry, MenuSource};
+use speedyspec_admin_contracts::{AdminError, AdminPath, MenuEntry, MenuSource, PageRegistry};
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
@@ -96,11 +96,12 @@ impl Drop for RequestGlobals {
 #[derive(Clone)]
 pub(crate) struct ClassicMenu {
     built: Rc<Cell<bool>>,
+    pages: Rc<dyn PageRegistry>,
 }
 
 impl ClassicMenu {
-    pub(crate) fn new(built: Rc<Cell<bool>>) -> Self {
-        ClassicMenu { built }
+    pub(crate) fn new(built: Rc<Cell<bool>>, pages: Rc<dyn PageRegistry>) -> Self {
+        ClassicMenu { built, pages }
     }
 
     /// Builds the menu, unless it was built in this request: by this area, or by whatever fired `admin_menu` first
@@ -118,7 +119,7 @@ impl ClassicMenu {
                 Value::Str(String::new()),
                 Value::Null,
             );
-            build().map_err(failed)?;
+            build(self.pages.as_ref()).map_err(failed)?;
             access_check().map_err(failed)?
         };
         if can_access && !did_action("admin_init").map_err(failed)? {
@@ -128,51 +129,10 @@ impl ClassicMenu {
     }
 }
 
-/// `wp-admin/menu.php`'s back-compat globals: `$compat` (the hook names of old top-level files) and the old
-/// top-level files' parents.
-fn core_menu_globals() {
-    if speedyspec_php::global("compat").is_none() {
-        let compat = [
-            ("index", "dashboard"),
-            ("edit", "posts"),
-            ("post", "posts"),
-            ("upload", "media"),
-            ("link-manager", "links"),
-            ("edit-pages", "pages"),
-            ("page", "pages"),
-            ("edit-comments", "comments"),
-            ("options-general", "settings"),
-            ("themes", "appearance"),
-        ];
-        set_global_items(
-            "compat",
-            compat
-                .iter()
-                .map(|(k, v)| (key_of_str(k), Value::Str((*v).into())))
-                .collect(),
-        );
-    }
-    let parents = [
-        ("post.php", "edit.php"),
-        ("post-new.php", "edit.php"),
-        ("edit-pages.php", "edit.php?post_type=page"),
-        ("page-new.php", "edit.php?post_type=page"),
-        ("wpmu-admin.php", "tools.php"),
-        ("ms-admin.php", "tools.php"),
-    ];
-    php_array::with_global("_wp_real_parent_file", |real| {
-        for (file, parent) in parents {
-            if get(real, &key_of_str(file)).is_none() {
-                set(real, key_of_str(file), Value::Str(parent.into()));
-            }
-        }
-    });
-}
-
-/// `wp-admin/menu.php`'s globals (its core items are not here: SpeedySpec's core screens are registered pages, which
-/// the router merges into the tree), then `wp-includes/admin/menu.php` for the site admin, up to its access check.
-fn build() -> Result<(), NativeError> {
-    core_menu_globals();
+/// `wp-admin/menu.php` (SpeedySpec's core screens in core's places, and its globals), then
+/// `wp-includes/admin/menu.php` for the site admin, up to its access check.
+fn build(pages: &dyn PageRegistry) -> Result<(), NativeError> {
+    crate::core_menu::add_core_pages(pages)?;
     do_action("_admin_menu", &[])?;
     admin_page_hooks()?;
     prune_submenus()?;

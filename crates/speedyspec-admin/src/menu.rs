@@ -14,7 +14,8 @@ use speedyspec_operation_contracts::Identity;
 /// 1. The tree: every source's entries, merged by path (a later source's entry takes the fields it sets, children
 ///    merged the same way), in their order, pruned by capability. An unlabeled entry is a parent stub (submenu items
 ///    whose parent is not in the menu); stubs wait for step 3.
-/// 2. The registered pages with a menu placement, in registry order, as `merge_pages_into_menu()` merges them: a page
+/// 2. The registered pages with a menu placement other than the core screens ([`is_core_page`]: the classic menu
+///    places those), in registry order, as `merge_pages_into_menu()` merges them: a page
 ///    the user may not open is skipped; a page already in the tree (top level, or a child) takes the page's label and
 ///    icon and keeps its place; a page whose parent is a top-level entry is spliced in among its children at its
 ///    position (as an index), else appended; any other page is a top-level entry, placed before the first entry added
@@ -51,6 +52,13 @@ fn merge(level: &mut Vec<MenuEntry>, incoming: Vec<MenuEntry>) {
             None => level.push(entry),
         }
     }
+}
+
+/// Whether `page` is one of SpeedySpec's core screens (component `core/…`, as `register_admin_page()` reads the
+/// prefix): they stand in for `wp-admin/menu.php`'s items, so the classic menu places them in `$menu` and the
+/// builder does not merge them again.
+pub fn is_core_page(page: &AdminPage) -> bool {
+    page.component.as_str().starts_with("core/")
 }
 
 /// A registered page's capability, its `capability_callback` applied (`_wp_admin_page_capability()`).
@@ -162,7 +170,7 @@ impl MenuBuilder {
             let visible = pages
                 .pages()
                 .into_iter()
-                .filter(|page| page.menu.is_some())
+                .filter(|page| page.menu.is_some() && !is_core_page(page))
                 .map(|page| {
                     let capability = page_capability(&page);
                     (page, capability)

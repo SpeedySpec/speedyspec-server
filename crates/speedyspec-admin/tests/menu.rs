@@ -28,7 +28,7 @@ fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> Admi
         title: p.into(),
         capability: cap.into(),
         capability_filter: None,
-        component: ContractId::new("core/x").unwrap(),
+        component: ContractId::new("acme/x").unwrap(),
         module: None,
         menu: Some(MenuPlacement {
             parent: parent.map(path),
@@ -274,6 +274,20 @@ fn registered_page_in_the_tree_keeps_its_place() {
         .unwrap();
     assert_eq!(paths(&menu.0), ["z.php", "upload.php"]);
     assert_eq!(menu.0[1].label, "upload.php");
+}
+
+#[test]
+fn core_pages_are_not_merged() {
+    // The classic menu places the core screens where wp-admin/menu.php puts core's items.
+    let pages = Rc::new(MemoryPageRegistry::new());
+    let mut core = page("index.php", "read", None, Some(2.0));
+    core.component = ContractId::new("core/dashboard").unwrap();
+    pages.register(core).unwrap();
+    let menu = MenuBuilder::new(vec![], identity())
+        .with_pages(pages)
+        .build(Some(1))
+        .unwrap();
+    assert!(menu.0.is_empty());
 }
 
 #[test]

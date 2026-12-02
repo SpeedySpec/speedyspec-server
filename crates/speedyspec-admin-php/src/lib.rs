@@ -13,6 +13,7 @@ mod callables;
 mod classic_admin;
 mod classic_menu;
 mod convert;
+mod core_menu;
 mod keys;
 mod menu_functions;
 mod pages;
@@ -150,7 +151,7 @@ impl AdminArea {
 
     /// The request's classic menu, built once whoever asks first.
     fn loader(&self) -> ClassicMenu {
-        ClassicMenu::new(self.state.menu_built.clone())
+        ClassicMenu::new(self.state.menu_built.clone(), self.pages())
     }
 
     /// The admin menu: the classic menu, then registered pages (which win at the same path), pruned by

@@ -17,7 +17,7 @@ mod router;
 mod routes;
 
 pub use areas::optional_port;
-pub use menu::MenuBuilder;
+pub use menu::{MenuBuilder, is_core_page};
 pub use pages::MemoryPageRegistry;
 pub use redirect::{
     ByteRedirectHelpers, ByteRedirectTarget, RedirectHelpers, absolute_redirect_url,

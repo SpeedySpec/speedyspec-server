@@ -139,6 +139,11 @@ const CASES: &[(&str, Case)] = &[
         "admin_init_redirect_guarded",
         case_admin_init_redirect_guarded,
     ),
+    (
+        "editor_sees_plugin_page_under_settings",
+        case_editor_plugin_page_under_settings,
+    ),
+    ("users_profile_back_compat", case_users_profile_back_compat),
 ];
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -896,8 +901,12 @@ fn case_orphan_submenu(php: &Php, area: &AdminArea) -> Result<(), String> {
         .ok_or_else(|| format!("{menu:?}"))?;
     check(
         settings.label == "Settings"
-            && settings.children.len() == 1
-            && settings.children[0].label == "Acme",
+            && settings
+                .children
+                .iter()
+                .map(|c| c.label.as_str())
+                .collect::<Vec<_>>()
+                == ["General", "Acme"],
         || format!("{settings:?}"),
     )
 }
@@ -1368,27 +1377,16 @@ fn case_served_menu_order(php: &Php, area: &AdminArea) -> Result<(), String> {
     run(php, NATIVE_PAGES)?;
     run(
         php,
-        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 30); add_menu_page('Beta', 'Beta', 'read', 'beta', 'phpinfo', '', 40); });
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo', '', 30); });
          add_filter('custom_menu_order', '__return_true');
-         add_filter('menu_order', function ($order) { return array_reverse($order); });",
+         add_filter('menu_order', function ($order) { return ['upload.php', 'acme']; });",
     )?;
     let paths = served(area)?;
-    // menu_order orders $menu (WordPress's own items); the registered pages are merged after it, by their positions.
+    // The core screens are in $menu as wp-admin/menu.php's items, so menu_order moves them like any other: its
+    // items first, in its order, then the rest in the menu's order.
     check(
-        paths
-            == [
-                "admin.php?page=beta",
-                "admin.php?page=acme",
-                "index.php",
-                "upload.php",
-            ],
+        paths == ["upload.php", "admin.php?page=acme", "index.php"],
         || format!("{paths:?}"),
-    )?;
-    // Registered pages never enter $menu.
-    expect_php(
-        php,
-        "return implode(',', array_map(function ($item) { return $item[2]; }, $GLOBALS['menu']));",
-        s("beta,acme"),
     )
 }
 
@@ -1401,7 +1399,8 @@ fn case_served_natcase(php: &Php, area: &AdminArea) -> Result<(), String> {
          $GLOBALS['menu']['26.5'] = ['Early', 'read', 'early.php', '', 'menu-top', 'early', ''];",
     )?;
     let paths = served(area)?;
-    check(paths == ["early.php", "late.php", "native.php"], || {
+    // A core screen wp-admin/menu.php does not list sits at its position's key, sorted with the others.
+    check(paths == ["native.php", "early.php", "late.php"], || {
         format!("{paths:?}")
     })
 }
@@ -1415,23 +1414,24 @@ fn case_served_positions(php: &Php, area: &AdminArea) -> Result<(), String> {
     )?;
     let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
     let paths: Vec<&str> = menu.0.iter().map(|e| e.path.as_str()).collect();
-    // The tree in $menu's order, then the registered pages placed among those added with a position.
+    // As WordPress: Dashboard (2) first, the plugin at its position (3), Media (10), the plugin with no position
+    // after core's last key (99).
     check(
         paths
             == [
-                "admin.php?page=acme",
-                "admin.php?page=last",
                 "index.php",
+                "admin.php?page=acme",
                 "upload.php",
+                "admin.php?page=last",
             ],
         || format!("{paths:?}"),
     )?;
-    // The plugin's submenu page under upload.php (not in $menu) goes under the registered Media page. No
+    // Media's own Library item first (menu.php's $submenu['upload.php'][5]), then the plugin's submenu page. No
     // wp-admin/upload.php here (no ABSPATH), so it links through admin.php, as _wp_admin_menu_sub_item_path() decides.
-    let media: Vec<&str> = menu.0[3].children.iter().map(|c| c.path.as_str()).collect();
+    let media: Vec<&str> = menu.0[2].children.iter().map(|c| c.path.as_str()).collect();
     check(
-        menu.0[3].label == "Media" && media == ["admin.php?page=media-tool"],
-        || format!("{:?}", menu.0[3]),
+        menu.0[2].label == "Media" && media == ["upload.php", "admin.php?page=media-tool"],
+        || format!("{:?}", menu.0[2]),
     )
 }
 
@@ -1440,7 +1440,7 @@ fn case_served_integer_positions(php: &Php, area: &AdminArea) -> Result<(), Stri
     run(
         php,
         "foreach (['a' => 10, 'b' => 5.5, 'c' => '3', 'd' => 5] as $name => $position) {
-             register_admin_page(\"$name.php\", ['title' => $name, 'capability' => 'read', 'component' => \"core/$name\", 'menu' => ['label' => $name, 'position' => $position]]);
+             register_admin_page(\"$name.php\", ['title' => $name, 'capability' => 'read', 'component' => \"acme/$name\", 'module' => 'm.js', 'menu' => ['label' => $name, 'position' => $position]]);
          }",
     )?;
     let paths = served(area)?;
@@ -1454,7 +1454,7 @@ fn case_served_orphan_child(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
     run(
         php,
-        "register_admin_page('acme-reports.php', ['title' => 'Reports', 'capability' => 'read', 'component' => 'core/reports', 'menu' => ['label' => 'Reports', 'parent' => 'acme.php']]);",
+        "register_admin_page('acme-reports.php', ['title' => 'Reports', 'capability' => 'read', 'component' => 'acme/reports', 'module' => 'm.js', 'menu' => ['label' => 'Reports', 'parent' => 'acme.php']]);",
     )?;
     let paths = served(area)?;
     check(paths == ["acme-reports.php"], || format!("{paths:?}"))
@@ -1501,6 +1501,51 @@ fn case_admin_init_redirect_guarded(php: &Php, area: &AdminArea) -> Result<(), S
         php,
         "return has_filter('wp_redirect', '_wp_admin_remember_admin_init_redirect');",
         Value::Bool(false),
+    )
+}
+
+fn case_editor_plugin_page_under_settings(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "unset($GLOBALS['caps']['manage_options']); $GLOBALS['caps']['edit_posts'] = true;
+         register_admin_page('options-general.php', ['title' => 'Settings', 'capability' => 'manage_options', 'component' => 'core/settings', 'menu' => ['label' => 'Settings', 'position' => 80]]);
+         register_admin_page('options-writing.php', ['title' => 'Writing', 'capability' => 'manage_options', 'component' => 'core/writing', 'menu' => ['label' => 'Writing', 'parent' => 'options-general.php']]);
+         add_action('admin_menu', function () { add_options_page('Acme', 'Acme', 'edit_posts', 'acme', 'phpinfo'); });",
+    )?;
+    let menu = area.menu().build(Some(1)).map_err(|e| e.to_string())?;
+    // As WordPress: Settings stays for the editor, pointing at the one item they may open.
+    let settings = menu
+        .0
+        .iter()
+        .find(|e| e.label == "Settings")
+        .ok_or_else(|| format!("{menu:?}"))?;
+    let children: Vec<&str> = settings.children.iter().map(|c| c.label.as_str()).collect();
+    check(
+        settings.path.as_str() == "admin.php?page=acme" && children == ["Acme"],
+        || format!("{settings:?}"),
+    )
+}
+
+fn case_users_profile_back_compat(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(php, "$GLOBALS['caps']['list_users'] = true;")?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(
+        php,
+        "return [$GLOBALS['_wp_real_parent_file']['profile.php'] ?? null, isset($GLOBALS['_wp_real_parent_file']['users.php'])];",
+        php_values(vec![s("users.php"), Value::Bool(false)]),
+    )?;
+    reset(php)?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(
+        php,
+        "return [$GLOBALS['_wp_real_parent_file']['users.php'] ?? null, isset($GLOBALS['_wp_real_parent_file']['profile.php'])];",
+        php_values(vec![s("profile.php"), Value::Bool(false)]),
     )
 }
 
