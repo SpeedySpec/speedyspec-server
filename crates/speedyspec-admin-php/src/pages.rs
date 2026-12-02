@@ -1,6 +1,7 @@
 //! `register_admin_page()` and its companions, as the detached admin's `wp-includes/admin/pages.php` defines them:
 //! the same arguments, checks, `_doing_it_wrong()` messages and return values, over the Rust page registry.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
@@ -518,53 +519,70 @@ pub(crate) fn register_help_sidebar(
     Ok(Value::Null)
 }
 
+/// A PHP string's bytes, as WordPress's redirect functions read them (`(string)` for other scalars).
+fn php_bytes(value: &Value) -> Vec<u8> {
+    match value {
+        Value::Str(s) => s.as_bytes().to_vec(),
+        Value::Bytes(b) => b.clone(),
+        other => text_of(other).into_bytes(),
+    }
+}
+
+/// The PHP string of `bytes`.
+fn php_string(bytes: Vec<u8>) -> Value {
+    match String::from_utf8(bytes) {
+        Ok(text) => Value::Str(text),
+        Err(error) => Value::Bytes(error.into_bytes()),
+    }
+}
+
 /// `admin_url()` and `wp_validate_redirect()` from PHP. The first exception one of them throws is kept, to be
 /// rethrown once the target is worked out.
 struct PhpRedirectHelpers {
-    failure: std::cell::RefCell<Option<NativeError>>,
+    failure: RefCell<Option<NativeError>>,
 }
 
 impl PhpRedirectHelpers {
-    fn text(&self, name: &str, args: &[Value]) -> String {
+    fn call(&self, name: &str, args: &[Value]) -> Vec<u8> {
         if self.failure.borrow().is_some() {
-            return String::new();
+            return Vec::new();
         }
         match crate::wp::call(name, args) {
-            Ok(value) => text_of(&value),
+            Ok(value) => php_bytes(&value),
             Err(error) => {
                 *self.failure.borrow_mut() = Some(error);
-                String::new()
+                Vec::new()
             }
         }
     }
 }
 
-impl speedyspec_admin::RedirectHelpers for PhpRedirectHelpers {
-    fn admin_url(&self) -> String {
-        self.text("admin_url", &[])
+impl speedyspec_admin::ByteRedirectHelpers for PhpRedirectHelpers {
+    fn admin_url(&self) -> Vec<u8> {
+        self.call("admin_url", &[])
     }
 
-    fn validate_redirect(&self, url: &str) -> String {
-        self.text(
+    fn validate_redirect(&self, url: &[u8]) -> Vec<u8> {
+        self.call(
             "wp_validate_redirect",
-            &[Value::Str(url.to_owned()), Value::Str(String::new())],
+            &[php_string(url.to_vec()), Value::Str(String::new())],
         )
     }
 }
 
 /// `wp_admin_redirect_target( string $url, string $fallback ): array`: `['redirect' => ?string, 'location' =>
-/// ?string]`, see [`speedyspec_admin::redirect_target`].
+/// ?string]`, byte for byte as WordPress gives it; see [`speedyspec_admin::redirect_target_bytes`].
 pub(crate) fn wp_admin_redirect_target(args: &[Value]) -> Result<Value, NativeError> {
-    let url = text_of(&arg(args, 0));
-    let fallback = text_of(&arg(args, 1));
+    let url = php_bytes(&arg(args, 0));
+    let fallback = php_bytes(&arg(args, 1));
     let helpers = PhpRedirectHelpers {
-        failure: std::cell::RefCell::new(None),
+        failure: RefCell::new(None),
     };
-    let target = speedyspec_admin::redirect_target(&url, &fallback, &helpers);
+    let target = speedyspec_admin::redirect_target_bytes(&url, &fallback, &helpers);
     if let Some(error) = helpers.failure.into_inner() {
         return Err(error);
     }
-    let text = |t: Option<String>| t.map_or(Value::Null, Value::Str);
+    let text = |t: Option<Vec<u8>>| t.map_or(Value::Null, php_string);
     Ok(Value::Array(vec![
         (Key::Str("redirect".into()), text(target.redirect)),
         (Key::Str("location".into()), text(target.location)),

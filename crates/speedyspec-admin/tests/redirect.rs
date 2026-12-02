@@ -281,6 +281,10 @@ fn redirect_target_inside_and_outside_admin() {
             redirect("edit.php"),
         ),
         (
+            "HTTPS://site.example/wp-admin/edit.php".to_owned(),
+            redirect("edit.php"),
+        ),
+        (
             format!("{HOME}?p=3#comment-4"),
             location(&format!("{HOME}?p=3#comment-4")),
         ),

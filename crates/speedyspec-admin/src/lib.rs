@@ -20,7 +20,9 @@ pub use areas::optional_port;
 pub use menu::{MenuBuilder, PagesMenuSource};
 pub use pages::MemoryPageRegistry;
 pub use redirect::{
-    RedirectHelpers, absolute_redirect_url, redirect_target, remove_dot_segments, safe_admin_path,
+    ByteRedirectHelpers, ByteRedirectTarget, RedirectHelpers, absolute_redirect_url,
+    absolute_redirect_url_bytes, redirect_target, redirect_target_bytes, remove_dot_segments,
+    remove_dot_segments_bytes, safe_admin_path, safe_admin_path_bytes,
 };
 pub use router::{AdminRouter, RouteMatch};
 pub use routes::MemoryRouteRegistry;

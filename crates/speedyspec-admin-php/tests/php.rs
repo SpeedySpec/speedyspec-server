@@ -47,6 +47,7 @@ const CASES: &[(&str, Case)] = &[
     ("capability_callback_filters", case_capability_callback),
     ("unregister_admin_page", case_unregister),
     ("redirect_target_from_php", case_redirect_target),
+    ("redirect_target_keeps_bytes", case_redirect_target_bytes),
     ("help_tabs", case_help_tabs),
     ("help_tab_path_names_another_area", case_help_tab_other_area),
     ("replacements_and_slots", case_replacements_and_slots),
@@ -343,6 +344,55 @@ fn case_redirect_target(php: &Php, _: &AdminArea) -> Result<(), String> {
         "return array_keys(wp_admin_redirect_target('edit.php', ''));",
         php_list(&["redirect", "location"]),
     )
+}
+
+/// A URL that is not UTF-8 is redirected byte for byte as WordPress redirects it (expected values from the reference
+/// `wp_admin_redirect_target()` at 11dbcaa3c8, run in PHP with these stand-ins).
+fn case_redirect_target_bytes(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    let b = |v: &[u8]| Value::Bytes(v.to_vec());
+    let target = |redirect: Option<Value>, location: Option<Value>| {
+        Value::Array(vec![
+            (
+                speedyspec_hooks::Key::Str("redirect".into()),
+                redirect.unwrap_or(Value::Null),
+            ),
+            (
+                speedyspec_hooks::Key::Str("location".into()),
+                location.unwrap_or(Value::Null),
+            ),
+        ])
+    };
+    let cases = [
+        (
+            r#"wp_admin_redirect_target("edit.php?s=\xE9", admin_url('edit-comments.php'))"#,
+            target(Some(b(b"edit.php?s=\xE9")), None),
+        ),
+        (
+            r#"wp_admin_redirect_target("/?s=\xE9#\xFF", '')"#,
+            target(None, Some(b(b"http://x.test/?s=\xE9#\xFF"))),
+        ),
+        (
+            r#"wp_admin_redirect_target("a\xE9/../b\xFF.php", '')"#,
+            target(Some(b(b"b\xFF.php")), None),
+        ),
+        (
+            r#"wp_admin_redirect_target('//evil.example/', "\xFF.php")"#,
+            target(Some(b(b"\xFF.php")), None),
+        ),
+        (
+            r#"wp_admin_redirect_target("//\xE9vil.example/", '')"#,
+            target(Some(s("")), None),
+        ),
+        (
+            r#"wp_admin_redirect_target("http://x.test/wp-admin/caf\xC3\xA9.php", '')"#,
+            target(Some(s("café.php")), None),
+        ),
+    ];
+    for (call, want) in cases {
+        expect_php(php, &format!("return {call};"), want)?;
+    }
+    Ok(())
 }
 
 fn case_help_tabs(php: &Php, area: &AdminArea) -> Result<(), String> {
