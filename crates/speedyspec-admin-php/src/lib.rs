@@ -20,6 +20,7 @@ mod pages;
 mod php_array;
 mod release;
 mod stubs;
+mod wordpress_files;
 mod wp;
 
 use std::cell::{Cell, RefCell};

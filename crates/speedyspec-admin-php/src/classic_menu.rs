@@ -23,8 +23,7 @@ use crate::php_array::{
 };
 use crate::wp::{
     apply_filters, call, constant, current_user_can, did_action, do_action, empty, error_log,
-    function_exists, html_entity_decode, is_string, parse_query, query_text, same_string, text_of,
-    truthy,
+    html_entity_decode, is_string, parse_query, query_text, same_string, text_of, truthy,
 };
 
 fn failed(err: impl std::fmt::Debug) -> AdminError {
@@ -132,6 +131,7 @@ impl ClassicMenu {
 /// `wp-admin/menu.php` (SpeedySpec's core screens in core's places, and its globals), then
 /// `wp-includes/admin/menu.php` for the site admin, up to its access check.
 fn build(pages: &dyn PageRegistry) -> Result<(), NativeError> {
+    crate::wordpress_files::require_wpinc(crate::wordpress_files::MENU_FUNCTIONS)?;
     crate::core_menu::add_core_pages(pages)?;
     do_action("_admin_menu", &[])?;
     admin_page_hooks()?;
@@ -157,10 +157,8 @@ fn access_check() -> Result<bool, NativeError> {
         do_action("admin_page_access_denied", &[])?;
         return Ok(false);
     }
-    if function_exists("add_menu_classes") {
-        let menu = call("add_menu_classes", &[Value::Array(global_items("menu"))])?;
-        set_global_items("menu", items(Some(menu)));
-    }
+    let menu = call("add_menu_classes", &[Value::Array(global_items("menu"))])?;
+    set_global_items("menu", items(Some(menu)));
     Ok(true)
 }
 

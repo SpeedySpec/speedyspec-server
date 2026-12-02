@@ -146,11 +146,6 @@ pub(crate) fn float_to_string(f: f64) -> String {
     trim(&format!("{:.*}", decimals, f))
 }
 
-/// `function_exists( $name )`.
-pub(crate) fn function_exists(name: &str) -> bool {
-    call("function_exists", &[Value::Str(name.to_owned())]).is_ok_and(|v| truthy(&v))
-}
-
 /// `did_action( $hook )`.
 pub(crate) fn did_action(hook: &str) -> Result<bool, NativeError> {
     Ok(truthy(&call("did_action", &[Value::Str(hook.to_owned())])?))

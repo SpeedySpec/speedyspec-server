@@ -303,15 +303,8 @@ pub(super) fn one_site_editor_entry(php: &Php, area: &AdminArea) -> Result<(), S
     Ok(())
 }
 
-/// wp-includes/admin/menu-functions.php's two editors, as WordPress declares them.
-const EDITOR_HELPERS: &str = "if (!function_exists('_add_themes_utility_last')) {
-    function _add_themes_utility_last() { add_submenu_page(wp_is_block_theme() ? 'tools.php' : 'themes.php', __('Theme File Editor'), __('Theme File Editor'), 'edit_themes', 'theme-editor.php'); }
-    function _add_plugin_file_editor_to_tools() { if (!wp_is_block_theme()) { return; } add_submenu_page('tools.php', __('Plugin File Editor'), __('Plugin File Editor'), 'edit_plugins', 'plugin-editor.php'); }
-}";
-
 pub(super) fn theme_editor_last(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
-    run(php, EDITOR_HELPERS)?;
     run(
         php,
         "test_core('themes.php', 'Appearance', null, 60);
@@ -347,7 +340,6 @@ pub(super) fn plugin_editor_under_tools_on_block_theme(
     area: &AdminArea,
 ) -> Result<(), String> {
     reset(php)?;
-    run(php, EDITOR_HELPERS)?;
     run(
         php,
         "test_core('tools.php', 'Tools', null, 75);
@@ -367,7 +359,6 @@ pub(super) fn plugin_editor_under_tools_on_block_theme(
     check(plugins.children.is_empty(), || format!("{plugins:#?}"))?;
     // A classic theme: under Plugins, at 15.
     reset(php)?;
-    run(php, EDITOR_HELPERS)?;
     run(
         php,
         "test_core('plugins.php', 'Plugins', null, 65);
@@ -530,8 +521,8 @@ pub(super) fn posts_menu_uses_post_type_cap(php: &Php, area: &AdminArea) -> Resu
     )?;
     run(php, RECORD_KEYS)?;
     let menu = build(area)?;
-    // The registered page's label stands in for menu.php's.
-    check(find(&menu, "edit.php")?.label == "Articles", || {
+    // menu.php's label, not the registered page's.
+    check(find(&menu, "edit.php")?.label == "Posts", || {
         format!("{menu:#?}")
     })?;
     expect_php(
@@ -582,5 +573,88 @@ pub(super) fn add_user_under_profile_without_list_users(
         labels(users) == ["All Users", "Add User", "Profile"]
             && users.children[1].capability == "promote_users",
         || format!("{users:#?}"),
+    )
+}
+
+pub(super) fn cpt_menu_without_core_pages(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "test_post_type('book'); test_taxonomy('genre', ['book'], ['menu_name' => 'Genres']);
+         $GLOBALS['caps'] += ['edit_books' => true, 'manage_categories' => true];",
+    )?;
+    let menu = build(area)?;
+    let books = find(&menu, "edit.php?post_type=book")?;
+    check(
+        books.label == "Books" && labels(books) == ["All Books", "Add Book", "Genres"],
+        || format!("{menu:#?}"),
+    )
+}
+
+/// The core pages as `wp-includes/admin/core-pages.php` registers them: no `menu` argument.
+const CORE_PAGES: &str = "foreach (['index.php' => 'read', 'network/index.php' => 'manage_network', 'edit-comments.php' => 'edit_posts', 'edit.php' => 'edit_posts', 'edit.php?post_type=page' => 'edit_pages', 'upload.php' => 'upload_files', 'comment.php' => 'edit_posts', 'options-general.php' => 'manage_options', 'options-writing.php' => 'manage_options', 'options.php' => 'manage_options', 'tools.php' => 'edit_posts', 'import.php' => 'import', 'themes.php' => 'switch_themes', 'plugins.php' => 'activate_plugins', 'users.php' => 'list_users', 'profile.php' => 'read'] as $path => $capability) {
+         register_admin_page($path, ['title' => 'Native ' . $path, 'capability' => $capability, 'component' => 'core/' . sanitize_title($path)]);
+     }";
+
+pub(super) fn core_pages_without_menu_in_wordpress_order(
+    php: &Php,
+    area: &AdminArea,
+) -> Result<(), String> {
+    reset(php)?;
+    run(php, CORE_PAGES)?;
+    run(
+        php,
+        "test_post_type('post', ['_builtin' => true, 'menu_position' => 5, 'edit_posts' => 'edit_posts']);
+         test_post_type('page', ['_builtin' => true, 'menu_position' => 20, 'edit_posts' => 'edit_pages']);
+         $GLOBALS['caps'] += ['edit_posts' => true, 'edit_pages' => true, 'switch_themes' => true, 'edit_theme_options' => true, 'activate_plugins' => true, 'list_users' => true, 'import' => true];",
+    )?;
+    let menu = build(area)?;
+    let tops: Vec<(&str, &str)> = menu
+        .iter()
+        .map(|e| (e.path.as_str(), e.label.as_str()))
+        .collect();
+    check(
+        tops == [
+            ("index.php", "Dashboard"),
+            ("edit.php", "Posts"),
+            ("upload.php", "Media"),
+            ("edit.php?post_type=page", "Pages"),
+            ("edit-comments.php", "Comments"),
+            ("themes.php", "Appearance"),
+            ("plugins.php", "Plugins"),
+            ("users.php", "Users"),
+            ("tools.php", "Tools"),
+            ("options-general.php", "Settings"),
+        ],
+        || format!("{tops:#?}"),
+    )?;
+    check(
+        labels(find(&menu, "options-general.php")?) == ["General", "Writing"]
+            && labels(find(&menu, "tools.php")?) == ["Available Tools", "Import"]
+            && labels(find(&menu, "users.php")?) == ["All Users", "Profile"],
+        || format!("{menu:#?}"),
+    )
+}
+
+pub(super) fn menu_functions_missing_is_an_error(
+    php: &Php,
+    area: &AdminArea,
+) -> Result<(), String> {
+    php.restart_request().map_err(|e| e.to_string())?;
+    run(php, super::WORDPRESS)?;
+    let empty = std::env::temp_dir().join(format!("ss-admin-php-empty-{}", std::process::id()));
+    run(
+        php,
+        &format!(
+            "define('ABSPATH', '{}/'); define('WPINC', 'wp-includes');",
+            empty.display()
+        ),
+    )?;
+    let built = area.menu().build(Some(1));
+    check(
+        built
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("menu-functions.php")),
+        || format!("{built:?}"),
     )
 }

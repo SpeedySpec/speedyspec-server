@@ -245,6 +245,18 @@ const CASES: &[(&str, Case)] = &[
         menu_php::posts_menu_uses_post_type_cap,
     ),
     (
+        "cpt_menu_without_core_pages",
+        menu_php::cpt_menu_without_core_pages,
+    ),
+    (
+        "core_pages_without_menu_in_wordpress_order",
+        menu_php::core_pages_without_menu_in_wordpress_order,
+    ),
+    (
+        "menu_functions_missing_is_an_error",
+        menu_php::menu_functions_missing_is_an_error,
+    ),
+    (
         "add_user_under_profile_without_list_users",
         menu_php::add_user_under_profile_without_list_users,
     ),
@@ -271,11 +283,34 @@ fn check(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
     if ok { Ok(()) } else { Err(why()) }
 }
 
-/// A fresh request: menu globals, registries and the test's own globals cleared.
+/// A fresh request: menu globals, registries and the test's own globals cleared, `ABSPATH` and `WPINC` naming the
+/// stand-in release ([`release_files`]).
 fn reset(php: &Php) -> Result<(), String> {
     php.restart_request().map_err(|e| e.to_string())?;
     run(php, WORDPRESS)?;
+    run(
+        php,
+        &format!(
+            "define('ABSPATH', '{}/'); define('WPINC', 'wp-includes');",
+            admin_root().display()
+        ),
+    )?;
     Ok(())
+}
+
+/// `wp-includes/admin/menu-functions.php` as WordPress declares its functions (`add_menu_classes()` reduced to its
+/// filter), in the stand-in release.
+const MENU_FUNCTIONS: &str = "<?php
+function _add_themes_utility_last() { add_submenu_page(wp_is_block_theme() ? 'tools.php' : 'themes.php', __('Theme File Editor'), __('Theme File Editor'), 'edit_themes', 'theme-editor.php'); }
+function _add_plugin_file_editor_to_tools() { if (!wp_is_block_theme()) { return; } add_submenu_page('tools.php', __('Plugin File Editor'), __('Plugin File Editor'), 'edit_plugins', 'plugin-editor.php'); }
+function add_menu_classes($menu) { return apply_filters('add_menu_classes', $menu); }
+";
+
+/// The stand-in release's `wp-includes/admin/menu-functions.php`.
+fn release_files() -> Result<(), String> {
+    let admin = admin_root().join("wp-includes/admin");
+    std::fs::create_dir_all(&admin).map_err(|e| e.to_string())?;
+    std::fs::write(admin.join("menu-functions.php"), MENU_FUNCTIONS).map_err(|e| e.to_string())
 }
 
 fn case_functions_declared(php: &Php, _: &AdminArea) -> Result<(), String> {
@@ -1044,10 +1079,12 @@ fn case_menu_order_filter(php: &Php, area: &AdminArea) -> Result<(), String> {
         paths == ["admin.php?page=beta", "admin.php?page=acme"],
         || format!("{paths:?}"),
     )?;
+    // menu.php's separators (4, 59, 99) are in the order too: reversed, the separator after another and the
+    // trailing one are dropped, as WordPress drops them.
     expect_php(
         php,
         "return implode(',', array_keys($GLOBALS['menu']));",
-        s("0,1"),
+        s("0,2,3"),
     )
 }
 
@@ -1073,7 +1110,8 @@ fn case_natcase_sorted(php: &Php, area: &AdminArea) -> Result<(), String> {
     expect_php(
         php,
         "return implode(',', array_keys($GLOBALS['menu']));",
-        s("26.5,26.1234"),
+        // menu.php's first separator (4) leads; the others are dropped after the items.
+        s("4,26.5,26.1234"),
     )
 }
 
@@ -1731,6 +1769,10 @@ fn php_list(values: &[&str]) -> Value {
 }
 
 fn main() -> ExitCode {
+    if let Err(err) = release_files() {
+        println!("FAILED: the stand-in release: {err}");
+        return ExitCode::FAILURE;
+    }
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone());
