@@ -359,5 +359,8 @@ fn screen_unbound_admin_post_still_runs() {
         assert_eq!(text(reply.body.get("data").unwrap(), "area"), "screen");
     }
     assert_eq!(world.options.stored("acme_color"), None);
-    assert!(!World::fired(&take_log()).contains(&HOOK.to_owned()));
+    // Refused before the environment is entered: nothing of the page or options.php ran, not even admin_init.
+    let log = take_log();
+    assert!(World::fired(&log).is_empty(), "{log:?}");
+    assert!(!log.iter().any(|l| l.starts_with("enter ")), "{log:?}");
 }

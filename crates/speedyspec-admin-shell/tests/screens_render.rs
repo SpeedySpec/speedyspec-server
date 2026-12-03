@@ -71,7 +71,7 @@ enum Callback {
 /// The classic screen environment: each hook's callbacks, what was entered, and the parts printed so far.
 #[derive(Default)]
 struct FakeClassic {
-    /// `None`: no screen is bound.
+    /// No screen is bound: the environment enters, `set_screen` answers unavailable.
     unbound: Cell<bool>,
     /// A `current_screen` callback fails.
     screen_fails: Cell<bool>,
@@ -140,6 +140,11 @@ impl ScreenScope for FakeScope {
     fn set_screen(&self) -> Result<(), AdminError> {
         let classic = &self.world.classic;
         assert!(!classic.ending.get(), "no PHP after an exit: set_screen");
+        if classic.unbound.get() {
+            return Err(AdminError::Unavailable {
+                area: "screen".into(),
+            });
+        }
         log("fire current_screen");
         if classic.screen_fails.get() {
             return Err(AdminError::Handler {
@@ -274,12 +279,8 @@ impl ClassicEnvironment for Environment {
         post: Option<&FormPost>,
     ) -> Result<Box<dyn ScreenScope>, AdminError> {
         assert!(post.is_none(), "a GET");
+        // As the PHP environment: entering needs no screen; `set_screen` answers it unavailable.
         let world = &self.0;
-        if world.classic.unbound.get() {
-            return Err(AdminError::Unavailable {
-                area: "screen".into(),
-            });
-        }
         log(format!("enter {}", entry.screen_id));
         world.classic.entered.borrow_mut().push(entry.clone());
         world.classic.open.set(true);
@@ -775,6 +776,7 @@ impl World {
             scripts: scripts_bound.then_some(scripts),
             styles: scripts_bound.then_some(styles),
         });
+        world.classic.unbound.set(!screens_bound);
         *world.helpers.world.borrow_mut() = Some(Rc::downgrade(&world));
         take_log();
         world
@@ -1546,8 +1548,11 @@ fn screen_unbound_unavailable() {
         Some(&Value::List(vec![Value::from("screen")]))
     );
     assert_eq!(text(&reply.body, "body"), "");
-    // Nothing of the page ran.
-    assert!(World::fired(&take_log()).is_empty());
+    // Nothing of the page ran: refused before the environment is entered, so not even admin_init.
+    let log = take_log();
+    assert!(World::fired(&log).is_empty(), "{log:?}");
+    assert!(!log.iter().any(|l| l.starts_with("enter ")), "{log:?}");
+    assert!(world.classic.entered.borrow().is_empty());
 }
 
 #[test]

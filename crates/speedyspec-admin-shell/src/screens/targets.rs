@@ -73,6 +73,12 @@ impl PostTarget for OptionsTarget {
         let Some(user) = run.user() else {
             return error_reply(not_logged_in(ports));
         };
+        // options.php runs in admin.php's screen: with no screen area, nothing of it runs (not even admin_init).
+        if ports.screens.is_none() {
+            return error_reply(AdminError::Unavailable {
+                area: "screen".into(),
+            });
+        }
         in_scope(
             ports,
             "options.php",

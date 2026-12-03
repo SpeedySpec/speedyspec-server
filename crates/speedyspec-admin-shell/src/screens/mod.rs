@@ -236,7 +236,9 @@ impl<'a> ScreenRun<'a> {
             ));
         }
 
-        // 3. The globals admin.php sets; the screen is set after admin_init.
+        // 3. The globals admin.php sets; the screen is set after admin_init. No screen area: refused here, before the
+        // environment is entered, so nothing of the page runs (not even admin_init: entering needs no screen, and
+        // `set_screen` would only refuse after admin_init fired).
         let screens = ports
             .screens
             .as_ref()

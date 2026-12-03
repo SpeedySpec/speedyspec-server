@@ -369,6 +369,10 @@ const CASES: &[(&str, Case)] = &[
         case_posts_nonces_unbound,
     ),
     ("shell_helpers_settings_api", case_settings_helpers),
+    (
+        "screen_unbound_runs_no_admin_init",
+        case_screen_unbound_no_admin_init,
+    ),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "exit_under_native_callback_answers_json",
@@ -1340,10 +1344,18 @@ impl NativeArea for ScreenRoute {
                     .unwrap_or_default()
             };
             let ports = route.clone();
-            let operation = shell_operations(Rc::new(move || ports.ports()))
-                .into_iter()
-                .find(|o| o.spec.name.as_str() == SCREENS_RENDER)
-                .ok_or_else(|| native_error("no such operation"))?;
+            // A third argument `noscreens`: no screen area is bound.
+            let unbound = text(2) == "noscreens";
+            let operation = shell_operations(Rc::new(move || {
+                if unbound {
+                    ports.post_ports(false, false)
+                } else {
+                    ports.ports()
+                }
+            }))
+            .into_iter()
+            .find(|o| o.spec.name.as_str() == SCREENS_RENDER)
+            .ok_or_else(|| native_error("no such operation"))?;
             let query = text(1)
                 .split('&')
                 .filter(|pair| !pair.is_empty())
@@ -2313,4 +2325,44 @@ fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
     check(helpers.take_failure().is_none(), || {
         "a helper failed".into()
     })
+}
+
+/// With no screen area, a plugin page (GET) and an options.php post are refused before the environment is entered:
+/// nothing of them runs, not even `admin_init`, and nothing is saved.
+fn case_screen_unbound_no_admin_init(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    let before = state(php)?;
+    let Value::Str(answer) = run(php, "return test_screen_route('acme', '', 'noscreens');")? else {
+        return Err("no answer".into());
+    };
+    let got: serde_json::Value =
+        serde_json::from_str(&answer).map_err(|e| format!("{e}: {answer}"))?;
+    check(
+        got["status"] == 200 && got["body"]["unavailable"] == serde_json::json!(["screen"]),
+        || got.to_string(),
+    )?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=%23fff"
+        ),
+        7,
+        "nonces",
+    )?;
+    check(
+        got == serde_json::json!({"status": 501, "body": {"code": "ss_admin_unavailable", "message": got["body"]["message"], "data": {"status": 501, "area": "screen"}}}),
+        || got.to_string(),
+    )?;
+    let after = state(php)?;
+    check(before == after, || {
+        format!("state not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['log'], $GLOBALS['options'], $GLOBALS['transients'], did_action('admin_init')]);",
+        Value::Str("a:4:{i:0;a:0:{}i:1;a:0:{}i:2;a:0:{}i:3;i:0;}".into()),
+    )
 }
