@@ -2680,6 +2680,12 @@ name = "lru"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
+
+[[package]]
+name = "lru"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
 dependencies = [
  "hashbrown 0.17.1",
 ]
@@ -2876,7 +2882,7 @@ dependencies = [
  "flate2",
  "io-enum",
  "libc",
- "lru",
+ "lru 0.18.5",
  "mysql_common",
  "named_pipe",
  "pem",
@@ -6539,7 +6545,7 @@ version = "0.4.0"
 dependencies = [
  "criterion",
  "libc",
- "lru",
+ "lru 0.19.2",
  "postcard",
  "seccompiler",
  "serde",
