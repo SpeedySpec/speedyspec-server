@@ -2,6 +2,8 @@
 //! the classic screen's message), importer and classic screens (with `legacy.screen` for plugin pages, Ruling R1),
 //! the version and its fingerprint, and the import map's URLs (Ruling R5).
 
+#[path = "support/i18n.rs"]
+mod i18n_support;
 #[path = "support/meta.rs"]
 mod meta_support;
 
@@ -453,6 +455,21 @@ impl ShellHelpers for FakeHelpers {
     fn taxonomies(&self) -> Vec<String> {
         unimplemented!()
     }
+    fn lang_dir(&self) -> String {
+        unimplemented!()
+    }
+    fn template_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn stylesheet_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn script_textdomain(&self, _: &str, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn rest_url(&self) -> String {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         None
     }
@@ -568,6 +585,8 @@ impl World {
             changes: None,
             nonces: None,
             sites: None,
+            text_domains: None,
+            translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,
             scripts: None,
             styles: None,

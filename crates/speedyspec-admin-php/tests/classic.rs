@@ -1073,6 +1073,18 @@ impl speedyspec_admin_shell::DatabaseHealth for Unreached {
     }
 }
 
+impl speedyspec_wp_i18n_contracts::TranslationFileReader for Unreached {
+    fn read(
+        &self,
+        _: &std::path::Path,
+    ) -> Result<
+        speedyspec_wp_i18n_contracts::RawTranslations,
+        speedyspec_wp_i18n_contracts::ReadError,
+    > {
+        unreachable!("no screen route reads translation files")
+    }
+}
+
 impl ScreenRoute {
     /// The shell's ports over this harness: the real classic environment and shell helpers, the fake registries.
     fn ports(&self) -> ShellPorts {
@@ -1091,6 +1103,8 @@ impl ScreenRoute {
             changes: None,
             nonces: None,
             sites: None,
+            text_domains: None,
+            translation_files: Rc::new(Unreached),
             screens: Some(self.screens.clone()),
             scripts: Some(self.scripts.clone()),
             styles: Some(self.styles.clone()),

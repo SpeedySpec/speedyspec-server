@@ -3,6 +3,8 @@
 //! only), the method rule, and the public probes `readyz` and `versionz`. The bodies are checked against the shapes
 //! speedyspec-server's `FastCgiGateCalls` accepts.
 
+#[path = "support/i18n.rs"]
+mod i18n_support;
 #[path = "support/meta.rs"]
 mod meta_support;
 
@@ -363,6 +365,21 @@ impl ShellHelpers for FakeHelpers {
     fn taxonomies(&self) -> Vec<String> {
         unimplemented!()
     }
+    fn lang_dir(&self) -> String {
+        unimplemented!()
+    }
+    fn template_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn stylesheet_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn script_textdomain(&self, _: &str, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn rest_url(&self) -> String {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -452,6 +469,8 @@ impl World {
             changes: self.changes.clone().map(|c| c as Rc<dyn SessionChanges>),
             nonces: None,
             sites: None,
+            text_domains: None,
+            translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,
             scripts: None,
             styles: None,

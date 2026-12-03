@@ -2,6 +2,8 @@
 //! application password, with the reference's origin rule, JWT tokens and cookies only for same-site requests),
 //! signing out (`DELETE`), the components a user can open, and the administration email verification.
 
+#[path = "support/i18n.rs"]
+mod i18n_support;
 #[path = "support/meta.rs"]
 mod meta_support;
 
@@ -555,6 +557,21 @@ impl ShellHelpers for FakeHelpers {
     fn taxonomies(&self) -> Vec<String> {
         unimplemented!()
     }
+    fn lang_dir(&self) -> String {
+        unimplemented!()
+    }
+    fn template_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn stylesheet_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn script_textdomain(&self, _: &str, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn rest_url(&self) -> String {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -667,6 +684,8 @@ impl World {
             changes: None,
             nonces: self.nonces.then(|| Rc::new(FakeNonces) as Rc<dyn Nonces>),
             sites: Some(self.sites.clone()),
+            text_domains: None,
+            translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,
             scripts: None,
             styles: None,

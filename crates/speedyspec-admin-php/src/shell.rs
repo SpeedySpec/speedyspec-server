@@ -30,6 +30,22 @@ use crate::wp::{call, constant, object_vars, prop, text_of, truthy};
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
 
+/// The `pre_determine_locale` callback that answers the locale [`ShellHelpers::script_textdomain`] reads for.
+pub(crate) const FORCED_LOCALE_FILTER: &str = "_ss_admin_forced_locale";
+
+thread_local! {
+    /// The locale `determine_locale()` answers while a script's translations are read for the translations route.
+    static FORCED_LOCALE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// `_ss_admin_forced_locale( $locale )`: the locale being read for, else the value passed on.
+pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
+    Ok(FORCED_LOCALE.with(|forced| match &*forced.borrow() {
+        Some(locale) => s(locale),
+        None => args.first().cloned().unwrap_or(Php::Null),
+    }))
+}
+
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
 fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
@@ -434,6 +450,66 @@ impl ShellHelpers for PhpShellHelpers {
 
     fn taxonomies(&self) -> Vec<String> {
         self.names("get_taxonomies")
+    }
+
+    fn lang_dir(&self) -> String {
+        constant("WP_LANG_DIR").unwrap_or_default()
+    }
+
+    fn template_directory(&self) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        self.text("get_template_directory", &[])
+    }
+
+    fn stylesheet_directory(&self) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        self.text("get_stylesheet_directory", &[])
+    }
+
+    fn script_textdomain(
+        &self,
+        handle: &str,
+        src: &str,
+        domain: &str,
+        path: &str,
+        locale: &str,
+    ) -> Option<String> {
+        if crate::exit_answer::exiting() {
+            return None;
+        }
+        // As the reference: `determine_locale()` answers the requested locale (its `pre_determine_locale` filter,
+        // last) while `_load_script_textdomain_from_src()` and its filters run.
+        let filter = [
+            s("pre_determine_locale"),
+            s(FORCED_LOCALE_FILTER),
+            Php::Int(i64::MAX),
+        ];
+        FORCED_LOCALE.with(|forced| *forced.borrow_mut() = Some(locale.to_owned()));
+        let added = yes("add_filter", &filter);
+        let json = self.run(
+            "_load_script_textdomain_from_src",
+            &[s(handle), s(src), s(domain), s(path), Php::Bool(false)],
+        );
+        if added && !crate::exit_answer::exiting() {
+            let _ = call("remove_filter", &filter);
+        }
+        FORCED_LOCALE.with(|forced| *forced.borrow_mut() = None);
+        match json?.read().into_owned() {
+            Php::Str(json) => Some(json),
+            Php::Bytes(bytes) => String::from_utf8(bytes).ok(),
+            _ => None,
+        }
+    }
+
+    fn rest_url(&self) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        self.text("rest_url", &[])
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

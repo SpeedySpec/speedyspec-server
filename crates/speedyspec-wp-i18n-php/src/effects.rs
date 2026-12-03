@@ -7,7 +7,7 @@ use std::rc::Rc;
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
 use speedyspec_wp_i18n::{I18nApi, I18nError};
-use speedyspec_wp_i18n_contracts::{PhpValue, PortError, SwitchEffects};
+use speedyspec_wp_i18n_contracts::{PhpValue, PortError, SwitchEffects, TextDomainDirectories};
 
 /// A PHP call that failed, with the exception object PHP threw (when it threw one).
 #[derive(Debug)]
@@ -130,6 +130,23 @@ pub(crate) fn php_string(v: &Value) -> String {
     }
 }
 
+/// `$wp_textdomain_registry` in a PHP request: `WP_Textdomain_Registry::get()`, its `lang_dir_for_domain` filter
+/// included.
+pub struct PhpTextDomainDirectories;
+
+impl TextDomainDirectories for PhpTextDomainDirectories {
+    fn directory(&self, domain: &str, locale: &str) -> Result<Option<String>, PortError> {
+        let v = call(
+            "SpeedySpec\\WpI18n\\registry_get",
+            &[Value::Str(domain.to_owned()), Value::Str(locale.to_owned())],
+        )?;
+        Ok(match v {
+            Value::Bool(false) | Value::Null => None,
+            other => Some(php_string(&other)),
+        })
+    }
+}
+
 /// What `_load_script_textdomain_from_src()` asks WordPress, in a PHP request.
 pub(crate) struct PhpScriptSources;
 
@@ -139,14 +156,7 @@ impl speedyspec_wp_i18n_contracts::ScriptSources for PhpScriptSources {
     }
 
     fn registry_path(&self, domain: &str, locale: &str) -> Result<Option<String>, PortError> {
-        let v = call(
-            "SpeedySpec\\WpI18n\\registry_get",
-            &[Value::Str(domain.to_owned()), Value::Str(locale.to_owned())],
-        )?;
-        Ok(match v {
-            Value::Bool(false) | Value::Null => None,
-            other => Some(php_string(&other)),
-        })
+        PhpTextDomainDirectories.directory(domain, locale)
     }
 
     fn parse_url(

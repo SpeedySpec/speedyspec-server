@@ -255,6 +255,78 @@ pub fn screen_preference_helpers(php: &Php, _: &AdminArea) -> Result<(), String>
     )
 }
 
+/// The translations route's helpers: `WP_LANG_DIR`, the theme directories, `rest_url()`, and a script's translations
+/// read with `determine_locale()` answering the requested locale only while they are read (the filter is removed
+/// after).
+pub fn translation_helpers(php: &Php, _: &AdminArea) -> Result<(), String> {
+    php.eval(
+        "shell-translations",
+        r#"
+        if ( ! defined( 'WP_LANG_DIR' ) ) { define( 'WP_LANG_DIR', '/wp/lang' ); }
+        if ( ! function_exists( 'get_template_directory' ) ) { function get_template_directory() { return '/wp/themes/parent'; } }
+        if ( ! function_exists( 'get_stylesheet_directory' ) ) { function get_stylesheet_directory() { return '/wp/themes/child'; } }
+        if ( ! function_exists( 'rest_url' ) ) { function rest_url() { return 'https://site.test/wp-json/'; } }
+        if ( ! function_exists( 'determine_locale' ) ) {
+            function determine_locale() {
+                $locale = apply_filters( 'pre_determine_locale', null );
+                return $locale ? $locale : 'en_US';
+            }
+        }
+        if ( ! function_exists( '_load_script_textdomain_from_src' ) ) {
+            function _load_script_textdomain_from_src( $handle, $src, $domain, $path, $is_module ) {
+                if ( 'none' === $handle ) {
+                    return false;
+                }
+                return json_encode( array( determine_locale(), $handle, $src, $domain, $path, $is_module ) );
+            }
+        }
+        "#,
+    )
+    .map_err(|e| e.to_string())?;
+    let helpers = PhpShellHelpers::new(AdminHosting::default());
+    let json = helpers.script_textdomain(
+        "acme-editor",
+        "https://site.test/a.js",
+        "acme",
+        "/srv/l",
+        "es_ES",
+    );
+    let none = helpers.script_textdomain("none", "https://site.test/a.js", "acme", "", "es_ES");
+    let after = php
+        .eval("shell-translations-after", "return determine_locale();")
+        .map_err(|e| e.to_string())?;
+    let dirs = (
+        helpers.lang_dir(),
+        helpers.template_directory(),
+        helpers.stylesheet_directory(),
+        helpers.rest_url(),
+    );
+    let failure = helpers.take_failure();
+    reset(php)?;
+    check(
+        json.as_deref()
+            == Some(
+                r#"["es_ES","acme-editor","https:\/\/site.test\/a.js","acme","\/srv\/l",false]"#,
+            ),
+        || format!("script translations: {json:?}"),
+    )?;
+    check(none.is_none(), || format!("false: {none:?}"))?;
+    check(
+        matches!(&after, speedyspec_hooks::Value::Str(s) if s == "en_US"),
+        || format!("the locale after: {after:?}"),
+    )?;
+    check(
+        dirs == (
+            "/wp/lang".to_owned(),
+            "/wp/themes/parent".to_owned(),
+            "/wp/themes/child".to_owned(),
+            "https://site.test/wp-json/".to_owned(),
+        ),
+        || format!("{dirs:?}"),
+    )?;
+    check(failure.is_none(), || format!("{failure:?}"))
+}
+
 /// [`PhpMetadata`] through WordPress's own meta functions (faked here): a write slashed for `update_metadata()`, read
 /// back unslashed, an array kept with its keys, and `get_metadata_raw()`'s `null` as none.
 pub fn php_metadata_through_wordpress(php: &Php, _: &AdminArea) -> Result<(), String> {

@@ -100,6 +100,27 @@ pub(crate) fn invalid_params(ports: &ShellPorts, invalid: &[(&str, &str, String)
     invalid_param_details(ports, &invalid)
 }
 
+/// `rest_invalid_param`, 400, for parameters whose validate callbacks answered `false`: each `Invalid parameter.`,
+/// with no details (an empty PHP array).
+pub(crate) fn invalid_params_refused(ports: &ShellPorts, names: &[&str]) -> AdminReply {
+    let message = ports
+        .helpers
+        .translate("Invalid parameter(s): %s")
+        .replacen("%s", &names.join(", "), 1);
+    let invalid = ports.helpers.translate("Invalid parameter.");
+    let params = Value::map(names.iter().map(|n| (*n, Value::from(invalid.as_str()))));
+    reply(
+        400,
+        "rest_invalid_param",
+        message,
+        Value::map([
+            ("status", Value::Int(400)),
+            ("params", params),
+            ("details", Value::List(Vec::new())),
+        ]),
+    )
+}
+
 /// One refused parameter: its name, and its error as `rest_convert_error_to_response()` gives it (`data` is the
 /// error's own data, `null` when it has none).
 pub(crate) struct InvalidParam {

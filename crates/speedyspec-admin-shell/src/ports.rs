@@ -9,6 +9,7 @@ use speedyspec_admin_contracts::{
     RouteRegistry, ScreenEntry,
 };
 use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_i18n_contracts::{TextDomainDirectories, TranslationFileReader};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
@@ -42,6 +43,10 @@ pub struct ShellPorts {
     pub changes: Option<Rc<dyn SessionChanges>>,
     pub nonces: Option<Rc<dyn Nonces>>,
     pub sites: Option<Rc<dyn MySites>>,
+    /// `$wp_textdomain_registry`: where plugin and theme text domains keep their files.
+    pub text_domains: Option<Rc<dyn TextDomainDirectories>>,
+    /// Reads translation files (`WP_Translation_File::create()`); always bound.
+    pub translation_files: Rc<dyn TranslationFileReader>,
     pub screens: Option<Rc<dyn Screens>>,
     pub scripts: Option<Rc<dyn Dependencies>>,
     pub styles: Option<Rc<dyn Dependencies>>,
@@ -178,6 +183,27 @@ pub trait ShellHelpers: RedirectHelpers {
     fn post_types(&self) -> Vec<String>;
     /// `get_taxonomies()`: the registered taxonomies' names.
     fn taxonomies(&self) -> Vec<String>;
+
+    // The translations and the sites (Task 15).
+    /// `WP_LANG_DIR`.
+    fn lang_dir(&self) -> String;
+    /// `get_template_directory()`.
+    fn template_directory(&self) -> String;
+    /// `get_stylesheet_directory()`.
+    fn stylesheet_directory(&self) -> String;
+    /// `_load_script_textdomain_from_src( $handle, $src, $domain, $path, false )` with `determine_locale()` answering
+    /// `locale` (its `pre_determine_locale` filter, last): the script translations' JSON, `None` for `false` (or for
+    /// anything but a string a filter returned).
+    fn script_textdomain(
+        &self,
+        handle: &str,
+        src: &str,
+        domain: &str,
+        path: &str,
+        locale: &str,
+    ) -> Option<String>;
+    /// `rest_url()`.
+    fn rest_url(&self) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

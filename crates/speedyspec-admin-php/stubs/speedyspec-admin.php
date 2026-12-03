@@ -116,6 +116,11 @@ function _ss_admin_bearer_authentication_errors($result): mixed {}
 function _ss_admin_no_batch(array $endpoints): array {}
 
 /**
+ * Answers the locale the admin's translations route reads a script's translations for, else the value passed on (a pre_determine_locale filter, last, only while that read runs).
+ */
+function _ss_admin_forced_locale($locale): mixed {}
+
+/**
  * Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.
  */
 function _ss_admin_gate_dispatch(WP $wp): void {}

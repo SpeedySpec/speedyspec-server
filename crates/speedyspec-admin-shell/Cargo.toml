@@ -2,7 +2,7 @@
 name = "speedyspec-admin-shell"
 version = "0.1.0"
 publish = false
-description = "The admin shell's routes over ss-admin-api/v1 (the router, session, sign-in, the admin email verification), as plain Rust over the admin, users, screen, scripts and sites contracts."
+description = "The admin shell's routes over ss-admin-api/v1 (the router, session, sign-in, the admin email verification, translations and sites), as plain Rust over the admin, users, screen, scripts, sites and i18n contracts."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,12 +17,16 @@ indexmap = "2"
 # `md5()` for the router version and its fingerprint, as the reference computes them.
 md5 = { package = "md-5", version = "0.11.0" }
 regex = "1"
+# The script translations' JSON, read in document order as `json_decode()` reads it.
+serde = "1"
+serde_json = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
@@ -31,6 +35,5 @@ speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
-serde_json = "1"
 # The admin-api release manifest is checked against the server's own manifest type (tests/release_manifest.rs).
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }

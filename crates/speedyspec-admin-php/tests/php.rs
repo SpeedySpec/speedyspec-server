@@ -332,6 +332,7 @@ const CASES: &[(&str, Case)] = &[
         "screen_preference_helpers",
         shell::screen_preference_helpers,
     ),
+    ("translation_helpers", shell::translation_helpers),
     (
         "php_metadata_through_wordpress",
         shell::php_metadata_through_wordpress,

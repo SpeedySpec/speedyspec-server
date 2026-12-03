@@ -13,7 +13,9 @@
 //!   (`ss-admin-api/notices`) and `screen-assets` (`ss-admin-api/screen-assets`), operations that run a native page's
 //!   classic screen hooks (`admin_notices` and the other notice actions, `admin_enqueue_scripts`), and
 //!   `screen-preferences/{screen}` `POST` (`ss-admin-api/screen-preferences`), an operation for its screen option
-//!   filters (`set-screen-option`, `set_screen_option_{option}`).
+//!   filters (`set-screen-option`, `set_screen_option_{option}`), and the plain `translations` (`GET`: a text domain's
+//!   Jed locale data, core's, a plugin's or a theme's, with the page's script translations) and `sites` (`GET`: the
+//!   user's sites).
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - [`gate`] answers the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`,
 //!   `/healthz`, `/readyz`, `/versionz`), which are not REST routes.
@@ -42,6 +44,8 @@ mod screen_preferences;
 mod session;
 mod sign_in;
 mod sign_on;
+mod sites;
+mod translations;
 mod value;
 
 use std::rc::Rc;
@@ -67,6 +71,12 @@ pub type PortsFactory = Rc<dyn Fn() -> ShellPorts>;
 
 /// The plain `session` route's name.
 pub const SESSION: &str = "ss-admin-api/session";
+
+/// The plain `translations` route's name.
+pub const TRANSLATIONS: &str = "ss-admin-api/translations";
+
+/// The plain `sites` route's name.
+pub const SITES: &str = "ss-admin-api/sites";
 
 /// The shell's routes, registered at the start of every request.
 pub fn shell_registrar(ports: PortsFactory) -> Registrar {
@@ -144,6 +154,26 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
                 "set_screen_option_{option}".into(),
             ],
         };
+        let translations = AdminRoute {
+            name: route_name(TRANSLATIONS),
+            route: "/translations".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Plain(Rc::new(translations::TranslationsRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let sites = AdminRoute {
+            name: route_name(SITES),
+            route: "/sites".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Plain(Rc::new(sites::SitesRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
         for route in [
             router,
             session,
@@ -152,6 +182,8 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
             notices,
             screen_assets,
             screen_preferences,
+            translations,
+            sites,
         ] {
             // The shell's own patterns always compile.
             let _ = routes.register(route);

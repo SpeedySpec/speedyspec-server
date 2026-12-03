@@ -18,7 +18,7 @@ const VERSION_OPTION: &str = "wp_admin_router_version";
 const FINGERPRINT_OPTION: &str = "wp_admin_router_fingerprint";
 
 /// The bytes' MD5 as 32 lowercase hexadecimal characters (`md5()`).
-fn md5_hex(bytes: &[u8]) -> String {
+pub(crate) fn md5_hex(bytes: &[u8]) -> String {
     Md5::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -163,7 +163,7 @@ pub(crate) fn fingerprint(pages: &[AdminPage], replacements: &Value, slots: &Val
 
 /// `wp_json_encode()` with its default flags, for the values a fingerprint holds: every array is PHP's, so an empty
 /// map is `[]`; `/` is escaped and anything outside ASCII is `\uXXXX`.
-fn php_json(value: &Value, out: &mut String) {
+pub(crate) fn php_json(value: &Value, out: &mut String) {
     match value {
         Value::Null | Value::DateTime(_) => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),

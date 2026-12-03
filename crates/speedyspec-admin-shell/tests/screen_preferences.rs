@@ -3,6 +3,9 @@
 //! welcome panel's capability, the items per page and its filters, the user settings (and the users area unbound), and
 //! the redirect after Screen Options.
 
+#[path = "support/i18n.rs"]
+mod i18n_support;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -428,6 +431,21 @@ impl ShellHelpers for FakeHelpers {
     fn taxonomies(&self) -> Vec<String> {
         vec!["category".into(), "post_tag".into()]
     }
+    fn lang_dir(&self) -> String {
+        unimplemented!()
+    }
+    fn template_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn stylesheet_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn script_textdomain(&self, _: &str, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn rest_url(&self) -> String {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         None
     }
@@ -561,6 +579,8 @@ impl World {
             changes: None,
             nonces: None,
             sites: None,
+            text_domains: None,
+            translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,
             scripts: None,
             styles: None,

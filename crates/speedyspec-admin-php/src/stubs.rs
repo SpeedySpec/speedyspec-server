@@ -188,6 +188,12 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).",
         ),
         f(
+            "_ss_admin_forced_locale",
+            vec![p("locale", "", None)],
+            "mixed",
+            "Answers the locale the admin's translations route reads a script's translations for, else the value passed on (a pre_determine_locale filter, last, only while that read runs).",
+        ),
+        f(
             "_ss_admin_gate_dispatch",
             vec![p("wp", "WP", None)],
             "void",

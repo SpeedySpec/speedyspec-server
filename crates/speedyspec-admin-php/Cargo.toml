@@ -27,6 +27,7 @@ speedyspec-php.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true

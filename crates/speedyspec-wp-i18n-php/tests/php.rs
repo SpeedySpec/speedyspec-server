@@ -13,6 +13,8 @@ use speedyspec_php::{BootOptions, NativeArea, Php, PhpError};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_i18n_contracts::TextDomainDirectories;
+use speedyspec_wp_i18n_contracts::keys::TEXT_DOMAIN_DIRECTORIES;
 use speedyspec_wp_i18n_php::{I18nArea, prepare_release};
 use speedyspec_wp_utf8_php::Utf8Area;
 
@@ -39,7 +41,7 @@ fn main() {
         .expect("release prepared");
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
-    let i18n = I18nArea::new(container, hooks.api());
+    let i18n = I18nArea::new(container.clone(), hooks.api());
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(Utf8Area), Rc::new(i18n)];
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
@@ -200,6 +202,29 @@ fn main() {
         "script_functions_are_native",
         text(&r) == r#"[true,true,"{\"v\":1}","{\"v\":22}"]"#,
         &r,
+    );
+
+    // The text domain directories bound by the area answer `$wp_textdomain_registry->get()`.
+    php.eval(
+        "speedyspec://test/registry",
+        "$GLOBALS['wp_textdomain_registry']->set_custom_path('speedyspec-acme', '/nonexistent/speedyspec-acme/languages'); return true;",
+    )
+    .expect("a custom path is set");
+    let directories = container
+        .make_port::<dyn TextDomainDirectories>(TEXT_DOMAIN_DIRECTORIES)
+        .expect("the text domain directories are bound");
+    let found = (
+        directories.directory("speedyspec-acme", "de_DE").ok(),
+        directories.directory("speedyspec-nobody", "de_DE").ok(),
+    );
+    check(
+        "text_domain_directories_answer_the_registry",
+        found
+            == (
+                Some(Some("/nonexistent/speedyspec-acme/languages/".to_owned())),
+                Some(None),
+            ),
+        &found,
     );
 
     let r = php.eval(

@@ -16,6 +16,11 @@ The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
   own, and the scripts and styles they queue after the classic admin's baseline scripts.
 - `GET screen-assets` (`ss-admin-api/screen-assets`): the scripts and styles a native page's classic screen queues on
   `admin_enqueue_scripts`, its screen globals, and whether a plugin's script is among them.
+- `GET translations`: a text domain's Jed locale data from the language files WordPress loads (core's `default`, a
+  plugin's or a theme's through the i18n contracts' `TextDomainDirectories`), with the requested page's script
+  translations merged in, an `ETag` and `If-None-Match` 304s. `wp-admin-site` needs no sign-in.
+- `GET sites`: the signed-in user's sites (the current site on a single site; on a network, the user's sites and a
+  super admin's `include`). An unavailable area is named in the `X-SS-Admin-Unavailable` header.
 
 At the app's root, not under the REST root, `gate` answers the server's gate and the public probes:
 `/ss-admin-api/v1/gate/site` (installed, maintenance), `/ss-admin-api/v1/gate/session` (the carrier cookie's JWT and
@@ -23,8 +28,8 @@ the user's pages; 401 otherwise), `/ss-admin-api/v1/gate/changes` (the server's 
 `/readyz` and `/versionz` (the runtime's version through the `speedyspec_versionz` filter). The admin API app's
 release manifest that names them is `release/admin-api/speedyspec-release.json`.
 
-Every WordPress area is reached through its contract (`speedyspec-wp-users-contracts`, the screen, scripts and sites
-contracts); an unbound area answers as unavailable (`unavailable`, or 501 `ss_admin_unavailable`). The WordPress
+Every WordPress area is reached through its contract (`speedyspec-wp-users-contracts`, the screen, scripts, sites
+and i18n contracts); an unbound area answers as unavailable (`unavailable`, or 501 `ss_admin_unavailable`). The WordPress
 helpers with no Rust port yet, the hooks and the cookies are ports `speedyspec-admin-php` implements over PHP.
 
 Depends on contracts and `speedyspec-admin` (the redirect algorithms and the menu builder) only.

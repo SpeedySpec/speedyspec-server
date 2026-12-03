@@ -60,6 +60,7 @@ speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }
 speedyspec-wp-cron-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-posts = { path = "../speedyspec-wp-posts" }
 speedyspec-wp-password-contracts.workspace = true
 speedyspec-wp-password-php = { path = "../speedyspec-wp-password-php" }

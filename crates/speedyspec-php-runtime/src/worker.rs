@@ -437,11 +437,16 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
             Rc::new(speedyspec_operation_php::PhpIdentity::new());
         let database_health = database_health.clone();
+        // The translation files as WordPress reads them: the Rust readers, and PHP's `include` for a `.l10n.php` file
+        // outside their grammar.
+        let translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader> =
+            Rc::new(speedyspec_wp_i18n_php::PhpFallbackReader::default());
         Rc::new(move || {
             admin.shell_ports(
                 identity.clone(),
                 shell_options.clone(),
                 shell_meta.clone(),
+                translation_files.clone(),
                 database_health.clone(),
                 RUNTIME_VERSION,
             )

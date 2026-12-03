@@ -122,6 +122,7 @@ impl AdminArea {
         "_ss_admin_bearer_determine_current_user",
         "_ss_admin_bearer_authentication_errors",
         "_ss_admin_no_batch",
+        "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
         "add_menu_page",
         "add_submenu_page",
@@ -223,15 +224,17 @@ impl AdminArea {
     /// The admin shell's ports for the current request: every area resolved from the container (`None` where
     /// nothing is bound), the classic adapters, and the PHP helpers, hooks and cookies. `identity` checks
     /// capabilities for a user (the runtime's `user_can()`), `options` and `meta` are the database's options and
-    /// metadata APIs, `database` tells whether the database answers.
+    /// metadata APIs, `translation_files` reads language files, `database` tells whether the database answers.
     pub fn shell_ports(
         &self,
         identity: Rc<dyn Identity>,
         options: Rc<dyn speedyspec_wp_options_contracts::Options>,
         meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+        translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader>,
         database: Rc<dyn speedyspec_admin_shell::DatabaseHealth>,
         runtime_version: &'static str,
     ) -> speedyspec_admin_shell::ShellPorts {
+        use speedyspec_wp_i18n_contracts::{TextDomainDirectories, keys::TEXT_DOMAIN_DIRECTORIES};
         use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
         use speedyspec_wp_scripts_contracts::keys::{SCRIPT_MODULES, SCRIPTS, STYLES};
         use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
@@ -265,6 +268,8 @@ impl AdminArea {
             changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
             nonces: port!(dyn users::Nonces, users::NONCES),
             sites: port!(dyn MySites, MY_SITES),
+            text_domains: port!(dyn TextDomainDirectories, TEXT_DOMAIN_DIRECTORIES),
+            translation_files,
             screens: screens.clone(),
             scripts: scripts.clone(),
             styles: styles.clone(),
@@ -354,6 +359,7 @@ impl AdminArea {
                 auth::authentication_errors(a)
             }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
+            (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
                 let ports = s.gate.borrow().clone();
                 let cors = s.hosting.borrow().cors();
