@@ -331,6 +331,11 @@ fn changes_path_is_not_reachable_by_visitors() {
     ] {
         assert_eq!(get(site.addr, path, Some(ALICE)).0, 404, "{path}");
     }
+    // The health probe is not internal: a visitor (a load balancer, a monitor) reaches it.
+    assert_eq!(
+        get(site.addr, "/admin-api/gate/health.php", Some(ALICE)),
+        (200, "ok".to_owned())
+    );
 }
 
 fn wait(addr: std::net::SocketAddr, path: &str, status: u16) {
