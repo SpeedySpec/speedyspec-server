@@ -3,8 +3,9 @@
 //! `wp_admin_get_screen_assets()`).
 //!
 //! The page's classic screen is entered as its GET; in one capture its `screen_setup` runs, then its `screen_scripts`,
-//! then `admin_enqueue_scripts` with the screen's hook suffix, each callback captured on its own. What the setup
-//! queued counts for `pluginScripts` but is not listed. Left out: the classic screens' own scripts, and the
+//! then `admin_enqueue_scripts` with the screen's hook suffix, each callback captured on its own (core's callbacks for
+//! features the native pages do not have are not run), then its `screen_render`, whose output is discarded, so that a
+//! script its output queues is listed. What the setup queued counts for `pluginScripts` but is not listed. Left out: the classic screens' own scripts, and the
 //! stylesheets the detached admin's frame loads itself (inline CSS a callback added to one of those is listed as a
 //! style without a file). The scripts start with the classic admin's baseline scripts; `globals` are the screen's
 //! globals `wp-admin/admin-header.php` sets for its scripts. A classic screen has no assets here.
@@ -13,22 +14,21 @@
 //! URL resolution through [`crate::ShellHelpers::captured_assets`]); Memento (the scope and the meta box globals are
 //! put back).
 
-use std::rc::Rc;
-
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, CapturedAsset, PlainRouteHandler, with_unavailable,
+    AdminCall, AdminError, AdminReply, CapturedAsset, PlainRouteHandler,
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_scripts_contracts::DependencyKind;
 
 use crate::errors::{checked, not_logged_in};
 use crate::native_screen::{
-    META_BOX_GLOBALS, PageScreen, excluded_handles, list, native_page_screen, run_screen_hook,
-    script_value, scripts_unbound, strings, style_value, with_baseline, without_handles,
+    ExitAnswerGuard, META_BOX_GLOBALS, PageScreen, excluded_handles, exit_answer, finish, list,
+    native_page_screen, run_screen_hook, script_value, scripts_unbound, strings, style_value,
+    with_baseline, without_handles,
 };
 use crate::router::check_args;
 use crate::session::caller;
-use crate::{DataExitAnswer, PortsFactory, ShellPorts};
+use crate::{PortsFactory, ShellPorts};
 
 /// `_wp_admin_frame_stylesheets()`: the core stylesheets the detached admin's frame loads on every page.
 const FRAME_STYLESHEETS: [&str; 6] = [
@@ -38,6 +38,17 @@ const FRAME_STYLESHEETS: [&str; 6] = [
     "forms",
     "edit",
     "admin-menu",
+];
+
+/// `_wp_admin_screen_assets_skipped_callbacks()`: core's `admin_enqueue_scripts` callbacks for features the native
+/// pages do not have, or have their own way; they do not run.
+const SKIPPED_CALLBACKS: [&str; 6] = [
+    "wp_auth_check_load",
+    "wp_enqueue_command_palette_assets",
+    "wp_enqueue_emoji_styles",
+    "WP_Internal_Pointers::enqueue_scripts",
+    "WP_Site_Health::enqueue_scripts",
+    "wp_color_scheme_menu_icon_styles",
 ];
 
 /// The handler of `ss-admin-api/screen-assets`.
@@ -93,15 +104,6 @@ impl Assets {
             ("pluginScripts", Value::Bool(self.plugin_scripts)),
         ])
     }
-}
-
-/// `body` with the areas that were not available, when any.
-fn finish(body: Value, unavailable: &[&str]) -> AdminReply {
-    AdminReply::ok(if unavailable.is_empty() {
-        body
-    } else {
-        with_unavailable(body, unavailable)
-    })
 }
 
 /// The queue of a registry; empty when it is not bound.
@@ -197,43 +199,65 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
     };
     // A callback that exits ends the request: the client still gets this route's shape, as for a screen that could
     // not be entered.
-    let exit: DataExitAnswer = {
-        let ports = ports.clone();
-        Rc::new(move || (200, Assets::empty(&ports).with_baseline(&ports).to_value()))
-    };
-    ports.helpers.set_screen_exit_answer(Some(exit));
+    let _exit = ExitAnswerGuard::set(
+        ports,
+        exit_answer(ports, &unavailable, |ports| {
+            Assets::empty(ports).with_baseline(ports).to_value()
+        }),
+    );
     let scope = match ports.classic.enter_screen(&entry, None) {
         Ok(scope) => scope,
         Err(AdminError::Unavailable { .. }) => {
-            ports.helpers.set_screen_exit_answer(None);
             unavailable.insert(0, "screen");
             return Ok(finish(Assets::empty(ports).to_value(), &unavailable));
         }
-        // A current_screen callback failed: the screen is not there to queue assets.
+        // A current_screen callback failed (or exited): the screen is not there to queue assets.
         Err(_) => {
-            ports.helpers.set_screen_exit_answer(None);
             let assets = Assets::empty(ports).with_baseline(ports);
             return Ok(finish(assets.to_value(), &unavailable));
         }
     };
     let frame_inline = frame_inline_styles(ports);
     let restore_meta_boxes = ports.helpers.snapshot_globals(&META_BOX_GLOBALS);
+    // `_wp_admin_page_screen()` always sets the hook suffix (`$screen['globals']['hook_suffix']`).
+    debug_assert!(
+        entry.hook_suffix.is_some(),
+        "a page's screen has a hook suffix"
+    );
     let hook_suffix = entry.hook_suffix.clone().unwrap_or_default();
     let mut after_setup = (Vec::new(), Vec::new());
     let all = scope.capture_assets(&mut || {
         // As the classic screen's file, before admin-header.php: callbacks a plugin adds from there run.
         run_screen_hook(page.screen_setup.as_ref(), &entry);
+        if scope.exited() {
+            return;
+        }
         after_setup = (
             queue(ports, DependencyKind::Scripts),
             queue(ports, DependencyKind::Styles),
         );
         // As the classic screen's file queues them before admin-header.php fires the action.
         run_screen_hook(page.screen_scripts.as_ref(), &entry);
+        if scope.exited() {
+            return;
+        }
         scope.capture_action(
             "admin_enqueue_scripts",
             &[Value::from(hook_suffix.as_str())],
+            &SKIPPED_CALLBACKS,
         );
+        if scope.exited() {
+            return;
+        }
+        // As the classic screen renders after the action and prints what is queued then in its footer: a plugin's
+        // output may queue a script registered on the action.
+        run_screen_hook(page.screen_render.as_ref(), &entry);
     });
+    if scope.exited() {
+        // The script is ending: the exit answer is the response, and nothing calls into PHP any more.
+        drop(scope);
+        return Ok(AdminReply::ok(Value::Null));
+    }
     // What the setup queued counts for `pluginScripts`; the list is what was queued after it.
     let queued_after = |kind: DependencyKind, before: &[String]| -> Vec<String> {
         queue(ports, kind)
@@ -252,7 +276,6 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
     let globals = screen_globals(ports, &hook_suffix);
     drop(scope);
     restore_meta_boxes();
-    ports.helpers.set_screen_exit_answer(None);
 
     let excluded = excluded_handles(&entry.screen_id);
     let scripts = without_handles(scripts, &excluded);

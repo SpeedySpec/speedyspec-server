@@ -458,6 +458,7 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             Err(why) => {
                 if capture::exit_pending() {
                     // A current_screen callback exited: the shutdown function answers with the failure.
+                    crate::exit_answer::note_exiting();
                     *scope.exited.borrow_mut() = Some(None);
                     scope.exit_answer = Rc::new(|_| {
                         (
@@ -474,6 +475,9 @@ impl ClassicEnvironment for PhpClassicEnvironment {
                     });
                 }
                 drop(scope);
+                if crate::exit_answer::exiting() {
+                    return Err(screen_failed());
+                }
                 let mut label = b"A current_screen callback for ".to_vec();
                 label.extend_from_slice(entry.screen_id.as_bytes());
                 capture::log_failure(
@@ -511,6 +515,7 @@ impl PhpScreenScope {
     /// Notes that `hook` exited, when the exit is ending the script (under a native callback).
     fn note_exit(&self, hook: &str) {
         if capture::exit_pending() {
+            crate::exit_answer::note_exiting();
             *self.exited.borrow_mut() = Some(Some(hook.to_owned()));
         }
     }
@@ -518,6 +523,9 @@ impl PhpScreenScope {
 
 impl ScreenScope for PhpScreenScope {
     fn do_action(&self, hook: &str, args: &[Neutral]) -> Result<String, Interrupted> {
+        if crate::exit_answer::exiting() {
+            return Err(Interrupted::Exited);
+        }
         let mut all = vec![Value::Str(hook.to_owned())];
         all.extend(args.iter().map(to_php));
         let mut label = b"The action ".to_vec();
@@ -536,9 +544,12 @@ impl ScreenScope for PhpScreenScope {
         ran
     }
 
-    fn capture_action(&self, hook: &str, args: &[Neutral]) -> Vec<CapturedOutput> {
+    fn capture_action(&self, hook: &str, args: &[Neutral], skip: &[&str]) -> Vec<CapturedOutput> {
+        if crate::exit_answer::exiting() {
+            return Vec::new();
+        }
         let args: Vec<Value> = args.iter().map(to_php).collect();
-        let (captured, exited) = capture::capture_action(hook, &args);
+        let (captured, exited) = capture::capture_action(hook, &args, skip);
         if exited {
             self.note_exit(hook);
         }
@@ -563,6 +574,10 @@ impl ScreenScope for PhpScreenScope {
     fn call_page(&self, hook_suffix: &str) -> Result<String, Interrupted> {
         self.do_action(hook_suffix, &[])
     }
+
+    fn exited(&self) -> bool {
+        crate::exit_answer::exiting()
+    }
 }
 
 impl Drop for PhpScreenScope {
@@ -581,6 +596,11 @@ impl Drop for PhpScreenScope {
                 parts: self.parts.take(),
                 answer,
             });
+        }
+        if crate::exit_answer::exiting() {
+            // The script is ending and takes its globals with it: PHP is not called into again.
+            self.die.take();
+            return;
         }
         // As the reference's restore: the die handlers first, then the buffers, the screen, and last the globals and
         // superglobals, so that the snapshot's `$current_screen`, `$typenow` and `$taxnow` win over whatever

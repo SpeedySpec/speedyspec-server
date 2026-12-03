@@ -12,22 +12,24 @@
 //! `ScreenScope`); Memento (the scope puts back what entering changed when it drops; the meta box globals are kept
 //! and put back through [`crate::ShellHelpers::snapshot_globals`]).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
     AdminCall, AdminContext, AdminError, AdminReply, CapturedAsset, CapturedOutput,
-    PlainRouteHandler, with_unavailable,
+    PlainRouteHandler,
 };
 use speedyspec_operation_contracts::Value;
 
 use crate::errors::{checked, not_logged_in};
 use crate::native_screen::{
-    META_BOX_GLOBALS, PageScreen, excluded_handles, list, native_page_screen, run_screen_hook,
-    script_value, scripts_unbound, strings, style_value, with_baseline, without_handles,
+    ExitAnswerGuard, META_BOX_GLOBALS, PageScreen, excluded_handles, exit_answer, finish, list,
+    native_page_screen, run_screen_hook, script_value, scripts_unbound, strings, style_value,
+    with_baseline, without_handles,
 };
 use crate::router::check_args;
 use crate::session::caller;
-use crate::{DataExitAnswer, PortsFactory, ShellPorts};
+use crate::{PortsFactory, ShellPorts};
 
 /// The handler of `ss-admin-api/notices`.
 pub(crate) struct Notices {
@@ -88,24 +90,15 @@ fn answer(
     ])
 }
 
-/// No notices: `wp_admin_capture_assets( '__return_null' )` with an empty `baseline`, or, `with_baseline`, after
-/// `_wp_admin_with_baseline_scripts()`.
-fn empty(ports: &ShellPorts, with_baseline_scripts: bool) -> Value {
+/// No notices (or, on an exit, those captured before it): `wp_admin_capture_assets( '__return_null' )` with an empty
+/// `baseline`, or, `with_baseline`, after `_wp_admin_with_baseline_scripts()`.
+fn empty(ports: &ShellPorts, with_baseline_scripts: bool, notices: &[CapturedOutput]) -> Value {
     let (scripts, baseline) = if with_baseline_scripts {
         with_baseline(ports, Vec::new())
     } else {
         (Vec::new(), Vec::new())
     };
-    answer(&[], &scripts, &[], ports.helpers.ajax_url(), &baseline)
-}
-
-/// `body` with the areas that were not available, when any.
-fn finish(body: Value, unavailable: &[&str]) -> AdminReply {
-    AdminReply::ok(if unavailable.is_empty() {
-        body
-    } else {
-        with_unavailable(body, unavailable)
-    })
+    answer(notices, &scripts, &[], ports.helpers.ajax_url(), &baseline)
 }
 
 /// `get_items()`: the arguments as the router checks them, signed in, then `wp_admin_get_page_notices()`.
@@ -125,52 +118,56 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
     }
     let PageScreen::Native { entry, page } = screen else {
         // A classic screen: its document prints its own notices.
-        return Ok(finish(empty(ports, false), &unavailable));
+        return Ok(finish(empty(ports, false, &[]), &unavailable));
     };
-    // A notice callback that exits ends the request: the client still gets this route's shape, as for a screen that
-    // could not be entered.
-    let exit: DataExitAnswer = {
-        let ports = ports.clone();
-        Rc::new(move || (200, empty(&ports, true)))
-    };
-    ports.helpers.set_screen_exit_answer(Some(exit));
+    // A notice callback that exits ends the request: the client still gets this route's shape, with the notices
+    // captured before it, as for a screen that could not be entered.
+    let notices: Rc<RefCell<Vec<CapturedOutput>>> = Rc::default();
+    let _exit = ExitAnswerGuard::set(ports, {
+        let notices = notices.clone();
+        exit_answer(ports, &unavailable, move |ports| {
+            empty(ports, true, &notices.borrow())
+        })
+    });
     let scope = match ports.classic.enter_screen(&entry, None) {
         Ok(scope) => scope,
         Err(AdminError::Unavailable { .. }) => {
-            ports.helpers.set_screen_exit_answer(None);
             unavailable.insert(0, "screen");
-            return Ok(finish(empty(ports, false), &unavailable));
+            return Ok(finish(empty(ports, false, &[]), &unavailable));
         }
-        // A current_screen callback failed: the screen is not there to print notices.
-        Err(_) => {
-            ports.helpers.set_screen_exit_answer(None);
-            return Ok(finish(empty(ports, true), &unavailable));
-        }
+        // A current_screen callback failed (or exited): the screen is not there to print notices.
+        Err(_) => return Ok(finish(empty(ports, true, &[]), &unavailable)),
     };
     let restore_meta_boxes = ports.helpers.snapshot_globals(&META_BOX_GLOBALS);
     // As the classic screen's file: the screen is set up before admin-header.php prints the notices, so that notice
     // callbacks a plugin adds from its setup run.
     run_screen_hook(page.screen_setup.as_ref(), &entry);
-    let mut notices = Vec::new();
     let assets = scope.capture_assets(&mut || {
         for hook in notice_hooks(args.context) {
-            notices.extend(
+            if scope.exited() {
+                return;
+            }
+            notices.borrow_mut().extend(
                 scope
-                    .capture_action(hook, &[])
+                    .capture_action(hook, &[], &[])
                     .into_iter()
                     .filter(|notice| notice.error || !php_trim(&notice.html).is_empty()),
             );
         }
     });
+    if scope.exited() {
+        // The script is ending: the exit answer is the response, and nothing calls into PHP any more.
+        drop(scope);
+        return Ok(AdminReply::ok(Value::Null));
+    }
     drop(scope);
     restore_meta_boxes();
-    ports.helpers.set_screen_exit_answer(None);
     // As the screen assets: the classic screens' own scripts are never loaded on a native page.
     let scripts = without_handles(assets.scripts, &excluded_handles(&entry.screen_id));
     let (scripts, baseline) = with_baseline(ports, scripts);
     Ok(finish(
         answer(
-            &notices,
+            &notices.borrow(),
             &scripts,
             &assets.styles,
             assets.ajaxurl,

@@ -156,7 +156,8 @@ pub trait ShellHelpers: RedirectHelpers {
     /// `$wp_locale->number_format`: its thousands separator and its decimal point.
     fn number_format(&self) -> (String, String);
     /// `_wp_admin_snapshot_globals( $names )`: the globals as they are now; calling the answer puts them back
-    /// (`_wp_admin_restore_globals()`), unsetting those that were not set.
+    /// (`_wp_admin_restore_globals()`). One that was not set comes back as `null` (`isset()` false, as the reference's
+    /// unset; `array_key_exists()` differs), since the PHP runtime cannot unset a global.
     fn snapshot_globals(&self, names: &[&str]) -> RestoreGlobals;
     /// What the request answers if plugin code exits while a route runs a classic screen's hooks (`None`: the
     /// classic environment's own answer): the route's answer, so the client still gets the route's shape. It is

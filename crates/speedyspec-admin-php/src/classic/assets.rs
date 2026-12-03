@@ -279,6 +279,14 @@ pub(crate) fn capture(
     let scripts_before = scripts.map(|d| d.queue()).unwrap_or_default();
     let styles_before = styles.map(|d| d.queue()).unwrap_or_default();
     run();
+    if crate::exit_answer::exiting() {
+        // The request is ending: PHP is not called into again.
+        return CapturedAssets {
+            scripts: Vec::new(),
+            styles: Vec::new(),
+            ajaxurl: String::new(),
+        };
+    }
     let origins = Origins::new(admin_origin);
     let added = |dependencies: Option<&Rc<dyn Dependencies>>, before: &[String]| {
         dependencies.map_or_else(Vec::new, |d| {

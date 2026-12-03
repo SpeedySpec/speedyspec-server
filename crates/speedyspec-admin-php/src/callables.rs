@@ -1,5 +1,5 @@
 //! PHP callables behind the admin contracts' ports: a plugin page's `data_callback`, `capability_callback`,
-//! `screen_setup` and `screen_scripts`.
+//! `screen_setup`, `screen_scripts` and `screen_render`.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -216,13 +216,13 @@ impl PageCapabilityFilter for PhpCapabilityFilter {
     }
 }
 
-/// A page's `screen_setup` or `screen_scripts`, called inside the screen's scope as `_wp_admin_run_screen_hook()`
+/// A page's `screen_setup`, `screen_scripts` or `screen_render`, called inside the screen's scope as `_wp_admin_run_screen_hook()`
 /// calls it (`_wp_admin_capture_callback_as()`): with the screen's ID and the query it is given, what it prints
 /// discarded; one that throws or calls `wp_die()` fails alone (logged under `WP_DEBUG`). One that exits ends the
 /// request: the route's answer (or the classic environment's) is the response.
 pub(crate) struct PhpScreenCallback {
     pub(crate) callback: Callable,
-    /// `screen_setup` or `screen_scripts`, for the log.
+    /// `screen_setup`, `screen_scripts` or `screen_render`, for the log.
     pub(crate) hook: &'static str,
 }
 
@@ -249,6 +249,7 @@ impl ScreenCallback for PhpScreenCallback {
             Ok(_) => Ok(()),
             Err(why) => {
                 if why == Interrupted::Exited && exit_pending() {
+                    crate::exit_answer::note_exiting();
                     let answer = match crate::exit_answer::screen_answer() {
                         Some(route) => Rc::new(move |_: &[(String, String)]| route())
                             as crate::exit_answer::ExitAnswer,

@@ -473,6 +473,7 @@ fn page(path: &str, capability: &str, component: &str) -> AdminPage {
         legacy_queries: vec![],
         screen_setup: None,
         screen_scripts: None,
+        screen_render: None,
     }
 }
 

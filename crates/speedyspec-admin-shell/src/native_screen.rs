@@ -9,15 +9,16 @@
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminContext, AdminError, AdminPage, CapturedAsset, ScreenCallback, ScreenEntry,
+    AdminContext, AdminError, AdminPage, AdminReply, CapturedAsset, ScreenCallback, ScreenEntry,
+    with_unavailable,
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_scripts_contracts::DependencyKind;
 
-use crate::ShellPorts;
-use crate::errors::forbidden;
+use crate::errors::{error_reply, failed, forbidden};
 use crate::legacy::resolve_legacy;
 use crate::router::{area_exists, area_path, not_found, page_capability};
+use crate::{DataExitAnswer, ShellPorts};
 
 /// The globals a page's screen hooks may fill and the routes put back (`wp_admin_get_page_notices()`'s and
 /// `wp_admin_get_screen_assets()`'s snapshot).
@@ -173,6 +174,53 @@ pub(crate) fn list(assets: &[CapturedAsset], value: fn(&CapturedAsset) -> Value)
 /// A list of handles as JSON.
 pub(crate) fn strings(handles: &[String]) -> Value {
     Value::List(handles.iter().map(|h| Value::from(h.as_str())).collect())
+}
+
+/// `body` with the areas that were not available, when any.
+pub(crate) fn finish(body: Value, unavailable: &[&str]) -> AdminReply {
+    AdminReply::ok(if unavailable.is_empty() {
+        body
+    } else {
+        with_unavailable(body, unavailable)
+    })
+}
+
+/// The route's answer if a plugin callback exits while the route runs the screen's hooks: `body` (built when the exit
+/// happens, at shutdown) with the areas that were not available; the failure a helper met while building it instead,
+/// as the normal path answers one.
+pub(crate) fn exit_answer(
+    ports: &ShellPorts,
+    unavailable: &[&'static str],
+    body: impl Fn(&ShellPorts) -> Value + 'static,
+) -> DataExitAnswer {
+    let (ports, unavailable) = (ports.clone(), unavailable.to_vec());
+    Rc::new(move || {
+        let body = body(&ports);
+        let reply = match ports.helpers.take_failure() {
+            Some(failure) => error_reply(failed(&ports, failure)),
+            None => finish(body, &unavailable),
+        };
+        (reply.status, reply.body)
+    })
+}
+
+/// Keeps the route's exit answer set while it lives (the classic environment latches it when a callback exits), and
+/// unsets it when dropped, whichever way the route returns. Declared before the screen's scope, it outlives it.
+pub(crate) struct ExitAnswerGuard<'a> {
+    ports: &'a ShellPorts,
+}
+
+impl<'a> ExitAnswerGuard<'a> {
+    pub(crate) fn set(ports: &'a ShellPorts, answer: DataExitAnswer) -> Self {
+        ports.helpers.set_screen_exit_answer(Some(answer));
+        ExitAnswerGuard { ports }
+    }
+}
+
+impl Drop for ExitAnswerGuard<'_> {
+    fn drop(&mut self) {
+        self.ports.helpers.set_screen_exit_answer(None);
+    }
 }
 
 /// Whether an area the routes read through is not bound: `screen` when the classic screen could not be entered for

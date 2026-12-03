@@ -736,6 +736,7 @@ fn page(
         legacy_queries: vec![],
         screen_setup: None,
         screen_scripts: None,
+        screen_render: None,
     }
 }
 

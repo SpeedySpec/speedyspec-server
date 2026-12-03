@@ -230,9 +230,10 @@ pub(crate) fn register_admin_page(
             }) as Rc<dyn speedyspec_admin_contracts::ScreenCallback>
         })
     };
-    let (screen_setup, screen_scripts) = (
+    let (screen_setup, screen_scripts, screen_render) = (
         screen_callback("screen_setup"),
         screen_callback("screen_scripts"),
+        screen_callback("screen_render"),
     );
     let capability_filter = field(&args, "capability_callback").map(|c| {
         Rc::new(PhpCapabilityFilter(Callable::new(c.clone())))
@@ -305,6 +306,7 @@ pub(crate) fn register_admin_page(
         legacy_queries,
         screen_setup,
         screen_scripts,
+        screen_render,
     };
     Ok(Value::Bool(pages.register(page).is_ok()))
 }

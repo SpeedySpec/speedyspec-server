@@ -15,7 +15,7 @@ use indexmap::IndexMap;
 use speedyspec_admin_contracts::{PlainRouteHandler, RouteName};
 use speedyspec_operation_contracts::{
     Caller, Category, ContractMapper, ContractSpec, Kind, Labels, OperationError, OperationName,
-    OperationSpec, PermissionCheck, Schema, SchemaKind, Value,
+    OperationSpec, PermissionCheck, Property, Schema, SchemaKind, Value,
 };
 
 use crate::PortsFactory;
@@ -76,7 +76,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         ),
-        operation(
+        page_args(operation(
             NOTICES,
             Kind::Query,
             "Admin notices",
@@ -84,14 +84,14 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
             Rc::new(Notices {
                 ports: ports.clone(),
             }),
-        ),
-        operation(
+        )),
+        page_args(operation(
             SCREEN_ASSETS,
             Kind::Query,
             "Admin screen assets",
             "The scripts and styles a native page's classic screen queues on admin_enqueue_scripts.",
             Rc::new(ScreenAssets { ports }),
-        ),
+        )),
     ]
 }
 
@@ -134,6 +134,36 @@ fn operation(
         route: RouteName::new(name).expect("the shell's route names are valid"),
         handler,
     }
+}
+
+/// Declares a page route's arguments on its input: `path` (string, default `""`: the page relative to its admin area,
+/// with its query string) and `context` (`site`, `network` or `user`, default `site`). They are declared, not
+/// constrained (`Any`): the handler checks them as `WP_REST_Request::has_valid_params()` does, so a refused argument
+/// answers WordPress's own `rest_invalid_param` details, not the validator's.
+fn page_args(mut operation: ShellOperation) -> ShellOperation {
+    let argument = |description: &str| Property {
+        schema: Schema {
+            description: Some(description.to_owned()),
+            ..Schema::of(SchemaKind::Any)
+        },
+        required: false,
+    };
+    operation.spec.input.schema = Schema::of(SchemaKind::Object {
+        properties: IndexMap::from([
+            (
+                "path".to_owned(),
+                argument(
+                    "Path of the page, relative to its admin area, including its query string (a string; default \"\").",
+                ),
+            ),
+            (
+                "context".to_owned(),
+                argument("Admin context of the page: site, network or user (default site)."),
+            ),
+        ]),
+        additional_properties: true,
+    });
+    operation
 }
 
 /// The neutral value as its own value object: the handler reads the request, not a typed input.

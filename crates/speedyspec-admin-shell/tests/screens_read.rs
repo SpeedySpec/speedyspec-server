@@ -219,6 +219,8 @@ struct Callback {
     styles: Vec<&'static str>,
     /// Inline CSS added to a style: `(handle, code)`.
     inline: Vec<(&'static str, &'static str)>,
+    /// Calls `exit`: the request is ending.
+    exits: bool,
 }
 
 fn prints(html: &str) -> Callback {
@@ -230,6 +232,7 @@ fn prints(html: &str) -> Callback {
         scripts: Vec::new(),
         styles: Vec::new(),
         inline: Vec::new(),
+        exits: false,
     }
 }
 
@@ -242,6 +245,7 @@ fn fails() -> Callback {
         scripts: Vec::new(),
         styles: Vec::new(),
         inline: Vec::new(),
+        exits: false,
     }
 }
 
@@ -269,6 +273,10 @@ struct FakeClassic {
     hooks: RefCell<HashMap<String, Vec<Callback>>>,
     entered: RefCell<Vec<ScreenEntry>>,
     fired: RefCell<Vec<(String, Vec<Value>)>>,
+    /// The callbacks each captured action was told to skip.
+    skipped: RefCell<Vec<Vec<String>>>,
+    /// A callback called `exit`.
+    exited: Cell<bool>,
 }
 
 struct FakeScope {
@@ -279,22 +287,35 @@ impl ScreenScope for FakeScope {
     fn do_action(&self, _: &str, _: &[Value]) -> Result<String, Interrupted> {
         unimplemented!()
     }
-    fn capture_action(&self, hook: &str, args: &[Value]) -> Vec<CapturedOutput> {
+    fn capture_action(&self, hook: &str, args: &[Value], skip: &[&str]) -> Vec<CapturedOutput> {
         log(format!("capture_action {hook}"));
         let classic = &self.world.classic;
+        assert!(!classic.exited.get(), "no PHP after an exit");
         classic
             .fired
             .borrow_mut()
             .push((hook.to_owned(), args.to_vec()));
+        classic
+            .skipped
+            .borrow_mut()
+            .push(skip.iter().map(|s| (*s).to_owned()).collect());
         let callbacks = classic
             .hooks
             .borrow()
             .get(hook)
             .cloned()
             .unwrap_or_default();
-        callbacks
-            .into_iter()
-            .map(|callback| {
+        let mut captured = Vec::new();
+        for callback in callbacks {
+            if callback.exits {
+                classic.exited.set(true);
+                captured.push(CapturedOutput {
+                    html: String::new(),
+                    error: true,
+                });
+                break;
+            }
+            captured.push({
                 self.world.queue(&callback.scripts, &callback.styles);
                 if let Some(styles) = &self.world.styles {
                     for (handle, code) in &callback.inline {
@@ -302,8 +323,12 @@ impl ScreenScope for FakeScope {
                     }
                 }
                 callback.output
-            })
-            .collect()
+            });
+        }
+        captured
+    }
+    fn exited(&self) -> bool {
+        self.world.classic.exited.get()
     }
     fn capture_assets(&self, run: &mut dyn FnMut()) -> CapturedAssets {
         let (Some(scripts), Some(styles)) = (&self.world.scripts, &self.world.styles) else {
@@ -412,6 +437,8 @@ impl ClassicAdmin for FakeClassicAdmin {
 /// A page's `screen_setup` or `screen_scripts`: logged, with its screen and query, and what it queues.
 struct FakeScreenHook {
     name: &'static str,
+    /// Calls `exit`.
+    exits: bool,
     world: RefCell<Option<Rc<World>>>,
     scripts: Vec<&'static str>,
     styles: Vec<&'static str>,
@@ -421,7 +448,11 @@ impl ScreenCallback for FakeScreenHook {
     fn call(&self, screen_id: &str, query: &BTreeMap<String, String>) -> Result<(), AdminError> {
         log(format!("{} {screen_id} {query:?}", self.name));
         if let Some(world) = &*self.world.borrow() {
+            assert!(!world.classic.exited.get(), "no PHP after an exit");
             world.queue(&self.scripts, &self.styles);
+            if self.exits {
+                world.classic.exited.set(true);
+            }
         }
         Err(AdminError::Handler {
             code: "ignored".into(),
@@ -434,6 +465,9 @@ impl ScreenCallback for FakeScreenHook {
 #[derive(Default)]
 struct FakeHelpers {
     exit_answers: RefCell<Vec<Option<DataExitAnswer>>>,
+    /// The shutdown function is building the exit answer: PHP runs again.
+    at_shutdown: Cell<bool>,
+    failure: RefCell<Option<ShellFailure>>,
     captured_calls: RefCell<Vec<(DependencyKind, Vec<String>)>>,
     world: RefCell<Option<std::rc::Weak<World>>>,
 }
@@ -585,6 +619,12 @@ impl ShellHelpers for FakeHelpers {
     }
     fn captured_assets(&self, kind: DependencyKind, handles: &[String]) -> Vec<CapturedAsset> {
         log(format!("captured_assets {kind:?} {handles:?}"));
+        if let Some(world) = self.world.borrow().as_ref().and_then(|w| w.upgrade()) {
+            assert!(
+                !world.classic.exited.get() || self.at_shutdown.get(),
+                "no PHP after an exit"
+            );
+        }
         self.captured_calls
             .borrow_mut()
             .push((kind, handles.to_vec()));
@@ -615,7 +655,7 @@ impl ShellHelpers for FakeHelpers {
         self.exit_answers.borrow_mut().push(answer);
     }
     fn take_failure(&self) -> Option<ShellFailure> {
-        None
+        self.failure.borrow_mut().take()
     }
 }
 
@@ -871,6 +911,7 @@ impl World {
             queued.map(|(scripts, styles)| {
                 Rc::new(FakeScreenHook {
                     name,
+                    exits: false,
                     world: RefCell::new(Some(self.clone())),
                     scripts: scripts.to_vec(),
                     styles: styles.to_vec(),
@@ -894,8 +935,33 @@ impl World {
                 legacy_queries: vec![],
                 screen_setup: hook("screen_setup", setup),
                 screen_scripts: hook("screen_scripts", scripts),
+                screen_render: None,
             })
             .unwrap();
+    }
+
+    /// Gives the page at `path` a `screen_setup` or `screen_render` that queues `scripts` (and exits, when told).
+    fn set_hook(
+        self: &Rc<Self>,
+        path: &str,
+        name: &'static str,
+        scripts: &[&'static str],
+        exits: bool,
+    ) {
+        let mut page = self.pages.get(&AdminPath::new(path).unwrap()).unwrap();
+        let hook = Some(Rc::new(FakeScreenHook {
+            name,
+            exits,
+            world: RefCell::new(Some(self.clone())),
+            scripts: scripts.to_vec(),
+            styles: Vec::new(),
+        }) as Rc<dyn ScreenCallback>);
+        match name {
+            "screen_setup" => page.screen_setup = hook,
+            "screen_render" => page.screen_render = hook,
+            other => panic!("{other}"),
+        }
+        self.pages.register(page).unwrap();
     }
 }
 
@@ -1033,8 +1099,9 @@ fn notices_per_callback_in_order() {
             "capture_action all_admin_notices",
             "scope restored",
             "globals restored",
-            "exit answer set: false",
             "captured_assets Scripts [\"jquery\", \"hoverIntent\", \"utils\", \"wp-a11y\"]",
+            // The guard unsets the exit answer when the route returns.
+            "exit answer set: false",
         ]
     );
     // The notice actions are given no argument.
@@ -1542,4 +1609,145 @@ fn exit_answer_is_the_routes_shape() {
     );
     assert_eq!(get(&body, &["globals"]), &Value::Null);
     assert!(answers[3].is_none());
+}
+
+// ---- Fix round 1: screen_render, the skip list, exits ---------------------------------------------------------------
+
+#[test]
+fn assets_render_runs_last_and_core_callbacks_skipped() {
+    let world = World::new();
+    world.register("index.php", "read", None, None);
+    world.set_hook("index.php", "screen_render", &["acme"], false);
+    world.on("admin_enqueue_scripts", vec![queues(&["core-only"], &[])]);
+    let reply = world.assets(&[]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    // What the render queued is listed, after what the action queued.
+    let mut expected = baseline();
+    expected.extend(["core-only".to_owned(), "acme".to_owned()]);
+    assert_eq!(handles(get(&reply.body, &["scripts"])), expected);
+    let log = take_log();
+    let at = |what: &str| log.iter().position(|l| l.starts_with(what)).unwrap();
+    assert!(at("capture_action admin_enqueue_scripts") < at("screen_render"));
+    assert!(at("screen_render") < at("scope restored"));
+    assert_eq!(
+        world.classic.skipped.borrow().clone(),
+        [vec![
+            "wp_auth_check_load".to_owned(),
+            "wp_enqueue_command_palette_assets".to_owned(),
+            "wp_enqueue_emoji_styles".to_owned(),
+            "WP_Internal_Pointers::enqueue_scripts".to_owned(),
+            "WP_Site_Health::enqueue_scripts".to_owned(),
+            "wp_color_scheme_menu_icon_styles".to_owned(),
+        ]]
+    );
+    // The notice actions skip nothing.
+    world.classic.skipped.borrow_mut().clear();
+    world.notices(&[]);
+    assert!(world.classic.skipped.borrow().iter().all(Vec::is_empty));
+}
+
+/// The exit answer the guard set, built as the shutdown function builds it.
+fn exit_body(world: &World) -> (u16, Value) {
+    let answer = world
+        .helpers
+        .exit_answers
+        .borrow()
+        .iter()
+        .flatten()
+        .next()
+        .cloned()
+        .expect("an exit answer was set");
+    world.helpers.at_shutdown.set(true);
+    answer()
+}
+
+#[test]
+fn notices_exit_stops_and_keeps_the_notices_captured() {
+    let world = World::build(false, false);
+    world.register("index.php", "read", None, None);
+    world.on(
+        "admin_notices",
+        vec![
+            prints("<p>first</p>"),
+            Callback {
+                exits: true,
+                ..prints("")
+            },
+            prints("<p>never</p>"),
+        ],
+    );
+    world.on("all_admin_notices", vec![prints("<p>never</p>")]);
+    world.notices(&[]);
+    let log = take_log();
+    // Nothing runs after the exit: no other action, no globals restored, no assets listed.
+    assert!(
+        !log.iter().any(|l| l == "capture_action all_admin_notices"),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|l| l == "globals restored"), "{log:?}");
+    assert!(
+        !log.iter().any(|l| l.starts_with("captured_assets")),
+        "{log:?}"
+    );
+    let (status, body) = exit_body(&world);
+    assert_eq!(status, 200);
+    assert_eq!(
+        get(&body, &["notices"]),
+        &Value::List(vec![notice("<p>first</p>", false), notice("", true)])
+    );
+    // The same shape as the normal path: unbound registries are named.
+    assert_eq!(get(&body, &["unavailable"]), &strings(&["scripts"]));
+    // Unset once the route returned.
+    assert!(
+        world
+            .helpers
+            .exit_answers
+            .borrow()
+            .last()
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn assets_exit_in_the_setup_stops() {
+    let world = World::new();
+    world.register("index.php", "read", None, None);
+    world.set_hook("index.php", "screen_setup", &[], true);
+    world.on("admin_enqueue_scripts", vec![queues(&["core-only"], &[])]);
+    world.assets(&[]);
+    let log = take_log();
+    assert!(
+        !log.iter().any(|l| l.starts_with("capture_action")),
+        "{log:?}"
+    );
+    assert!(
+        !log.iter().any(|l| l.starts_with("captured_assets")),
+        "{log:?}"
+    );
+    let (status, body) = exit_body(&world);
+    assert_eq!(status, 200);
+    assert_eq!(handles(get(&body, &["scripts"])), baseline());
+    assert_eq!(get(&body, &["globals"]), &Value::Null);
+}
+
+#[test]
+fn exit_answer_answers_a_helper_failure() {
+    let world = World::new();
+    world.register("index.php", "read", None, None);
+    world.on(
+        "admin_notices",
+        vec![Callback {
+            exits: true,
+            ..prints("")
+        }],
+    );
+    world.notices(&[]);
+    *world.helpers.failure.borrow_mut() = Some(ShellFailure::Died {
+        message: "no scripts".into(),
+        status: 500,
+    });
+    let (status, body) = exit_body(&world);
+    assert_eq!(status, 500);
+    assert_eq!(get(&body, &["code"]), &Value::from("wp_die"));
 }

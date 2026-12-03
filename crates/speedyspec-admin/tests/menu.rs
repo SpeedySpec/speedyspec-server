@@ -45,6 +45,7 @@ fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> Admi
         legacy_queries: vec![],
         screen_setup: None,
         screen_scripts: None,
+        screen_render: None,
     }
 }
 

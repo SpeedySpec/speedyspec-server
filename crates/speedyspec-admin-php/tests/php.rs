@@ -1719,7 +1719,7 @@ fn case_screen_callbacks_stored(php: &Php, area: &AdminArea) -> Result<(), Strin
     reset(php)?;
     expect_php(
         php,
-        "return register_admin_page('acme.php', ['title' => 'A', 'capability' => 'read', 'component' => 'core/acme', 'screen_setup' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'setup'; }, 'screen_scripts' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'scripts'; }]);",
+        "return register_admin_page('acme.php', ['title' => 'A', 'capability' => 'read', 'component' => 'core/acme', 'screen_setup' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'setup'; }, 'screen_scripts' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'scripts'; }, 'screen_render' => function ($id = '', $query = []) { $GLOBALS['ran'][] = 'render'; }]);",
         Value::Bool(true),
     )?;
     let page = area
@@ -1728,16 +1728,20 @@ fn case_screen_callbacks_stored(php: &Php, area: &AdminArea) -> Result<(), Strin
         .ok_or("not registered")?;
     let setup = page.screen_setup.ok_or("screen_setup not stored")?;
     let scripts = page.screen_scripts.ok_or("screen_scripts not stored")?;
+    let render = page.screen_render.ok_or("screen_render not stored")?;
     setup
         .call("toplevel_page_acme", &BTreeMap::new())
         .map_err(|e| e.to_string())?;
     scripts
         .call("toplevel_page_acme", &BTreeMap::new())
         .map_err(|e| e.to_string())?;
+    render
+        .call("toplevel_page_acme", &BTreeMap::new())
+        .map_err(|e| e.to_string())?;
     expect_php(
         php,
         "return implode(',', $GLOBALS['ran']);",
-        s("setup,scripts"),
+        s("setup,scripts,render"),
     )
 }
 

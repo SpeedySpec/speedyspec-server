@@ -169,8 +169,11 @@ impl ScreenScope for FakeScope {
             None => Ok("printed and discarded".into()),
         }
     }
-    fn capture_action(&self, _: &str, _: &[Value]) -> Vec<CapturedOutput> {
+    fn capture_action(&self, _: &str, _: &[Value], _: &[&str]) -> Vec<CapturedOutput> {
         unimplemented!()
+    }
+    fn exited(&self) -> bool {
+        false
     }
     fn capture_assets(&self, _: &mut dyn FnMut()) -> CapturedAssets {
         unimplemented!()
@@ -647,6 +650,7 @@ fn page(path: &str, capability: &str, component: &str) -> AdminPage {
         legacy_queries: vec![],
         screen_setup: None,
         screen_scripts: None,
+        screen_render: None,
     }
 }
 

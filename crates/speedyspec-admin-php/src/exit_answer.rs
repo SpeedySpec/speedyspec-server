@@ -8,7 +8,7 @@
 //! - a classic screen that exited ([`latch`], from [`crate::classic`]): its answer for the parts captured so far,
 //!   the interrupted hook's partial output included, as WordPress would have printed them;
 //! - a classic screen's hook that exited while a shell route ran it: the route's answer ([`set_screen_answer`]), else
-//!   the environment's own;
+//!   the environment's own (a page's screen callback that exited outside a scope: the default answer);
 //! - a page's data callback that exited ([`crate::callables`]): the answer its caller set ([`set_data_answer`]: the
 //!   router's whole answer with no data), else that of a failed data callback, empty data (the reference has none:
 //!   its `_wp_admin_capture_value()` lets an `exit` end the request);
@@ -73,6 +73,17 @@ thread_local! {
     static LATCHED: RefCell<Option<Latched>> = const { RefCell::new(None) };
     static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
     static SCREEN_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
+    static EXITING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Notes that plugin code called `exit` and the script is ending: nothing calls into PHP until it has.
+pub(crate) fn note_exiting() {
+    EXITING.with(|e| e.set(true));
+}
+
+/// Whether plugin code called `exit` under a classic screen and the script is ending.
+pub(crate) fn exiting() -> bool {
+    EXITING.with(Cell::get)
 }
 
 /// Sets what builds the request's answer if a classic screen's hook exits while a shell route runs it (`None`: the
@@ -129,6 +140,7 @@ pub(crate) fn request_end() {
     LATCHED.with(|l| l.borrow_mut().take());
     DATA_ANSWER.with(|a| a.borrow_mut().take());
     SCREEN_ANSWER.with(|a| a.borrow_mut().take());
+    EXITING.with(|e| e.set(false));
 }
 
 /// Closes every buffer above `level`, giving what they held, outer buffer first.

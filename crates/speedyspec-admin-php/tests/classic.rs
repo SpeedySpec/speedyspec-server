@@ -14,7 +14,9 @@ use speedyspec_admin_contracts::{
     PageData, PageRegistry, RouteName, ScreenEntry,
 };
 use speedyspec_admin_php::{AdminArea, AdminHosting, PhpClassicEnvironment, PhpShellHelpers};
-use speedyspec_admin_shell::{DataExitAnswer, ShellHelpers};
+use speedyspec_admin_shell::{
+    DataExitAnswer, NOTICES, SCREEN_ASSETS, ShellHelpers, ShellPorts, shell_operations,
+};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_hooks_memory::MemoryHooks;
@@ -160,16 +162,30 @@ fn dependency(handle: &str, src: &str, deps: &[&str]) -> Dependency {
     }
 }
 
+thread_local! {
+    /// Registry reads made while an exit was ending the script (an adapter over PHP would call into PHP there).
+    static READS_AFTER_EXIT: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Counts a read made while an `exit` is ending the script: PHP refuses to run then.
+fn note_read() {
+    if speedyspec_php::call(&Value::Str("ob_get_level".into()), &[]).is_err() {
+        READS_AFTER_EXIT.with(|r| r.set(r.get() + 1));
+    }
+}
+
 impl Dependencies for FakeScripts {
     fn kind(&self) -> DependencyKind {
         self.kind
     }
 
     fn queue(&self) -> Vec<String> {
+        note_read();
         self.queue.borrow().clone()
     }
 
     fn registered(&self, handle: &str) -> Option<Dependency> {
+        note_read();
         self.registered.iter().find(|d| d.handle == handle).cloned()
     }
 
@@ -339,6 +355,14 @@ const CASES: &[(&str, Case)] = &[
         "notice_exit_answers_the_routes_shape",
         case_notice_exit_route_answer,
     ),
+    (
+        "real_notices_route_exit_answers_its_shape",
+        case_real_notices_exit,
+    ),
+    (
+        "real_screen_assets_route_exit_answers_its_shape",
+        case_real_screen_assets_exit,
+    ),
 ];
 
 /// The acme page's `screen_setup`, as registered.
@@ -492,6 +516,51 @@ fn case_notice_exit_route_answer(php: &Php, _env: &Env) -> Result<(), String> {
         )?,
         r#"{"route":"shape"}"#,
     )
+}
+
+/// The real notices route, a notice callback exiting under the native callback: the answer is the route's shape with
+/// the notices captured before the exit, and no registry is read once the exit is ending the script.
+fn case_real_notices_exit(php: &Php, _env: &Env) -> Result<(), String> {
+    READS_AFTER_EXIT.with(|r| r.set(0));
+    json_answer(
+        serve(
+            php,
+            &format!(
+                "register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js']);
+                 add_action('admin_notices', function () {{ echo '<p>first</p>'; }});
+                 add_action('admin_notices', function () {{ echo '<html>bye</html>'; exit; }});
+                 add_action('all_admin_notices', function () {{ echo '<p>never</p>'; }});
+                 test_real_route('{NOTICES}');
+                 echo 'unreached';"
+            ),
+        )?,
+        r#"{"notices":[{"html":"<p>first<\/p>","error":false},{"html":"","error":true}],"assets":{"scripts":[],"styles":[],"ajaxurl":"http:\/\/x.test\/wp-admin\/admin-ajax.php","baseline":[]}}"#,
+    )?;
+    let reads = READS_AFTER_EXIT.with(Cell::get);
+    check(reads == 0, || {
+        format!("{reads} registry reads after the exit")
+    })
+}
+
+/// The real screen assets route, an `admin_enqueue_scripts` callback exiting: the route's shape, nothing read after.
+fn case_real_screen_assets_exit(php: &Php, _env: &Env) -> Result<(), String> {
+    READS_AFTER_EXIT.with(|r| r.set(0));
+    json_answer(
+        serve(
+            php,
+            &format!(
+                "register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'screen_render' => function () {{ echo 'never'; }}]);
+                 add_action('admin_enqueue_scripts', function () {{ echo '<html>bye</html>'; exit; }});
+                 test_real_route('{SCREEN_ASSETS}');
+                 echo 'unreached';"
+            ),
+        )?,
+        r#"{"scripts":[],"styles":[],"ajaxurl":"http:\/\/x.test\/wp-admin\/admin-ajax.php","globals":null,"baseline":[],"pluginScripts":false}"#,
+    )?;
+    let reads = READS_AFTER_EXIT.with(Cell::get);
+    check(reads == 0, || {
+        format!("{reads} registry reads after the exit")
+    })
 }
 
 fn case_enter_and_restore(php: &Php, env: &Env) -> Result<(), String> {
@@ -665,6 +734,8 @@ fn case_capture_action(php: &Php, env: &Env) -> Result<(), String> {
     run(
         php,
         "add_action('acme_notices', function () { echo 'a'; });
+         function acme_skipped_notice() { echo 'skipped'; $GLOBALS['skipped_ran'] = true; }
+         add_action('acme_notices', 'acme_skipped_notice');
          add_action('acme_notices', function () { echo 'half'; throw new RuntimeException('x'); });",
     )?;
     let captured = {
@@ -672,7 +743,8 @@ fn case_capture_action(php: &Php, env: &Env) -> Result<(), String> {
             .classic
             .enter_screen(&acme(), None)
             .map_err(|e| e.to_string())?;
-        scope.capture_action("acme_notices", &[])
+        // As _wp_admin_capture_action()'s $skip: a skipped callback does not run.
+        scope.capture_action("acme_notices", &[], &["acme_skipped_notice"])
     };
     let want = vec![
         CapturedOutput {
@@ -686,6 +758,11 @@ fn case_capture_action(php: &Php, env: &Env) -> Result<(), String> {
     ];
     check(captured == want, || format!("{captured:?}"))?;
     expect_php(php, "return did_action('acme_notices');", Value::Int(1))?;
+    expect_php(
+        php,
+        "return isset($GLOBALS['skipped_ran']);",
+        Value::Bool(false),
+    )?;
     expect_php(php, "return ob_get_level();", Value::Int(0))
 }
 
@@ -886,6 +963,102 @@ struct ScreenRoute {
     classic: PhpClassicEnvironment,
     pages: Rc<dyn PageRegistry>,
     helpers: Rc<PhpShellHelpers>,
+    screens: Rc<FakeScreens>,
+    scripts: Rc<FakeScripts>,
+    styles: Rc<FakeScripts>,
+}
+
+/// User 7 may `read`.
+struct Reader;
+
+impl speedyspec_operation_contracts::Identity for Reader {
+    fn can(
+        &self,
+        user: Option<u64>,
+        capability: &str,
+        _: &[speedyspec_operation_contracts::Value],
+    ) -> bool {
+        user == Some(7) && capability == "read"
+    }
+}
+
+/// The classic menu, built already.
+struct NoMenu;
+
+impl speedyspec_admin_contracts::MenuSource for NoMenu {
+    fn entries(
+        &self,
+        _: Option<u64>,
+    ) -> Result<Vec<speedyspec_admin_contracts::MenuEntry>, AdminError> {
+        Ok(Vec::new())
+    }
+}
+
+/// What the routes never reach here.
+struct Unreached;
+
+impl speedyspec_admin_contracts::ClassicAdmin for Unreached {
+    fn plugin_page_hook(&self, _: &str) -> Option<String> {
+        unreachable!()
+    }
+    fn user_can_access(&self, _: &AdminPath, _: Option<u64>) -> bool {
+        unreachable!()
+    }
+    fn page_title(&self) -> String {
+        unreachable!()
+    }
+    fn page_parent(&self) -> Option<String> {
+        unreachable!()
+    }
+    fn resolve_legacy(
+        &self,
+        _: &str,
+        _: Option<u64>,
+    ) -> Option<speedyspec_operation_contracts::Value> {
+        None
+    }
+    fn importer_screen(&self, _: &str) -> Option<speedyspec_operation_contracts::Value> {
+        unreachable!()
+    }
+}
+
+impl speedyspec_admin_shell::DatabaseHealth for Unreached {
+    fn answers(&self) -> bool {
+        true
+    }
+}
+
+impl ScreenRoute {
+    /// The shell's ports over this harness: the real classic environment and shell helpers, the fake registries.
+    fn ports(&self) -> ShellPorts {
+        ShellPorts {
+            identity: Rc::new(Reader),
+            pages: self.pages.clone(),
+            routes: Rc::new(speedyspec_admin::MemoryRouteRegistry::new()),
+            menu: Rc::new(NoMenu),
+            options: Rc::new(speedyspec_admin_php::PhpOptions),
+            users: None,
+            capabilities: None,
+            user_sites: None,
+            auth: None,
+            tokens: None,
+            changes: None,
+            nonces: None,
+            sites: None,
+            screens: Some(self.screens.clone()),
+            scripts: Some(self.scripts.clone()),
+            styles: Some(self.styles.clone()),
+            modules: None,
+            classic: Rc::new(self.classic.clone()),
+            classic_admin: Rc::new(Unreached),
+            cookies: Rc::new(speedyspec_admin_php::PhpResponseCookies),
+            helpers: self.helpers.clone(),
+            hooks: Rc::new(speedyspec_admin_php::PhpShellHooks),
+            multisite: false,
+            runtime_version: "0.0.0-test",
+            database: Rc::new(Unreached),
+        }
+    }
 }
 
 /// The answer a shell route sets before it runs a screen's hooks.
@@ -917,7 +1090,7 @@ impl NativeArea for ScreenRoute {
         let classic = self.classic.clone();
         let notices = speedyspec_php::native::function("test_render_notices", move |_| {
             let scope = classic.enter_screen(&acme(), None).map_err(native_error)?;
-            let captured = scope.capture_action("acme_notices", &[]);
+            let captured = scope.capture_action("acme_notices", &[], &[]);
             Ok(Value::Str(format!("{captured:?}")))
         });
         let pages = self.pages.clone();
@@ -965,12 +1138,49 @@ impl NativeArea for ScreenRoute {
         let route_notices = speedyspec_php::native::function("test_route_notices", move |_| {
             helpers.set_screen_exit_answer(Some(route_answer()));
             let scope = classic.enter_screen(&acme(), None).map_err(native_error)?;
-            let captured = scope.capture_action("acme_notices", &[]);
+            let captured = scope.capture_action("acme_notices", &[], &[]);
             drop(scope);
             helpers.set_screen_exit_answer(None);
             Ok(Value::Str(format!("{captured:?}")))
         });
-        vec![render, notices, data, screen_hook, route_notices]
+        let route = Rc::new(ScreenRoute {
+            classic: self.classic.clone(),
+            pages: self.pages.clone(),
+            helpers: self.helpers.clone(),
+            screens: self.screens.clone(),
+            scripts: self.scripts.clone(),
+            styles: self.styles.clone(),
+        });
+        let real = speedyspec_php::native::function("test_real_route", move |args| {
+            let name = args
+                .first()
+                .map(|v| match v {
+                    Value::Str(s) => s.clone(),
+                    _ => String::new(),
+                })
+                .unwrap_or_default();
+            let ports = route.clone();
+            let operation = shell_operations(Rc::new(move || ports.ports()))
+                .into_iter()
+                .find(|o| o.spec.name.as_str() == name)
+                .ok_or_else(|| native_error("no such operation"))?;
+            let call = AdminCall {
+                route: RouteName::new(&name).map_err(native_error)?,
+                method: speedyspec_rest_contracts::RestMethod::Get,
+                path_params: Default::default(),
+                query: BTreeMap::from([(
+                    "path".to_owned(),
+                    speedyspec_operation_contracts::Value::from("admin.php?page=acme"),
+                )]),
+                body: speedyspec_operation_contracts::Value::Null,
+                user: Some(7),
+                headers: Default::default(),
+                raw_body: Vec::new(),
+            };
+            let reply = operation.handler.handle(&call).map_err(native_error)?;
+            Ok(Value::Str(format!("{reply:?}")))
+        });
+        vec![render, notices, data, screen_hook, route_notices, real]
     }
 }
 
@@ -1130,6 +1340,9 @@ fn main() -> ExitCode {
             classic: classic.clone(),
             pages: pages.clone(),
             helpers: helpers.clone(),
+            screens: screens.clone(),
+            scripts: scripts.clone(),
+            styles: styles.clone(),
         }),
     ];
     let php = match Php::boot(BootOptions {
