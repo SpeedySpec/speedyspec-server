@@ -7530,6 +7530,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
+ "speedyspec-data",
  "speedyspec-php-serialize",
  "speedyspec-wp-db-contracts",
  "speedyspec-wp-hooks",
@@ -7622,7 +7623,9 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
+ "speedyspec-data",
  "speedyspec-php-serialize",
+ "speedyspec-wp-db-contracts",
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
@@ -7632,6 +7635,7 @@ dependencies = [
  "speedyspec-wp-meta-memory",
  "speedyspec-wp-object-cache",
  "speedyspec-wp-object-cache-contracts",
+ "speedyspec-wp-options-contracts",
  "speedyspec-wp-shortcode-contracts",
  "speedyspec-wp-text",
  "speedyspec-wp-text-contracts",

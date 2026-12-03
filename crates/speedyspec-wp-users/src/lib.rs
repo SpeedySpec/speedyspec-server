@@ -27,6 +27,9 @@
 //!   (`_wp_get_current_user()`'s order over a [`CurrentUserShape`]) and [`userdata_globals`] (`setup_userdata()`'s
 //!   globals from [`UserdataFacts`]).
 //!
+//! - The user query ([`prepare_query`], a Builder of the five clauses over [`UserQueryPorts`]), with
+//!   [`UserQuerySteps`] as the Template Method's hook a PHP subclass fills and [`RustSteps`] as RC2's own steps.
+//!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
 //! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]).
@@ -48,6 +51,7 @@ mod sanitize;
 mod super_admins;
 mod user_caps;
 mod user_data;
+mod user_query;
 mod values;
 
 pub use caches::{
@@ -82,3 +86,8 @@ pub use user_caps::{
     remove_role_change, role_caps, set_role_actions, set_role_start, valid_site_id,
 };
 pub use user_data::UserDataMapper;
+pub use user_query::{
+    RustSteps, UserQueryPorts, UserQueryRoles, UserQuerySteps, default_search_columns, esc_like,
+    fill_query_vars, get_salted, get_search_sql, last_changed, parse_id_list, parse_order,
+    prepare_query, sanitize_key, search_wild, set_salted,
+};
