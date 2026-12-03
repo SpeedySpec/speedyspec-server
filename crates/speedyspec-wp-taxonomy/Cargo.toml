@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-taxonomy"
-version = "0.2.0"
+version = "0.2.1"
 publish = false
 description = "WordPress's taxonomy registry rules: names, set_props(), labels, rewrite steps, the list filter and the registry."
 edition.workspace = true
