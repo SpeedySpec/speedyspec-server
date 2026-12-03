@@ -5,7 +5,8 @@
 //! A screen's callbacks are plugin code: one that exits, dies, redirects or throws must leave nothing behind for the
 //! next request on the same worker. Everything is restored when the [`ScreenScope`] drops, whatever happened inside:
 //! the globals and superglobals, the previous current screen, the `wp_die()` handlers, and every output buffer opened
-//! above the level at entry.
+//! above the level at entry. Entering needs no `Screens` (a request that sets no screen, `wp-admin/admin-post.php`, runs
+//! without the screen area); [`ScreenScope::set_screen`] answers `Unavailable { area: "screen" }` then.
 //!
 //! Patterns: Adapter ([`PhpClassicEnvironment`] behind the `ClassicEnvironment` port, over PHP's globals and the
 //! `Screens` and `Dependencies` ports); Memento ([`snapshot::Snapshot`], restored in `Drop`); Strategy (the native
@@ -332,16 +333,13 @@ impl ClassicEnvironment for PhpClassicEnvironment {
         entry: &ScreenEntry,
         post: Option<&FormPost>,
     ) -> Result<Box<dyn ScreenScope>, AdminError> {
-        let screens = self
-            .screens
-            .clone()
-            .ok_or_else(|| AdminError::Unavailable {
-                area: "screen".into(),
-            })?;
+        // No screen is needed to enter: a request that sets none (`wp-admin/admin-post.php`) runs without the screen
+        // area, and `set_screen` answers it unavailable.
+        let screens = self.screens.clone();
         let level = capture::ob_level().ok_or_else(screen_failed)?;
         // A callback that exits under the admin API's native callback is answered by the shutdown function.
         crate::exit_answer::ensure_handler().map_err(|_| screen_failed())?;
-        let previous = screens.current();
+        let previous = screens.as_ref().and_then(|screens| screens.current());
         let snapshot = Snapshot::take();
         // From here on, dropping the scope puts everything back.
         let mut scope = PhpScreenScope {
@@ -351,7 +349,7 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             snapshot: Some(snapshot),
             die: None,
             level,
-            screens: screens.clone(),
+            screens,
             previous,
             scripts: self.scripts.clone(),
             styles: self.styles.clone(),
@@ -469,7 +467,8 @@ struct PhpScreenScope {
     die: Option<Interception>,
     /// `ob_get_level()` before the screen was entered.
     level: i64,
-    screens: Rc<dyn Screens>,
+    /// `None`: no screen area is bound; the scope sets no screen.
+    screens: Option<Rc<dyn Screens>>,
     previous: Option<ScreenInfo>,
     scripts: Option<Rc<dyn Dependencies>>,
     styles: Option<Rc<dyn Dependencies>>,
@@ -493,6 +492,11 @@ impl PhpScreenScope {
 
 impl ScreenScope for PhpScreenScope {
     fn set_screen(&self) -> Result<(), AdminError> {
+        let Some(screens) = &self.screens else {
+            return Err(AdminError::Unavailable {
+                area: "screen".into(),
+            });
+        };
         if crate::exit_answer::exiting() {
             return Err(screen_failed());
         }
@@ -501,9 +505,7 @@ impl ScreenScope for PhpScreenScope {
         if php("ob_start", &[]).is_err() {
             return Err(screen_failed());
         }
-        let entered = self
-            .screens
-            .set_current(&self.screen_id, &self.query, &self.hook_suffix);
+        let entered = screens.set_current(&self.screen_id, &self.query, &self.hook_suffix);
         capture::unwind_to(level);
         let Err(why) = entered else {
             return Ok(());
@@ -646,7 +648,9 @@ impl Drop for PhpScreenScope {
         // restoring the screen sets.
         self.die.take();
         capture::unwind_to(self.level);
-        self.screens.restore(self.previous.take());
+        if let Some(screens) = &self.screens {
+            screens.restore(self.previous.take());
+        }
         if let Some(snapshot) = self.snapshot.take() {
             snapshot.restore();
         }

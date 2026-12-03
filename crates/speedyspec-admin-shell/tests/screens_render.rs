@@ -2,6 +2,9 @@
 //! classic plugin page in its order, each part kept on its own, the page's lookup and access check, and what a page that
 //! redirects, dies or exits answers. The same steps on real PHP are in `speedyspec-admin-php`'s `tests/classic.rs`.
 
+#[macro_use]
+#[path = "support/stubs.rs"]
+mod stubs;
 #[path = "support/i18n.rs"]
 mod i18n_support;
 #[path = "support/meta.rs"]
@@ -643,33 +646,7 @@ impl ShellHelpers for FakeHelpers {
         log("options_head");
         self.settings.borrow().clone()
     }
-    fn sanitize_text_field(&self, _: &str) -> String {
-        unimplemented!()
-    }
-    fn set_transient(&self, _: &str, _: speedyspec_wp_hooks_contracts::HookValue, _: i64) -> bool {
-        unimplemented!()
-    }
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        unimplemented!()
-    }
-    fn add_settings_error(&self, _: &str, _: &str, _: &str, _: &str) {
-        unimplemented!()
-    }
-    fn get_settings_errors(&self) -> Vec<speedyspec_admin_shell::SettingsError> {
-        unimplemented!()
-    }
-    fn load_default_textdomain(&self, _: &str) -> bool {
-        unimplemented!()
-    }
-    fn wp_get_referer(&self) -> Option<String> {
-        unimplemented!()
-    }
-    fn deprecated_argument(&self, _: &str, _: &str, _: &str) {
-        unimplemented!()
-    }
-    fn has_action(&self, _: &str) -> bool {
-        unimplemented!()
-    }
+    helper_stubs!();
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

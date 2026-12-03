@@ -24,12 +24,11 @@ use crate::notices::php_trim;
 #[allow(clippy::ptr_arg)]
 pub fn update_options_page(
     ports: &ShellPorts,
-    option_page: &str,
+    _option_page: &str,
     options: Option<&[String]>,
     values: &mut Vec<(String, HookValue)>,
     unregistered: bool,
 ) -> Result<Vec<SettingsError>, OptionsError> {
-    let _ = option_page;
     let helpers = ports.helpers.as_ref();
     match options.filter(|options| !options.is_empty()) {
         Some(options) => {
@@ -60,7 +59,7 @@ pub fn update_options_page(
                 let option = php_trim(option);
                 let value = match value_of(values, option) {
                     None | Some(HookValue::Null) => HookValue::Null,
-                    Some(HookValue::Str(text)) => HookValue::Str(php_trim(text).to_owned()),
+                    Some(HookValue::Str(text)) => HookValue::Str(trim_slashed(text).to_owned()),
                     Some(other) => other.clone(),
                 };
                 ports
@@ -92,4 +91,9 @@ pub fn update_options_page(
         );
     }
     Ok(helpers.get_settings_errors())
+}
+
+/// `trim()` as the reference runs it on the slashed value: a NUL is `\0` there, so it is not trimmed.
+fn trim_slashed(text: &str) -> &str {
+    text.trim_matches([' ', '\t', '\n', '\r', '\x0B'])
 }

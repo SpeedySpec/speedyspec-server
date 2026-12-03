@@ -690,6 +690,20 @@ impl ShellHelpers for PhpShellHelpers {
         self.yes("has_action", &[s(hook)])
     }
 
+    fn sanitize_url(&self, url: &str) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        self.text("sanitize_url", &[s(url)])
+    }
+
+    fn esc_url(&self, url: &str) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        self.text("esc_url", &[s(url)])
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

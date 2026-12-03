@@ -245,6 +245,10 @@ pub trait ShellHelpers: RedirectHelpers {
     fn deprecated_argument(&self, function: &str, version: &str, message: &str);
     /// `has_action( $hook )` is truthy: a callback is hooked to `hook`.
     fn has_action(&self, hook: &str) -> bool;
+    /// `sanitize_url( $url )`, its `clean_url` filter included.
+    fn sanitize_url(&self, url: &str) -> String;
+    /// `esc_url( $url )`, its `clean_url` filter included.
+    fn esc_url(&self, url: &str) -> String;
 
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.

@@ -2,6 +2,9 @@
 //! domain, the argument checks, the entity tag, the files of core, plugin and theme domains (the text domain
 //! directories, unbound too), and the page's script translations.
 
+#[macro_use]
+#[path = "support/stubs.rs"]
+mod stubs;
 #[path = "support/meta.rs"]
 mod meta_support;
 #[path = "support/plain.rs"]

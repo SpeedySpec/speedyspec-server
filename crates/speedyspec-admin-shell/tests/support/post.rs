@@ -148,6 +148,11 @@ impl FakeScope {
 impl ScreenScope for FakeScope {
     fn set_screen(&self) -> Result<(), AdminError> {
         assert!(!self.world.classic.ending.get(), "no PHP after an exit");
+        if self.world.classic.unbound.get() {
+            return Err(AdminError::Unavailable {
+                area: "screen".into(),
+            });
+        }
         log("fire current_screen");
         Ok(())
     }
@@ -199,12 +204,8 @@ impl ClassicEnvironment for Environment {
         entry: &ScreenEntry,
         post: Option<&FormPost>,
     ) -> Result<Box<dyn ScreenScope>, AdminError> {
+        // As the PHP environment: entering needs no screen; `set_screen` answers it unavailable.
         let world = &self.0;
-        if world.classic.unbound.get() {
-            return Err(AdminError::Unavailable {
-                area: "screen".into(),
-            });
-        }
         log(format!("enter {}", entry.screen_id));
         world
             .classic
@@ -656,6 +657,13 @@ impl ShellHelpers for FakeHelpers {
             "_deprecated_argument {function} {version} {message}"
         ));
     }
+    fn sanitize_url(&self, url: &str) -> String {
+        url.to_owned()
+    }
+    /// `&` as `&#038;`, as esc_url() writes it.
+    fn esc_url(&self, url: &str) -> String {
+        url.replace('&', "&#038;")
+    }
     fn has_action(&self, hook: &str) -> bool {
         self.php("has_action");
         self.world().classic.hooks.borrow().contains_key(hook)
@@ -757,7 +765,7 @@ impl World {
             sites: None,
             text_domains: None,
             translation_files: Rc::new(i18n_support::UnusedFiles),
-            screens: Some(Rc::new(FakeScreens)),
+            screens: (!self.classic.unbound.get()).then(|| Rc::new(FakeScreens) as Rc<dyn Screens>),
             scripts: None,
             styles: None,
             modules: None,

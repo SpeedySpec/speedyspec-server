@@ -1,6 +1,9 @@
 //! The plain `sites` route over fakes (`WP_REST_Admin_Sites_Controller` at 11dbcaa3c8): the current site on a single
 //! site, the user's sites on a network with `include` for a super admin, and the sites area unbound.
 
+#[macro_use]
+#[path = "support/stubs.rs"]
+mod stubs;
 #[path = "support/meta.rs"]
 mod meta_support;
 #[path = "support/plain.rs"]

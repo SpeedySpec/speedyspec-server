@@ -17,8 +17,8 @@ use speedyspec_admin_php::{
     AdminArea, AdminHosting, PhpClassicAdmin, PhpClassicEnvironment, PhpShellHelpers,
 };
 use speedyspec_admin_shell::{
-    NOTICES, SCREEN_ASSETS, SCREENS_RENDER, ScreenExitAnswer, ShellHelpers, ShellPorts,
-    shell_operations,
+    NOTICES, SCREEN_ASSETS, SCREENS_POST, SCREENS_RENDER, ScreenExitAnswer, SettingsError,
+    ShellHelpers, ShellPorts, shell_operations,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -352,6 +352,23 @@ const CASES: &[(&str, Case)] = &[
         "plugin_screen_forbidden_and_registered",
         case_plugin_screen_refused,
     ),
+    (
+        "options_post_saves_a_registered_setting",
+        case_options_post_saves,
+    ),
+    (
+        "options_post_forged_nonce_refused",
+        case_options_post_forged_nonce,
+    ),
+    (
+        "admin_post_runs_without_a_screen",
+        case_admin_post_without_screen,
+    ),
+    (
+        "posts_with_nonces_unbound_run_nothing",
+        case_posts_nonces_unbound,
+    ),
+    ("shell_helpers_settings_api", case_settings_helpers),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "exit_under_native_callback_answers_json",
@@ -1120,6 +1137,70 @@ impl ScreenRoute {
     }
 }
 
+/// User 7 may `read` and `manage_options`.
+struct Manager;
+
+impl speedyspec_operation_contracts::Identity for Manager {
+    fn can(
+        &self,
+        user: Option<u64>,
+        capability: &str,
+        _: &[speedyspec_operation_contracts::Value],
+    ) -> bool {
+        user == Some(7) && ["read", "manage_options"].contains(&capability)
+    }
+}
+
+/// The nonces area: a nonce is valid for its action when it is `nonce-{action}`.
+struct HarnessNonces;
+
+impl speedyspec_wp_users_contracts::Nonces for HarnessNonces {
+    fn create(&self, action: &str) -> String {
+        format!("nonce-{action}")
+    }
+    fn verify(&self, nonce: &str, action: &str) -> Option<u8> {
+        (nonce == format!("nonce-{action}")).then_some(1)
+    }
+}
+
+impl ScreenRoute {
+    /// The ports a screen post runs over: a user who may manage options, the nonces area when `nonces`, the screen
+    /// area when `screens` (without it, the classic environment has no `Screens`).
+    fn post_ports(&self, nonces: bool, screens: bool) -> ShellPorts {
+        let mut ports = self.ports();
+        ports.identity = Rc::new(Manager);
+        ports.nonces =
+            nonces.then(|| Rc::new(HarnessNonces) as Rc<dyn speedyspec_wp_users_contracts::Nonces>);
+        if !screens {
+            ports.screens = None;
+            ports.classic = Rc::new(PhpClassicEnvironment::new(
+                None,
+                Some(self.scripts.clone()),
+                Some(self.styles.clone()),
+            ));
+        }
+        ports
+    }
+}
+
+/// A route's answer as `{status, body}`.
+fn answer_json(
+    answer: Result<speedyspec_admin_contracts::AdminReply, AdminError>,
+) -> serde_json::Value {
+    match answer {
+        Ok(reply) => serde_json::json!({ "status": reply.status, "body": to_json(&reply.body) }),
+        Err(AdminError::Handler {
+            code,
+            message,
+            status,
+        }) => serde_json::json!({ "status": status, "body": { "code": code, "message": message } }),
+        Err(AdminError::Unavailable { area }) => {
+            serde_json::json!({ "status": 501, "body": { "area": area } })
+        }
+        Err(other) => serde_json::json!({ "status": 0, "body": other.to_string() }),
+    }
+}
+
 /// The answer a shell route sets before it runs a screen's hooks.
 fn route_answer() -> ScreenExitAnswer {
     Rc::new(|_| {
@@ -1299,6 +1380,51 @@ impl NativeArea for ScreenRoute {
             };
             Ok(Value::Str(answer.to_string()))
         });
+        let route = Rc::new(ScreenRoute {
+            classic: self.classic.clone(),
+            classic_admin: self.classic_admin.clone(),
+            pages: self.pages.clone(),
+            helpers: self.helpers.clone(),
+            screens: self.screens.clone(),
+            scripts: self.scripts.clone(),
+            styles: self.styles.clone(),
+        });
+        let screen_post = speedyspec_php::native::function("test_screen_post", move |args| {
+            let text = |at: usize| match args.get(at) {
+                Some(Value::Str(s)) => s.clone(),
+                _ => String::new(),
+            };
+            let user = match args.get(3) {
+                Some(Value::Int(user)) if *user > 0 => Some(*user as u64),
+                _ => None,
+            };
+            let flags = text(4);
+            let (nonces, screens) = (flags.contains("nonces"), flags.contains("screens"));
+            let ports = route.clone();
+            let operation = shell_operations(Rc::new(move || ports.post_ports(nonces, screens)))
+                .into_iter()
+                .find(|o| o.spec.name.as_str() == SCREENS_POST)
+                .ok_or_else(|| native_error("no such operation"))?;
+            let call = AdminCall {
+                route: RouteName::new(SCREENS_POST).map_err(native_error)?,
+                method: speedyspec_rest_contracts::RestMethod::Post,
+                path_params: BTreeMap::from([(
+                    "page".to_owned(),
+                    speedyspec_operation_contracts::Value::from(text(0)),
+                )]),
+                query: BTreeMap::from([(
+                    "action_url".to_owned(),
+                    speedyspec_operation_contracts::Value::from(text(1)),
+                )]),
+                body: speedyspec_operation_contracts::Value::Null,
+                user,
+                headers: Default::default(),
+                raw_body: text(2).into_bytes(),
+            };
+            Ok(Value::Str(
+                answer_json(operation.handler.handle(&call)).to_string(),
+            ))
+        });
         let scripts = self.scripts.clone();
         let enqueue = speedyspec_php::native::function("test_enqueue", move |args| {
             if let Some(Value::Str(handle)) = args.first() {
@@ -1314,6 +1440,7 @@ impl NativeArea for ScreenRoute {
             route_notices,
             real,
             screen_route,
+            screen_post,
             enqueue,
         ]
     }
@@ -1866,4 +1993,324 @@ fn case_plugin_screen_settings(php: &Php, _env: &Env) -> Result<(), String> {
             == serde_json::json!([{"html": "<div class=\"notice\">Saved.</div>", "error": false}]),
         || got.to_string(),
     )
+}
+
+// ---- Plugin screen posts --------------------------------------------------------------------------------------------
+
+/// The Settings API and the functions options.php's save calls, as WordPress has them (reduced to what the save
+/// reaches), and `acme_color` registered in group `acme` with `sanitize_hex_color()` as its sanitize callback.
+const SETTINGS_PLUGIN: &str = r#"
+$GLOBALS['options'] = [];
+$GLOBALS['transients'] = [];
+$GLOBALS['deprecated'] = [];
+function wp_unslash($value) { return is_array($value) ? array_map('wp_unslash', $value) : stripslashes($value); }
+function get_option($option, $default = false) { return array_key_exists($option, $GLOBALS['options']) ? $GLOBALS['options'][$option] : $default; }
+function update_option($option, $value, $autoload = null) {
+    $value = apply_filters("sanitize_option_{$option}", $value, $option, $value);
+    $GLOBALS['options'][$option] = $value;
+    return true;
+}
+function register_setting($option_group, $option_name, $args = array()) {
+    $GLOBALS['new_allowed_options'][$option_group][] = $option_name;
+    if (!empty($args['sanitize_callback'])) { add_filter("sanitize_option_{$option_name}", $args['sanitize_callback']); }
+}
+function wp_get_allowed_options() {
+    $allowed = ['general' => ['blogname'], 'options' => []];
+    foreach ($GLOBALS['new_allowed_options'] ?? [] as $group => $names) { $allowed[$group] = array_merge($allowed[$group] ?? [], $names); }
+    return apply_filters('allowed_options', $allowed);
+}
+function sanitize_hex_color($color) {
+    if ('' === $color) { return ''; }
+    if (preg_match('|^#([A-Fa-f0-9]{3}){1,2}$|', $color)) { return $color; }
+}
+function set_transient($transient, $value, $expiration = 0) { $GLOBALS['transients'][$transient] = [$value, $expiration]; return true; }
+function get_settings_errors($setting = '', $sanitize = false) { return $GLOBALS['wp_settings_errors'] ?? []; }
+function _deprecated_argument($function_name, $version, $message) { $GLOBALS['deprecated'][] = "$function_name $version $message"; }
+function load_default_textdomain($locale = null) { return true; }
+function wp_get_raw_referer() {
+    if (!empty($_REQUEST['_wp_http_referer'])) { return wp_unslash($_REQUEST['_wp_http_referer']); }
+    if (!empty($_SERVER['HTTP_REFERER'])) { return wp_unslash($_SERVER['HTTP_REFERER']); }
+    return false;
+}
+function wp_get_referer() {
+    $ref = wp_get_raw_referer();
+    if ($ref && wp_unslash($_SERVER['REQUEST_URI']) !== $ref && home_url() . wp_unslash($_SERVER['REQUEST_URI']) !== $ref) {
+        return wp_validate_redirect($ref, false);
+    }
+    return false;
+}
+function remove_query_arg($keys, $url) {
+    foreach ((array) $keys as $key) { $url = preg_replace('/([?&])' . preg_quote($key, '/') . '=[^&]*(&|$)/', '$1', $url); }
+    return rtrim($url, '?&');
+}
+function sanitize_url($url) { return $url; }
+function esc_url($url) { return str_replace('&', '&#038;', $url); }
+add_action('check_admin_referer', function ($action, $result) { $GLOBALS['log'][] = 'check_admin_referer ' . $action . ' ' . json_encode($result); }, 10, 2);
+register_setting('acme', 'acme_color', ['sanitize_callback' => 'sanitize_hex_color']);
+"#;
+
+const REFERER: &str = "http%3A%2F%2Fx.test%2Fwp-admin%2Foptions-general.php%3Fpage%3Dacme";
+
+/// `test_screen_post( $page, $action_url, $body, $user, $flags )` in the request: `{status, body}`.
+fn screen_post(
+    php: &Php,
+    action_url: &str,
+    body: &str,
+    user: i64,
+    flags: &str,
+) -> Result<serde_json::Value, String> {
+    let Value::Str(answer) = run(
+        php,
+        &format!("return test_screen_post('acme', '{action_url}', '{body}', {user}, '{flags}');"),
+    )?
+    else {
+        return Err("no answer".into());
+    };
+    serde_json::from_str(&answer).map_err(|e| format!("{e}: {answer}"))
+}
+
+/// A Settings API form posted to options.php with a valid nonce: the registered setting saved trimmed and through its
+/// sanitize callback, "Settings saved." in the transient, the redirect back to the referer with
+/// `settings-updated=true`, and everything put back.
+fn case_options_post_saves(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    let before = state(php)?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=%23ABCDEF+"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    let after = state(php)?;
+    check(before == after, || {
+        format!("state not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    check(env.screens.current.borrow().is_none(), || {
+        "previous screen not restored".into()
+    })?;
+    let want = serde_json::json!({"status": 200, "body": {"redirect": "options-general.php?page=acme&settings-updated=true", "location": null}});
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['options'], $GLOBALS['transients'], $GLOBALS['deprecated']]);",
+        Value::Str(
+            r##"a:3:{i:0;a:1:{s:10:"acme_color";s:7:"#ABCDEF";}i:1;a:1:{s:15:"settings_errors";a:2:{i:0;a:1:{i:0;a:4:{s:7:"setting";s:7:"general";s:4:"code";s:16:"settings_updated";s:7:"message";s:15:"Settings saved.";s:4:"type";s:7:"success";}}i:1;i:30;}}i:2;a:0:{}}"##
+                .into(),
+        ),
+    )?;
+    expect_php(
+        php,
+        "return implode(',', array_slice($GLOBALS['log'], 0, 3));",
+        Value::Str("admin_init,current_screen,check_admin_referer acme-options 1".into()),
+    )?;
+    // A value the sanitize callback refuses is saved as it returns it.
+    run(php, "$GLOBALS['options'] = [];")?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=red"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    check(got["status"] == 200, || got.to_string())?;
+    expect_php(
+        php,
+        "return serialize($GLOBALS['options']);",
+        Value::Str(r#"a:1:{s:10:"acme_color";N;}"#.into()),
+    )
+}
+
+/// A forged nonce: `wp_nonce_ays()`'s 403, with the referer as the way back, and nothing written.
+fn case_options_post_forged_nonce(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    let before = state(php)?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=forged&_wp_http_referer={REFERER}%26updated%3D1%26tab%3Dx&acme_color=%23fff"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    let after = state(php)?;
+    check(before == after, || {
+        format!("state not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    let want = serde_json::json!({"status": 403, "body": {"code": "wp_die", "data": {"status": 403}, "message": "The link you followed has expired.</p><p><a href=\"http://x.test/wp-admin/options-general.php?page=acme&#038;tab=x\">Please try again.</a>"}});
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['options'], $GLOBALS['transients'], in_array('check_admin_referer acme-options false', $GLOBALS['log'], true)]);",
+        Value::Str("a:3:{i:0;a:0:{}i:1;a:0:{}i:2;b:1;}".into()),
+    )
+}
+
+/// admin-post.php with no screen area: `admin_init`, then the signed-in or signed-out action, its redirect answered.
+fn case_admin_post_without_screen(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "add_action('admin_post_acme_save', function () { $GLOBALS['log'][] = 'admin_post_acme_save ' . $_POST['acme_color'] . ' ' . $GLOBALS['pagenow']; update_option('acme_color', $_POST['acme_color']); wp_redirect(admin_url('admin.php?page=acme&saved=1')); exit; });
+         add_action('admin_post_nopriv_acme_save', function () { $GLOBALS['log'][] = 'admin_post_nopriv_acme_save'; });",
+    )?;
+    let before = state(php)?;
+    let got = screen_post(
+        php,
+        "admin-post.php",
+        "action=acme_save&acme_color=%23abc",
+        7,
+        "nonces",
+    )?;
+    let after = state(php)?;
+    check(before == after, || {
+        format!("state not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    let want = serde_json::json!({"status": 200, "body": {"redirect": "admin.php?page=acme&saved=1", "location": null}});
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    expect_php(
+        php,
+        "return implode(',', $GLOBALS['log']) . '|' . serialize($GLOBALS['options']);",
+        Value::Str(
+            r##"admin_init,admin_post_acme_save #abc admin-post.php|a:1:{s:10:"acme_color";s:4:"#abc";}"##.into(),
+        ),
+    )?;
+    let got = screen_post(php, "admin-post.php", "action=acme_save", 0, "nonces")?;
+    check(
+        got == serde_json::json!({"status": 204, "body": null}),
+        || got.to_string(),
+    )?;
+    expect_php(
+        php,
+        "return end($GLOBALS['log']);",
+        Value::Str("admin_post_nopriv_acme_save".into()),
+    )
+}
+
+/// With no nonces area, a post answers 501 before any plugin code runs, whatever its target: a plugin's own
+/// `check_admin_referer()` is never reached.
+fn case_posts_nonces_unbound(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "add_action('admin_post_acme_save', function () { $GLOBALS['log'][] = 'admin_post_acme_save'; });
+         add_action('admin_post_nopriv_acme_save', function () { $GLOBALS['log'][] = 'admin_post_nopriv_acme_save'; });
+         $GLOBALS['log'] = [];",
+    )?;
+    for (action, user) in [
+        ("", 7),
+        ("admin.php?page=acme", 7),
+        ("options.php", 7),
+        ("admin-post.php", 7),
+        ("admin-post.php", 0),
+    ] {
+        let got = screen_post(
+            php,
+            action,
+            "option_page=acme&action=acme_save&_wpnonce=nonce-acme-options&acme_color=%23fff",
+            user,
+            "screens",
+        )?;
+        check(
+            got == serde_json::json!({"status": 501, "body": {"area": "nonces"}}),
+            || format!("{action}: {got}"),
+        )?;
+    }
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['log'], $GLOBALS['options'], did_action('admin_init')]);",
+        Value::Str("a:3:{i:0;a:0:{}i:1;a:0:{}i:2;i:0;}".into()),
+    )
+}
+
+/// The Settings API helpers over PHP: the allowed options read group by group, the settings errors' fields,
+/// `has_action()`, and `wp_get_referer()` from the entered screen's `$_REQUEST`.
+fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "register_setting('acme', 'acme_size'); register_setting('other', 'other_one');
+         add_filter('allowed_options', function ($allowed) { $allowed['filtered'] = ['f1', 'f2']; return $allowed; });
+         add_settings_error('acme', 'bad', 'Bad <b>value</b>.', 'warning');",
+    )?;
+    let helpers = env.helpers.as_ref();
+    let allowed = helpers.wp_get_allowed_options();
+    let want = [
+        ("general", vec!["blogname"]),
+        ("options", vec![]),
+        ("acme", vec!["acme_color", "acme_size"]),
+        ("other", vec!["other_one"]),
+        ("filtered", vec!["f1", "f2"]),
+    ]
+    .map(|(group, names)| {
+        (
+            group.to_owned(),
+            names.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+        )
+    });
+    check(allowed == want, || format!("{allowed:?}"))?;
+    let errors = helpers.get_settings_errors();
+    check(
+        errors
+            == [SettingsError {
+                setting: "acme".into(),
+                code: "bad".into(),
+                message: "Bad <b>value</b>.".into(),
+                kind: "warning".into(),
+            }],
+        || format!("{errors:?}"),
+    )?;
+    check(helpers.has_action("check_admin_referer"), || {
+        "has_action( check_admin_referer )".into()
+    })?;
+    check(!helpers.has_action("admin_post_nobody"), || {
+        "has_action( admin_post_nobody )".into()
+    })?;
+    let form = |referer: &str| FormPost {
+        fields: vec![("_wp_http_referer".into(), referer.into())],
+        query: BTreeMap::new(),
+    };
+    let referer = {
+        let _scope = env
+            .classic
+            .enter(&acme(), Some(&form("http://x.test/wp-admin/tools.php?x=1")))
+            .map_err(|e| e.to_string())?;
+        helpers.wp_get_referer()
+    };
+    check(
+        referer.as_deref() == Some("http://x.test/wp-admin/tools.php?x=1"),
+        || format!("{referer:?}"),
+    )?;
+    // Another host, or the request's own URL: false.
+    for other in [
+        "http://evil.test/",
+        "http://x.test/wp-admin/admin.php?page=acme",
+    ] {
+        let referer = {
+            let _scope = env
+                .classic
+                .enter(&acme(), Some(&form(other)))
+                .map_err(|e| e.to_string())?;
+            helpers.wp_get_referer()
+        };
+        check(referer.is_none(), || format!("{other}: {referer:?}"))?;
+    }
+    check(helpers.take_failure().is_none(), || {
+        "a helper failed".into()
+    })
 }

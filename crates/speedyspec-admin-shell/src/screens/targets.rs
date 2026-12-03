@@ -6,6 +6,7 @@
 //! fields and `$_REQUEST` both, slashed as `wp_magic_quotes()` leaves them, and all of it put back when the scope is
 //! dropped (Memento). A redirect answers its `wp_admin_redirect_target()`, a `wp_die()` its error; an `exit` that ends
 //! the script answers `204` (or the page's parts printed before it, for the page), and nothing calls PHP after it.
+//! `admin-post.php` sets no screen, so it runs without the screen area; the page and `options.php` need it (501).
 
 use std::rc::Rc;
 
@@ -39,6 +40,12 @@ impl PostTarget for PageTarget {
         let ports = run.ports();
         if run.user().is_none() {
             return error_reply(not_logged_in(ports));
+        }
+        // A form no screen can take is not saved: 501, not the empty parts a GET answers.
+        if ports.screens.is_none() {
+            return error_reply(AdminError::Unavailable {
+                area: "screen".into(),
+            });
         }
         let query = form.query.clone();
         run_page(run, page, query, Some(form)).unwrap_or_else(error_reply)
@@ -346,7 +353,8 @@ fn options_update(
     )
 }
 
-/// `check_admin_referer( $action )`: `$_REQUEST['_wpnonce']` verified through the nonces area, the
+/// `check_admin_referer( $action )` as `options.php` calls it, in Rust: a plugin's own pluggable `check_admin_referer()`
+/// is not called here (its `check_admin_referer` action still fires). `$_REQUEST['_wpnonce']` verified through the nonces area, the
 /// `check_admin_referer` action fired with the result, and `wp_nonce_ays()` (403) for a nonce that is not valid.
 /// `Some` is the answer that ends the post.
 fn check_admin_referer(
@@ -389,11 +397,12 @@ fn nonce_ays(ports: &ShellPorts) -> String {
     let helpers = ports.helpers.as_ref();
     let mut html = helpers.translate("The link you followed has expired.");
     if let Some(referer) = helpers.wp_get_referer() {
-        let back = helpers.validate_redirect(&helpers.remove_query_args(&["updated"], &referer));
+        let back = helpers.remove_query_args(&["updated"], &referer);
+        let back = helpers.validate_redirect(&helpers.sanitize_url(&back));
         html.push_str("</p><p>");
         html.push_str(&format!(
             "<a href=\"{}\">{}</a>",
-            esc_html(&back),
+            helpers.esc_url(&back),
             helpers.translate("Please try again.")
         ));
     }

@@ -326,3 +326,38 @@ fn operation_contract() {
     );
     assert_eq!(operation.route.as_str(), SCREENS_POST);
 }
+
+#[test]
+fn screen_unbound_admin_post_still_runs() {
+    let world = World::new();
+    world.classic.unbound.set(true);
+    world.on("admin_post_nopriv_acme_save", vec![Callback::Prints("")]);
+    world.on(HOOK, vec![Callback::Prints("ran")]);
+    // admin-post.php sets no screen: it runs without the screen area.
+    let reply = world.post(
+        "acme",
+        None,
+        Some("admin-post.php"),
+        &[],
+        "action=acme_save",
+    );
+    assert_eq!(reply.status, 204, "{:?}", reply.body);
+    assert_eq!(
+        World::fired(&take_log()),
+        ["admin_init", "admin_post_nopriv_acme_save"]
+    );
+    // The page and options.php need a screen: 501, and the form is not processed.
+    for action in [None, Some("options.php")] {
+        let reply = world.post(
+            "acme",
+            Some(7),
+            action,
+            &[],
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&acme_color=%23fff",
+        );
+        assert_eq!(reply.status, 501, "{action:?}: {:?}", reply.body);
+        assert_eq!(text(reply.body.get("data").unwrap(), "area"), "screen");
+    }
+    assert_eq!(world.options.stored("acme_color"), None);
+    assert!(!World::fired(&take_log()).contains(&HOOK.to_owned()));
+}
