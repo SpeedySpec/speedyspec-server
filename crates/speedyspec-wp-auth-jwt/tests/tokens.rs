@@ -131,7 +131,10 @@ fn claims_of(token: &str) -> serde_json::Value {
 #[test]
 fn round_trip() {
     let f = fixture();
-    let token = f.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = f
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     let parts: Vec<&str> = token.split('.').collect();
     assert_eq!(parts.len(), 3);
     assert_eq!(unb64(parts[0]), HEADER.as_bytes());
@@ -160,7 +163,10 @@ fn round_trip() {
     let method = SessionMethod::ApplicationPassword {
         uuid: "6f9c1b6e-6a3c-4c0e-9d3e-0b8f6d5c4a21".into(),
     };
-    let app = f.tokens.issue(&signed_in(), method.clone());
+    let app = f
+        .tokens
+        .issue(&signed_in(), method.clone())
+        .expect("issued");
     let claims = claims_of(&app);
     assert_eq!(claims["amr"], serde_json::json!(["app"]));
     assert_eq!(claims["apw"], "6f9c1b6e-6a3c-4c0e-9d3e-0b8f6d5c4a21");
@@ -173,18 +179,6 @@ fn issued_claims() -> serde_json::Value {
         "iss": ISSUER, "aud": AUDIENCE, "sub": "7", "sid": VERIFIER, "amr": ["pwd"],
         "iat": NOW, "nbf": NOW, "exp": EXPIRES, "jti": b64(&[1; 16]),
     })
-}
-
-#[test]
-fn try_issue_matches_issue_and_empty_never_verifies() {
-    let f = fixture();
-    let token = f
-        .tokens
-        .try_issue(&signed_in(), SessionMethod::Password)
-        .expect("issued");
-    assert!(f.tokens.verify(&token).is_ok());
-    // What `issue` answers when the random source fails.
-    assert_eq!(f.tokens.verify(""), Err(TokenRejected::Malformed));
 }
 
 #[test]
@@ -252,7 +246,10 @@ fn extra_header_field_rejected() {
 #[test]
 fn tampered_sub_rejected() {
     let f = fixture();
-    let token = f.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = f
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     let parts: Vec<&str> = token.split('.').collect();
     let mut claims = claims_of(&token);
     claims["sub"] = "1".into();
@@ -300,14 +297,20 @@ fn wrong_iss() {
     );
     // Another site's tokens, signed with the same secret, are another issuer's.
     let other = fixture_with(SECRET, "https://other.example/");
-    let token = other.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = other
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     assert_eq!(f.tokens.verify(&token), Err(TokenRejected::Issuer));
 }
 
 #[test]
 fn expired() {
     let f = fixture();
-    let token = f.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = f
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     f.clock.set(EXPIRES - 1);
     assert!(f.tokens.verify(&token).is_ok());
     // No leeway: at `exp` it has expired.
@@ -320,7 +323,10 @@ fn expired() {
 #[test]
 fn not_yet_valid() {
     let f = fixture();
-    let token = f.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = f
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     f.clock.set(NOW - 1);
     assert_eq!(f.tokens.verify(&token), Err(TokenRejected::NotYetValid));
     f.clock.set(NOW);
@@ -330,7 +336,10 @@ fn not_yet_valid() {
 #[test]
 fn session_ended() {
     let f = fixture();
-    let token = f.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = f
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     assert!(f.tokens.verify(&token).is_ok());
     f.auth.end_session(UserId(7), VERIFIER).unwrap();
     assert_eq!(f.tokens.verify(&token), Err(TokenRejected::SessionEnded));
@@ -369,7 +378,9 @@ fn session_check_failing_is_ended() {
     }
     let tokens =
         JwtSessionTokens::new(SECRET, ISSUER.to_owned(), Rc::new(Failing), Rc::new(|| NOW));
-    let token = tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     assert_eq!(tokens.verify(&token), Err(TokenRejected::SessionEnded));
 }
 
@@ -387,7 +398,10 @@ fn oversized_is_malformed() {
 #[test]
 fn malformed_tokens() {
     let f = fixture();
-    let good = f.tokens.issue(&signed_in(), SessionMethod::Password);
+    let good = f
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     let parts: Vec<&str> = good.split('.').collect();
     use TokenRejected::{Malformed, Signature};
     for (bad, expected) in [
@@ -448,7 +462,10 @@ fn malformed_tokens() {
 fn other_secret_rejected() {
     let f = fixture();
     let other = fixture_with(b"another site's salt", ISSUER);
-    let token = other.tokens.issue(&signed_in(), SessionMethod::Password);
+    let token = other
+        .tokens
+        .issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
     assert_eq!(f.tokens.verify(&token), Err(TokenRejected::Signature));
     // Signed with the raw secret rather than the derived key.
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(SECRET).unwrap();

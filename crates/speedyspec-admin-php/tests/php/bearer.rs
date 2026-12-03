@@ -11,7 +11,8 @@ use speedyspec_admin_php::AdminArea;
 use speedyspec_container::{Container, Lifetime};
 use speedyspec_php::{NativeArea, Php};
 use speedyspec_wp_users_contracts::{
-    SESSION_TOKENS, SessionClaims, SessionMethod, SessionTokens, SignedIn, TokenRejected, UserId,
+    SESSION_TOKENS, SessionClaims, SessionMethod, SessionTokens, SignedIn, TokenIssueError,
+    TokenRejected, UserId,
 };
 
 use super::{admin_root, check, reset};
@@ -36,8 +37,8 @@ const USER: i64 = 42;
 struct FakeTokens;
 
 impl SessionTokens for FakeTokens {
-    fn issue(&self, _: &SignedIn, _: SessionMethod) -> String {
-        GOOD.to_owned()
+    fn issue(&self, _: &SignedIn, _: SessionMethod) -> Result<String, TokenIssueError> {
+        Ok(GOOD.to_owned())
     }
     fn verify(&self, token: &str) -> Result<SessionClaims, TokenRejected> {
         if token != GOOD {

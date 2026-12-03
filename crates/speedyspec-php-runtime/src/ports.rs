@@ -319,7 +319,9 @@ mod tests {
         let tokens = container
             .make_port::<dyn SessionTokens>(SESSION_TOKENS)
             .expect("bound");
-        let token = tokens.issue(&signed_in(), SessionMethod::Password);
+        let token = tokens
+            .issue(&signed_in(), SessionMethod::Password)
+            .expect("issued");
         assert_eq!(tokens.verify(&token).expect("verifies").user, UserId(3));
         // Built again per resolve: a fresh instance verifies the same token.
         let again = container
