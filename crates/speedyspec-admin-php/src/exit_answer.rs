@@ -131,7 +131,7 @@ fn answer() -> Result<Option<(u16, Value)>, NativeError> {
 }
 
 /// A neutral value as the PHP value `json_encode()` prints as it: an empty map is an object (`{}`), not `[]`.
-fn json_value(value: &Neutral) -> Value {
+pub(crate) fn json_value(value: &Neutral) -> Value {
     match value {
         Neutral::Map(map) if map.is_empty() => {
             try_call("json_decode", &[Value::Str("{}".into())]).unwrap_or(Value::Array(Vec::new()))

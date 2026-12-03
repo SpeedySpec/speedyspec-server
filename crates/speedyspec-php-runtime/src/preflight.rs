@@ -7,16 +7,14 @@
 //! the root gate paths.
 
 use speedyspec_admin::cors::CorsPolicy;
+use speedyspec_admin_shell::gate::{GateEndpoint, match_gate_path};
 use speedyspec_rest_php::in_admin_namespace;
+
+use crate::probes::{BeforePhp, EarlyAnswer};
 
 /// The worker environment variable naming the REST prefix (Ruling R4), and its default.
 pub const REST_PREFIX_ENV: &str = "SPEEDYSPEC_REST_PREFIX";
 pub const DEFAULT_REST_PREFIX: &str = "/wp-json/";
-/// The admin gate's root paths: exactly these, as the gate dispatches them.
-pub const GATE_PATHS: [&str; 2] = [
-    "/ss-admin-api/v1/gate/site",
-    "/ss-admin-api/v1/gate/session",
-];
 
 /// The parts of a request a preflight is decided on, from its FastCGI parameters.
 pub struct Preflight<'a> {
@@ -116,12 +114,17 @@ impl Link for AdminRestRoute {
     }
 }
 
-/// Exactly one of the root gate paths ([`GATE_PATHS`]).
+/// The root gate paths a browser calls, `site` and `session`, matched by the shell's [`match_gate_path`] as the gate
+/// dispatches them (`changes` is the server's alone: no CORS).
 struct GatePath;
 
 impl Link for GatePath {
     fn answer(&self, request: &Preflight<'_>, policy: &CorsPolicy) -> Option<Answer> {
-        if GATE_PATHS.contains(&request.path) {
+        let browser_path = matches!(
+            match_gate_path(request.path),
+            Some(GateEndpoint::Site | GateEndpoint::Session)
+        );
+        if browser_path {
             policy.preflight(
                 request.origin,
                 request.request_method,
@@ -166,5 +169,15 @@ impl PreflightChain {
         self.links
             .iter()
             .find_map(|link| link.answer(&request, &self.policy))
+    }
+}
+
+impl BeforePhp for PreflightChain {
+    fn answer(&self, params: &[(String, String)]) -> Option<EarlyAnswer> {
+        PreflightChain::answer(self, params).map(|(status, headers)| EarlyAnswer {
+            status,
+            headers,
+            body: Vec::new(),
+        })
     }
 }

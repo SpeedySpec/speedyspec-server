@@ -246,6 +246,7 @@ async fn preflight_before_php() {
         "/?rest.route=/wp/v2/posts&rest.route=/ss-admin-api/v1/menu",
         "/ss-admin-api/v1/gate/site",
         "/ss-admin-api/v1/gate/session",
+        "/ss-admin-api/v1/gate/session/",
     ] {
         let (answer, ran) = preflight(&env, uri, ADMIN_ORIGIN).await;
         assert!(!ran, "{uri}: PHP served the preflight");
@@ -289,6 +290,9 @@ async fn preflight_disallowed() {
         "/wp-json/ss-admin-api/v10/menu",
         "/SS-ADMIN-API/v1/gate/site",
         "/ss-admin-api/v1/gate/other",
+        "/ss-admin-api/v1/gate/site//",
+        // The server's alone: no browser calls it, so no CORS.
+        "/ss-admin-api/v1/gate/changes",
     ] {
         let (_, ran) = preflight(&env, uri, ADMIN_ORIGIN).await;
         assert!(ran, "{uri}: PHP did not serve it");
@@ -470,4 +474,406 @@ echo json_encode( [ $user, $errors->get_error_code(), $errors->get_error_data() 
         answer.stdout,
         answer.stderr
     );
+}
+
+// ---- The gate and the probes at the app's root ---------------------------------------------------------------------
+
+/// A WordPress stand-in: `get_option()` (with a `siteurl`), `home_url()` at `home`, an `init` callback writing
+/// `marker`, `extra` PHP, then `parse_request` as `WP::parse_request()` fires it, then `wordpress` (WordPress went on).
+fn wordpress_script(marker: &std::path::Path, home: &str, extra: &str) -> String {
+    format!(
+        r#"<?php
+if ( ! function_exists( 'get_option' ) ) {{ function get_option( $name, $default = false ) {{ return 'siteurl' === $name ? 'https://site.test' : $default; }} }}
+if ( ! function_exists( 'home_url' ) ) {{ function home_url( $path = '' ) {{ return {home:?} . $path; }} }}
+add_action( 'init', function () {{ file_put_contents( {marker:?}, 'ran' ); }} );
+{extra}
+do_action( 'init' );
+$wp = new stdClass();
+do_action( 'parse_request', $wp );
+echo 'wordpress';
+"#,
+        marker = marker.display().to_string(),
+    )
+}
+
+/// `method uri` with `extra` FastCGI params, to a worker with `env` serving [`wordpress_script`]: the answer, and
+/// whether PHP ran.
+async fn root_request(
+    env: &[(String, String)],
+    method: &str,
+    uri: &str,
+    extra: &[(&str, &str)],
+    home: &str,
+    php: &str,
+) -> (support::Answer, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("marker");
+    let app = support::release(dir.path(), "app", &wordpress_script(&marker, home, php));
+    let mut worker = support::spawn(dir.path(), &app, None, env);
+    worker.ready().await;
+    let query = uri.split_once('?').map_or("", |(_, q)| q);
+    let mut params = vec![("QUERY_STRING", query)];
+    params.extend_from_slice(extra);
+    let answer = worker
+        .request(method, &app.join("index.php"), uri, &params)
+        .await;
+    (answer, marker.exists())
+}
+
+async fn root_get(uri: &str) -> (support::Answer, bool) {
+    root_request(
+        &[admin_role().remove(0), allow_list()],
+        "GET",
+        uri,
+        &[],
+        "https://site.test",
+        "",
+    )
+    .await
+}
+
+fn header_value<'a>(answer: &'a support::Answer, name: &str) -> Option<&'a str> {
+    answer.headers().into_iter().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+fn body_json(answer: &support::Answer) -> serde_json::Value {
+    serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout))
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn gate_site_at_root_200() {
+    for uri in ["/ss-admin-api/v1/gate/site", "/ss-admin-api/v1/gate/site/"] {
+        let (answer, _) = root_get(uri).await;
+        assert_eq!(answer.status(), 200, "{uri}: {}", answer.stdout);
+        assert_eq!(
+            body_json(&answer),
+            serde_json::json!({"installed": true, "maintenance": false}),
+            "{uri}"
+        );
+        assert_eq!(
+            header_value(&answer, "Content-Type"),
+            Some("application/json; charset=UTF-8")
+        );
+        assert_eq!(header_value(&answer, "Cache-Control"), Some("no-store"));
+        assert!(!answer.body().contains("wordpress"), "{}", answer.stdout);
+    }
+    // An allowed origin gets the allow list's CORS headers; any other none.
+    let env = [admin_role().remove(0), allow_list()];
+    let (answer, _) = root_request(
+        &env,
+        "GET",
+        "/ss-admin-api/v1/gate/site",
+        &[("HTTP_ORIGIN", ADMIN_ORIGIN)],
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert_eq!(
+        header_value(&answer, "Access-Control-Allow-Origin"),
+        Some(ADMIN_ORIGIN)
+    );
+    let (answer, _) = root_request(
+        &env,
+        "GET",
+        "/ss-admin-api/v1/gate/site",
+        &[("HTTP_ORIGIN", "https://evil.example")],
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert_eq!(answer.status(), 200);
+    assert!(cors_headers(&answer).is_empty(), "{}", answer.stdout);
+    // Nothing binds Authentication yet: the session check fails closed.
+    let (answer, _) = root_request(
+        &env,
+        "GET",
+        "/ss-admin-api/v1/gate/session",
+        &[("HTTP_COOKIE", "ss_admin_session_x=a.b.c")],
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert_eq!(answer.status(), 401, "{}", answer.stdout);
+    assert_eq!(body_json(&answer)["code"], "rest_not_logged_in");
+    // `changes`: only the server's own calls (no client address); unbound, a reset.
+    let (answer, _) = root_get("/ss-admin-api/v1/gate/changes?since=3").await;
+    assert_eq!(answer.status(), 200, "{}", answer.stdout);
+    assert_eq!(
+        body_json(&answer),
+        serde_json::json!({"cursor": "0", "reset": true})
+    );
+    let (answer, _) = root_request(
+        &env,
+        "GET",
+        "/ss-admin-api/v1/gate/changes",
+        &[("REMOTE_ADDR", "203.0.113.9")],
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert_eq!(answer.status(), 404, "{}", answer.stdout);
+    // Any other method: 405.
+    let (answer, _) = root_request(
+        &env,
+        "POST",
+        "/ss-admin-api/v1/gate/site",
+        &[],
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert_eq!(answer.status(), 405, "{}", answer.stdout);
+    assert_eq!(header_value(&answer, "Allow"), Some("GET"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn wp_json_gate_path_is_rest_no_route() {
+    for route in [
+        "/ss-admin-api/v1/gate/site",
+        "/ss-admin-api/v1/gate/session",
+        "/ss-admin-api/v1/gate/changes",
+    ] {
+        let got = dispatch(&admin_role(), route).await;
+        assert_eq!(got["status"], 404, "{route}: {got}");
+        assert_eq!(got["data"]["code"], "rest_no_route", "{route}: {got}");
+    }
+    // Under the REST prefix, the dispatch leaves the request to WordPress.
+    let (answer, _) = root_get("/wp-json/ss-admin-api/v1/gate/site").await;
+    assert_eq!(answer.body(), "wordpress", "{}", answer.stdout);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rest_route_query_is_not_the_gate() {
+    for uri in [
+        "/?rest_route=/ss-admin-api/v1/gate/site",
+        "/index.php?rest_route=%2Fss-admin-api%2Fv1%2Fgate%2Fsession",
+    ] {
+        let (answer, _) = root_get(uri).await;
+        assert_eq!(answer.body(), "wordpress", "{uri}: {}", answer.stdout);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn gate_under_home_path_prefix() {
+    let env = [admin_role().remove(0), allow_list()];
+    for uri in ["/blog/ss-admin-api/v1/gate/site", "/Blog/readyz"] {
+        let (answer, _) = root_request(&env, "GET", uri, &[], "https://site.test/blog", "").await;
+        assert_eq!(answer.status(), 200, "{uri}: {}", answer.stdout);
+        assert!(
+            !answer.body().contains("wordpress"),
+            "{uri}: {}",
+            answer.stdout
+        );
+    }
+    for uri in [
+        "/blog/wp-json/ss-admin-api/v1/gate/site",
+        "/blogs/ss-admin-api/v1/gate/site",
+        "/other/ss-admin-api/v1/gate/site",
+    ] {
+        let (answer, _) = root_request(&env, "GET", uri, &[], "https://site.test/blog", "").await;
+        assert_eq!(answer.body(), "wordpress", "{uri}: {}", answer.stdout);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn non_gate_root_path_passes_to_wordpress() {
+    for uri in [
+        "/",
+        "/ss-admin-api/v1/gate/other",
+        "/SS-ADMIN-API/v1/gate/site",
+        "/ss-admin-api/v1/gate/%73ite",
+        "//ss-admin-api/v1/gate/site",
+        "/ss-admin-api/v1/gate/site//",
+        "/index.php/ss-admin-api/v1/gate/site",
+        "/Healthz",
+    ] {
+        let (answer, ran) = root_get(uri).await;
+        assert!(ran, "{uri}: PHP did not run");
+        assert_eq!(answer.body(), "wordpress", "{uri}: {}", answer.stdout);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn healthz_before_php() {
+    for (method, body) in [("GET", r#"{"status":"ok"}"#), ("HEAD", "")] {
+        for uri in ["/healthz", "/healthz/", "/healthz?probe=1"] {
+            let (answer, ran) = root_request(
+                &[admin_role().remove(0), allow_list()],
+                method,
+                uri,
+                &[],
+                "https://site.test",
+                // Even a filter that would hide everything: /healthz is not filterable.
+                "add_filter( 'speedyspec_versionz', '__return_false' );",
+            )
+            .await;
+            assert!(!ran, "{method} {uri}: PHP served the probe");
+            assert_eq!(answer.status(), 200, "{method} {uri}: {}", answer.stdout);
+            assert_eq!(answer.body(), body, "{method} {uri}");
+            assert_eq!(header_value(&answer, "Cache-Control"), Some("no-store"));
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn healthz_post_405() {
+    let (answer, ran) = root_request(
+        &[admin_role().remove(0), allow_list()],
+        "POST",
+        "/healthz",
+        &[],
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert!(!ran, "PHP served the probe");
+    assert_eq!(answer.status(), 405, "{}", answer.stdout);
+    assert_eq!(header_value(&answer, "Allow"), Some("GET, HEAD"));
+    // The other probes, in PHP, answer the same.
+    for uri in ["/readyz", "/versionz"] {
+        let (answer, _) = root_request(
+            &[admin_role().remove(0), allow_list()],
+            "PUT",
+            uri,
+            &[],
+            "https://site.test",
+            "",
+        )
+        .await;
+        assert_eq!(answer.status(), 405, "{uri}: {}", answer.stdout);
+        assert_eq!(header_value(&answer, "Allow"), Some("GET, HEAD"), "{uri}");
+    }
+}
+
+/// `GET /versionz` with `filter` (PHP adding `speedyspec_versionz` callbacks).
+async fn versionz(filter: &str) -> support::Answer {
+    root_request(
+        &[admin_role().remove(0), allow_list()],
+        "GET",
+        "/versionz",
+        &[],
+        "https://site.test",
+        filter,
+    )
+    .await
+    .0
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn versionz_reports_runtime_version() {
+    let answer = versionz("").await;
+    assert_eq!(answer.status(), 200, "{}", answer.stdout);
+    assert_eq!(
+        body_json(&answer),
+        serde_json::json!({"speedyspec": env!("CARGO_PKG_VERSION")})
+    );
+    assert_eq!(header_value(&answer, "Cache-Control"), Some("no-store"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn versionz_filter_empty_array_204() {
+    let answer =
+        versionz("add_filter( 'speedyspec_versionz', function () { return array(); } );").await;
+    assert_eq!(answer.status(), 204, "{}", answer.stdout);
+    assert_eq!(answer.body(), "");
+    assert_eq!(header_value(&answer, "Cache-Control"), Some("no-store"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn versionz_filter_false_204() {
+    let answer = versionz("add_filter( 'speedyspec_versionz', '__return_false' ); function __return_false() { return false; }").await;
+    assert_eq!(answer.status(), 204, "{}", answer.stdout);
+    assert_eq!(answer.body(), "");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn versionz_filter_replaces_value() {
+    let answer = versionz(
+        "add_filter( 'speedyspec_versionz', function ( $versions ) { return array( 'build' => 'abc', 'seen' => $versions['speedyspec'] ); } );",
+    )
+    .await;
+    assert_eq!(answer.status(), 200, "{}", answer.stdout);
+    assert_eq!(
+        body_json(&answer),
+        serde_json::json!({"build": "abc", "seen": env!("CARGO_PKG_VERSION")})
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn versionz_filter_non_map_204() {
+    for filter in [
+        "return 'hidden';",
+        "return array( 'a', 'b' );",
+        "return array( 'nested' => array( 'x' => 1 ) );",
+        "return new stdClass();",
+        "return null;",
+    ] {
+        let answer = versionz(&format!(
+            "add_filter( 'speedyspec_versionz', function () {{ {filter} }} );"
+        ))
+        .await;
+        assert_eq!(answer.status(), 204, "{filter}: {}", answer.stdout);
+        assert_eq!(answer.body(), "", "{filter}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn probes_need_no_sign_in() {
+    for uri in ["/readyz", "/versionz", "/healthz"] {
+        let (answer, _) = root_get(uri).await;
+        assert_eq!(answer.status(), 200, "{uri}: {}", answer.stdout);
+        assert_eq!(
+            header_value(&answer, "Cache-Control"),
+            Some("no-store"),
+            "{uri}"
+        );
+    }
+    let (answer, _) = root_get("/readyz").await;
+    assert_eq!(body_json(&answer), serde_json::json!({"status": "ok"}));
+    // The database not answering: 503, no reason.
+    let (answer, _) = root_request(
+        &[admin_role().remove(0), allow_list()],
+        "GET",
+        "/readyz",
+        &[],
+        "https://site.test",
+        "function get_option( $name, $default = false ) { throw new RuntimeException( 'the database is down' ); }",
+    )
+    .await;
+    assert_eq!(answer.status(), 503, "{}", answer.stdout);
+    assert_eq!(
+        body_json(&answer),
+        serde_json::json!({"status": "unavailable"})
+    );
+    assert_eq!(header_value(&answer, "Retry-After"), Some("5"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_worker_healthz_reaches_wordpress() {
+    for env in [
+        vec![allow_list()],
+        vec![
+            ("SPEEDYSPEC_APP_ROLE".into(), "front-end".into()),
+            allow_list(),
+        ],
+    ] {
+        for uri in [
+            "/healthz",
+            "/readyz",
+            "/versionz",
+            "/ss-admin-api/v1/gate/site",
+        ] {
+            let (answer, ran) = root_request(&env, "GET", uri, &[], "https://site.test", "").await;
+            assert!(ran, "{env:?} {uri}: PHP did not run");
+            assert_eq!(
+                answer.body(),
+                "wordpress",
+                "{env:?} {uri}: {}",
+                answer.stdout
+            );
+        }
+    }
 }

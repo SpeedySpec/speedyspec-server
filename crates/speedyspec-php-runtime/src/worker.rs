@@ -429,7 +429,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     };
     admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
     let mut admin_operations = Vec::new();
-    for operation in speedyspec_admin_shell::shell_operations(shell_ports) {
+    for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone()) {
         speedyspec_admin_rest::bind_admin_operation(
             &container,
             operation.spec.name.as_str(),
@@ -438,9 +438,20 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         );
         admin_operations.push(operation.spec);
     }
-    // Only the admin API app answers CORS preflights, before PHP (Chain of Responsibility).
-    let preflight =
-        serves_admin.then(|| crate::preflight::PreflightChain::new(cors.clone(), &spec.env));
+    // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights and `/healthz`. It also
+    // serves the gate's endpoints and the other probes at its root, from `parse_request`.
+    let before_php: Vec<Box<dyn crate::probes::BeforePhp>> = if serves_admin {
+        admin.serve_gate(shell_ports.clone());
+        vec![
+            Box::new(crate::preflight::PreflightChain::new(
+                cors.clone(),
+                &spec.env,
+            )),
+            Box::new(crate::probes::LiveProbe),
+        ]
+    } else {
+        Vec::new()
+    };
     areas.extend(crate::ports::transport_areas(
         &container,
         admin.routes(),
@@ -531,14 +542,17 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
                 params,
                 broken: false,
             };
-            // A CORS preflight for the admin API is answered here, before PHP or the database.
-            if let Some((status, headers)) = preflight
-                .as_ref()
-                .and_then(|chain| chain.answer(&request.params))
-            {
-                let headers: Vec<String> =
-                    headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-                request.send_headers(status, &headers);
+            // The admin API's CORS preflights and `/healthz` are answered here, before PHP or the database.
+            if let Some(early) = crate::probes::first_answer(&before_php, &request.params) {
+                let headers: Vec<String> = early
+                    .headers
+                    .iter()
+                    .map(|(k, v)| format!("{k}: {v}"))
+                    .collect();
+                request.send_headers(early.status, &headers);
+                if !early.body.is_empty() {
+                    request.write(&early.body);
+                }
                 requests += 1;
                 let report = WorkerReport {
                     memory: 0,

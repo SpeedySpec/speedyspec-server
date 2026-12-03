@@ -98,6 +98,11 @@ pub trait ShellHelpers: RedirectHelpers {
     fn admin_email_verification(&self, redirect_to: &str) -> Value;
     /// `time()`.
     fn now(&self) -> i64;
+
+    // The gate (Task 11).
+    /// `$upgrading` as `ABSPATH . '.maintenance'` sets it, when that file exists and `wp_installing()` is false
+    /// (the start of `wp_is_maintenance_mode()`); `None` otherwise.
+    fn maintenance_started(&self) -> Option<i64>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

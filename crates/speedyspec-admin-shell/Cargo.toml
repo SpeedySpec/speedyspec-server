@@ -29,3 +29,5 @@ speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
 serde_json = "1"
+# The admin-api release manifest is checked against the server's own manifest type (tests/release_manifest.rs).
+speedyspec-server-domain = { path = "../speedyspec-server-domain" }

@@ -74,3 +74,32 @@ pub(crate) fn rest_integer(value: &Value) -> Option<i64> {
         _ => None,
     }
 }
+
+/// PHP's truthiness of a value a filter answered.
+pub(crate) fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Int(i) => *i != 0,
+        Value::Float(f) => *f != 0.0,
+        Value::String(s) => !s.is_empty() && s != "0",
+        Value::Binary(b) => !b.is_empty() && b.as_slice() != b"0",
+        Value::DateTime(_) => true,
+        Value::List(items) => !items.is_empty(),
+        Value::Map(map) => !map.is_empty(),
+    }
+}
+
+/// PHP's truthiness of a value read from the options.
+pub(crate) fn hook_truthy(value: &HookValue) -> bool {
+    match &*value.read() {
+        HookValue::Null => false,
+        HookValue::Bool(b) => *b,
+        HookValue::Int(i) => *i != 0,
+        HookValue::Float(f) => *f != 0.0,
+        HookValue::Str(s) => !s.is_empty() && s != "0",
+        HookValue::Bytes(b) => !b.is_empty() && b.as_slice() != b"0",
+        HookValue::Array(items) => !items.is_empty(),
+        _ => true,
+    }
+}

@@ -248,6 +248,23 @@ impl ShellHelpers for PhpShellHelpers {
         crate::wp::php_int(&call("time", &[]).unwrap_or(Php::Int(0)))
     }
 
+    fn maintenance_started(&self) -> Option<i64> {
+        // As `wp_is_maintenance_mode()` reads it: the file sets the `$upgrading` global.
+        const UPGRADING: &str = "if ( ! defined( 'ABSPATH' ) || ! file_exists( ABSPATH . '.maintenance' ) || ( function_exists( 'wp_installing' ) && wp_installing() ) ) { return null; } global $upgrading; require ABSPATH . '.maintenance'; return (int) $upgrading;";
+        match speedyspec_php::eval("speedyspec://admin/maintenance", UPGRADING) {
+            Ok(Php::Int(upgrading)) => Some(upgrading),
+            Ok(_) => None,
+            Err(err) => {
+                let detail = format!("reading .maintenance failed: {err}");
+                crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+                self.failure
+                    .borrow_mut()
+                    .get_or_insert(ShellFailure::Thrown { detail });
+                None
+            }
+        }
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

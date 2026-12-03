@@ -227,11 +227,27 @@ jobs:
           else
               echo "$TAG predates FFmpeg: no licence attachments"
           fi
+      # The admin API app's release manifest (release/admin-api), rendered at the release commit for this runtime's
+      # version: the CLI's install and managed-release lanes package it with the admin-api app. Its name does not start
+      # with the component's, so the binary globs below and release-index.sh ignore it. Runtimes from before the
+      # template existed get none.
+      - name: Admin API release manifest
+        if: matrix.release.component == 'speedyspec-php-runtime'
+        run: |
+          if [ -f release-src/scripts/admin-api-manifest.sh ]; then
+              release-src/scripts/admin-api-manifest.sh "$VERSION" dist/admin-api-speedyspec-release.json
+              echo "ADMIN_API_MANIFEST=1" >> "$GITHUB_ENV"
+          else
+              echo "$TAG predates the admin-api release manifest: none attached"
+          fi
       - name: Checksums
         run: |
           (cd dist && sha256sum "$COMPONENT"-* | sort -k 2) > SHA256SUMS
           if [ -n "${FFMPEG_ATTACH:-}" ]; then
               (cd dist && sha256sum ffmpeg-*.tar.xz ffmpeg-configure-line.txt COPYING.LGPLv2.1 THIRD-PARTY-NOTICES.md) >> SHA256SUMS
+          fi
+          if [ -n "${ADMIN_API_MANIFEST:-}" ]; then
+              (cd dist && sha256sum admin-api-speedyspec-release.json) >> SHA256SUMS
           fi
           mv SHA256SUMS dist/ && cat dist/SHA256SUMS
       - name: Sign
@@ -246,6 +262,11 @@ jobs:
               printf '%s\n' "$MINISIGN_PASSWORD" |
                   minisign -S -s "$key" -m "$file" -t "$COMPONENT $VERSION $triple"
           done
+          # SHA256SUMS itself is not signed: the manifest gets its own signature, as each binary does.
+          if [ -n "${ADMIN_API_MANIFEST:-}" ]; then
+              printf '%s\n' "$MINISIGN_PASSWORD" |
+                  minisign -S -s "$key" -m dist/admin-api-speedyspec-release.json -t "admin-api $VERSION release manifest"
+          fi
           rm -f "$key"
       - name: Forget the key
         if: always()
@@ -256,6 +277,9 @@ jobs:
               case "$file" in *.minisig) continue ;; esac
               minisign -V -p minisign.pub -m "$file"
           done
+          if [ -n "${ADMIN_API_MANIFEST:-}" ]; then
+              minisign -V -p minisign.pub -m dist/admin-api-speedyspec-release.json
+          fi
       - name: Upload
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets > assets.json
@@ -286,6 +310,11 @@ jobs:
           if [ -n "${FFMPEG_ATTACH:-}" ] && [ "$plan" = complete ]; then
               (cd dist && gh release upload "$TAG" ffmpeg-*.tar.xz ffmpeg-configure-line.txt COPYING.LGPLv2.1 \
                   THIRD-PARTY-NOTICES.md --repo "$GITHUB_REPOSITORY" --clobber)
+          fi
+          # Nor is the admin API manifest a binary: rendered the same from the same commit, it is (re)uploaded too.
+          if [ -n "${ADMIN_API_MANIFEST:-}" ] && [ "$plan" = complete ]; then
+              (cd dist && gh release upload "$TAG" admin-api-speedyspec-release.json \
+                  admin-api-speedyspec-release.json.minisig --repo "$GITHUB_REPOSITORY" --clobber)
           fi
       - name: Check the FFmpeg licence attachments
         if: env.FFMPEG_ATTACH == '1'

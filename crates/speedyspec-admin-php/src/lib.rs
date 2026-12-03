@@ -22,6 +22,7 @@ mod classic_menu;
 mod convert;
 mod core_menu;
 mod exit_answer;
+mod gate_dispatch;
 mod hosting;
 mod keys;
 mod menu_functions;
@@ -80,6 +81,8 @@ struct State {
     request_object: RequestObject,
     hosting: RefCell<AdminHosting>,
     container: Rc<Container>,
+    /// The shell's ports for the gate's dispatch, when this app serves the gate.
+    gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -115,6 +118,7 @@ impl AdminArea {
         "_ss_admin_bearer_determine_current_user",
         "_ss_admin_bearer_authentication_errors",
         "_ss_admin_no_batch",
+        "_ss_admin_gate_dispatch",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -159,6 +163,7 @@ impl AdminArea {
                 request_object,
                 hosting: RefCell::new(AdminHosting::default()),
                 container,
+                gate: RefCell::new(None),
             }),
         }
     }
@@ -173,6 +178,12 @@ impl AdminArea {
     /// allowed origin replaces `admin_url()`'s base for that request.
     pub fn set_hosting(&self, hosting: AdminHosting) {
         *self.state.hosting.borrow_mut() = hosting;
+    }
+
+    /// Serves the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`, `/healthz`,
+    /// `/readyz`, `/versionz`) from `parse_request`, over the shell ports `ports` builds. Only the admin API app does.
+    pub fn serve_gate(&self, ports: speedyspec_admin_shell::PortsFactory) {
+        *self.state.gate.borrow_mut() = Some(ports);
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -328,6 +339,14 @@ impl AdminArea {
                 auth::authentication_errors(a)
             }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
+            (gate_dispatch::GATE_DISPATCH, |s, _| {
+                let ports = s.gate.borrow().clone();
+                let cors = s.hosting.borrow().cors();
+                match ports {
+                    Some(ports) => gate_dispatch::dispatch(&ports, &cors),
+                    None => Ok(Value::Null),
+                }
+            }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -405,6 +424,9 @@ impl NativeArea for AdminArea {
         hosting::request_start(&self.state.hosting.borrow());
         auth::request_start();
         shell::request_start();
+        if self.state.gate.borrow().is_some() {
+            gate_dispatch::request_start();
+        }
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }

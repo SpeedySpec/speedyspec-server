@@ -116,6 +116,11 @@ function _ss_admin_bearer_authentication_errors($result): mixed {}
 function _ss_admin_no_batch(array $endpoints): array {}
 
 /**
+ * Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.
+ */
+function _ss_admin_gate_dispatch(WP $wp): void {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

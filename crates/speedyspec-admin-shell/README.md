@@ -9,6 +9,12 @@ The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
 - `DELETE session`: ends the sessions the request carries.
 - `POST session/admin-email` (`ss-admin-api/session-admin-email`): answers the administration email verification.
 
+At the app's root, not under the REST root, `gate` answers the server's gate and the public probes:
+`/ss-admin-api/v1/gate/site` (installed, maintenance), `/ss-admin-api/v1/gate/session` (the carrier cookie's JWT and
+the user's pages; 401 otherwise), `/ss-admin-api/v1/gate/changes` (the server's own calls only), `/healthz`,
+`/readyz` and `/versionz` (the runtime's version through the `speedyspec_versionz` filter). The admin API app's
+release manifest that names them is `release/admin-api/speedyspec-release.json`.
+
 Every WordPress area is reached through its contract (`speedyspec-wp-users-contracts`, the screen, scripts and sites
 contracts); an unbound area answers as unavailable (`unavailable`, or 501 `ss_admin_unavailable`). The WordPress
 helpers with no Rust port yet, the hooks and the cookies are ports `speedyspec-admin-php` implements over PHP.

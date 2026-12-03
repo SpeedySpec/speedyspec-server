@@ -188,6 +188,12 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).",
         ),
         f(
+            "_ss_admin_gate_dispatch",
+            vec![p("wp", "WP", None)],
+            "void",
+            "Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

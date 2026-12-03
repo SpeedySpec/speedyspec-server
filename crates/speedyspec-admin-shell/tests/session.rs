@@ -479,6 +479,9 @@ impl ShellHelpers for FakeHelpers {
     fn now(&self) -> i64 {
         NOW
     }
+    fn maintenance_started(&self) -> Option<i64> {
+        None
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

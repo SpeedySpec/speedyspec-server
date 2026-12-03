@@ -68,6 +68,13 @@ impl AdminHosting {
     pub fn allows(&self, origin: &str) -> bool {
         self.origins.allows(origin)
     }
+
+    /// The CORS policy of this allow list.
+    pub(crate) fn cors(&self) -> CorsPolicy {
+        CorsPolicy {
+            origins: self.origins.clone(),
+        }
+    }
 }
 
 thread_local! {
