@@ -11,7 +11,9 @@ use speedyspec_wp_users_contracts::{
     ActionCounts, CountSchedule, SqlText, UserError, UserQueryClauses, UserQueryPosts,
 };
 
-use crate::adapters::{call_helper, call_method, call_php, not_parked, php_value, rust_value, truthy};
+use crate::adapters::{
+    call_helper, call_method, call_php, not_parked, php_value, rust_value, truthy,
+};
 use crate::codec::string;
 
 fn word(text: &str) -> Value {
@@ -232,7 +234,6 @@ impl UserQueryRoles for PhpUserQueryRoles {
         )?)
     }
 }
-
 
 impl UserQueryClauses for crate::Resolved<dyn UserQueryClauses> {
     fn new_meta_query(&self) -> Result<HookValue, UserError> {
