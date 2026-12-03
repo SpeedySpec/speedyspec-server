@@ -7,8 +7,9 @@
 //!
 //! - a classic screen that exited ([`latch`], from [`crate::classic`]): its answer for the parts captured so far,
 //!   the interrupted hook's partial output included, as WordPress would have printed them;
-//! - a page's data callback that exited ([`crate::callables`]): the answer of a failed data callback, empty data
-//!   (the reference has none: its `_wp_admin_capture_value()` lets an `exit` end the request);
+//! - a page's data callback that exited ([`crate::callables`]): the answer its caller set ([`set_data_answer`]: the
+//!   router's whole answer with no data), else that of a failed data callback, empty data (the reference has none:
+//!   its `_wp_admin_capture_value()` lets an `exit` end the request);
 //! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
@@ -67,6 +68,19 @@ pub(crate) struct Latched {
 thread_local! {
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
     static LATCHED: RefCell<Option<Latched>> = const { RefCell::new(None) };
+    static DATA_ANSWER: RefCell<Option<(u16, Neutral)>> = const { RefCell::new(None) };
+}
+
+/// Sets what the request answers if a page's data callback exits (`None`: empty data).
+pub(crate) fn set_data_answer(answer: Option<(u16, Neutral)>) {
+    DATA_ANSWER.with(|a| *a.borrow_mut() = answer);
+}
+
+/// What the request answers when a page's data callback exited.
+pub(crate) fn data_answer() -> (u16, Neutral) {
+    DATA_ANSWER
+        .with(|a| a.borrow().clone())
+        .unwrap_or_else(|| (200, Neutral::map(Vec::<(String, Neutral)>::new())))
 }
 
 /// Registers the shutdown function, once per request.
@@ -96,6 +110,7 @@ pub(crate) fn latch(latched: Latched) {
 pub(crate) fn request_end() {
     REGISTERED.with(|r| r.set(false));
     LATCHED.with(|l| l.borrow_mut().take());
+    DATA_ANSWER.with(|a| a.borrow_mut().take());
 }
 
 /// Closes every buffer above `level`, giving what they held, outer buffer first.

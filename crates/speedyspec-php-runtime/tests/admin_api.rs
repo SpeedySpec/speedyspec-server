@@ -1104,3 +1104,123 @@ echo 'wordpress';
     assert_eq!(header_value(&answer, "Retry-After"), Some("5"));
     assert!(!marker.exists(), "PHP ran with the database down");
 }
+
+// ---- The router (Task 12) ----------------------------------------------------------------------------------------
+
+/// The router served by a real worker: the operation route `ss-admin-api/router`, registered from Rust. Signed out it
+/// answers the reference's 401; a public worker does not have it.
+#[tokio::test(flavor = "current_thread")]
+async fn router_through_worker() {
+    let got = dispatch(&admin_role(), "/ss-admin-api/v1/router").await;
+    assert_eq!(got["status"], 401, "{got}");
+    assert_eq!(got["data"]["code"], "rest_not_logged_in", "{got}");
+    let got = dispatch(&[], "/ss-admin-api/v1/router").await;
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
+}
+
+/// A signed-in user 7 who may `read`, the WordPress helpers the router calls as small stand-ins, the options in
+/// memory, the classic menu already built (`admin_menu` fired, so the empty menu globals are WordPress's), and a page
+/// whose `data_callback` answers what the `WP_REST_Request` it is given holds.
+const SIGNED_IN_ROUTER: &str = r#"
+function get_current_user_id() { return 7; }
+function is_user_logged_in() { return true; }
+if ( ! function_exists( '__' ) ) { function __( $text, $domain = 'default' ) { return $text; } }
+if ( ! function_exists( 'wp_strip_all_tags' ) ) { function wp_strip_all_tags( $text ) { return trim( strip_tags( $text ) ); } }
+if ( ! function_exists( 'wp_kses_post' ) ) { function wp_kses_post( $html ) { return $html; } }
+if ( ! function_exists( 'home_url' ) ) { function home_url( $path = '' ) { return 'https://site.test' . $path; } }
+if ( ! function_exists( 'site_url' ) ) { function site_url( $path = '' ) { return 'https://site.test' . $path; } }
+if ( ! function_exists( 'is_rtl' ) ) { function is_rtl() { return false; } }
+if ( ! function_exists( 'is_multisite' ) ) { function is_multisite() { return false; } }
+if ( ! function_exists( 'wp_timezone_string' ) ) { function wp_timezone_string() { return 'UTC'; } }
+if ( ! function_exists( 'wp_generate_uuid4' ) ) { function wp_generate_uuid4() { return uniqid( '', true ); } }
+if ( ! function_exists( 'user_can' ) ) { function user_can( $user, $cap ) { return 7 === (int) $user && 'read' === $cap; } }
+if ( ! function_exists( 'current_user_can' ) ) { function current_user_can( $cap ) { return 'read' === $cap; } }
+$GLOBALS['probe_options'] = [ 'date_format' => 'Y-m-d', 'time_format' => 'H:i', 'start_of_week' => '1' ];
+if ( ! function_exists( 'get_option' ) ) { function get_option( $name, $default = false ) { return $GLOBALS['probe_options'][ $name ] ?? $default; } }
+if ( ! function_exists( 'update_option' ) ) { function update_option( $name, $value, $autoload = null ) { $GLOBALS['probe_options'][ $name ] = $value; return true; } }
+function probe_page_data( $request ) {
+    if ( ! $request instanceof WP_REST_Request ) { return [ 'class' => 'not a WP_REST_Request' ]; }
+    return [ 'class' => get_class( $request ), 'path' => $request->get_param( 'path' ), 'route' => $request->get_route() ];
+}
+register_admin_page( 'admin.php?page=acme', [ 'title' => 'Acme', 'capability' => 'read', 'component' => 'acme/dashboard', 'module' => 'acme/dashboard', 'data_callback' => 'probe_page_data' ] );
+do_action( 'admin_menu', '' );
+"#;
+
+/// [`probe`] with query parameters, after a prelude that may define WordPress's functions first.
+fn probe_query(route: &str, query: &str, prelude: &str) -> String {
+    probe(route, prelude).replace(
+        "$request->set_body_params(",
+        &format!("$request->set_query_params( json_decode( '{query}', true ) );\n$request->set_body_params("),
+    )
+}
+
+/// The router's page through a real worker: the page's `data_callback` is given the REST adapter's own
+/// `WP_REST_Request` for the router call (not a stand-in), and its answer is the page's data.
+#[tokio::test(flavor = "current_thread")]
+async fn router_page_data_through_the_rest_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = probe_query(
+        "/ss-admin-api/v1/router",
+        r#"{"path":"admin.php?page=acme"}"#,
+        SIGNED_IN_ROUTER,
+    );
+    let app = support::release(dir.path(), "app", &script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["status"], 200, "{got}\n{}", worker.stderr_text());
+    let data = &got["data"];
+    assert_eq!(data["apiVersion"], 1, "{got}");
+    assert_eq!(data["features"], serde_json::json!([]), "{got}");
+    assert_eq!(data["user"]["id"], 7, "{got}");
+    let page = &data["page"];
+    assert_eq!(page["component"], "acme/dashboard", "{got}");
+    assert_eq!(page["module"], "acme/dashboard", "{got}");
+    assert_eq!(page["data"]["path"], "admin.php?page=acme", "{got}");
+    assert_eq!(page["data"]["route"], "/ss-admin-api/v1/router", "{got}");
+    // The REST adapter's proxy, a WP_REST_Request.
+    assert_eq!(
+        page["data"]["class"], "SpeedySpec\\Rest\\RequestProxy",
+        "{got}"
+    );
+}
+
+/// A `data_callback` that exits ends the request (as in the reference); the client still gets the router's answer,
+/// with no data, and nothing the callback printed.
+#[tokio::test(flavor = "current_thread")]
+async fn router_data_callback_exit_answers_the_router_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let prelude = SIGNED_IN_ROUTER.replace(
+        "function probe_page_data( $request ) {",
+        "function probe_page_data( $request ) {\n    echo 'plugin output';\n    exit;",
+    );
+    let script = probe_query(
+        "/ss-admin-api/v1/router",
+        r#"{"path":"admin.php?page=acme"}"#,
+        &prelude,
+    );
+    let app = support::release(dir.path(), "app", &script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    assert_eq!(
+        answer.status(),
+        200,
+        "{}\n{}",
+        answer.stdout,
+        worker.stderr_text()
+    );
+    assert!(
+        !answer.body().contains("plugin output"),
+        "{}",
+        answer.body()
+    );
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["apiVersion"], 1, "{got}");
+    assert_eq!(got["page"]["component"], "acme/dashboard", "{got}");
+    assert_eq!(got["page"]["data"], serde_json::json!({}), "{got}");
+}

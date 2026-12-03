@@ -6,17 +6,20 @@
 //! Every method builds the classic menu first ([`ClassicMenu::load`]) and puts back the screen globals it sets
 //! ([`RequestGlobals`], Memento).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use speedyspec_admin_contracts::{AdminPath, ClassicAdmin};
+use speedyspec_admin_contracts::{AdminContext, AdminPath, ClassicAdmin, ScreenEntry};
 use speedyspec_hooks::{Key, Value};
 use speedyspec_operation_contracts::Value as Neutral;
 use speedyspec_php::native::NativeError;
 
 use crate::classic_menu::{ClassicMenu, RequestGlobals, parse_label};
-use crate::menu_functions::{get_admin_page_parent, get_plugin_page_hookname};
+use crate::menu_functions::{
+    get_admin_page_parent, get_plugin_page_hook, get_plugin_page_hookname,
+};
 use crate::php_array::{field, get, global_items, items, key_of, key_of_str};
 use crate::wp::{
     QueryValue, call, constant, current_user_can, current_user_id, empty, error_log,
@@ -601,6 +604,167 @@ impl PhpClassicAdmin {
             translate("Import")?,
             Some("import.php"),
         )?))
+    }
+}
+
+/// `_wp_admin_page_screen( $lookup, $context )`: the classic screen of a page as `wp-admin/admin.php` sets it for the
+/// path. A plugin page's hook suffix is its page hook under the file (with the `post_type` argument), or under itself,
+/// else the plugin page; any other screen's is the file. The screen id is the hook suffix without `.php` (`index` is
+/// `dashboard`, `edit` is `edit-{post_type}`, `edit-tags` with a taxonomy `edit-{taxonomy}`, `term` its taxonomy's
+/// terms screen), with the context's `-network` or `-user` suffix.
+fn page_screen(lookup: &str, context: AdminContext) -> Result<ScreenEntry, NativeError> {
+    let area = match context {
+        AdminContext::Site => String::new(),
+        other => format!("{}/", other.as_str()),
+    };
+    let lookup = if !area.is_empty() && lookup.starts_with(&area) {
+        &lookup[area.len()..]
+    } else {
+        lookup
+    };
+    let (file, query_string) = lookup.split_once('?').unwrap_or((lookup, ""));
+    let query = parse_query(query_string);
+    let suffix = match context {
+        AdminContext::Site => String::new(),
+        other => format!("-{}", other.as_str()),
+    };
+    let post_type = match query_text(&query, "post_type") {
+        Some(post_type) if truthy(&call("post_type_exists", std::slice::from_ref(&post_type))?) => {
+            text_of(&post_type)
+        }
+        _ => String::new(),
+    };
+    let strings: BTreeMap<String, String> = query
+        .iter()
+        .filter_map(|(key, value)| value.text().map(|v| (key.clone(), text_of(&v))))
+        .collect();
+    let entry = |id: String, hook_suffix: String, plugin_page: Option<String>| ScreenEntry {
+        screen_id: id,
+        query: strings.clone(),
+        pagenow: Some(file.to_owned()),
+        hook_suffix: Some(hook_suffix),
+        plugin_page,
+        title: None,
+        parent_file: None,
+        submenu_file: None,
+        typenow: None,
+    };
+    if let Some(page) = query_text(&query, "page").filter(|p| !text_of(p).is_empty()) {
+        let plugin_page = text_of(&call("plugin_basename", &[page])?);
+        let parent = if post_type.is_empty() {
+            file.to_owned()
+        } else {
+            format!("{file}?post_type={post_type}")
+        };
+        let hook = |parent: &str| -> Result<Option<String>, NativeError> {
+            let hook = get_plugin_page_hook(&[
+                Value::Str(plugin_page.clone()),
+                Value::Str(parent.to_owned()),
+            ])?;
+            Ok((!empty(&hook)).then(|| text_of(&hook)))
+        };
+        let page_hook = match hook(&parent)? {
+            Some(hook) => Some(hook),
+            None => hook(&plugin_page)?,
+        };
+        let hook_suffix = page_hook.unwrap_or_else(|| plugin_page.clone());
+        return Ok(entry(
+            format!("{hook_suffix}{suffix}"),
+            hook_suffix,
+            Some(plugin_page),
+        ));
+    }
+    let mut id = file.strip_suffix(".php").unwrap_or(file).to_owned();
+    let taxonomy = query_text(&query, "taxonomy");
+    let taxonomy_exists = |taxonomy: &Value| -> Result<bool, NativeError> {
+        Ok(truthy(&call(
+            "taxonomy_exists",
+            std::slice::from_ref(taxonomy),
+        )?))
+    };
+    if id == "index" {
+        id = "dashboard".into();
+    } else if id == "edit" {
+        // As WP_Screen::get(): `edit.php` without a post type is the Posts list.
+        id = format!(
+            "edit-{}",
+            if post_type.is_empty() {
+                "post"
+            } else {
+                &post_type
+            }
+        );
+    } else if id == "edit-tags"
+        && let Some(taxonomy) = taxonomy
+            .as_ref()
+            .filter(|t| taxonomy_exists(t).unwrap_or(false))
+    {
+        id = format!("edit-{}", text_of(taxonomy));
+    } else if id == "term" {
+        // As classic's term.php: the taxonomy's terms screen, Tags by default.
+        if !query.iter().any(|(key, _)| key == "taxonomy") {
+            id = "edit-post_tag".into();
+        } else if let Some(taxonomy) = taxonomy
+            .as_ref()
+            .filter(|t| taxonomy_exists(t).unwrap_or(false))
+        {
+            id = format!("edit-{}", text_of(taxonomy));
+        }
+    }
+    Ok(entry(format!("{id}{suffix}"), file.to_owned(), None))
+}
+
+impl PhpClassicAdmin {
+    /// `_wp_admin_page_screen()`, over the request's classic menu (built first, so plugin pages are registered); the
+    /// bare file's screen (logged) when a WordPress call failed.
+    pub(crate) fn page_screen(&self, lookup: &str, context: AdminContext) -> ScreenEntry {
+        self.load();
+        or_log(
+            page_screen(lookup, context),
+            "a page's classic screen",
+            Self::bare_screen(lookup),
+        )
+    }
+
+    /// The screen of `lookup`'s file alone: its id the file without `.php`, no query.
+    pub(crate) fn bare_screen(lookup: &str) -> ScreenEntry {
+        let file = lookup.split('?').next().unwrap_or(lookup).to_owned();
+        ScreenEntry {
+            screen_id: file.trim_end_matches(".php").to_owned(),
+            query: BTreeMap::new(),
+            pagenow: Some(file.clone()),
+            hook_suffix: Some(file),
+            plugin_page: None,
+            title: None,
+            parent_file: None,
+            submenu_file: None,
+            typenow: None,
+        }
+    }
+
+    /// `_wp_admin_menu_refuses_screen( $lookup, $context )`: with the classic menu loaded and the screen's globals
+    /// set, `! user_can_access_admin_page()`. False for a path that is no classic screen, a context other than the
+    /// request's (an API request is the site admin's), or a signed-out user.
+    pub(crate) fn menu_refuses_screen(&self, lookup: &str, context: AdminContext) -> bool {
+        let refuses = || -> Result<bool, NativeError> {
+            if context != AdminContext::Site || !truthy(&call("is_user_logged_in", &[])?) {
+                return Ok(false);
+            }
+            let Some(screen) = parse_legacy_path(lookup) else {
+                return Ok(false);
+            };
+            if !self.load() {
+                return Ok(false);
+            }
+            let _request = RequestGlobals::enter(
+                Value::Str(screen.file.clone()),
+                plugin_page_of(&screen.query)?.unwrap_or(Value::Null),
+                typenow_of(&screen.query)?,
+                Value::Null,
+            );
+            Ok(!user_can_access_admin_page()?)
+        };
+        or_log(refuses(), "the classic menu's refusal", false)
     }
 }
 

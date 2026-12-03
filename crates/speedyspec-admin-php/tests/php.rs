@@ -218,6 +218,10 @@ const CASES: &[(&str, Case)] = &[
     ("component_is_any_string", case_component_is_any_string),
     ("menu_label_unset_is_none", case_menu_label_unset_is_none),
     ("resolve_legacy_core_screen", case_resolve_legacy),
+    (
+        "page_screen_and_menu_refusal",
+        case_page_screen_and_menu_refusal,
+    ),
     ("importer_screen_answers", case_importer_screen),
     (
         "importer_registered_on_admin_init",
@@ -1821,6 +1825,71 @@ fn admin_files(php: &Php) -> Result<(), String> {
         ),
     )?;
     Ok(())
+}
+
+/// The shell's `page_screen` (`_wp_admin_page_screen()`) and `menu_refuses_screen`
+/// (`_wp_admin_menu_refuses_screen()`) over the classic menu.
+fn case_page_screen_and_menu_refusal(php: &Php, area: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_contracts::AdminContext;
+    use speedyspec_admin_php::{AdminHosting, PhpShellHelpers};
+    use speedyspec_admin_shell::ShellHelpers;
+    reset(php)?;
+    admin_files(php)?;
+    run(
+        php,
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo'); });
+        $GLOBALS['submenu']['options-general.php'][10] = ['General', 'manage_options', 'options-general.php'];",
+    )?;
+    let helpers =
+        PhpShellHelpers::new(AdminHosting::default()).with_classic_admin(area.classic_admin());
+    let plugin = helpers.page_screen("admin.php?page=acme&tab=2", AdminContext::Site);
+    check(
+        plugin.screen_id == "toplevel_page_acme"
+            && plugin.hook_suffix.as_deref() == Some("toplevel_page_acme")
+            && plugin.plugin_page.as_deref() == Some("acme")
+            && plugin.pagenow.as_deref() == Some("admin.php")
+            && plugin.query.get("tab").map(String::as_str) == Some("2"),
+        || format!("{plugin:?}"),
+    )?;
+    for (lookup, context, id) in [
+        ("edit.php", AdminContext::Site, "edit-post"),
+        ("edit.php?post_type=page", AdminContext::Site, "edit-page"),
+        ("edit.php?post_type=nope", AdminContext::Site, "edit-post"),
+        ("index.php", AdminContext::Site, "dashboard"),
+        (
+            "network/index.php",
+            AdminContext::Network,
+            "dashboard-network",
+        ),
+        ("options-general.php", AdminContext::Site, "options-general"),
+    ] {
+        let screen = helpers.page_screen(lookup, context);
+        check(
+            screen.screen_id == id && screen.plugin_page.is_none(),
+            || format!("{lookup}: {screen:?}"),
+        )?;
+    }
+    // The menu lets a user with manage_options in, and refuses one without; never another context, a path that is
+    // no screen, or a signed-out user.
+    check(
+        !helpers.menu_refuses_screen("options-general.php", AdminContext::Site),
+        || "refused with the capability".into(),
+    )?;
+    run(php, "unset($GLOBALS['caps']['manage_options']);")?;
+    check(
+        helpers.menu_refuses_screen("options-general.php", AdminContext::Site),
+        || "not refused without the capability".into(),
+    )?;
+    check(
+        !helpers.menu_refuses_screen("options-general.php", AdminContext::Network)
+            && !helpers.menu_refuses_screen("admin-ajax.php", AdminContext::Site),
+        || "refused another context or a non-screen".into(),
+    )?;
+    run(php, "$GLOBALS['user_id'] = 0;")?;
+    check(
+        !helpers.menu_refuses_screen("options-general.php", AdminContext::Site),
+        || "refused a signed-out user".into(),
+    )
 }
 
 fn case_resolve_legacy(php: &Php, area: &AdminArea) -> Result<(), String> {

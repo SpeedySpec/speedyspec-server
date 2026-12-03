@@ -4,7 +4,10 @@
 use std::rc::Rc;
 
 use speedyspec_admin::RedirectHelpers;
-use speedyspec_admin_contracts::{ClassicAdmin, ClassicEnvironment, PageRegistry};
+use speedyspec_admin_contracts::{
+    AdminContext, ClassicAdmin, ClassicEnvironment, MenuSource, PageRegistry, RouteRegistry,
+    ScreenEntry,
+};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
@@ -18,6 +21,11 @@ use speedyspec_wp_users_contracts::{
 pub struct ShellPorts {
     pub identity: Rc<dyn Identity>,
     pub pages: Rc<dyn PageRegistry>,
+    /// The admin routes: a page whose data is a plain route's answer is answered through it.
+    pub routes: Rc<dyn RouteRegistry>,
+    /// The classic menu (`$menu`, `$submenu` after `admin_menu`), the tree the router merges the registered pages
+    /// into.
+    pub menu: Rc<dyn MenuSource>,
     /// Always bound: the admin API app requires a database (P21).
     pub options: Rc<dyn Options>,
     pub users: Option<Rc<dyn Users>>,
@@ -110,6 +118,24 @@ pub trait ShellHelpers: RedirectHelpers {
     /// `$upgrading` as `ABSPATH . '.maintenance'` sets it, when that file exists and `wp_installing()` is false
     /// (the start of `wp_is_maintenance_mode()`); `None` otherwise.
     fn maintenance_started(&self) -> Option<i64>;
+
+    // The router (Task 12).
+    /// `site_url()`.
+    fn site_url(&self) -> String;
+    /// The origin (`scheme://host[:port]`) of this request's accepted `X-SS-Admin-Base`, when it sent one: where the
+    /// detached admin is served from (Ruling R5).
+    fn admin_origin(&self) -> Option<String>;
+    /// `wp_generate_uuid4()`.
+    fn uuid4(&self) -> String;
+    /// `_wp_admin_page_screen( $lookup, $context )`: the classic screen of a page (its screen id, query and globals,
+    /// as `wp-admin/admin.php` sets them for the path).
+    fn page_screen(&self, lookup: &str, context: AdminContext) -> ScreenEntry;
+    /// `_wp_admin_menu_refuses_screen( $lookup, $context )`: whether the classic menu refuses the screen to the
+    /// current user.
+    fn menu_refuses_screen(&self, lookup: &str, context: AdminContext) -> bool;
+    /// What the request answers if plugin code exits while a page's data callback runs (`None`: the default, an
+    /// empty data map): the router's whole answer, so the client still gets the router's shape.
+    fn set_data_exit_answer(&self, answer: Option<(u16, Value)>);
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

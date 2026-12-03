@@ -6,9 +6,10 @@
 //! contracts (an unbound area is `None` and its route answers as unavailable), the WordPress helpers still in PHP
 //! ([`ShellHelpers`]), WordPress's hooks ([`ShellHooks`]) and the cookie port ([`ResponseCookies`]).
 //!
-//! - [`shell_registrar`] registers the routes: `session` (`GET`, `DELETE`; plain), `session` `POST`
-//!   (`ss-admin-api/session-create`) and `session/admin-email` (`ss-admin-api/session-admin-email`), both operations
-//!   because they fire hooks (`login_redirect`, the admin email intervals).
+//! - [`shell_registrar`] registers the routes: `router` (`ss-admin-api/router`, an operation: it fires `admin_menu`,
+//!   `_admin_menu`, `admin_page_access_denied` and pages' data callbacks), `session` (`GET`, `DELETE`; plain),
+//!   `session` `POST` (`ss-admin-api/session-create`) and `session/admin-email` (`ss-admin-api/session-admin-email`),
+//!   both operations because they fire hooks (`login_redirect`, the admin email intervals).
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - [`gate`] answers the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`,
 //!   `/healthz`, `/readyz`, `/versionz`), which are not REST routes.
@@ -23,8 +24,14 @@ mod admin_email;
 mod components;
 mod errors;
 pub mod gate;
+mod importer;
+mod imports;
+mod legacy;
 mod operations;
+mod page_lookup;
 mod ports;
+mod router;
+mod router_version;
 mod session;
 mod sign_in;
 mod sign_on;
@@ -37,7 +44,9 @@ use speedyspec_rest_contracts::RestMethod;
 
 pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
-pub use operations::{SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations};
+pub use operations::{
+    ROUTER, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations,
+};
 pub use ports::{
     DatabaseHealth, ResponseCookies, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
 };
@@ -63,6 +72,18 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
             capability: None,
             hooks: Vec::new(),
         };
+        let router = AdminRoute {
+            name: route_name(ROUTER),
+            route: "/router".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Operation(ROUTER.into()),
+            capability: None,
+            hooks: vec![
+                "admin_menu".into(),
+                "_admin_menu".into(),
+                "admin_page_access_denied".into(),
+            ],
+        };
         let create = AdminRoute {
             name: route_name(SESSION_CREATE),
             route: "/session".into(),
@@ -82,7 +103,7 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
                 "admin_email_remind_interval".into(),
             ],
         };
-        for route in [session, create, admin_email] {
+        for route in [router, session, create, admin_email] {
             // The shell's own patterns always compile.
             let _ = routes.register(route);
         }

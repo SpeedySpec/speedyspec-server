@@ -2,7 +2,7 @@
 name = "speedyspec-admin-shell"
 version = "0.1.0"
 publish = false
-description = "The admin shell's routes over ss-admin-api/v1 (session, sign-in, the admin email verification), as plain Rust over the admin, users, screen, scripts and sites contracts."
+description = "The admin shell's routes over ss-admin-api/v1 (the router, session, sign-in, the admin email verification), as plain Rust over the admin, users, screen, scripts and sites contracts."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,6 +14,8 @@ role = "implementation"
 
 [dependencies]
 indexmap = "2"
+# `md5()` for the router version and its fingerprint, as the reference computes them.
+md5 = { package = "md-5", version = "0.11.0" }
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true

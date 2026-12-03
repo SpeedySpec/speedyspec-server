@@ -20,8 +20,11 @@ use speedyspec_operation_contracts::{
 
 use crate::PortsFactory;
 use crate::admin_email::AdminEmail;
+use crate::router::Router;
 use crate::sign_on::SessionCreate;
 
+/// The router manifest (`GET router`).
+pub const ROUTER: &str = "ss-admin-api/router";
 /// Signing in (`POST session`).
 pub const SESSION_CREATE: &str = "ss-admin-api/session-create";
 /// Answering the administration email verification (`POST session/admin-email`).
@@ -41,7 +44,17 @@ pub struct ShellOperation {
 pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
     vec![
         operation(
+            ROUTER,
+            Kind::Query,
+            "Admin router",
+            "The admin menu, the script modules, component replacements and slots, and the requested page.",
+            Rc::new(Router {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
             SESSION_CREATE,
+            Kind::Command,
             "Sign in",
             "Signs a user in to the admin and starts their session.",
             Rc::new(SessionCreate {
@@ -50,6 +63,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
         ),
         operation(
             SESSION_ADMIN_EMAIL,
+            Kind::Command,
             "Answer the administration email verification",
             "Confirms the administration email, or asks to be reminded later.",
             Rc::new(AdminEmail { ports }),
@@ -59,6 +73,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
 
 fn operation(
     name: &str,
+    kind: Kind,
     title: &str,
     description: &str,
     handler: Rc<dyn PlainRouteHandler>,
@@ -73,9 +88,9 @@ fn operation(
     ShellOperation {
         spec: OperationSpec {
             name: OperationName::parse(name).expect("the shell's operation names are valid"),
-            kind: Kind::Command,
+            kind,
             resource: None,
-            idempotent: false,
+            idempotent: kind == Kind::Query,
             destructive: false,
             pagination: None,
             input: open(),

@@ -250,6 +250,8 @@ impl AdminArea {
         speedyspec_admin_shell::ShellPorts {
             identity,
             pages: self.pages(),
+            routes: self.routes(),
+            menu: Rc::new(self.classic_menu()),
             options,
             users: port!(dyn users::Users, users::USERS),
             capabilities: port!(dyn users::Capabilities, users::CAPABILITIES),
@@ -269,7 +271,9 @@ impl AdminArea {
             ),
             classic_admin: Rc::new(self.classic_admin()),
             cookies: Rc::new(PhpResponseCookies),
-            helpers: Rc::new(PhpShellHelpers::new(hosting)),
+            helpers: Rc::new(
+                PhpShellHelpers::new(hosting).with_classic_admin(self.classic_admin()),
+            ),
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,

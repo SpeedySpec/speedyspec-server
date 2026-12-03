@@ -7,7 +7,7 @@ use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::NAMESPACE;
 use std::cell::RefCell;
 
-use speedyspec_admin_contracts::Interrupted;
+use speedyspec_admin_contracts::{AdminContext, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{ResponseCookies, ShellFailure, ShellHelpers, ShellHooks};
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
@@ -16,6 +16,7 @@ use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::classic::die::Interception;
+use crate::classic_admin::PhpClassicAdmin;
 use crate::convert::{from_php, to_php};
 use crate::hosting::AdminHosting;
 use crate::php_array::{key_of_str, key_text};
@@ -56,6 +57,7 @@ fn s(text: &str) -> Php {
 /// keeps the first failure for [`ShellHelpers::take_failure`].
 pub struct PhpShellHelpers {
     hosting: AdminHosting,
+    classic: Option<PhpClassicAdmin>,
     failure: RefCell<Option<ShellFailure>>,
 }
 
@@ -64,8 +66,16 @@ impl PhpShellHelpers {
     pub fn new(hosting: AdminHosting) -> Self {
         PhpShellHelpers {
             hosting,
+            classic: None,
             failure: RefCell::new(None),
         }
+    }
+
+    /// The same, reading the classic admin's menu globals through `classic` (a page's classic screen, the menu's
+    /// refusal); without it, the menu refuses nothing.
+    pub fn with_classic_admin(mut self, classic: PhpClassicAdmin) -> Self {
+        self.classic = Some(classic);
+        self
     }
 
     fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
@@ -263,6 +273,35 @@ impl ShellHelpers for PhpShellHelpers {
                 None
             }
         }
+    }
+
+    fn site_url(&self) -> String {
+        self.text("site_url", &[])
+    }
+
+    fn admin_origin(&self) -> Option<String> {
+        crate::hosting::request_admin_origin()
+    }
+
+    fn uuid4(&self) -> String {
+        self.text("wp_generate_uuid4", &[])
+    }
+
+    fn page_screen(&self, lookup: &str, context: AdminContext) -> ScreenEntry {
+        match &self.classic {
+            Some(classic) => classic.page_screen(lookup, context),
+            None => PhpClassicAdmin::bare_screen(lookup),
+        }
+    }
+
+    fn menu_refuses_screen(&self, lookup: &str, context: AdminContext) -> bool {
+        self.classic
+            .as_ref()
+            .is_some_and(|classic| classic.menu_refuses_screen(lookup, context))
+    }
+
+    fn set_data_exit_answer(&self, answer: Option<(u16, Value)>) {
+        crate::exit_answer::set_data_answer(answer);
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

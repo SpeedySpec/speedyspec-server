@@ -2,6 +2,10 @@
 
 The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
 
+- `GET router` (`ss-admin-api/router`): the manifest the detached admin starts from (version, locale, user, menu,
+  import map, component replacements, slots, `features`) and, for a `path`, the page: a registered page (with its
+  data, help and current menu item, or refused with the classic screen's message), an importer screen, or a classic
+  screen (`core/legacy`; a plugin page also names its `screens/<page>` route).
 - `GET session`: the signed-in user, a `wp_rest` nonce and the components they can open.
 - `POST session` (`ss-admin-api/session-create`): signs in with a password, or with an application password
   WordPress's `Authorization: Basic` check authenticated, and answers a JWT session token. Same-site sign-ins also get
@@ -19,4 +23,4 @@ Every WordPress area is reached through its contract (`speedyspec-wp-users-contr
 contracts); an unbound area answers as unavailable (`unavailable`, or 501 `ss_admin_unavailable`). The WordPress
 helpers with no Rust port yet, the hooks and the cookies are ports `speedyspec-admin-php` implements over PHP.
 
-Depends on contracts and `speedyspec-admin` (the redirect algorithms) only.
+Depends on contracts and `speedyspec-admin` (the redirect algorithms and the menu builder) only.

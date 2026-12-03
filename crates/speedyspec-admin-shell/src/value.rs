@@ -1,7 +1,7 @@
 //! PHP's casts, over the values the shell reads.
 
 use speedyspec_operation_contracts::Value;
-use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_hooks_contracts::{HookValue, Key};
 
 /// `(int) $value`.
 pub(crate) fn php_int(value: &Value) -> i64 {
@@ -101,5 +101,35 @@ pub(crate) fn hook_truthy(value: &HookValue) -> bool {
         HookValue::Bytes(b) => !b.is_empty() && b.as_slice() != b"0",
         HookValue::Array(items) => !items.is_empty(),
         _ => true,
+    }
+}
+
+/// A value read from the options, as the JSON answer carries it: a list for an array with keys 0, 1, 2…, else a map
+/// (integer keys as text); a string that is not UTF-8 is read lossily; an object is `null`.
+pub(crate) fn hook_value(value: &HookValue) -> Value {
+    match &*value.read() {
+        HookValue::Null | HookValue::Opaque(_) => Value::Null,
+        HookValue::Bool(b) => Value::Bool(*b),
+        HookValue::Int(i) => Value::Int(*i),
+        HookValue::Float(f) => Value::Float(*f),
+        HookValue::Str(s) => Value::String(s.clone()),
+        HookValue::Bytes(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
+        HookValue::Array(items) => {
+            let list = items
+                .iter()
+                .enumerate()
+                .all(|(i, (k, _))| *k == Key::Int(i as i64));
+            if list && !items.is_empty() {
+                Value::List(items.iter().map(|(_, v)| hook_value(v)).collect())
+            } else {
+                Value::map(items.iter().map(|(k, v)| {
+                    let key = match k {
+                        Key::Int(i) => i.to_string(),
+                        Key::Str(s) => s.clone(),
+                    };
+                    (key, hook_value(v))
+                }))
+            }
+        }
     }
 }

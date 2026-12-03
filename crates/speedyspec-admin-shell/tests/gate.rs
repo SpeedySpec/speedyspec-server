@@ -176,6 +176,15 @@ impl ClassicEnvironment for Unused {
     }
 }
 
+impl speedyspec_admin_contracts::MenuSource for Unused {
+    fn entries(
+        &self,
+        _: Option<u64>,
+    ) -> Result<Vec<speedyspec_admin_contracts::MenuEntry>, AdminError> {
+        unimplemented!()
+    }
+}
+
 impl ClassicAdmin for Unused {
     fn plugin_page_hook(&self, _: &str) -> Option<String> {
         unimplemented!()
@@ -298,6 +307,28 @@ impl ShellHelpers for FakeHelpers {
     fn maintenance_started(&self) -> Option<i64> {
         self.upgrading.get()
     }
+    fn site_url(&self) -> String {
+        unimplemented!()
+    }
+    fn admin_origin(&self) -> Option<String> {
+        unimplemented!()
+    }
+    fn uuid4(&self) -> String {
+        unimplemented!()
+    }
+    fn page_screen(
+        &self,
+        _: &str,
+        _: speedyspec_admin_contracts::AdminContext,
+    ) -> speedyspec_admin_contracts::ScreenEntry {
+        unimplemented!()
+    }
+    fn menu_refuses_screen(&self, _: &str, _: speedyspec_admin_contracts::AdminContext) -> bool {
+        unimplemented!()
+    }
+    fn set_data_exit_answer(&self, _: Option<(u16, Value)>) {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -373,6 +404,8 @@ impl World {
         ShellPorts {
             identity: Rc::new(FakeIdentity),
             pages: self.pages.clone(),
+            routes: Rc::new(speedyspec_admin::MemoryRouteRegistry::new()),
+            menu: Rc::new(Unused),
             options: self.options.clone(),
             users: None,
             capabilities: None,
