@@ -709,6 +709,7 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     ENTRIES
         .iter()
         .chain(crate::user_native::ENTRIES)
+        .chain(crate::current_native::ENTRIES)
         .map(|&(name, f)| {
             native::function(&format!("{NATIVE}{name}"), move |args: &[Value]| {
                 guarded(f, args)

@@ -1,4 +1,10 @@
 {
-  "breaks": [],
+  "breaks": [
+    {
+      "scenario": "can_for_site_string_site",
+      "step": 0,
+      "why": "current_user_can_for_site( '2', … ) on multisite: WordPress passes the raw site id to switch_to_blog(), so switch_blog's first argument (and $GLOBALS['blog_id'] until the restore) is the string '2'. The users port switches through its Sites port, which takes the site id as an int (phase 2's ruling, kept by phase 3), so a switch_blog listener sees 2. The answer, the current user and every other hook are WordPress's."
+    }
+  ],
   "wordpress_tests": []
 }

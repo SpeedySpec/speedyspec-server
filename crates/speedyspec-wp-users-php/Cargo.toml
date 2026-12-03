@@ -54,6 +54,10 @@ name = "user"
 harness = false
 
 [[test]]
+name = "current_user"
+harness = false
+
+[[test]]
 name = "compat"
 harness = false
 

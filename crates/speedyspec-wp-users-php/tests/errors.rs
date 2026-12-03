@@ -161,6 +161,59 @@ fn main() {
         ),
     );
 
+    // The current user, over compat/users-current's fixture: an exception from determine_current_user,
+    // set_current_user, user_has_cap (inside current_user_can()) or switch_blog (inside current_user_can_for_site(),
+    // thrown on the restore, so the site is back) reaches the caller unchanged.
+    let current = support::area_fixture_code("users-current", &root, false);
+    let current_multisite = support::area_fixture_code("users-current", &root, true);
+    let named = |label: &str| format!("$GLOBALS['speedyspec_compat_users_ids']['user:{label}']");
+    for (name, setup, code) in [
+        (
+            "determine_current_user_throws",
+            &current,
+            throws(
+                "determine_current_user",
+                1,
+                "$GLOBALS['current_user'] = null; wp_get_current_user()",
+            ),
+        ),
+        (
+            "set_current_user_throws",
+            &current,
+            throws(
+                "set_current_user",
+                0,
+                &format!("wp_set_current_user({})", named("admin")),
+            ),
+        ),
+        (
+            "user_has_cap_throws_inside_current_user_can",
+            &current,
+            throws(
+                "user_has_cap",
+                4,
+                &format!(
+                    "wp_set_current_user({}); current_user_can('edit_posts')",
+                    named("ed")
+                ),
+            ),
+        ),
+        (
+            "switch_blog_throws_inside_current_user_can_for_site",
+            &current_multisite,
+            format!(
+                "class Guide_Thrown extends RuntimeException {{}} \
+                 function guide_throw_on_restore($new, $old, $context) {{ if ('restore' === $context) {{ throw new Guide_Thrown('from switch_blog'); }} }} \
+                 wp_set_current_user({}); add_action('switch_blog', 'guide_throw_on_restore', 10, 3); \
+                 try {{ current_user_can_for_site(2, 'edit_posts'); return false; }} \
+                 catch (Guide_Thrown $e) {{ return 'from switch_blog' === $e->getMessage() && 1 === get_current_blog_id(); }}",
+                named("ed")
+            ),
+        ),
+    ] {
+        support::yes(php, setup, &mut failures, name, &code);
+    }
+
     // A Rust caller of the capabilities port: a throwing callback answers an error, and the next call, with the
     // callback gone, answers normally (nothing from the first call is left parked).
     php.restart_request().unwrap();

@@ -1,8 +1,10 @@
 //! The prepared release declares none of what the area declares: `capabilities.php` has none of the twelve ported
 //! functions left, both role class files and `class-wp-user.php` declare nothing, and none of the user functions is
 //! left in `user.php` or `capabilities.php`. `ms-functions.php` keeps its three user functions, each a one-line body
-//! over its native, so they exist only where WordPress loads that file (on multisite). `current_user_can()`, pluggable.php's guarded
-//! `get_userdata()`, `get_user_by()` and `cache_users()`, and `wp_insert_user()` stay WordPress's.
+//! over its native, so they exist only where WordPress loads that file (on multisite). pluggable.php's guarded
+//! `get_userdata()`, `get_user_by()`, `cache_users()`, `wp_set_current_user()`, `wp_get_current_user()` and
+//! `is_user_logged_in()`, and `wp_insert_user()`, stay WordPress's. A copy an earlier preparation stripped with phase
+//! 2's list loses the current-user functions too.
 
 use speedyspec_wp_users_php::{
     CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
@@ -27,12 +29,26 @@ fn main() {
             failures += 1;
         }
     }
-    for kept in [
-        "function current_user_can(",
-        "function current_user_can_for_site(",
+    for name in [
+        "current_user_can",
+        "current_user_can_for_site",
+        "user_can",
+        "author_can",
+        "user_can_for_site",
     ] {
-        if !capabilities.contains(kept) {
-            eprintln!("FAIL: the prepared capabilities.php lost {kept}");
+        if capabilities.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is still in the prepared capabilities.php");
+            failures += 1;
+        }
+    }
+    let user_file = std::fs::read_to_string(root.join("wp-includes/user.php")).expect("user.php");
+    for name in [
+        "get_current_user_id",
+        "setup_userdata",
+        "_wp_get_current_user",
+    ] {
+        if user_file.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is still in the prepared user.php");
             failures += 1;
         }
     }
@@ -75,7 +91,14 @@ fn main() {
     }
     let pluggable =
         std::fs::read_to_string(root.join("wp-includes/pluggable.php")).expect("pluggable.php");
-    for kept in ["get_userdata", "get_user_by", "cache_users"] {
+    for kept in [
+        "get_userdata",
+        "get_user_by",
+        "cache_users",
+        "wp_set_current_user",
+        "wp_get_current_user",
+        "is_user_logged_in",
+    ] {
         if !pluggable.contains(&format!("if ( ! function_exists( '{kept}' ) ) :"))
             || !pluggable.contains(&format!("\tfunction {kept}("))
         {
@@ -93,6 +116,45 @@ fn main() {
         if text != ROLE_CLASS_STUB || text.contains("class WP_Role") {
             eprintln!("FAIL: {file} is not the stub");
             failures += 1;
+        }
+    }
+
+    // A copy phase 2's preparation already stripped (its user.php and capabilities.php without phase 2's functions)
+    // loses the current-user functions too.
+    let older = release.with_file_name("wordpress-users-release-test-phase-2");
+    let _ = std::fs::remove_dir_all(&older);
+    prepare_release(&release, &older).expect("prepares");
+    for (file, phase_two, phase_three) in [
+        (
+            "wp-includes/user.php",
+            &["get_user_option", "wp_get_password_hint"][..],
+            &[
+                "get_current_user_id",
+                "setup_userdata",
+                "_wp_get_current_user",
+            ][..],
+        ),
+        (
+            CAPABILITIES_FILE,
+            &["user_can", "author_can", "user_can_for_site"][..],
+            &["current_user_can", "current_user_can_for_site"][..],
+        ),
+    ] {
+        // What phase 2 left: the release's file without phase 2's functions only.
+        let original = std::fs::read_to_string(release.join(file)).expect("the release's file");
+        let mut stripped = original.clone();
+        for name in phase_two {
+            stripped =
+                speedyspec_wp_users_php::strip_functions(&stripped, file, &[name]).expect("strips");
+        }
+        std::fs::write(older.join(file), &stripped).expect("writes");
+        prepare_release(&release, &older).expect("prepares the older copy");
+        let text = std::fs::read_to_string(older.join(file)).expect("the prepared file");
+        for name in phase_three {
+            if text.contains(&format!("\nfunction {name}(")) {
+                eprintln!("FAIL: {name}() is left in an older preparation's {file}");
+                failures += 1;
+            }
         }
     }
     if failures > 0 {

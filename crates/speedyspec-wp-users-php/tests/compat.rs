@@ -1,9 +1,10 @@
-//! WordPress's roles and capabilities (`compat/users-capabilities`) and its user reads (`compat/users-read`),
-//! recorded from 7.2-RC2 single site and multisite, replayed through the native `WP_Roles`, `WP_Role`, `WP_User` and
-//! user functions. Every recorded step must be equal: the answer, the objects' properties, the stored roles and user
+//! WordPress's roles and capabilities (`compat/users-capabilities`), its user reads (`compat/users-read`) and its
+//! current user (`compat/users-current`, whose `xmlrpc` scenario, which defines `XMLRPC_REQUEST`, comes last),
+//! recorded from 7.2-RC2 single site and multisite, replayed through the native `WP_Roles`, `WP_Role`, `WP_User`,
+//! user and current-user functions. Every recorded step must be equal: the answer, the objects' properties, the stored roles and user
 //! meta, the statements `$wpdb` ran, the user cache entries, and every hook and notice in order with its arguments.
 //!
-//! Both areas run on one database (`<database>_users_read`): each scenario's setup drops and makes its own tables.
+//! The areas run on one database (`<database>_users_read`): each scenario's setup drops and makes its own tables.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -45,6 +46,8 @@ fn main() {
         ("users-capabilities", true),
         ("users-read", false),
         ("users-read", true),
+        ("users-current", false),
+        ("users-current", true),
     ] {
         if only_area.as_ref().is_some_and(|a| a != name) {
             continue;

@@ -3,8 +3,8 @@
 //! one line over their natives (so they exist only where WordPress loads that file: on multisite), `class-wp-roles.php`,
 //! `class-wp-role.php` and `class-wp-user.php` replaced by files that declare nothing (the area declares the classes,
 //! and wp-settings.php still requires the files), every other file the release's own. pluggable.php keeps
-//! `get_userdata()`, `get_user_by()` and `cache_users()`: it declares them only when they aren't declared, and the
-//! area declares them first.
+//! `get_userdata()`, `get_user_by()`, `cache_users()`, `wp_set_current_user()`, `wp_get_current_user()` and
+//! `is_user_logged_in()`: it declares them only when they aren't declared, and the area declares them first.
 //!
 //! [`prepare_release`] strips the copy's own text, so it keeps whatever another area already wrote in the same copy,
 //! and the areas' preparations chain.
@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use speedyspec_compat::ReleaseMirror;
 
-/// The `capabilities.php` functions the native area declares (WordPress 7.2-RC2). `user_can()`,
-/// `current_user_can()`, `author_can()` and their site variants stay WordPress's until the users port's later phases.
+/// The role, capability mapping and super-admin functions of `capabilities.php` the native area declares (WordPress
+/// 7.2-RC2). The user checks are in [`USER_FUNCTIONS`].
 pub const PORTED_FUNCTIONS: &[&str] = &[
     "map_meta_cap",
     "wp_roles",
@@ -44,8 +44,8 @@ pub const ROLE_CLASS_STUB: &str = "<?php\n\
 // WP_Roles and WP_Role are declared by SpeedySpec's native users area (speedyspec-wp-users-php's roles.php) at the\n\
 // start of every request, so this file declares nothing.\n";
 
-/// The user read functions the area declares, per release file (WordPress 7.2-RC2). Each file is stripped while its
-/// first listed function is still in it.
+/// The user functions the area declares, per release file (WordPress 7.2-RC2): the reads, the user checks and the
+/// current user. Each listed function still in a file is stripped, whatever an earlier preparation left.
 pub const USER_FUNCTIONS: &[(&str, &[&str])] = &[
     (
         "wp-includes/user.php",
@@ -67,11 +67,20 @@ pub const USER_FUNCTIONS: &[(&str, &[&str])] = &[
             "wp_get_user_contact_methods",
             "_wp_get_user_contactmethods",
             "wp_get_password_hint",
+            "get_current_user_id",
+            "setup_userdata",
+            "_wp_get_current_user",
         ],
     ),
     (
         CAPABILITIES_FILE,
-        &["user_can", "author_can", "user_can_for_site"],
+        &[
+            "user_can",
+            "author_can",
+            "user_can_for_site",
+            "current_user_can",
+            "current_user_can_for_site",
+        ],
     ),
 ];
 
@@ -176,8 +185,14 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     }
     for (file, names) in USER_FUNCTIONS {
         let source = current(file)?;
-        if source.contains(&format!("\nfunction {}(", names[0])) {
-            mirror.write(file, &strip_functions(&source, file, names)?)?;
+        // Each listed function still there: a copy an earlier preparation stripped keeps none of the later ones.
+        let present: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|name| source.contains(&format!("\nfunction {name}(")))
+            .collect();
+        if !present.is_empty() {
+            mirror.write(file, &strip_functions(&source, file, &present)?)?;
         }
     }
     let mut multisite = current(MULTISITE_FILE)?;

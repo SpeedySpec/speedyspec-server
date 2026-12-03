@@ -9,7 +9,7 @@
 
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
+use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_users::NativeUsers as RuleUsers;
 use speedyspec_wp_users_contracts::{
@@ -145,8 +145,8 @@ impl Users for NativeUsers {
 }
 
 /// The users `map_meta_cap()` and `is_super_admin()` read, bound at `USER_LOOKUP`: users through the `UserById`
-/// bound at its key, the object's own `has_cap()`, and `wp_get_current_user()` and `get_current_user_id()` (WordPress's
-/// until the users port's later phases) when they are declared.
+/// bound at its key, the object's own `has_cap()`, the current user through the `CurrentUserGetter` bound at its key,
+/// and its id through the `CurrentUser` bound at its key.
 pub struct NativeUserLookup;
 
 impl NativeUserLookup {
@@ -192,22 +192,17 @@ impl UserLookup for NativeUserLookup {
     }
 
     fn current_user_id(&self) -> Result<i64, UserError> {
-        not_parked()?;
-        if !exists("get_current_user_id") {
-            return Ok(0);
-        }
-        Ok(to_php_int(&rust_value(&call_php(
-            "get_current_user_id",
-            &[],
-        )?)?))
+        rust_entry(|| {
+            let shared = crate::shared().map_err(|_| unavailable())?;
+            shared.current.id()
+        })
     }
 
     fn current_user(&self) -> Result<HookValue, UserError> {
-        not_parked()?;
-        if !exists("wp_get_current_user") {
-            return Ok(Value::Null);
-        }
-        call_php("wp_get_current_user", &[])
+        rust_entry(|| {
+            let shared = crate::shared().map_err(|_| unavailable())?;
+            shared.getter.wp_get_current_user()
+        })
     }
 }
 
