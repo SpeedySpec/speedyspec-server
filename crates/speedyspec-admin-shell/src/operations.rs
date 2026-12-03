@@ -1,0 +1,130 @@
+//! The shell's operations: their contracts, for the REST transport to register, and their handlers, for the runtime
+//! to bind (`speedyspec_admin_rest::bind_admin_operation`). Each takes the [`AdminCall`] built from the request
+//! (P1), declares only the `rest` transport (P3), and checks its own permission as its reference does.
+//!
+//! The input schema is an open object: the handler reads and checks the request's parameters itself, so a refused
+//! argument answers WordPress's error, not the operation API's.
+//!
+//! [`AdminCall`]: speedyspec_admin_contracts::AdminCall
+
+use std::any::Any;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use indexmap::IndexMap;
+use speedyspec_admin_contracts::{PlainRouteHandler, RouteName};
+use speedyspec_operation_contracts::{
+    Caller, Category, ContractMapper, ContractSpec, Kind, Labels, OperationError, OperationName,
+    OperationSpec, PermissionCheck, Schema, SchemaKind, Value,
+};
+
+use crate::PortsFactory;
+use crate::admin_email::AdminEmail;
+use crate::sign_on::SessionCreate;
+
+/// Signing in (`POST session`).
+pub const SESSION_CREATE: &str = "ss-admin-api/session-create";
+/// Answering the administration email verification (`POST session/admin-email`).
+pub const SESSION_ADMIN_EMAIL: &str = "ss-admin-api/session-admin-email";
+
+/// The transport the shell's operations are served on.
+const REST: &str = "rest";
+
+/// One shell operation: its contract, its route's name and its handler.
+pub struct ShellOperation {
+    pub spec: OperationSpec,
+    pub route: RouteName,
+    pub handler: Rc<dyn PlainRouteHandler>,
+}
+
+/// The shell's operations, answering through the ports `ports` builds.
+pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
+    vec![
+        operation(
+            SESSION_CREATE,
+            "Sign in",
+            "Signs a user in to the admin and starts their session.",
+            Rc::new(SessionCreate {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            SESSION_ADMIN_EMAIL,
+            "Answer the administration email verification",
+            "Confirms the administration email, or asks to be reminded later.",
+            Rc::new(AdminEmail { ports }),
+        ),
+    ]
+}
+
+fn operation(
+    name: &str,
+    title: &str,
+    description: &str,
+    handler: Rc<dyn PlainRouteHandler>,
+) -> ShellOperation {
+    let open = || ContractSpec {
+        schema: Schema::of(SchemaKind::Object {
+            properties: IndexMap::new(),
+            additional_properties: true,
+        }),
+        mapper: Rc::new(Neutral),
+    };
+    ShellOperation {
+        spec: OperationSpec {
+            name: OperationName::parse(name).expect("the shell's operation names are valid"),
+            kind: Kind::Command,
+            resource: None,
+            idempotent: false,
+            destructive: false,
+            pagination: None,
+            input: open(),
+            output: ContractSpec {
+                schema: Schema::of(SchemaKind::Any),
+                mapper: Rc::new(Neutral),
+            },
+            errors: Vec::new(),
+            labels: Labels {
+                title: title.to_owned(),
+                description: description.to_owned(),
+            },
+            deprecated: None,
+            transports: Some(BTreeSet::from([REST.to_owned()])),
+            permission: Rc::new(Everyone),
+        },
+        route: RouteName::new(name).expect("the shell's route names are valid"),
+        handler,
+    }
+}
+
+/// The neutral value as its own value object: the handler reads the request, not a typed input.
+struct Neutral;
+
+impl ContractMapper for Neutral {
+    fn type_name(&self) -> &str {
+        "Value"
+    }
+
+    fn hydrate(&self, value: &Value) -> Result<Box<dyn Any>, OperationError> {
+        Ok(Box::new(value.clone()))
+    }
+
+    fn extract(&self, object: &dyn Any) -> Result<Value, OperationError> {
+        object.downcast_ref::<Value>().cloned().ok_or_else(|| {
+            OperationError::new(
+                "invalid_output",
+                Category::Internal,
+                "the output is not a neutral value",
+            )
+        })
+    }
+}
+
+/// Everyone may call: the handler checks who may, as its reference's permission callback does.
+struct Everyone;
+
+impl PermissionCheck for Everyone {
+    fn check(&self, _: &Caller, _: &dyn Any) -> Result<(), OperationError> {
+        Ok(())
+    }
+}

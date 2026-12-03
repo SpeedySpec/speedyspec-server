@@ -1,0 +1,119 @@
+//! What the shell reads through: the area ports (contracts; `None` is an area not converted yet), and the WordPress
+//! helpers and hooks it still calls in PHP (Ports and Adapters: `speedyspec-admin-php` adapts PHP to these).
+
+use std::rc::Rc;
+
+use speedyspec_admin::RedirectHelpers;
+use speedyspec_admin_contracts::{ClassicAdmin, ClassicEnvironment, PageRegistry};
+use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_options_contracts::Options;
+use speedyspec_wp_screen_contracts::Screens;
+use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+use speedyspec_wp_sites_contracts::MySites;
+use speedyspec_wp_users_contracts::{
+    Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId, Users,
+};
+
+/// Everything a shell route reads through, resolved for one request.
+pub struct ShellPorts {
+    pub identity: Rc<dyn Identity>,
+    pub pages: Rc<dyn PageRegistry>,
+    /// Always bound: the admin API app requires a database (P21).
+    pub options: Rc<dyn Options>,
+    pub users: Option<Rc<dyn Users>>,
+    pub capabilities: Option<Rc<dyn Capabilities>>,
+    /// The users contracts' `Sites`: `current_blog_id`.
+    pub user_sites: Option<Rc<dyn Sites>>,
+    pub auth: Option<Rc<dyn Authentication>>,
+    pub tokens: Option<Rc<dyn SessionTokens>>,
+    pub changes: Option<Rc<dyn SessionChanges>>,
+    pub nonces: Option<Rc<dyn Nonces>>,
+    pub sites: Option<Rc<dyn MySites>>,
+    pub screens: Option<Rc<dyn Screens>>,
+    pub scripts: Option<Rc<dyn Dependencies>>,
+    pub styles: Option<Rc<dyn Dependencies>>,
+    pub modules: Option<Rc<dyn ScriptModules>>,
+    pub classic: Rc<dyn ClassicEnvironment>,
+    pub classic_admin: Rc<dyn ClassicAdmin>,
+    pub cookies: Rc<dyn ResponseCookies>,
+    pub helpers: Rc<dyn ShellHelpers>,
+    pub hooks: Rc<dyn ShellHooks>,
+    pub multisite: bool,
+    /// `speedyspec-php-runtime`'s `CARGO_PKG_VERSION`, injected by the runtime.
+    pub runtime_version: &'static str,
+}
+
+/// The WordPress helpers with no Rust port yet, called in PHP. Each task adds the ones it uses (P15).
+pub trait ShellHelpers: RedirectHelpers {
+    /// `__( $text )`.
+    fn translate(&self, text: &str) -> String;
+    /// `wp_strip_all_tags( $s )`.
+    fn strip_tags(&self, s: &str) -> String;
+    /// `home_url( $path )`.
+    fn home_url(&self, path: &str) -> String;
+    /// `is_rtl()`.
+    fn is_rtl(&self) -> bool;
+    /// `wp_timezone_string()`.
+    fn timezone_string(&self) -> String;
+    /// `add_query_arg( $key, $value, $url )`.
+    fn add_query_arg(&self, key: &str, value: &str, url: &str) -> String;
+    /// `remove_query_arg( $keys, $url )`.
+    fn remove_query_args(&self, keys: &[&str], url: &str) -> String;
+    /// `wp_kses_post( $html )`.
+    fn kses_post(&self, html: &str) -> String;
+    /// `wp_kses( $html, $allowed )`: each element with its allowed attributes.
+    fn kses(&self, html: &str, allowed: &[(&str, &[&str])]) -> String;
+    /// `COOKIEHASH`.
+    fn cookie_hash(&self) -> String;
+    /// `COOKIEPATH`.
+    fn cookie_path(&self) -> String;
+    /// `is_ssl()`.
+    fn is_ssl(&self) -> bool;
+    /// The keys of the `$post_type_meta_caps` global.
+    fn post_type_meta_caps(&self) -> Vec<String>;
+
+    // The session routes (Task 10).
+    /// `html_entity_decode( $s, ENT_QUOTES, 'UTF-8' )`.
+    fn html_entity_decode(&self, s: &str) -> String;
+    /// `admin_url( $path )`.
+    fn admin_url_to(&self, path: &str) -> String;
+    /// `user_admin_url()`.
+    fn user_admin_url(&self) -> String;
+    /// `get_dashboard_url( $user )`.
+    fn dashboard_url(&self, user: UserId) -> String;
+    /// Whether `get_active_blog_for_user( $user )` finds a site.
+    fn has_active_blog(&self, user: UserId) -> bool;
+    /// `is_allowed_http_origin( $origin )` is truthy.
+    fn is_allowed_http_origin(&self, origin: &str) -> bool;
+    /// Whether `origin` is on the admin origin allow list (`SPEEDYSPEC_ADMIN_ORIGINS`).
+    fn is_admin_origin(&self, origin: &str) -> bool;
+    /// `$_COOKIE[ $name ]`, when it is a string.
+    fn request_cookie(&self, name: &str) -> Option<String>;
+    /// `wp_set_current_user( $user )`.
+    fn set_current_user(&self, user: UserId);
+    /// The uuid of the application password WordPress's own `Authorization: Basic` check authenticated this request
+    /// with (`rest_get_authenticated_app_password()`), if any.
+    fn authenticated_app_password(&self) -> Option<String>;
+    /// `wp_admin_admin_email_verification( $redirect_to )`: what the administration email verification shows.
+    fn admin_email_verification(&self, redirect_to: &str) -> Value;
+    /// `time()`.
+    fn now(&self) -> i64;
+}
+
+/// Sends `Set-Cookie` through PHP (`setcookie()`/`header( …, false )`); never through `AdminReply.headers`, which keep
+/// one value per name (P12).
+pub trait ResponseCookies {
+    /// Sends one `Set-Cookie` line (the value after `Set-Cookie: `).
+    fn set_cookie(&self, set_cookie_line: &str);
+}
+
+/// WordPress's hooks, as a shell route fires them.
+pub trait ShellHooks {
+    /// `apply_filters( $hook, ...$args )`.
+    fn apply_filters(&self, hook: &str, args: &[Value]) -> Value;
+    /// `do_action( $hook, ...$args )`.
+    fn do_action(&self, hook: &str, args: &[Value]);
+    /// `apply_filters( $hook, ...$args, $user )` with `$user` the `WP_User` of `user`, as filters such as
+    /// `login_redirect` are given it.
+    fn apply_filters_with_user(&self, hook: &str, args: &[Value], user: UserId) -> Value;
+}

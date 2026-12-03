@@ -92,6 +92,7 @@ speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }

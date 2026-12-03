@@ -111,6 +111,11 @@ function _ss_admin_bearer_determine_current_user($input_user): mixed {}
 function _ss_admin_bearer_authentication_errors($result): mixed {}
 
 /**
+ * Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).
+ */
+function _ss_admin_no_batch(array $endpoints): array {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

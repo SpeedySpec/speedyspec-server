@@ -110,6 +110,9 @@ mod hosting;
 #[path = "php/bearer.rs"]
 mod bearer;
 
+#[path = "php/shell.rs"]
+mod shell;
+
 type Case = fn(&Php, &AdminArea) -> Result<(), String>;
 
 const CASES: &[(&str, Case)] = &[
@@ -308,6 +311,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "add_user_under_profile_without_list_users",
         menu_php::add_user_under_profile_without_list_users,
+    ),
+    (
+        "several_set_cookie_lines_served",
+        shell::several_set_cookie_lines_served,
+    ),
+    (
+        "admin_routes_never_batchable",
+        shell::admin_routes_never_batchable,
     ),
     ("bearer_sets_user_on_rest", bearer::bearer_sets_user_on_rest),
     ("bearer_ignored_off_rest", bearer::bearer_ignored_off_rest),
@@ -2249,7 +2260,11 @@ fn main() -> ExitCode {
     let admin = AdminArea::new(container.clone(), request_object());
     bearer::set_container(container.clone());
     admin.set_hosting(hosting::hosting(true));
-    let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin.clone())];
+    let areas: Vec<Rc<dyn NativeArea>> = vec![
+        Rc::new(hooks),
+        Rc::new(admin.clone()),
+        Rc::new(shell::CookieArea),
+    ];
     let php = match Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],

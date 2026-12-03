@@ -24,7 +24,7 @@ use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::RouteRegistry;
 use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
 use speedyspec_container::{Container, ContainerError, Lifetime};
-use speedyspec_operation_contracts::Identity;
+use speedyspec_operation_contracts::{Identity, OperationSpec};
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
 use speedyspec_php::NativeArea;
 use speedyspec_rest_php::{RestArea, RestService};
@@ -73,11 +73,13 @@ fn rest_base_url() -> String {
     }
 }
 
-/// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) when
-/// `serves_admin`: only the admin API app does. Its responses' CORS headers come from `cors` in every app.
+/// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) and
+/// the admin's own operations, `admin_operations`, when `serves_admin`: only the admin API app does. Its responses'
+/// CORS headers come from `cors` in every app.
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
+    admin_operations: Vec<OperationSpec>,
     serves_admin: bool,
     cors: CorsPolicy,
 ) -> Vec<Rc<dyn NativeArea>> {
@@ -105,6 +107,11 @@ pub fn transport_areas(
         AdminRestRoutes::new(admin_routes.clone(), serves_admin)
             .with_rest_url(Rc::new(rest_base_url)),
     ))
+    .with_operations(if serves_admin {
+        admin_operations
+    } else {
+        Vec::new()
+    })
     .with_preparer(Rc::new(move |bindings: &dyn BindingStore| {
         bind_operation_routes(admin_routes.as_ref(), bindings, serves_admin)
     }));

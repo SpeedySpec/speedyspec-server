@@ -1,0 +1,31 @@
+[package]
+name = "speedyspec-admin-shell"
+version = "0.1.0"
+publish = false
+description = "The admin shell's routes over ss-admin-api/v1 (session, sign-in, the admin email verification), as plain Rust over the admin, users, screen, scripts and sites contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+regex = "1"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-screen-contracts.workspace = true
+speedyspec-wp-scripts-contracts.workspace = true
+speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+serde_json = "1"

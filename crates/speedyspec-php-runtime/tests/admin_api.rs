@@ -5,8 +5,13 @@
 mod support;
 
 /// WordPress's REST request and response classes (the REST crate's test copies) and the few functions they call, then
-/// one dispatch of `$route` through `WP_REST_Server`, printed as JSON.
+/// one `GET` of `$route` through `WP_REST_Server`, printed as JSON.
 fn probe(route: &str, prelude: &str) -> String {
+    probe_request("GET", route, "{}", prelude)
+}
+
+/// [`probe`] with `method` and a JSON object of body parameters.
+fn probe_request(method: &str, route: &str, body: &str, prelude: &str) -> String {
     let wordpress = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../speedyspec-rest-php/tests/wordpress");
     let requires: String = [
@@ -34,7 +39,9 @@ if ( ! function_exists( 'is_wp_error' ) ) {{ function is_wp_error( $thing ) {{ r
 {prelude}
 do_action( 'init' );
 $server   = new WP_REST_Server();
-$response = $server->dispatch( new WP_REST_Request( 'GET', '{route}' ) );
+$request  = new WP_REST_Request( '{method}', '{route}' );
+$request->set_body_params( json_decode( '{body}', true ) );
+$response = $server->dispatch( $request );
 echo json_encode( [ 'status' => $response->get_status(), 'data' => $response->get_data() ] );
 "#
     )
@@ -70,17 +77,61 @@ fn admin_role() -> Vec<(String, String)> {
     vec![("SPEEDYSPEC_APP_ROLE".into(), "admin-api".into())]
 }
 
+/// One `method` of `route` with `body` (a JSON object), by a worker with `env`.
+async fn dispatch_request(
+    env: &[(String, String)],
+    method: &str,
+    route: &str,
+    body: &str,
+) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", &probe_request(method, route, body, ""));
+    let mut worker = support::spawn(dir.path(), &app, None, env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()))
+}
+
 #[tokio::test(flavor = "current_thread")]
-async fn admin_app_serves_the_backend_route() {
+async fn backend_is_gone() {
     let got = dispatch(&admin_role(), "/ss-admin-api/v1/backend").await;
-    assert_eq!(got["status"], 200, "{got}");
-    assert_eq!(got["data"]["backend"], "speedyspec", "{got}");
-    assert_eq!(got["data"]["namespace"], "ss-admin-api/v1", "{got}");
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn admin_app_serves_the_session_route() {
+    // Signed out, and nothing bound to read a cookie with.
+    let got = dispatch(&admin_role(), "/ss-admin-api/v1/session").await;
+    assert_eq!(got["status"], 401, "{got}");
+    assert_eq!(got["data"]["code"], "rest_not_logged_in", "{got}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn session_post_501_without_authentication() {
+    let got = dispatch_request(
+        &admin_role(),
+        "POST",
+        "/ss-admin-api/v1/session",
+        r#"{"username":"ada","password":"secret"}"#,
+    )
+    .await;
+    assert_eq!(got["status"], 501, "{got}");
+    assert_eq!(got["data"]["code"], "ss_admin_unavailable", "{got}");
+    assert_eq!(got["data"]["data"]["area"], "auth", "{got}");
+    // The arguments are checked first, as WordPress validates them before anything else.
+    let got = dispatch_request(&admin_role(), "POST", "/ss-admin-api/v1/session", "{}").await;
+    assert_eq!(got["status"], 400, "{got}");
+    assert_eq!(got["data"]["code"], "rest_missing_callback_param", "{got}");
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn other_apps_do_not_serve_admin_routes() {
-    let got = dispatch(&[], "/ss-admin-api/v1/backend").await;
+    let got = dispatch(&[], "/ss-admin-api/v1/session").await;
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
+    let got = dispatch_request(&[], "POST", "/ss-admin-api/v1/session", "{}").await;
     assert_eq!(got["status"], 404, "{got}");
     assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
 }
@@ -89,7 +140,7 @@ async fn other_apps_do_not_serve_admin_routes() {
 async fn other_roles_do_not_serve_admin_routes() {
     let got = dispatch(
         &[("SPEEDYSPEC_APP_ROLE".into(), "front-end".into())],
-        "/ss-admin-api/v1/backend",
+        "/ss-admin-api/v1/session",
     )
     .await;
     assert_eq!(got["status"], 404, "{got}");

@@ -29,6 +29,7 @@ mod pages;
 mod php_array;
 mod redirect_class;
 mod release;
+mod shell;
 mod stubs;
 mod wordpress_files;
 mod wp;
@@ -55,6 +56,7 @@ pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
+pub use shell::{PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks};
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -112,6 +114,7 @@ impl AdminArea {
         "_ss_admin_allowed_redirect_hosts",
         "_ss_admin_bearer_determine_current_user",
         "_ss_admin_bearer_authentication_errors",
+        "_ss_admin_no_batch",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -202,6 +205,62 @@ impl AdminArea {
             .with_pages(self.pages())
     }
 
+    /// The admin shell's ports for the current request: every area resolved from the container (`None` where
+    /// nothing is bound), the classic adapters, and the PHP helpers, hooks and cookies. `identity` checks
+    /// capabilities for a user (the runtime's `user_can()`), `options` is the database's options API.
+    pub fn shell_ports(
+        &self,
+        identity: Rc<dyn Identity>,
+        options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        runtime_version: &'static str,
+    ) -> speedyspec_admin_shell::ShellPorts {
+        use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
+        use speedyspec_wp_scripts_contracts::keys::{SCRIPT_MODULES, SCRIPTS, STYLES};
+        use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+        use speedyspec_wp_sites_contracts::{MySites, keys::MY_SITES};
+        use speedyspec_wp_users_contracts as users;
+
+        let container = &self.state.container;
+        macro_rules! port {
+            ($t:ty, $key:expr) => {
+                speedyspec_admin::optional_port::<$t>(container, $key)
+                    .ok()
+                    .flatten()
+            };
+        }
+        let screens = port!(dyn Screens, SCREENS);
+        let scripts = port!(dyn Dependencies, SCRIPTS);
+        let styles = port!(dyn Dependencies, STYLES);
+        let hosting = self.state.hosting.borrow().clone();
+        speedyspec_admin_shell::ShellPorts {
+            identity,
+            pages: self.pages(),
+            options,
+            users: port!(dyn users::Users, users::USERS),
+            capabilities: port!(dyn users::Capabilities, users::CAPABILITIES),
+            user_sites: port!(dyn users::Sites, users::SITES),
+            auth: port!(dyn users::Authentication, users::AUTHENTICATION),
+            tokens: port!(dyn users::SessionTokens, users::SESSION_TOKENS),
+            changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
+            nonces: port!(dyn users::Nonces, users::NONCES),
+            sites: port!(dyn MySites, MY_SITES),
+            screens: screens.clone(),
+            scripts: scripts.clone(),
+            styles: styles.clone(),
+            modules: port!(dyn ScriptModules, SCRIPT_MODULES),
+            classic: Rc::new(
+                PhpClassicEnvironment::new(screens, scripts, styles)
+                    .with_admin_origin(request_admin_origin()),
+            ),
+            classic_admin: Rc::new(self.classic_admin()),
+            cookies: Rc::new(PhpResponseCookies),
+            helpers: Rc::new(PhpShellHelpers::new(hosting)),
+            hooks: Rc::new(PhpShellHooks),
+            multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
+            runtime_version,
+        }
+    }
+
     /// The PHP functions' declarations, for PHPStorm stubs.
     pub fn stubs() -> Vec<StubFunction> {
         stubs::stubs()
@@ -268,6 +327,7 @@ impl AdminArea {
             (auth::AUTHENTICATION_ERRORS, |_, a| {
                 auth::authentication_errors(a)
             }),
+            (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -344,6 +404,7 @@ impl NativeArea for AdminArea {
     fn request_start(&self) {
         hosting::request_start(&self.state.hosting.borrow());
         auth::request_start();
+        shell::request_start();
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }

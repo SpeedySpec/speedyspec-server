@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use speedyspec_container::Container;
 use speedyspec_operation::Registries;
-use speedyspec_operation_contracts::{Category, Identity, OperationError};
+use speedyspec_operation_contracts::{Category, Identity, OperationError, OperationSpec};
 use speedyspec_operation_contracts::{OperationCatalog, TypeCatalog};
 use speedyspec_operation_php::OperationArea;
 use speedyspec_php_ext::Value as PhpValue;
@@ -46,6 +46,7 @@ pub struct RestService {
     preparers: Vec<BindingPreparer>,
     hidden: Vec<String>,
     admin_cors: Option<CorsHeaders>,
+    native_operations: Vec<OperationSpec>,
 }
 
 impl RestService {
@@ -67,6 +68,7 @@ impl RestService {
             preparers: Vec::new(),
             hidden: Vec::new(),
             admin_cors: None,
+            native_operations: Vec::new(),
         }
     }
 
@@ -96,6 +98,13 @@ impl RestService {
     /// The admin API's CORS headers, when [`RestService::with_admin_cors`] set them.
     pub(crate) fn admin_cors(&self) -> Option<CorsHeaders> {
         self.admin_cors.clone()
+    }
+
+    /// This service, serving `operations` (contracts registered by Rust, not by PHP: the admin shell's) beside the
+    /// site's: they are registered in every server it builds, and served where a binding exposes them.
+    pub fn with_operations(mut self, operations: Vec<OperationSpec>) -> RestService {
+        self.native_operations.extend(operations);
+        self
     }
 
     /// This service, running `prepare` on its bindings before each request's server is chosen (the admin API's
@@ -213,6 +222,11 @@ impl RestService {
         for name in site.operation_names() {
             if let Some(spec) = site.get_operation(&name) {
                 let _ = registries.register_operation((*spec).clone());
+            }
+        }
+        for spec in &self.native_operations {
+            if let Err(err) = registries.register_operation(spec.clone()) {
+                eprintln!("speedyspec_wordpress: a native REST operation was not served: {err}");
             }
         }
         let bindings = MemoryBindingStore::new();

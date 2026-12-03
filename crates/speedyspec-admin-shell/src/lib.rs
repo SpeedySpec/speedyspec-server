@@ -1,0 +1,89 @@
+#![doc = include_str!("../README.md")]
+//!
+//! ## In detail
+//!
+//! The admin shell's routes under `ss-admin-api/v1`, as plain Rust over ports: [`ShellPorts`] holds the area
+//! contracts (an unbound area is `None` and its route answers as unavailable), the WordPress helpers still in PHP
+//! ([`ShellHelpers`]), WordPress's hooks ([`ShellHooks`]) and the cookie port ([`ResponseCookies`]).
+//!
+//! - [`shell_registrar`] registers the routes: `session` (`GET`, `DELETE`; plain), `session` `POST`
+//!   (`ss-admin-api/session-create`) and `session/admin-email` (`ss-admin-api/session-admin-email`), both operations
+//!   because they fire hooks (`login_redirect`, the admin email intervals).
+//! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
+//! - [`page_components`] is `get_page_components()`; [`sign_in_destination`] is `wp_admin_sign_in_destination()`;
+//!   [`confirm_admin_email`] is `wp_admin_confirm_admin_email()`.
+//!
+//! Patterns: Ports and Adapters (every dependency is a port; PHP adapters live in `speedyspec-admin-php`); Service
+//! Locator, optional (the ports are resolved per request by the factory the registrar is given); Strategy (the
+//! session tokens behind `SessionTokens`).
+
+mod admin_email;
+mod components;
+mod errors;
+mod operations;
+mod ports;
+mod session;
+mod sign_in;
+mod sign_on;
+mod value;
+
+use std::rc::Rc;
+
+use speedyspec_admin_contracts::{AdminRoute, Registrar, RouteHandler, RouteName};
+use speedyspec_rest_contracts::RestMethod;
+
+pub use admin_email::confirm_admin_email;
+pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
+pub use operations::{SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations};
+pub use ports::{ResponseCookies, ShellHelpers, ShellHooks, ShellPorts};
+pub use session::carrier_cookie_name;
+pub use sign_in::{admin_email_due, sign_in_destination};
+
+/// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
+pub type PortsFactory = Rc<dyn Fn() -> ShellPorts>;
+
+/// The plain `session` route's name.
+pub const SESSION: &str = "ss-admin-api/session";
+
+/// The shell's routes, registered at the start of every request.
+pub fn shell_registrar(ports: PortsFactory) -> Registrar {
+    Rc::new(move |_pages, routes| {
+        let session = AdminRoute {
+            name: route_name(SESSION),
+            route: "/session".into(),
+            methods: vec![RestMethod::Get, RestMethod::Delete],
+            handler: RouteHandler::Plain(Rc::new(session::SessionRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let create = AdminRoute {
+            name: route_name(SESSION_CREATE),
+            route: "/session".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(SESSION_CREATE.into()),
+            capability: None,
+            hooks: vec!["login_redirect".into()],
+        };
+        let admin_email = AdminRoute {
+            name: route_name(SESSION_ADMIN_EMAIL),
+            route: "/session/admin-email".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(SESSION_ADMIN_EMAIL.into()),
+            capability: None,
+            hooks: vec![
+                "admin_email_check_interval".into(),
+                "admin_email_remind_interval".into(),
+            ],
+        };
+        for route in [session, create, admin_email] {
+            // The shell's own patterns always compile.
+            let _ = routes.register(route);
+        }
+    })
+}
+
+fn route_name(name: &str) -> RouteName {
+    RouteName::new(name).expect("the shell's route names are valid")
+}

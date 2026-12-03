@@ -266,6 +266,9 @@ fn param(params: &[(String, String)], name: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
+/// This runtime's version, as `/versionz` and the shell report it.
+const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Serves until the socket is closed or the worker is told to stop. Returns the process exit status.
 pub fn run_worker(spec: WorkerSpec) -> i32 {
     if let Err(err) = spec.check() {
@@ -390,9 +393,6 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         container.clone(),
         Rc::new(speedyspec_rest_php::rest_request_object),
     );
-    admin.add_registrar(Rc::new(|_pages, routes| {
-        let _ = routes.register(speedyspec_admin_rest::backend_route());
-    }));
     let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
     // The admin's origin allow list (Ruling R4): a bad pattern refuses to boot rather than allow nothing silently.
     let (cors, hosting) =
@@ -415,12 +415,36 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     } else {
         hosting
     });
+    // The admin shell's routes, over ports resolved for each request. The admin API app requires a database (P21): its
+    // options API; without one, WordPress's own option functions.
+    let shell_options: Rc<dyn speedyspec_wp_options_contracts::Options> = match &database {
+        Some(database) => database.options.clone(),
+        None => Rc::new(speedyspec_admin_php::PhpOptions),
+    };
+    let shell_ports: speedyspec_admin_shell::PortsFactory = {
+        let admin = admin.clone();
+        let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
+            Rc::new(speedyspec_operation_php::PhpIdentity::new());
+        Rc::new(move || admin.shell_ports(identity.clone(), shell_options.clone(), RUNTIME_VERSION))
+    };
+    admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
+    let mut admin_operations = Vec::new();
+    for operation in speedyspec_admin_shell::shell_operations(shell_ports) {
+        speedyspec_admin_rest::bind_admin_operation(
+            &container,
+            operation.spec.name.as_str(),
+            operation.route,
+            Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
+        );
+        admin_operations.push(operation.spec);
+    }
     // Only the admin API app answers CORS preflights, before PHP (Chain of Responsibility).
     let preflight =
         serves_admin.then(|| crate::preflight::PreflightChain::new(cors.clone(), &spec.env));
     areas.extend(crate::ports::transport_areas(
         &container,
         admin.routes(),
+        admin_operations,
         serves_admin,
         cors,
     ));

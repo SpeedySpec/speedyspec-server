@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use speedyspec_admin::AdminRouter;
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, PlainRouteHandler, RouteHandler,
-    RouteName, RouteRegistry, unavailable_reply,
+    AdminCall, AdminError, AdminReply, NAMESPACE, PlainRouteHandler, RouteHandler, RouteName,
+    RouteRegistry, unavailable_reply,
 };
 use speedyspec_container::Container;
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
@@ -165,6 +165,16 @@ fn build_call(
 pub trait AdminOperationHandler {
     /// Answers `call`; an error answers as it would from a plain route.
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError>;
+}
+
+/// A handler written as a plain route's (the shell's operation handlers are) answering an operation route: both take
+/// the same [`AdminCall`].
+pub struct PlainAsOperation(pub Rc<dyn PlainRouteHandler>);
+
+impl AdminOperationHandler for PlainAsOperation {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        self.0.handle(call)
+    }
 }
 
 /// An operation route's handler for the operation dispatcher: it builds the [`AdminCall`] from the REST request being
@@ -375,31 +385,6 @@ pub fn bind_operation_routes(
         if transport == speedyspec_rest::REST && admin && !bound.contains(&operation) {
             bindings.unbind(&operation, &transport);
         }
-    }
-}
-
-/// `GET ss-admin-api/v1/backend`: which backend serves the admin and what it offers beyond `wp-admin/v1`.
-struct Backend;
-
-impl PlainRouteHandler for Backend {
-    fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
-        Ok(AdminReply::ok(Value::map([
-            ("backend", Value::from("speedyspec")),
-            ("namespace", Value::from(NAMESPACE)),
-            ("features", Value::List(Vec::new())),
-        ])))
-    }
-}
-
-/// The `backend` route.
-pub fn backend_route() -> AdminRoute {
-    AdminRoute {
-        name: RouteName::new("ss-admin-api/backend").expect("a valid route name"),
-        route: "/backend".into(),
-        methods: vec![RestMethod::Get],
-        handler: RouteHandler::Plain(Rc::new(Backend)),
-        capability: None,
-        hooks: Vec::new(),
     }
 }
 

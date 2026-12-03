@@ -10,8 +10,8 @@ use speedyspec_admin_contracts::{
     RouteRegistry,
 };
 use speedyspec_admin_rest::{
-    AdminOperationHandler, AdminOperationRoute, AdminRestRoutes, RestUrl, backend_route,
-    bind_operation_routes, operation_call,
+    AdminOperationHandler, AdminOperationRoute, AdminRestRoutes, RestUrl, bind_operation_routes,
+    operation_call,
 };
 use speedyspec_operation_contracts::{Caller, Identity, Value};
 use speedyspec_rest::NativeRoutes;
@@ -212,27 +212,6 @@ fn unavailable_maps_to_501() {
     assert_eq!(
         response.data.get("code"),
         Some(&Value::from("ss_admin_unavailable"))
-    );
-}
-
-#[test]
-fn backend_route_answers() {
-    let r = Rc::new(MemoryRouteRegistry::new());
-    r.register(backend_route()).unwrap();
-    let routes = AdminRestRoutes::new(r, true);
-    let response = routes
-        .answer(
-            &request(RestMethod::Get, "/ss-admin-api/v1/backend"),
-            &caller(),
-        )
-        .unwrap();
-    assert_eq!(
-        response.data,
-        Value::map([
-            ("backend", Value::from("speedyspec")),
-            ("namespace", Value::from("ss-admin-api/v1")),
-            ("features", Value::List(vec![])),
-        ])
     );
 }
 

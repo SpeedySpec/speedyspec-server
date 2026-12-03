@@ -63,6 +63,11 @@ impl AdminHosting {
         self.admin_base = true;
         self
     }
+
+    /// Whether `origin` is on the allow list.
+    pub fn allows(&self, origin: &str) -> bool {
+        self.origins.allows(origin)
+    }
 }
 
 thread_local! {

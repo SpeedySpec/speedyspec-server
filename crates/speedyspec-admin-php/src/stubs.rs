@@ -182,6 +182,12 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Answers true for a verified bearer session token, and a 401 ss_admin_invalid_session WP_Error for a refused one (a rest_authentication_errors filter, at 90).",
         ),
         f(
+            "_ss_admin_no_batch",
+            vec![p("endpoints", "array", None)],
+            "array",
+            "Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),
