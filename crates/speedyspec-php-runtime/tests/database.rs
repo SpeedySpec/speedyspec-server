@@ -268,6 +268,36 @@ async fn users_read_declared() {
     );
 }
 
+/// The current user is native in every worker: `get_current_user_id()` and `current_user_can()` reach the user a
+/// `determine_current_user` callback names, and the operation API's `Caller::can()` checks through the runtime's
+/// `IdentityProxy`: the users area's `NativeIdentity`, or a PHP `Identity` bound at its key.
+#[tokio::test(flavor = "current_thread")]
+async fn users_current_declared() {
+    let Some(env) = mysql_env("userscurrent_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-current-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "id": true,
+            "can": true,
+            "identity": true,
+            "anonymous": true,
+            "rebound": true,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
 /// The query area in a worker: `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` are declared, and
 /// `get_meta_sql()` answers what WordPress 7.2-RC2 recorded for the same call (`compat/meta-query`, scenario
 /// `get-meta-sql`, step 0). The prefix is `wp_`, the one the recording used.
