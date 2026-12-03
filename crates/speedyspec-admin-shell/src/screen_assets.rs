@@ -5,10 +5,11 @@
 //! The page's classic screen is entered as its GET; in one capture its `screen_setup` runs, then its `screen_scripts`,
 //! then `admin_enqueue_scripts` with the screen's hook suffix, each callback captured on its own (core's callbacks for
 //! features the native pages do not have are not run), then its `screen_render`, whose output is discarded, so that a
-//! script its output queues is listed. What the setup queued counts for `pluginScripts` but is not listed. Left out: the classic screens' own scripts, and the
-//! stylesheets the detached admin's frame loads itself (inline CSS a callback added to one of those is listed as a
-//! style without a file). The scripts start with the classic admin's baseline scripts; `globals` are the screen's
-//! globals `wp-admin/admin-header.php` sets for its scripts. A classic screen has no assets here.
+//! script its output queues is listed. What the setup queued counts for `pluginScripts` but is not listed. Left out:
+//! the classic screens' own scripts, and the stylesheets the detached admin's frame loads itself (inline CSS a callback
+//! added to one of those is listed as a style without a file). The scripts start with the classic admin's baseline
+//! scripts; `globals` are the screen's globals `wp-admin/admin-header.php` sets for its scripts. A classic screen has
+//! no assets here.
 //!
 //! Patterns: Ports and Adapters (the screen through `ClassicEnvironment`, the registries through `Dependencies`, the
 //! URL resolution through [`crate::ShellHelpers::captured_assets`]); Memento (the scope and the meta box globals are

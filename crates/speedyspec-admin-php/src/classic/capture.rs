@@ -241,9 +241,10 @@ fn priority_number(key: &Key) -> f64 {
 }
 
 /// `_wp_admin_capture_action( $hook_name, $args, $skip )`: fires the action as `do_action()` does, capturing each
-/// callback on its own, in the order they ran; the callbacks `skip` names (`_wp_admin_callback_name()`) do not run. The `all` listeners run first (their output discarded); the priorities are
-/// read again before each next one, and the callbacks of a priority run from a copy taken when it starts. True with
-/// them when a callback's `exit` is ending the script (nothing after it runs).
+/// callback on its own, in the order they ran; the callbacks `skip` names (`_wp_admin_callback_name()`) do not run. The
+/// `all` listeners run first (their output discarded); the priorities are read again before each next one, and the
+/// callbacks of a priority run from a copy taken when it starts. True with them when a callback's `exit` is ending the
+/// script (nothing after it runs).
 pub(crate) fn capture_action(
     name: &str,
     args: &[Value],
@@ -295,12 +296,12 @@ pub(crate) fn capture_action(
             let accepted = get(&entry, &Key::Str("accepted_args".into()))
                 .map_or(1, php_int)
                 .clamp(0, passed.len() as i64) as usize;
-            let name = callback_name(&function);
-            if skip.iter().any(|s| s.as_bytes() == name.as_slice()) {
+            let callback = callback_name(&function);
+            if skip.iter().any(|s| s.as_bytes() == callback.as_slice()) {
                 continue;
             }
             let mut label = b"Callback ".to_vec();
-            label.extend_from_slice(&name);
+            label.extend_from_slice(&callback);
             let (output, ending) = capture_callback(&function, &passed[..accepted], &label);
             captured.push(output);
             if ending {

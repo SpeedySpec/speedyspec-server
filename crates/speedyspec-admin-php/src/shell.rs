@@ -344,7 +344,8 @@ impl ShellHelpers for PhpShellHelpers {
             DependencyKind::Scripts => &self.scripts,
             DependencyKind::Styles => &self.styles,
         };
-        let Some(registry) = registry else {
+        // The script is ending (plugin code exited): PHP is not called into until the shutdown function runs.
+        let Some(registry) = registry.as_ref().filter(|_| !crate::exit_answer::exiting()) else {
             return Vec::new();
         };
         self.die_guarded(|| {
@@ -354,10 +355,16 @@ impl ShellHelpers for PhpShellHelpers {
     }
 
     fn ajax_url(&self) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
         self.die_guarded(|| ajax_url(&Origins::new(self.admin_origin().as_deref())))
     }
 
     fn number_format(&self) -> (String, String) {
+        if crate::exit_answer::exiting() {
+            return Default::default();
+        }
         let format = speedyspec_php::global("wp_locale")
             .and_then(|locale| object_vars(&locale).ok())
             .map(|vars| prop(&vars, "number_format"))
@@ -380,6 +387,9 @@ impl ShellHelpers for PhpShellHelpers {
             .map(|name| ((*name).to_owned(), speedyspec_php::global(name)))
             .collect();
         Box::new(move || {
+            if crate::exit_answer::exiting() {
+                return;
+            }
             // A global that was not set comes back as `null` (`isset()` false), as the screen snapshot does.
             for (name, value) in kept {
                 let _ = speedyspec_php::set_global(&name, &value.unwrap_or(Php::Null));

@@ -152,9 +152,10 @@ fn page_args(mut operation: ShellOperation) -> ShellOperation {
         properties: IndexMap::from([
             (
                 "path".to_owned(),
-                argument(
-                    "Path of the page, relative to its admin area, including its query string (a string; default \"\").",
-                ),
+                argument(concat!(
+                    "Path of the page, relative to its admin area, including its query string ",
+                    "(a string; default \"\").",
+                )),
             ),
             (
                 "context".to_owned(),

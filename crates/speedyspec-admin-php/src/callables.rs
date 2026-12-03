@@ -216,10 +216,10 @@ impl PageCapabilityFilter for PhpCapabilityFilter {
     }
 }
 
-/// A page's `screen_setup`, `screen_scripts` or `screen_render`, called inside the screen's scope as `_wp_admin_run_screen_hook()`
-/// calls it (`_wp_admin_capture_callback_as()`): with the screen's ID and the query it is given, what it prints
-/// discarded; one that throws or calls `wp_die()` fails alone (logged under `WP_DEBUG`). One that exits ends the
-/// request: the route's answer (or the classic environment's) is the response.
+/// A page's `screen_setup`, `screen_scripts` or `screen_render`, called inside the screen's scope as
+/// `_wp_admin_run_screen_hook()` calls it (`_wp_admin_capture_callback_as()`): with the screen's ID and the query it is
+/// given, what it prints discarded; one that throws or calls `wp_die()` fails alone (logged under `WP_DEBUG`). One that
+/// exits ends the request: the route's answer (or the classic environment's) is the response.
 pub(crate) struct PhpScreenCallback {
     pub(crate) callback: Callable,
     /// `screen_setup`, `screen_scripts` or `screen_render`, for the log.

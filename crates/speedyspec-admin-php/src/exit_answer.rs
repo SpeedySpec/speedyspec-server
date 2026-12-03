@@ -199,6 +199,8 @@ fn try_call(name: &str, args: &[Value]) -> Option<Value> {
 /// `_wp_admin_exit_handler()`: answers a request that ended where an answer is owed with its JSON, discarding what
 /// was buffered; nothing when no answer is owed, or when the response has already started.
 pub(crate) fn exit_handler() -> Result<Value, NativeError> {
+    // PHP runs normally again here: the answer may call into it.
+    EXITING.with(|e| e.set(false));
     let Some((status, body)) = answer()? else {
         return Ok(Value::Null);
     };

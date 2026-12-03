@@ -363,6 +363,10 @@ const CASES: &[(&str, Case)] = &[
         "real_screen_assets_route_exit_answers_its_shape",
         case_real_screen_assets_exit,
     ),
+    (
+        "real_routes_current_screen_exit_answer_their_shape",
+        case_real_routes_current_screen_exit,
+    ),
 ];
 
 /// The acme page's `screen_setup`, as registered.
@@ -561,6 +565,47 @@ fn case_real_screen_assets_exit(php: &Php, _env: &Env) -> Result<(), String> {
     check(reads == 0, || {
         format!("{reads} registry reads after the exit")
     })
+}
+
+/// A `current_screen` callback that exits while either real route enters the page's screen: the route's exit answer
+/// (with the baseline, built by the shutdown function), and no registry read while the script was ending.
+fn case_real_routes_current_screen_exit(php: &Php, _env: &Env) -> Result<(), String> {
+    let ajax = r#""ajaxurl":"http:\/\/x.test\/wp-admin\/admin-ajax.php""#;
+    for (route, want) in [
+        (
+            NOTICES,
+            format!(
+                r#"{{"notices":[],"assets":{{"scripts":[],"styles":[],{ajax},"baseline":[]}}}}"#
+            ),
+        ),
+        (
+            SCREEN_ASSETS,
+            format!(
+                r#"{{"scripts":[],"styles":[],{ajax},"globals":null,"baseline":[],"pluginScripts":false}}"#
+            ),
+        ),
+    ] {
+        READS_AFTER_EXIT.with(|r| r.set(0));
+        json_answer(
+            serve(
+                php,
+                &format!(
+                    "register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js']);
+                     add_action('current_screen', function () {{ echo '<html>bye</html>'; exit; }});
+                     add_action('admin_notices', function () {{ echo 'never'; }});
+                     test_real_route('{route}');
+                     echo 'unreached';"
+                ),
+            )?,
+            &want,
+        )
+        .map_err(|why| format!("{route}: {why}"))?;
+        let reads = READS_AFTER_EXIT.with(Cell::get);
+        check(reads == 0, || {
+            format!("{route}: {reads} registry reads after the exit")
+        })?;
+    }
+    Ok(())
 }
 
 fn case_enter_and_restore(php: &Php, env: &Env) -> Result<(), String> {
