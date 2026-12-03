@@ -199,7 +199,14 @@ fn main() {
     let stripped =
         speedyspec_wp_users_php::strip_functions(&original, "user.php", &phase3).expect("strips");
     let target = older.join("wp-includes/user.php");
-    assert!(!target.symlink_metadata().expect("user.php").file_type().is_symlink(), "user.php is the copy's own");
+    assert!(
+        !target
+            .symlink_metadata()
+            .expect("user.php")
+            .file_type()
+            .is_symlink(),
+        "user.php is the copy's own"
+    );
     std::fs::write(&target, stripped).expect("writes the older copy");
     let again = prepare_release(&release, &older).expect("prepares the older copy");
     let user_file = std::fs::read_to_string(again.join("wp-includes/user.php")).expect("user.php");
