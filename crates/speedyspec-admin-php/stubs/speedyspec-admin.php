@@ -96,6 +96,11 @@ function _ss_admin_base_network_admin_url($url): mixed {}
 function _ss_admin_base_user_admin_url($url): mixed {}
 
 /**
+ * Adds the hosts of the detached admin's allowed origins and of the request's accepted X-SS-Admin-Base to the allowed redirect hosts (an allowed_redirect_hosts filter).
+ */
+function _ss_admin_allowed_redirect_hosts($hosts): mixed {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

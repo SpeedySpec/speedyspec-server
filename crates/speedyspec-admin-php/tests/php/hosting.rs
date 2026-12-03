@@ -2,13 +2,27 @@
 //! `user_admin_url()` (only on an allowed origin, and only for that request), and the allow list on
 //! `allowed_http_origins`. The area's allow list is [`ORIGINS`].
 
-use speedyspec_admin_php::{AdminArea, request_admin_origin};
+use speedyspec_admin_php::{AdminArea, AdminHosting, request_admin_origin};
 use speedyspec_php::Php;
 
 use super::{admin_root, check, reset};
 
 /// The allow list the test area is given.
 pub const ORIGINS: &str = "https://admin.example.com, https://*.sites.example";
+
+/// The test area's hosting: [`ORIGINS`], honouring the admin base (as the admin API app does) when `admin_base`.
+pub fn hosting(admin_base: bool) -> AdminHosting {
+    let env = [(
+        speedyspec_admin::cors::ADMIN_ORIGINS_ENV.to_owned(),
+        ORIGINS.to_owned(),
+    )];
+    let hosting = AdminHosting::from_env(&env).expect("a valid allow list");
+    if admin_base {
+        hosting.with_admin_base()
+    } else {
+        hosting
+    }
+}
 
 /// WordPress's URL functions as they apply their filters, then what they give.
 const PROBE: &str = r#"<?php
@@ -18,6 +32,9 @@ function user_admin_url( $path = '' ) { return apply_filters( 'user_admin_url', 
 function get_allowed_http_origins() { return apply_filters( 'allowed_http_origins', [ 'http://site.example', 'https://site.example' ] ); }
 echo json_encode( [
     'admin'   => admin_url( 'options.php?page=acme' ),
+    'ajax'    => admin_url( 'admin-ajax.php' ),
+    'post'    => admin_url( '/admin-post.php?action=x' ),
+    'hosts'   => apply_filters( 'allowed_redirect_hosts', [ 'site.example' ], 'site.example' ),
     'network' => network_admin_url( 'sites.php' ),
     'user'    => user_admin_url( 'profile.php' ),
     'origins' => get_allowed_http_origins(),
@@ -168,4 +185,40 @@ pub fn allowed_http_origins_has_list(php: &Php, _: &AdminArea) -> Result<(), Str
     check(got["origins"].as_array().map(Vec::len) == Some(3), || {
         format!("{got}")
     })
+}
+
+pub fn admin_base_only_in_the_admin_api(php: &Php, admin: &AdminArea) -> Result<(), String> {
+    admin.set_hosting(hosting(false));
+    let got = probe(php, &base("https://admin.example.com/"));
+    admin.set_hosting(hosting(true));
+    let got = got?;
+    check(
+        got["admin"] == SITE_ADMIN && got["origins"].as_array().map(Vec::len) == Some(3),
+        || format!("{got}"),
+    )
+}
+
+pub fn site_endpoints_stay_on_the_site(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let got = probe(php, &base("https://admin.example.com/app/"))?;
+    check(
+        got["ajax"] == "https://site.example/wp-admin/admin-ajax.php"
+            && got["post"] == "https://site.example/wp-admin/admin-post.php?action=x"
+            && got["admin"] == "https://admin.example.com/app/options.php?page=acme",
+        || format!("{got}"),
+    )
+}
+
+pub fn allowed_redirect_hosts_has_list(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let got = probe(php, &[])?;
+    check(
+        got["hosts"] == serde_json::json!(["site.example", "admin.example.com"]),
+        || format!("{got}"),
+    )?;
+    // The request's accepted base adds its host (a subdomain pattern's).
+    let got = probe(php, &base("https://blog.sites.example/"))?;
+    check(
+        got["hosts"]
+            == serde_json::json!(["site.example", "admin.example.com", "blog.sites.example"]),
+        || format!("{got}"),
+    )
 }

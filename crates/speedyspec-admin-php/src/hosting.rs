@@ -1,5 +1,7 @@
-//! Hosted anywhere: the admin's origin allow list on `allowed_http_origins`, and the request's admin base URL
-//! (`X-SS-Admin-Base`) behind `admin_url()`, `network_admin_url()` and `user_admin_url()`.
+//! Hosted anywhere: the admin's origin allow list on `allowed_http_origins` and its hosts on `allowed_redirect_hosts`
+//! (as the reference's `_wp_admin_allow_detached_origin()` and `_wp_admin_allow_detached_redirect_host()`), and, in the
+//! admin API app only, the request's admin base URL (`X-SS-Admin-Base`) behind `admin_url()`, `network_admin_url()`
+//! and `user_admin_url()`. Endpoints the static admin cannot serve ([`SITE_ENDPOINTS`]) stay on the site.
 //!
 //! The base is read once as each request starts (the URL filters must work outside any admin route) and is honoured
 //! only when [`AdminBase::from_header`] accepts it (an http(s) URL on an allowed origin, without userinfo, query or
@@ -23,12 +25,25 @@ pub(crate) const ADMIN_URL_FILTER: &str = "_ss_admin_base_admin_url";
 pub(crate) const NETWORK_ADMIN_URL_FILTER: &str = "_ss_admin_base_network_admin_url";
 /// The `user_admin_url` callback.
 pub(crate) const USER_ADMIN_URL_FILTER: &str = "_ss_admin_base_user_admin_url";
+/// The `allowed_redirect_hosts` callback.
+pub(crate) const REDIRECT_HOSTS_FILTER: &str = "_ss_admin_allowed_redirect_hosts";
+
+/// The `wp-admin` files only WordPress serves (AJAX, form posts, uploads, concatenated assets): their admin URLs keep
+/// the site's base whatever the admin base.
+pub const SITE_ENDPOINTS: [&str; 5] = [
+    "admin-ajax.php",
+    "admin-post.php",
+    "async-upload.php",
+    "load-scripts.php",
+    "load-styles.php",
+];
 
 /// The origins the detached admin may be served from.
 #[derive(Clone, Debug, Default)]
 pub struct AdminHosting {
     origins: AdminOrigins,
     exact: Vec<String>,
+    admin_base: bool,
 }
 
 impl AdminHosting {
@@ -38,7 +53,15 @@ impl AdminHosting {
         Ok(AdminHosting {
             origins: CorsPolicy::from_env(env)?.origins,
             exact: exact_origins(env)?,
+            admin_base: false,
         })
+    }
+
+    /// This hosting, honouring a request's `X-SS-Admin-Base` (only the admin API app does: elsewhere any client could
+    /// move a public page's admin links, and a cache could keep them).
+    pub fn with_admin_base(mut self) -> Self {
+        self.admin_base = true;
+        self
     }
 }
 
@@ -82,7 +105,9 @@ fn plain_path(path: &str) -> bool {
 pub(crate) fn admin_base(header: &str, origins: &AdminOrigins) -> Option<String> {
     let base = AdminBase::from_header(header, origins)?;
     let (_, path) = split(&base.url);
-    plain_path(path).then(|| format!("{}{path}", base.origin()))
+    // `%2e` is a dot to a URL parser: refused as `.` and `..` are.
+    (plain_path(path) && !path.to_ascii_lowercase().contains("%2e"))
+        .then(|| format!("{}{path}", base.origin()))
 }
 
 /// `url` with its `/wp-admin/{section}` prefix (the first in its path) replaced by `base` + `section`; unchanged when
@@ -93,10 +118,15 @@ pub(crate) fn rebase(url: &str, base: &str, section: &str) -> String {
         return url.to_owned();
     }
     let prefix = format!("/wp-admin/{section}");
-    match path.find(&prefix) {
-        Some(at) => format!("{base}{section}{}", &path[at + prefix.len()..]),
-        None => url.to_owned(),
+    let Some(at) = path.find(&prefix) else {
+        return url.to_owned();
+    };
+    let rest = &path[at + prefix.len()..];
+    let file = rest[..rest.find(['?', '#']).unwrap_or(rest.len())].trim_start_matches('/');
+    if SITE_ENDPOINTS.contains(&file) {
+        return url.to_owned();
     }
+    format!("{base}{section}{rest}")
 }
 
 fn exists(function: &str) -> bool {
@@ -124,13 +154,18 @@ fn server_var(name: &str) -> Option<String> {
     }
 }
 
-/// The request started: the allow list goes on `allowed_http_origins`, and an accepted admin base on the admin URL
-/// filters at `PHP_INT_MIN`.
+/// The request started: the allow list goes on `allowed_http_origins` and `allowed_redirect_hosts` (at 20, after
+/// multisite's `redirect_this_site()`, as the reference), and, where the base is honoured, an accepted admin base on
+/// the admin URL filters at `PHP_INT_MIN`.
 pub(crate) fn request_start(hosting: &AdminHosting) {
     if !exists("add_filter") {
         return;
     }
     add_filter("allowed_http_origins", ALLOWED_ORIGINS_FILTER, 10);
+    add_filter("allowed_redirect_hosts", REDIRECT_HOSTS_FILTER, 20);
+    if !hosting.admin_base {
+        return;
+    }
     let Some(base) =
         server_var("HTTP_X_SS_ADMIN_BASE").and_then(|header| admin_base(&header, &hosting.origins))
     else {
@@ -169,25 +204,64 @@ pub(crate) fn allowed_http_origins(
     hosting: &AdminHosting,
     args: &[Value],
 ) -> Result<Value, NativeError> {
-    let mut items: Vec<Value> = match args.first().map(|v| v.read().into_owned()) {
-        Some(Value::Array(items)) => items.into_iter().map(|(_, v)| v).collect(),
-        Some(Value::Null) | None => Vec::new(),
-        Some(other) => vec![other],
-    };
+    let mut items = list_of(args.first());
     items.extend(hosting.exact.iter().cloned().map(Value::Str));
     if let Some(origin) = server_var("HTTP_ORIGIN").filter(|o| hosting.origins.allows(o)) {
         items.push(Value::Str(origin));
     }
+    Ok(unique(items))
+}
+
+/// `$value` as a list (`(array)`, values only).
+fn list_of(value: Option<&Value>) -> Vec<Value> {
+    match value.map(|v| v.read().into_owned()) {
+        Some(Value::Array(items)) => items.into_iter().map(|(_, v)| v).collect(),
+        Some(Value::Null) | None => Vec::new(),
+        Some(other) => vec![other],
+    }
+}
+
+/// `array_values( array_unique( $items ) )`.
+fn unique(items: Vec<Value>) -> Value {
     let mut seen: Vec<String> = Vec::new();
-    let mut unique = Vec::new();
+    let mut out = Vec::new();
     for item in items {
         let text = text_of(&item);
         if !seen.contains(&text) {
             seen.push(text);
-            unique.push((Key::Int(unique.len() as i64), item));
+            out.push((Key::Int(out.len() as i64), item));
         }
     }
-    Ok(Value::Array(unique))
+    Value::Array(out)
+}
+
+/// The host of `origin` (`scheme://host[:port]`).
+fn host_of(origin: &str) -> String {
+    let authority = split(origin).0;
+    let authority = authority.split_once("://").map_or(authority, |(_, a)| a);
+    authority
+        .rsplit_once(':')
+        .map_or(authority, |(host, _)| host)
+        .to_ascii_lowercase()
+}
+
+/// `_ss_admin_allowed_redirect_hosts( $hosts )`: the hosts of the allow list's exact origins and of the request's
+/// accepted admin base added, without duplicates, re-indexed. `wp_safe_redirect( admin_url( … ) )` and
+/// `wp_get_referer()` then accept the admin's host.
+pub(crate) fn allowed_redirect_hosts(
+    hosting: &AdminHosting,
+    args: &[Value],
+) -> Result<Value, NativeError> {
+    let mut items = list_of(args.first());
+    let base = request_admin_origin();
+    items.extend(
+        hosting
+            .exact
+            .iter()
+            .chain(base.iter())
+            .map(|origin| Value::Str(host_of(origin))),
+    );
+    Ok(unique(items))
 }
 
 #[cfg(test)]
@@ -219,6 +293,15 @@ mod tests {
             "https://site.example/elsewhere/"
         );
         assert_eq!(rebase("wp-admin/x", base, ""), "wp-admin/x");
+        for endpoint in [
+            "https://site.example/wp-admin/admin-ajax.php",
+            "https://site.example/wp-admin/admin-post.php?action=x",
+            "https://site.example/wp-admin/async-upload.php",
+            "https://site.example/wp-admin/load-scripts.php?load[]=a",
+            "https://site.example/wp-admin/load-styles.php#x",
+        ] {
+            assert_eq!(rebase(endpoint, base, ""), endpoint);
+        }
     }
 
     #[test]
@@ -237,6 +320,7 @@ mod tests {
             "https://admin.example.com/./",
             "https://admin.example.com/a/../",
             "https://admin.example.com/a'b/",
+            "https://admin.example.com/%2E%2e/",
         ] {
             assert_eq!(admin_base(bad, &origins), None, "{bad}");
         }

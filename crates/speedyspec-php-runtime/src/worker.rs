@@ -409,7 +409,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
                 return 1;
             }
         };
-    admin.set_hosting(hosting);
+    // The admin base only where the admin API is served: elsewhere any client could move a public page's admin links.
+    admin.set_hosting(if serves_admin {
+        hosting.with_admin_base()
+    } else {
+        hosting
+    });
     // Only the admin API app answers CORS preflights, before PHP (Chain of Responsibility).
     let preflight =
         serves_admin.then(|| crate::preflight::PreflightChain::new(cors.clone(), &spec.env));

@@ -7,6 +7,7 @@
 //! the root gate paths.
 
 use speedyspec_admin::cors::CorsPolicy;
+use speedyspec_rest_php::in_admin_namespace;
 
 /// The worker environment variable naming the REST prefix (Ruling R4), and its default.
 pub const REST_PREFIX_ENV: &str = "SPEEDYSPEC_REST_PREFIX";
@@ -58,16 +59,6 @@ trait Link {
     fn answer(&self, request: &Preflight<'_>, policy: &CorsPolicy) -> Option<Answer>;
 }
 
-/// Whether `route` (a REST route, leading slash optional) is in `ss-admin-api/v1`; routes match case-insensitively, as
-/// in WordPress.
-fn admin_route(route: &str) -> bool {
-    let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
-    let namespace = format!("/{}", speedyspec_admin_contracts::NAMESPACE);
-    route
-        .strip_prefix(&namespace)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
 /// `%XX` and `+` decoded, as PHP decodes a query value.
 fn query_decode(value: &str) -> String {
     let hex = |b: u8| (b as char).to_digit(16);
@@ -101,11 +92,18 @@ impl Link for AdminRestRoute {
         let by_prefix = request
             .path
             .strip_prefix(self.prefix.as_str())
-            .is_some_and(admin_route);
-        let by_query = request.query.split('&').any(|pair| {
-            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            query_decode(key) == "rest_route" && admin_route(&query_decode(value))
-        });
+            .is_some_and(in_admin_namespace);
+        // PHP's `$_GET`: `.` and ` ` in a key become `_`, and the last of a repeated key wins.
+        let rest_route = request
+            .query
+            .rsplit('&')
+            .filter_map(|pair| {
+                let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+                (query_decode(key).replace(['.', ' '], "_") == "rest_route")
+                    .then(|| query_decode(value))
+            })
+            .next();
+        let by_query = rest_route.as_deref().is_some_and(in_admin_namespace);
         if by_prefix || by_query {
             policy.preflight(
                 request.origin,

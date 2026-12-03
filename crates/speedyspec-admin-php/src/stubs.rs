@@ -164,6 +164,12 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Puts a user admin URL on the request's accepted X-SS-Admin-Base (a user_admin_url filter).",
         ),
         f(
+            "_ss_admin_allowed_redirect_hosts",
+            vec![p("hosts", "", None)],
+            "mixed",
+            "Adds the hosts of the detached admin's allowed origins and of the request's accepted X-SS-Admin-Base to the allowed redirect hosts (an allowed_redirect_hosts filter).",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

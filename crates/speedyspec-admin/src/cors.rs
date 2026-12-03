@@ -81,8 +81,8 @@ impl CorsPolicy {
     /// The answer to an `OPTIONS` request from `origin` asking for `method` (`Access-Control-Request-Method`) and
     /// `headers` (`Access-Control-Request-Headers`): `None` when `method` is empty (not a preflight); otherwise `204`,
     /// with [`CorsPolicy::response_headers`] plus the allowed methods, headers and max age when the origin is allowed
-    /// and `method` is one of [`ALLOWED_METHODS`], and with no header at all otherwise. The requested headers are not
-    /// checked: the browser compares them with `Access-Control-Allow-Headers`.
+    /// and `method` is one of [`ALLOWED_METHODS`], and with no header at all otherwise. `headers` is reserved and not
+    /// checked: the browser compares the requested headers with `Access-Control-Allow-Headers` itself.
     pub fn preflight(
         &self,
         origin: Option<&str>,

@@ -648,11 +648,16 @@ fn native_admin_cors(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
     }
 }
 
+/// `SpeedySpec\Rest\Native\admin_jsonp`, JSONP off for the admin API on `rest_jsonp_enabled`.
+fn native_admin_jsonp(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
+    crate::cors::admin_jsonp(args)
+}
+
 type NativeFn = fn(&[PhpValue]) -> Result<PhpValue, NativeError>;
 
 impl NativeArea for RestArea {
     fn functions(&self) -> Vec<FunctionBuilder<'static>> {
-        let entries: [(&str, NativeFn); 10] = [
+        let entries: [(&str, NativeFn); 11] = [
             ("legacy_reset", native_legacy_reset),
             ("dispatch", native_dispatch),
             ("routes", native_routes),
@@ -663,6 +668,7 @@ impl NativeArea for RestArea {
             ("response_get", native_response_get),
             ("bind", native_bind),
             ("admin_cors", native_admin_cors),
+            ("admin_jsonp", native_admin_jsonp),
         ];
         entries
             .into_iter()

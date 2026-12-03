@@ -37,25 +37,36 @@ fn policy() -> CorsHeaders {
     })
 }
 
-/// A `WP_REST_Server` that records what it sends; `rest_send_cors_headers` as `default-filters.php` hooks it (one
-/// argument, so it sends with `header()`). A probe answers what the server and `header()` sent.
+/// What WordPress's `WP_REST_Server::serve_request()` calls beyond the release's REST files, as small stand-ins, and
+/// `rest_send_cors_headers` as `default-filters.php` hooks it (one argument, so it sends with `header()`). A probe
+/// serves `$route` through the real `serve_request()` and answers the headers sent (`headers_list()`) and the body.
 const FIXTURE: &str = r#"
-class Recording_Server extends WP_REST_Server {
-    public array $sent = [];
-    public function __construct() {}
-    public function send_header( $key, $value ) { $this->sent[] = "$key: $value"; }
-}
 function get_http_origin() { return $_SERVER['HTTP_ORIGIN'] ?? ''; }
 function sanitize_url( $url ) { return $url; }
 function wp_parse_list( $input_list ) { return is_array( $input_list ) ? $input_list : preg_split( '/[\s,]+/', $input_list, -1, PREG_SPLIT_NO_EMPTY ); }
-function serve_probe( string $route, ?string $origin ): array {
+function get_option( $name, $default_value = false ) { return 'blog_charset' === $name ? 'UTF-8' : $default_value; }
+function wp_check_jsonp_callback( $callback ) { return (bool) preg_match( '/^[\w\.]+$/', $callback ); }
+function get_home_url( $blog_id = null, $path = '', $scheme = null ) { return 'http://x.test/' . ltrim( $path, '/' ); }
+function add_query_arg( $key, $value, $url ) { return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . $key . '=' . $value; }
+function is_ssl() { return false; }
+function is_admin() { return false; }
+function wp_parse_url( $url, $component = -1 ) { return parse_url( $url, $component ); }
+function set_url_scheme( $url, $scheme = null ) { return $url; }
+function wp_get_nocache_headers() { return []; }
+function status_header( $code ) { $GLOBALS['__status'] = $code; }
+function wp_unslash( $value ) { return $value; }
+function serve_probe( string $route, ?string $origin, array $get ): array {
     if ( null === $origin ) { unset( $_SERVER['HTTP_ORIGIN'] ); } else { $_SERVER['HTTP_ORIGIN'] = $origin; }
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_GET = $get + [ 'rest_route' => $route ];
     add_filter( 'rest_pre_serve_request', 'rest_send_cors_headers' );
     header( 'Vary: Accept-Encoding' );
-    $server = new Recording_Server();
-    apply_filters( 'rest_pre_serve_request', false, new WP_REST_Response( [] ), new WP_REST_Request( 'GET', $route ), $server );
+    $server = new WP_REST_Server();
+    ob_start();
+    $server->serve_request( $route );
+    $body = ob_get_clean();
     $sent = array_values( array_filter( headers_list(), static fn ( $h ) => ! str_starts_with( $h, 'X-Powered-By:' ) ) );
-    return array_merge( $server->sent, $sent );
+    return [ 'headers' => $sent, 'body' => $body ];
 }
 "#;
 
@@ -116,19 +127,40 @@ fn load_wordpress(php: &Php) {
     load(php, FIXTURE);
 }
 
-fn sent(php: &Php, route: &str, origin: Option<&str>) -> Vec<String> {
+/// What serving `route` from `origin` sent: the `Access-Control-*` and `Vary` headers, and the body.
+fn serve(php: &Php, route: &str, origin: Option<&str>, get: &str) -> (Vec<String>, String) {
     load_wordpress(php);
     let origin = origin.map_or("null".to_owned(), |o| format!("{o:?}"));
-    match php.eval("t", &format!("return serve_probe( {route:?}, {origin} );")) {
-        Ok(PhpValue::Array(items)) => items
-            .into_iter()
-            .map(|(_, v)| match v {
-                PhpValue::Str(s) => s,
-                other => format!("{other:?}"),
-            })
-            .collect(),
-        other => panic!("serve_probe: {other:?}"),
+    let got = php.eval(
+        "t",
+        &format!("return serve_probe( {route:?}, {origin}, {get} );"),
+    );
+    let Ok(PhpValue::Array(parts)) = got else {
+        panic!("serve_probe: {got:?}");
+    };
+    let mut headers = Vec::new();
+    let mut body = String::new();
+    for (key, value) in parts {
+        match (key, value) {
+            (speedyspec_php_ext::Key::Str(k), PhpValue::Array(items)) if k == "headers" => {
+                headers = items
+                    .into_iter()
+                    .filter_map(|(_, v)| match v {
+                        PhpValue::Str(h) => Some(h),
+                        _ => None,
+                    })
+                    .filter(|h| h.starts_with("Access-Control-") || h.starts_with("Vary"))
+                    .collect();
+            }
+            (speedyspec_php_ext::Key::Str(k), PhpValue::Str(b)) if k == "body" => body = b,
+            _ => {}
+        }
     }
+    (headers, body)
+}
+
+fn sent(php: &Php, route: &str, origin: Option<&str>) -> Vec<String> {
+    serve(php, route, origin, "[]").0
 }
 
 fn main() {
@@ -138,9 +170,9 @@ fn main() {
     check(
         "allowed_origin_gets_headers",
         got == [
+            "Vary: Accept-Encoding".to_owned(),
             format!("Access-Control-Allow-Origin: {ALLOWED}"),
             "Access-Control-Allow-Credentials: true".to_owned(),
-            "Vary: Accept-Encoding".to_owned(),
             "Vary: Origin".to_owned(),
         ],
         &got,
@@ -164,13 +196,16 @@ fn main() {
     let got = sent(&php, "/wp/v2/posts", Some("https://evil.example"));
     check(
         "other_namespace_untouched",
-        got.get(1).map(String::as_str) == Some("Access-Control-Allow-Origin: https://evil.example"),
+        got.contains(&"Access-Control-Allow-Origin: https://evil.example".to_owned())
+            && got
+                .iter()
+                .any(|h| h.starts_with("Access-Control-Allow-Headers: ")),
         &got,
     );
     let got = sent(&php, "/ss-admin-api/v10/menu", Some("https://evil.example"));
     check(
         "other_namespace_untouched_prefix",
-        got.get(1).map(String::as_str) == Some("Access-Control-Allow-Origin: https://evil.example"),
+        got.contains(&"Access-Control-Allow-Origin: https://evil.example".to_owned()),
         &got,
     );
 
@@ -179,4 +214,22 @@ fn main() {
         all.extend(sent(&php, "/ss-admin-api/v1/menu", origin));
     }
     check("never_star", all.iter().all(|h| !h.ends_with(": *")), &all);
+
+    let (_, body) = serve(
+        &php,
+        "/ss-admin-api/v1/menu",
+        Some(ALLOWED),
+        "[ '_jsonp' => 'steal' ]",
+    );
+    check(
+        "admin_namespace_has_no_jsonp",
+        !body.contains("steal(") && body.starts_with('{'),
+        &body,
+    );
+    let (_, body) = serve(&php, "/wp/v2/posts", None, "[ '_jsonp' => 'steal' ]");
+    check(
+        "other_namespace_keeps_jsonp",
+        body.contains("steal("),
+        &body,
+    );
 }

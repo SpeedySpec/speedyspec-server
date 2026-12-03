@@ -48,7 +48,7 @@ pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
-pub use hosting::{AdminHosting, request_admin_origin};
+pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 
@@ -104,6 +104,7 @@ impl AdminArea {
         "_ss_admin_base_admin_url",
         "_ss_admin_base_network_admin_url",
         "_ss_admin_base_user_admin_url",
+        "_ss_admin_allowed_redirect_hosts",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -156,8 +157,9 @@ impl AdminArea {
         self.state.registrars.borrow_mut().push(registrar);
     }
 
-    /// Sets where the detached admin may be served from: its exact origins go on `allowed_http_origins`, and a
-    /// request's `X-SS-Admin-Base` on an allowed origin replaces `admin_url()`'s base for that request.
+    /// Sets where the detached admin may be served from: its exact origins go on `allowed_http_origins` and their
+    /// hosts on `allowed_redirect_hosts`; with [`AdminHosting::with_admin_base`], a request's `X-SS-Admin-Base` on an
+    /// allowed origin replaces `admin_url()`'s base for that request.
     pub fn set_hosting(&self, hosting: AdminHosting) {
         *self.state.hosting.borrow_mut() = hosting;
     }
@@ -241,6 +243,9 @@ impl AdminArea {
             }),
             (hosting::ALLOWED_ORIGINS_FILTER, |s, a| {
                 hosting::allowed_http_origins(&s.hosting.borrow(), a)
+            }),
+            (hosting::REDIRECT_HOSTS_FILTER, |s, a| {
+                hosting::allowed_redirect_hosts(&s.hosting.borrow(), a)
             }),
             (hosting::ADMIN_URL_FILTER, |_, a| hosting::base_url("", a)),
             (hosting::NETWORK_ADMIN_URL_FILTER, |_, a| {

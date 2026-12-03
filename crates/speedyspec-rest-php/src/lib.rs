@@ -24,6 +24,6 @@ mod service;
 
 pub use area::RestArea;
 pub use auth::PhpRestAuthenticator;
-pub use cors::ADMIN_NAMESPACE;
+pub use cors::{ADMIN_NAMESPACE, in_admin_namespace};
 pub use hooks::{PhpRestHooks, rest_request_object};
 pub use service::{BindingPreparer, CorsHeaders, RestService};

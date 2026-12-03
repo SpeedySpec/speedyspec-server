@@ -192,6 +192,7 @@ async fn preflight_before_php() {
         "/wp-json/ss-admin-api/v1",
         "/?rest_route=/ss-admin-api/v1/screens/acme",
         "/index.php?rest_route=%2Fss-admin-api%2Fv1%2Fmenu",
+        "/?rest.route=/wp/v2/posts&rest.route=/ss-admin-api/v1/menu",
         "/ss-admin-api/v1/gate/site",
         "/ss-admin-api/v1/gate/session",
     ] {
@@ -296,4 +297,61 @@ async fn bad_allow_list_refuses_to_boot() {
     };
     assert!(!status.success());
     assert!(worker.stderr_text().contains("SPEEDYSPEC_ADMIN_ORIGINS"));
+}
+
+/// `admin_url( 'options.php' )` as WordPress filters it, served with `X-SS-Admin-Base` by a worker with `env`.
+async fn admin_url_with_base(env: &[(String, String)]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(
+        dir.path(),
+        "app",
+        "<?php function admin_url( $path = '' ) { return apply_filters( 'admin_url', 'https://site.example/wp-admin/' . $path, $path, null, 'admin' ); } echo admin_url( 'options.php' );",
+    );
+    let mut worker = support::spawn(dir.path(), &app, None, env);
+    worker.ready().await;
+    let answer = worker
+        .get_with(
+            &app.join("index.php"),
+            "/",
+            &[("HTTP_X_SS_ADMIN_BASE", "https://admin.example.com/app/")],
+        )
+        .await;
+    answer.body().to_owned()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn admin_base_only_in_the_admin_api() {
+    let admin = admin_url_with_base(&[admin_role().remove(0), allow_list()]).await;
+    assert_eq!(admin, "https://admin.example.com/app/options.php");
+    for env in [
+        vec![allow_list()],
+        vec![
+            ("SPEEDYSPEC_APP_ROLE".into(), "front-end".into()),
+            allow_list(),
+        ],
+    ] {
+        let public = admin_url_with_base(&env).await;
+        assert_eq!(
+            public, "https://site.example/wp-admin/options.php",
+            "{env:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn admin_routes_are_never_batchable() {
+    let got = dispatch(&admin_role(), "/ss-admin-api/v1").await;
+    assert_eq!(got["status"], 200, "{got}");
+    let routes = got["data"]["routes"]
+        .as_object()
+        .expect("the namespace index lists routes");
+    assert!(!routes.is_empty(), "{got}");
+    for (route, data) in routes {
+        for endpoint in data["endpoints"].as_array().into_iter().flatten() {
+            assert!(
+                endpoint.get("allow_batch").is_none(),
+                "{route} is batchable: {endpoint}"
+            );
+        }
+    }
 }

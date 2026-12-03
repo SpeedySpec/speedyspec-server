@@ -141,16 +141,23 @@ impl Worker {
             params.push((name.as_bytes().to_vec(), value.as_bytes().to_vec()));
         }
         let body = futures_util::stream::empty::<std::io::Result<Bytes>>();
-        let mut response = Client::request(&self.socket, params, body).await.unwrap();
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        while let Some(event) = response.next().await {
-            match event.unwrap() {
-                Event::Stdout(bytes) => stdout.extend_from_slice(&bytes),
-                Event::Stderr(bytes) => stderr.push(bytes),
-                Event::End(_) => {}
+        // Bounded: a request the worker never ends fails the test instead of hanging it.
+        let exchange = async {
+            let mut response = Client::request(&self.socket, params, body).await.unwrap();
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            while let Some(event) = response.next().await {
+                match event.unwrap() {
+                    Event::Stdout(bytes) => stdout.extend_from_slice(&bytes),
+                    Event::Stderr(bytes) => stderr.push(bytes),
+                    Event::End(_) => {}
+                }
             }
-        }
+            (stdout, stderr)
+        };
+        let (stdout, stderr) = tokio::time::timeout(Duration::from_secs(60), exchange)
+            .await
+            .unwrap_or_else(|_| panic!("{method} {uri}: no answer within 60 s"));
         Answer {
             stdout: String::from_utf8_lossy(&stdout).into_owned(),
             stderr,
