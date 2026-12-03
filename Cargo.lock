@@ -7544,9 +7544,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-contracts"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e38f07322c06d19f77716a1e2192326822f602c4c1ab6c4d3955389efdf1c224"
+checksum = "ba83a2c255f7d65310973e087c07c08b924ceb8f429ea0a3b5c1c7a231187027"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
