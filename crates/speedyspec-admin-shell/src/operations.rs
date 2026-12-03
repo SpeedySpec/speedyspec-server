@@ -1,6 +1,7 @@
 //! The shell's operations: their contracts, for the REST transport to register, and their handlers, for the runtime
-//! to bind (`speedyspec_admin_rest::bind_admin_operation`). Each takes the [`AdminCall`] built from the request
-//! (P1), declares only the `rest` transport (P3), and checks its own permission as its reference does.
+//! to bind (the PHP runtime's `bind_admin_operation`, over `speedyspec_admin_rest::AdminOperationRoute`). Each takes
+//! the [`AdminCall`] built from the request (P1), declares only the `rest` transport (P3), and checks its own
+//! permission as its reference does.
 //!
 //! The input schema is an open object: the handler reads and checks the request's parameters itself, so a refused
 //! argument answers WordPress's error, not the operation API's.

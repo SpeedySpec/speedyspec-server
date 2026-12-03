@@ -8,15 +8,16 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, RouteHandler, RouteName, RouteRegistry,
 };
 use speedyspec_admin_rest::{
-    AdminOperationHandler, AdminRestRoutes, bind_admin_operation, bind_operation_routes,
+    AdminOperationHandler, AdminOperationRoute, AdminRestRoutes, bind_operation_routes,
 };
 use speedyspec_container::Container;
 use speedyspec_http::{Message, Method, Response, ServerRequestFactory};
 use speedyspec_http_message::{BytesBody, HttpResponse, HttpServerRequest, MessageFactory};
 use speedyspec_operation::{Operation, Registries, S};
 use speedyspec_operation_contracts::{
-    Caller, Identity, OperationError, RawInput, RawOutput, Value,
+    Caller, Category, Identity, OperationError, RawInput, RawOutput, Value,
 };
+use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
 use speedyspec_rest::{NoRestHooks, RestServer, RestTransport};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_transport::{MemoryBindingStore, TransportRegistry};
@@ -71,6 +72,39 @@ impl AdminOperationHandler for Settings {
             }),
         }
     }
+}
+
+/// The composition root's adapter (the PHP runtime binds the same): the route as a neutral operation handler.
+struct Dispatched(AdminOperationRoute);
+impl OperationHandler for Dispatched {
+    fn handle(
+        &self,
+        _: Box<dyn std::any::Any>,
+        _: &Caller,
+    ) -> Result<Box<dyn std::any::Any>, OperationError> {
+        Err(OperationError::new(
+            "handler_not_neutral",
+            Category::Internal,
+            "neutral only",
+        ))
+    }
+    fn neutral(&self) -> bool {
+        true
+    }
+    fn handle_neutral(&self, _: &Value, caller: &Caller) -> Result<Value, OperationError> {
+        self.0.answer(caller)
+    }
+}
+
+fn bind_admin_operation(
+    container: &Container,
+    operation: &str,
+    route: RouteName,
+    handler: Rc<dyn AdminOperationHandler>,
+) {
+    let route: Rc<dyn OperationHandler> =
+        Rc::new(Dispatched(AdminOperationRoute::new(route, handler)));
+    bind_handler(container, operation, move |_, _| Ok(route.clone()));
 }
 
 fn server() -> RestServer {

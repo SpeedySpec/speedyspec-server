@@ -455,7 +455,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
     let mut admin_operations = Vec::new();
     for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone()) {
-        speedyspec_admin_rest::bind_admin_operation(
+        crate::admin_operations::bind_admin_operation(
             &container,
             operation.spec.name.as_str(),
             operation.route,

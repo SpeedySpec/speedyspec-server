@@ -91,6 +91,7 @@ speedyspec-secrets-php = { path = "../speedyspec-secrets-php" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
 speedyspec-secrets-vault = { path = "../speedyspec-secrets-vault" }
 speedyspec-operation-contracts.workspace = true
+speedyspec-operation-dispatch = { path = "../speedyspec-operation-dispatch" }
 speedyspec-operation-php = { path = "../speedyspec-operation-php" }
 speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true

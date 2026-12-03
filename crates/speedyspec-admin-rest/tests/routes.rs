@@ -461,10 +461,8 @@ fn operation_handler_needs_a_dispatching_request() {
         RouteName::new("ss-admin-api/settings-update").unwrap(),
         Rc::new(Never),
     );
-    use speedyspec_operation_dispatch::OperationHandler;
-    assert!(route.neutral());
     let error = route
-        .handle_neutral(&Value::Null, &caller())
+        .answer(&caller())
         .expect_err("outside a REST dispatch");
     assert_eq!(error.code, "ss_admin_no_request");
 }

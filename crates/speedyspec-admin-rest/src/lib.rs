@@ -2,7 +2,8 @@
 //! WordPress's serve order; its operation routes are REST bindings under the namespace, served by the operation
 //! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`), never in a public app.
 //!
-//! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] to the operation dispatcher).
+//! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
+//! REST request; the composition root adapts it to the operation dispatcher).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -12,9 +13,7 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, NAMESPACE, PlainRouteHandler, RouteHandler, RouteName,
     RouteRegistry, unavailable_reply,
 };
-use speedyspec_container::Container;
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
-use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
 use speedyspec_rest::{NativeRoutes, answer, current_request};
 use speedyspec_rest_contracts::{
     RestBinding, RestMethod, RestRequest, RestResponse, SharedRequest,
@@ -177,9 +176,9 @@ impl AdminOperationHandler for PlainAsOperation {
     }
 }
 
-/// An operation route's handler for the operation dispatcher: it builds the [`AdminCall`] from the REST request being
-/// dispatched and hands it to the shell's [`AdminOperationHandler`]. Its reply's status and headers are served as
-/// the reply gave them; its body is the operation's output.
+/// An operation route's answer: it builds the [`AdminCall`] from the REST request being dispatched and hands it to
+/// the shell's [`AdminOperationHandler`]. Its reply's status and headers are served as the reply gave them; its body
+/// is the operation's output. The composition root binds it as the operation's handler.
 pub struct AdminOperationRoute {
     route: RouteName,
     handler: Rc<dyn AdminOperationHandler>,
@@ -192,24 +191,12 @@ impl AdminOperationRoute {
     }
 }
 
-impl OperationHandler for AdminOperationRoute {
-    fn handle(
-        &self,
-        _: Box<dyn std::any::Any>,
-        _: &Caller,
-    ) -> Result<Box<dyn std::any::Any>, OperationError> {
-        Err(OperationError::new(
-            "handler_not_neutral",
-            Category::Internal,
-            "an admin operation route takes neutral values",
-        ))
-    }
-
-    fn neutral(&self) -> bool {
-        true
-    }
-
-    fn handle_neutral(&self, _: &Value, caller: &Caller) -> Result<Value, OperationError> {
+impl AdminOperationRoute {
+    /// Answers the operation for `caller`: builds the [`AdminCall`] from the REST request being dispatched and hands it
+    /// to the handler. The REST transport's dispatcher calls this through the composition root's neutral
+    /// `OperationHandler` adapter (the operation dispatcher is another seam's implementation, so it is not named here).
+    /// A reply whose status is not 200, or that carries headers, is served as the reply gave it.
+    pub fn answer(&self, caller: &Caller) -> Result<Value, OperationError> {
         let Some(request) = current_request() else {
             return Err(OperationError::new(
                 "ss_admin_no_request",
@@ -386,18 +373,4 @@ pub fn bind_operation_routes(
             bindings.unbind(&operation, &transport);
         }
     }
-}
-
-/// Binds `handler` as the handler of the admin operation `operation`: the operation dispatcher runs it, inside a REST
-/// dispatch, with the [`AdminCall`] built from the request (headers and raw body included).
-pub fn bind_admin_operation(
-    container: &Container,
-    operation: &str,
-    route: RouteName,
-    handler: Rc<dyn AdminOperationHandler>,
-) {
-    let route = Rc::new(AdminOperationRoute::new(route, handler));
-    bind_handler(container, operation, move |_, _| {
-        Ok(route.clone() as Rc<dyn OperationHandler>)
-    });
 }
