@@ -56,9 +56,11 @@ fn set_global(name: &str, value: Value) -> Result<(), UserError> {
     call_helper("set_global", &[word(name), value]).map(|_| ())
 }
 
-/// The global `$current_user` as `wp_set_current_user()` and `_wp_get_current_user()` return it.
-fn current_global() -> Result<Value, UserError> {
-    Ok(global("current_user")?.unwrap_or(Value::Null))
+/// The global `$current_user` as `wp_set_current_user()` and `_wp_get_current_user()` return it: their local
+/// `$current_user`, a reference to the global. A listener's `unset( $GLOBALS['current_user'] )` breaks the reference
+/// and leaves the local holding `local`, the user just set; an assignment, `null` included, reaches it.
+fn current_global_or(local: Value) -> Result<Value, UserError> {
+    Ok(global("current_user")?.unwrap_or(local))
 }
 
 /// `$object->$name`, from outside the object (a magic property reaches `__get`, and a value that isn't an object
@@ -118,7 +120,7 @@ pub(crate) fn set_default(id: &Value, name: &Value) -> Result<Value, UserError> 
     hooks
         .do_action(&hook("set_current_user"), Vec::new())
         .map_err(|e| UserError::Hook(e.to_string()))?;
-    current_global()
+    current_global_or(user)
 }
 
 /// `_wp_get_current_user()` (user.php L3836-L3885), the default `wp_get_current_user()`.
@@ -129,20 +131,18 @@ pub(crate) fn get_default() -> Result<Value, UserError> {
     let xmlrpc = shape == CurrentUserShape::Empty && shared.constants.is_true("XMLRPC_REQUEST")?;
     let nobody = || Value::Int(0);
     let unnamed = Value::Str(String::new());
-    match current_user_step(shape, xmlrpc) {
+    let set = match current_user_step(shape, xmlrpc) {
         CurrentUserStep::Keep => return Ok(current.unwrap_or(Value::Null)),
         CurrentUserStep::Upgrade => {
             let id = prop(current.as_ref().unwrap_or(&Value::Null), "ID")?;
             set_global("current_user", Value::Null)?;
-            shared.setter.wp_set_current_user(&id, &unnamed)?;
+            shared.setter.wp_set_current_user(&id, &unnamed)?
         }
         CurrentUserStep::Junk => {
             set_global("current_user", Value::Null)?;
-            shared.setter.wp_set_current_user(&nobody(), &unnamed)?;
+            shared.setter.wp_set_current_user(&nobody(), &unnamed)?
         }
-        CurrentUserStep::Zero => {
-            shared.setter.wp_set_current_user(&nobody(), &unnamed)?;
-        }
+        CurrentUserStep::Zero => shared.setter.wp_set_current_user(&nobody(), &unnamed)?,
         CurrentUserStep::Determine => {
             let hooks: &dyn HookApi = &shared.hooks;
             let user_id = hooks
@@ -153,10 +153,11 @@ pub(crate) fn get_default() -> Result<Value, UserError> {
                 )
                 .map_err(|e| UserError::Hook(e.to_string()))?;
             let id = if truthy(&user_id) { user_id } else { nobody() };
-            shared.setter.wp_set_current_user(&id, &unnamed)?;
+            shared.setter.wp_set_current_user(&id, &unnamed)?
         }
-    }
-    current_global()
+    };
+    // RC2's local `$current_user` is the one `wp_set_current_user()` set, so an unset global falls back to its answer.
+    current_global_or(set)
 }
 
 /// `get_current_user_id()` (user.php L726-L732): `(int) wp_get_current_user()->ID`.

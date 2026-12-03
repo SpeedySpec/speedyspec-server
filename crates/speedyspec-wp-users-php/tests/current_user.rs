@@ -64,6 +64,28 @@ fn main() {
         ),
     );
 
+    // A set_current_user listener that unsets the global: RC2's wp_set_current_user() and _wp_get_current_user()
+    // return their local $current_user, which still holds the new user, so is_user_logged_in() answers rather than
+    // calling exists() on null.
+    support::yes(
+        php,
+        &setup,
+        &mut failures,
+        "unset_current_user_keeps_the_answer",
+        &format!(
+            "function guide_unset_current_user() {{ unset($GLOBALS['current_user']); }} \
+             function guide_determine_admin() {{ return {admin}; }} \
+             add_action('set_current_user', 'guide_unset_current_user'); \
+             add_filter('determine_current_user', 'guide_determine_admin'); \
+             $u = wp_set_current_user({admin}); \
+             $set = $u instanceof WP_User && {admin} === $u->ID && !array_key_exists('current_user', $GLOBALS); \
+             $logged_in = is_user_logged_in(); \
+             $got = wp_get_current_user(); \
+             $get = $got instanceof WP_User && {admin} === $got->ID; \
+             return $set && true === $logged_in && $get && {admin} === get_current_user_id();"
+        ),
+    );
+
     // Review Focus 2, but XML-RPC (the compat replay's last scenario).
     support::yes(
         php,
