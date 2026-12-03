@@ -87,6 +87,37 @@ pub struct Booted {
 /// Boots PHP with the twins, the container, the Hook API (with its testing class when `testing`), `wpdb`, the object
 /// cache, and the meta, options, posts, taxonomy and users areas, over `url`.
 pub fn boot_with(url: &str, testing: bool) -> Booted {
+    boot_areas(url, testing, false)
+}
+
+/// The pinned release, prepared as [`prepared`] and by the query area last (its preparation must run after posts'),
+/// in its own copy, for [`boot_with_query`].
+pub fn prepared_with_query() -> PathBuf {
+    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress(
+        "users-capabilities",
+    ))
+    .expect("the pinned release");
+    let out = release.with_file_name("wordpress-users-query-port");
+    speedyspec_wp_meta_php::prepare_release(&release, &out).expect("meta.php prepares");
+    speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
+    speedyspec_wp_posts_php::prepare_release(&release, &out).expect("post.php prepares");
+    speedyspec_wp_taxonomy_php::prepare_release(&release, &out)
+        .expect("the taxonomy registry prepares");
+    speedyspec_wp_users_php::prepare_release(&release, &out).expect("capabilities.php prepares");
+    let root = speedyspec_wp_query_php::prepare_release(&release, &out)
+        .expect("the query classes prepare");
+    speedyspec_wp_query_php::check_prepared_release(&root).expect("the copy is prepared in order");
+    root
+}
+
+/// As [`boot`], with the query area too, in the runtime's order (posts, query, options, taxonomy, users), and the
+/// posts area's `WP_Query` port bound to the query area's, as the runtime binds it. Run it over
+/// [`prepared_with_query`].
+pub fn boot_with_query(url: &str) -> Booted {
+    boot_areas(url, false, true)
+}
+
+fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let hooks = if testing { hooks.with_testing() } else { hooks };
@@ -125,6 +156,20 @@ pub fn boot_with(url: &str, testing: bool) -> Booted {
         options.api(),
         Rc::new(speedyspec_wp_posts_php::PhpScheduling),
     );
+    let query = with_query.then(|| {
+        let query = speedyspec_wp_query_php::QueryArea::new(
+            container.clone(),
+            hooks.api(),
+            wpdb.api(),
+            options.api(),
+        );
+        let post_query = query.post_query();
+        container.bind_port::<dyn speedyspec_wp_posts_contracts::PostQuery>(
+            speedyspec_wp_posts_php::POST_QUERY,
+            move |_, _| Ok(post_query.clone()),
+        );
+        query
+    });
     let taxonomy = TaxonomyArea::new(container.clone(), hooks.api(), options.api());
     let users = UsersArea::new(
         container.clone(),
@@ -135,10 +180,17 @@ pub fn boot_with(url: &str, testing: bool) -> Booted {
         wpdb.api(),
         meta.api(),
     );
-    let ports = UsersArea::ports(TaxonomyArea::ports(PostsArea::ports(MetaArea::ports(
-        ContainerArea::new("tests", container.clone()),
-    ))));
-    let areas: Vec<Rc<dyn NativeArea>> = vec![
+    let base = PostsArea::ports(MetaArea::ports(ContainerArea::new(
+        "tests",
+        container.clone(),
+    )));
+    let base = if with_query {
+        speedyspec_wp_query_php::QueryArea::ports(base)
+    } else {
+        base
+    };
+    let ports = UsersArea::ports(TaxonomyArea::ports(base));
+    let mut areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
         Rc::new(ports),
         Rc::new(hooks),
@@ -146,10 +198,15 @@ pub fn boot_with(url: &str, testing: bool) -> Booted {
         Rc::new(cache),
         Rc::new(meta),
         Rc::new(posts),
-        Rc::new(options),
+    ];
+    if let Some(query) = query {
+        areas.push(Rc::new(query));
+    }
+    areas.extend([
+        Rc::new(options) as Rc<dyn NativeArea>,
         Rc::new(taxonomy),
         Rc::new(users),
-    ];
+    ]);
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],

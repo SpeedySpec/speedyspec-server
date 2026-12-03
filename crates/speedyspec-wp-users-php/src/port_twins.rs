@@ -231,6 +231,13 @@ pub trait LoggedInCheckTwin {
     fn is_user_logged_in(&self) -> Result<Value, PortError>;
 }
 
+/// The operation contracts' `Identity`, bound at `IDENTITY`: `user` is the id or `null` for anonymous, `args` the
+/// neutral arguments as a list. A failure denies.
+#[php_port(name = "SpeedySpec\\WpUsers\\Identity")]
+pub trait IdentityTwin {
+    fn can(&self, user: Value, capability: Value, args: Value) -> Result<Value, PortError>;
+}
+
 /// `sanitize_user()` and the escapers.
 #[php_port(name = "SpeedySpec\\WpUsers\\Formatting")]
 pub trait FormattingTwin {
@@ -786,6 +793,32 @@ impl LoggedInCheck for PhpBound {
     }
 }
 
+impl speedyspec_operation_contracts::Identity for PhpBound {
+    fn can(
+        &self,
+        user: Option<u64>,
+        capability: &str,
+        args: &[speedyspec_operation_contracts::Value],
+    ) -> bool {
+        let user = user.map_or(Value::Null, |u| Value::Int(i64::try_from(u).unwrap_or(0)));
+        let args = Value::Array(
+            args.iter()
+                .enumerate()
+                .map(|(i, v)| (Key::Int(i as i64), crate::consumers::neutral_php(v)))
+                .collect(),
+        );
+        let answer = self.raw("can", vec![user, Value::Str(capability.to_owned()), args]);
+        let _ = crate::adapters::take_parked();
+        match answer {
+            Ok(can) => crate::adapters::truthy(&can),
+            Err(err) => {
+                eprintln!("speedyspec_wordpress: the capability check user_can() failed: {err}");
+                false
+            }
+        }
+    }
+}
+
 impl Formatting for PhpBound {
     fn sanitize_user(&self, name: &PhpValue, strict: bool) -> Result<PhpValue, UserError> {
         self.call("sanitize_user", vec![php(name)?, Value::Bool(strict)])
@@ -922,5 +955,9 @@ pub(crate) fn current_user_getter(object: PhpObject) -> Rc<dyn CurrentUserGetter
 }
 
 pub(crate) fn logged_in_check(object: PhpObject) -> Rc<dyn LoggedInCheck> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn identity(object: PhpObject) -> Rc<dyn speedyspec_operation_contracts::Identity> {
     Rc::new(PhpBound::new(object))
 }

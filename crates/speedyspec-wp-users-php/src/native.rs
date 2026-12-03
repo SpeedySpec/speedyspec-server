@@ -658,6 +658,15 @@ pub(crate) fn depth() -> usize {
     DEPTH.with(Cell::get)
 }
 
+/// Runs `body` as a native function's body (its live values scoped, the depth counted), for a Rust caller that rethrows
+/// or reports the parked exception itself: the consumers' adapters.
+pub(crate) fn as_native<T>(body: impl FnOnce() -> T) -> T {
+    DEPTH.with(|d| d.set(d.get() + 1));
+    let result = crate::codec::entered(body);
+    DEPTH.with(|d| d.set(d.get() - 1));
+    result
+}
+
 /// Forgets how deeply native functions were nested, at the end of a request.
 pub(crate) fn reset_depth() {
     DEPTH.with(|d| d.set(0));

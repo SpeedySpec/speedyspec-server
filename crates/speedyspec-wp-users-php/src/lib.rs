@@ -20,6 +20,11 @@
 //! [`CurrentUserSetter`], [`CurrentUserGetter`] and [`LoggedInCheck`] bound at their keys; each default reaches the next through its port, as
 //! WordPress calls the function. pluggable.php's guarded copies are skipped, since the area declares them first.
 //!
+//! **The consumers' ports.** `UsersArea::new` binds [`NativePostUsers`] at posts' key ([`POST_USERS`]),
+//! [`NativeQueryUsers`] at query's and [`NativeIdentity`] at `IDENTITY`; each resolves the users ports on every call.
+//! [`IdentityProxy`] is what the runtime hands the transport areas: the `Identity` bound at `IDENTITY`, or the PHP
+//! adapter when nothing is.
+//!
 //! **Who owns the current user.** The global `$current_user` and the seven `setup_userdata()` globals are
 //! authoritative: the natives read and write them live and cache no user in Rust. The area adds no
 //! `determine_current_user` callback (the users port's phase 7 adds WordPress's) and nothing on `set_current_user`
@@ -46,6 +51,7 @@
 
 mod adapters;
 mod codec;
+mod consumers;
 mod current_adapters;
 mod current_native;
 mod native;
@@ -73,11 +79,11 @@ use speedyspec_wp_users_contracts::{
     CACHE_CLEANERS, CAPABILITIES, CAPABILITY_POSTS, CAPABILITY_TERMS, COMMENTS, CONSTANTS,
     CURRENT_USER, CURRENT_USER_GETTER, CURRENT_USER_SETTER, CacheCleaners, Capabilities,
     CapabilityPosts, CapabilityTerms, Comments, Constants, CurrentUser, CurrentUserGetter,
-    CurrentUserSetter, FILE_MODS, FORMATTING, FileMods, Formatting, LOGGED_IN_CHECK, LoggedInCheck,
-    MICROTIME, Microtime, NOTICES, Notices, OBJECT_META, ObjectMeta, ROLE_STORE, ROLES, RoleStore,
-    Roles, SITES, Sites, TRANSLATOR, Translator, USER_BY_FIELD, USER_BY_ID, USER_CACHE_WARMER,
-    USER_LOOKUP, USER_REPOSITORY, USERS, UserByField, UserById, UserCacheWarmer, UserLookup,
-    UserRepository, Users,
+    CurrentUserSetter, FILE_MODS, FORMATTING, FileMods, Formatting, IDENTITY, LOGGED_IN_CHECK,
+    LoggedInCheck, MICROTIME, Microtime, NOTICES, Notices, OBJECT_META, ObjectMeta, ROLE_STORE,
+    ROLES, RoleStore, Roles, SITES, Sites, TRANSLATOR, Translator, USER_BY_FIELD, USER_BY_ID,
+    USER_CACHE_WARMER, USER_LOOKUP, USER_REPOSITORY, USERS, UserByField, UserById, UserCacheWarmer,
+    UserLookup, UserRepository, Users,
 };
 use speedyspec_wp_users_sql::SqlUserRepository;
 
@@ -87,6 +93,7 @@ pub use adapters::{
     PhpUserLookup, Resolved,
 };
 pub use codec::{Thrown, copied, from_php, to_php};
+pub use consumers::{IdentityProxy, NativeIdentity, NativePostUsers, NativeQueryUsers, POST_USERS};
 pub use current_adapters::{
     NativeCurrentUser, NativeCurrentUserGetter, NativeCurrentUserSetter, NativeLoggedInCheck,
 };
@@ -146,6 +153,7 @@ pub(crate) struct Shared {
     pub(crate) setter: Rc<dyn CurrentUserSetter>,
     pub(crate) getter: Rc<dyn CurrentUserGetter>,
     pub(crate) logged_in: Rc<dyn LoggedInCheck>,
+    pub(crate) capabilities: Rc<dyn Capabilities>,
 }
 
 impl Shared {
@@ -214,7 +222,7 @@ impl UsersArea {
                 sites: sites.clone(),
             }),
         ));
-        let _capabilities: Rc<dyn Capabilities> = Rc::new(Resolved::<dyn Capabilities>::bind(
+        let capabilities: Rc<dyn Capabilities> = Rc::new(Resolved::<dyn Capabilities>::bind(
             &container,
             CAPABILITIES,
             Rc::new(NativeCapabilities),
@@ -328,6 +336,7 @@ impl UsersArea {
                 LOGGED_IN_CHECK,
                 Rc::new(NativeLoggedInCheck),
             )),
+            capabilities,
         });
         let _users: Rc<dyn Users> = Rc::new(Resolved::<dyn Users>::bind(
             &container,
@@ -335,6 +344,22 @@ impl UsersArea {
             Rc::new(NativeUsers),
         ));
         SHARED.with(|s| *s.borrow_mut() = Some(shared));
+        // The consumers' ports (Adapter), at their keys: the area registers after posts and query, so these replace
+        // their PHP adapters; a PHP object bound at a key in a request still wins.
+        let post_users: Rc<dyn speedyspec_wp_posts_contracts::Users> = Rc::new(NativePostUsers);
+        container.bind_port::<dyn speedyspec_wp_posts_contracts::Users>(POST_USERS, move |_, _| {
+            Ok(post_users.clone())
+        });
+        let query_users: Rc<dyn speedyspec_wp_query_contracts::Users> = Rc::new(NativeQueryUsers);
+        container.bind_port::<dyn speedyspec_wp_query_contracts::Users>(
+            speedyspec_wp_query_contracts::USERS,
+            move |_, _| Ok(query_users.clone()),
+        );
+        let identity: Rc<dyn speedyspec_operation_contracts::Identity> = Rc::new(NativeIdentity);
+        container
+            .bind_port::<dyn speedyspec_operation_contracts::Identity>(IDENTITY, move |_, _| {
+                Ok(identity.clone())
+            });
         UsersArea
     }
 
@@ -365,6 +390,7 @@ impl UsersArea {
             .port::<dyn CurrentUserSetter>(CURRENT_USER_SETTER, port_twins::current_user_setter)
             .port::<dyn CurrentUserGetter>(CURRENT_USER_GETTER, port_twins::current_user_getter)
             .port::<dyn LoggedInCheck>(LOGGED_IN_CHECK, port_twins::logged_in_check)
+            .port::<dyn speedyspec_operation_contracts::Identity>(IDENTITY, port_twins::identity)
     }
 
     /// `add_filter( 'user_has_cap', $callback, 1, $accepted )`, through PHP's own `add_filter()`.

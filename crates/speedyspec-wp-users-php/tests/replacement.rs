@@ -234,6 +234,15 @@ fn main() {
                 sub = user("sub")
             ),
         ),
+        (
+            "bound_logged_in_check_is_what_is_user_logged_in_reaches",
+            "final class Guide_Logged_In implements SpeedySpec\\WpUsers\\LoggedInCheck { \
+                 public function is_user_logged_in() { return true; } } \
+             wp_set_current_user(0); $before = is_user_logged_in(); \
+             SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\LoggedInCheck', fn () => new Guide_Logged_In(), true); \
+             return false === $before && true === is_user_logged_in() && 0 === get_current_user_id();"
+                .to_owned(),
+        ),
     ] {
         support::yes(php, &current, &mut failures, name, &code);
     }
