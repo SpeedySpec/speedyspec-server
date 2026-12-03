@@ -1,0 +1,27 @@
+{
+  "name": "session-post-missing-params",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/session",
+  "method": "POST",
+  "body": {},
+  "user": null,
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_missing_callback_param",
+      "data": {
+        "params": [
+          "username",
+          "password"
+        ],
+        "status": 400
+      },
+      "message": "Missing parameter(s): username, password"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

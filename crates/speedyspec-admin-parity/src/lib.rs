@@ -5,8 +5,16 @@
 //! The controllers are read, not run: their routes follow a few shapes (literal paths, `'/' . $this->rest_base . …`,
 //! a route map looped over, settings routes inherited from an abstract parent), and a route the scanner cannot
 //! resolve is left out of the inventory with a note on stderr rather than guessed.
+//!
+//! Parity: [`scenario`]s are recorded against stock WordPress ([`record`]) and replayed against SpeedySpec's admin API
+//! worker ([`replay`]), each sent over a [`transport`] and observed through [`exchange`].
 
+pub mod exchange;
 mod php;
+pub mod record;
+pub mod replay;
+pub mod scenario;
+pub mod transport;
 
 use std::collections::BTreeMap;
 use std::path::Path;

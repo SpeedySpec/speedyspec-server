@@ -1,0 +1,28 @@
+{
+  "name": "gate-site",
+  "origin": "design",
+  "mount": "root",
+  "route": "/gate/site",
+  "method": "GET",
+  "user": null,
+  "watch": {
+    "headers": [
+      "Cache-Control"
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "installed": true,
+      "maintenance": false
+    },
+    "headers": [
+      [
+        "Cache-Control",
+        "no-store"
+      ]
+    ],
+    "hooks": [],
+    "db_changes": []
+  }
+}

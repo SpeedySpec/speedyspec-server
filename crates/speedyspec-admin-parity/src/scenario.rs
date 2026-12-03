@@ -1,0 +1,340 @@
+//! A parity scenario: one request to a shell route, as a signed-out visitor or a signed-in user, and what stock
+//! WordPress's `wp-admin/v1` answered to it (recorded) or what the design says it answers (for routes WordPress does
+//! not have). Replaying sends the same request to `ss-admin-api/v1` and compares.
+//!
+//! Patterns: Value Object ([`Scenario`], [`Recorded`]); Specification ([`compare`] with the scenario's ignored JSON
+//! pointers decides whether two answers match).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The namespace stock WordPress serves the detached admin's API under.
+pub const REFERENCE_NAMESPACE: &str = "wp-admin/v1";
+/// The namespace SpeedySpec's admin API serves.
+pub const ADMIN_NAMESPACE: &str = "ss-admin-api/v1";
+
+/// One request and its expected answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scenario {
+    pub name: String,
+    /// Replayed only when true. A scenario whose route needs an area SpeedySpec has not bound yet is recorded with
+    /// `false`, and says why in `note`.
+    #[serde(default = "enabled_default")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Where `expect` comes from.
+    #[serde(default)]
+    pub origin: Origin,
+    /// Where `route` is mounted.
+    #[serde(default)]
+    pub mount: Mount,
+    /// Relative to the namespace, as the inventory names it: `/screen-preferences/(?P<screen>[^/]+)`.
+    pub route: String,
+    pub method: String,
+    /// The route's named groups, filled in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub path_params: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<(String, String)>,
+    /// A JSON body, or (with `form`) an object of form fields. A string `"{nonce:<action>}"` is replaced with a nonce
+    /// for `<action>` of the signed-in user when recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+    /// Send `body` form-encoded instead of as JSON.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub form: bool,
+    /// `None` signed out; else the role of the user signed in (`administrator`).
+    pub user: Option<String>,
+    /// Fixture plugins loaded for the request (`fixtures/plugins/<name>/<name>.php`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<String>,
+    /// What else is recorded besides status and body.
+    #[serde(default, skip_serializing_if = "Watch::is_empty")]
+    pub watch: Watch,
+    /// JSON pointers compared as present but never by value: nonces, versions, avatar hashes, `ETag`s. A segment `*`
+    /// matches any key or index. Pointers are into the answer: `/status`, `/body/...`, `/headers/<Name>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignore: Vec<String>,
+    /// The request stock WordPress is sent instead, when its counterpart is not a `wp-admin/v1` route (a classic
+    /// screen: `admin.php?page=acme`, `options.php`, `admin-post.php`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<Reference>,
+    /// How both answers are reduced before they are compared.
+    #[serde(default, skip_serializing_if = "Projection::is_none")]
+    pub project: Projection,
+    pub expect: Recorded,
+}
+
+fn enabled_default() -> bool {
+    true
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Where a scenario's expectation comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// Recorded against stock WordPress.
+    #[default]
+    Wordpress,
+    /// Written from the design: the route has no stock-WordPress counterpart (the gate).
+    Design,
+}
+
+/// Where a route is served.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mount {
+    /// Under the REST prefix: `/wp-json/<namespace><route>`.
+    #[default]
+    Rest,
+    /// At the app's root: `/<namespace><route>` (the gate).
+    Root,
+}
+
+/// The classic request stock WordPress is sent in place of the route.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reference {
+    /// From the site root: `/wp-admin/admin.php`.
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+}
+
+/// How an answer is reduced before comparing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Projection {
+    /// The whole answer.
+    #[default]
+    None,
+    /// A rendered plugin screen: `{body, scripts, styles}`, the page callback's HTML and the enqueued handles, nonces
+    /// in the HTML masked.
+    Screen,
+    /// A redirect: `{location}`, the target relative to the admin.
+    Redirect,
+}
+
+impl Projection {
+    fn is_none(&self) -> bool {
+        *self == Projection::None
+    }
+}
+
+/// The hooks, options and headers a scenario records besides status and body.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watch {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
+}
+
+impl Watch {
+    fn is_empty(&self) -> bool {
+        self.hooks.is_empty() && self.options.is_empty() && self.headers.is_empty()
+    }
+}
+
+/// One answer: what the comparison sees.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Recorded {
+    pub status: u16,
+    /// The JSON body, or the body as a string when it is not JSON.
+    pub body: Value,
+    /// The watched headers the answer sent, in the order watched.
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    /// The watched hooks that fired, in the order they first fired.
+    #[serde(default)]
+    pub hooks: Vec<String>,
+    /// The watched options' changes: `option <name> = <JSON>` or `option <name> deleted`.
+    #[serde(default)]
+    pub db_changes: Vec<String>,
+}
+
+/// One difference between the expected and the actual answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mismatch {
+    /// A JSON pointer into the answer.
+    pub pointer: String,
+    pub expected: Option<Value>,
+    pub actual: Option<Value>,
+}
+
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let show = |v: &Option<Value>| v.as_ref().map_or("(missing)".to_owned(), Value::to_string);
+        write!(
+            f,
+            "{}: expected {}, got {}",
+            self.pointer,
+            show(&self.expected),
+            show(&self.actual)
+        )
+    }
+}
+
+impl Recorded {
+    /// The answer as one JSON document, so pointers address any part of it.
+    pub fn to_document(&self) -> Value {
+        let headers: serde_json::Map<String, Value> = self
+            .headers
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
+            .collect();
+        serde_json::json!({
+            "status": self.status,
+            "body": self.body,
+            "headers": headers,
+            "hooks": self.hooks,
+            "db_changes": self.db_changes,
+        })
+    }
+}
+
+/// Every difference between `expected` and `actual`, skipping the values at `ignore`.
+pub fn compare(expected: &Recorded, actual: &Recorded, ignore: &[String]) -> Vec<Mismatch> {
+    let ignore: Vec<Vec<&str>> = ignore.iter().map(|p| split_pointer(p)).collect();
+    let mut out = Vec::new();
+    diff(
+        &mut Vec::new(),
+        Some(&expected.to_document()),
+        Some(&actual.to_document()),
+        &ignore,
+        &mut out,
+    );
+    out
+}
+
+fn split_pointer(pointer: &str) -> Vec<&str> {
+    pointer.split('/').skip(1).collect()
+}
+
+fn escape(segment: &str) -> String {
+    segment.replace('~', "~0").replace('/', "~1")
+}
+
+fn ignored(path: &[String], ignore: &[Vec<&str>]) -> bool {
+    ignore.iter().any(|p| {
+        p.len() == path.len()
+            && p.iter().zip(path).all(|(want, got)| {
+                *want == "*" || want.replace("~1", "/").replace("~0", "~") == *got
+            })
+    })
+}
+
+fn diff(
+    path: &mut Vec<String>,
+    expected: Option<&Value>,
+    actual: Option<&Value>,
+    ignore: &[Vec<&str>],
+    out: &mut Vec<Mismatch>,
+) {
+    let pointer = || {
+        path.iter()
+            .map(|s| format!("/{}", escape(s)))
+            .collect::<String>()
+    };
+    if ignored(path, ignore) {
+        if expected.is_some() != actual.is_some() {
+            out.push(Mismatch {
+                pointer: pointer(),
+                expected: expected.cloned(),
+                actual: actual.cloned(),
+            });
+        }
+        return;
+    }
+    match (expected, actual) {
+        (Some(Value::Object(e)), Some(Value::Object(a))) => {
+            let keys: std::collections::BTreeSet<&String> = e.keys().chain(a.keys()).collect();
+            for key in keys {
+                path.push(key.clone());
+                diff(path, e.get(key), a.get(key), ignore, out);
+                path.pop();
+            }
+        }
+        (Some(Value::Array(e)), Some(Value::Array(a))) => {
+            for i in 0..e.len().max(a.len()) {
+                path.push(i.to_string());
+                diff(path, e.get(i), a.get(i), ignore, out);
+                path.pop();
+            }
+        }
+        (e, a) if e == a => {}
+        (e, a) => out.push(Mismatch {
+            pointer: pointer(),
+            expected: e.cloned(),
+            actual: a.cloned(),
+        }),
+    }
+}
+
+/// `route` with its named groups replaced by `params`: `/x/(?P<id>[\d]+)` with `id = 3` is `/x/3`.
+pub fn fill_route(route: &str, params: &BTreeMap<String, String>) -> Result<String, String> {
+    static GROUP: OnceLock<Regex> = OnceLock::new();
+    let group = GROUP.get_or_init(|| {
+        Regex::new(r"\(\?P<(\w+)>(?:[^()\\]|\\.|\[[^\]]*\])*\)").expect("a valid pattern")
+    });
+    let mut missing = None;
+    let filled = group.replace_all(route, |c: &regex::Captures| {
+        params.get(&c[1]).cloned().unwrap_or_else(|| {
+            missing = Some(c[1].to_owned());
+            String::new()
+        })
+    });
+    match missing {
+        Some(name) => Err(format!("{route}: no path parameter {name}")),
+        None => Ok(filled.into_owned()),
+    }
+}
+
+/// A scenario file and what it holds.
+pub struct ScenarioFile {
+    pub path: PathBuf,
+    pub scenario: Scenario,
+}
+
+/// Every `*.json` scenario in `dir`, by file name.
+pub fn load_dir(dir: &Path) -> Result<Vec<ScenarioFile>, String> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|path| {
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let scenario =
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(ScenarioFile { path, scenario })
+        })
+        .collect()
+}
+
+/// Writes `scenario` to `path`, pretty-printed.
+pub fn save(path: &Path, scenario: &Scenario) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(scenario).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}

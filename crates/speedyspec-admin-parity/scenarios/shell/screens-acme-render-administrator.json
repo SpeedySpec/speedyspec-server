@@ -1,0 +1,71 @@
+{
+  "name": "screens-acme-render-administrator",
+  "enabled": false,
+  "note": "Authentication, Screens and Dependencies are not bound: the admin API signs no one in and renders no classic screen until those areas are implemented.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/screens/(?P<page>[^/]+)",
+  "method": "GET",
+  "path_params": {
+    "page": "acme"
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-screen"
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "current_screen",
+      "load-toplevel_page_acme",
+      "admin_enqueue_scripts",
+      "admin_notices",
+      "toplevel_page_acme"
+    ]
+  },
+  "reference": {
+    "path": "/wp-admin/admin.php",
+    "query": [
+      [
+        "page",
+        "acme"
+      ]
+    ]
+  },
+  "project": "screen",
+  "expect": {
+    "status": 200,
+    "body": {
+      "body": "<div class=\"wrap\"><h1>Acme</h1><p class=\"acme-greeting\">Good morning</p><form method=\"post\" action=\"http://localhost:8995/wp-admin/options.php\"><input type='hidden' name='option_page' value='acme' /><input type=\"hidden\" name=\"action\" value=\"update\" /><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"text\" name=\"acme_greeting\" value=\"Good morning\" /></form><form method=\"post\" action=\"http://localhost:8995/wp-admin/admin-post.php\"><input type=\"hidden\" name=\"action\" value=\"acme_count\" /><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"number\" name=\"acme_count\" value=\"7\" /></form><form method=\"post\" action=\"\"><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"text\" name=\"acme_note\" value=\"A note\" /></form></div>",
+      "scripts": [
+        "common",
+        "admin-bar",
+        "utils",
+        "svg-painter",
+        "wp-auth-check",
+        "wp-commands",
+        "wp-core-commands",
+        "acme-screen"
+      ],
+      "styles": [
+        "admin-bar",
+        "colors",
+        "wp-view-transitions-admin",
+        "wp-auth-check",
+        "wp-commands",
+        "acme-screen",
+        "wp-emoji-styles"
+      ]
+    },
+    "headers": [],
+    "hooks": [
+      "admin_init",
+      "current_screen",
+      "load-toplevel_page_acme",
+      "admin_enqueue_scripts",
+      "admin_notices",
+      "toplevel_page_acme"
+    ],
+    "db_changes": []
+  }
+}

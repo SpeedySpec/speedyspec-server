@@ -1,0 +1,28 @@
+{
+  "name": "gate-site-post",
+  "origin": "design",
+  "mount": "root",
+  "route": "/gate/site",
+  "method": "POST",
+  "user": null,
+  "watch": {
+    "headers": [
+      "Allow"
+    ]
+  },
+  "ignore": [
+    "/body"
+  ],
+  "expect": {
+    "status": 405,
+    "body": null,
+    "headers": [
+      [
+        "Allow",
+        "GET"
+      ]
+    ],
+    "hooks": [],
+    "db_changes": []
+  }
+}

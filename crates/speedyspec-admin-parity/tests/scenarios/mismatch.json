@@ -1,0 +1,18 @@
+{
+  "name": "session-get-wrong-code",
+  "route": "/session",
+  "method": "GET",
+  "user": null,
+  "ignore": ["/body/data/nonce"],
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_forbidden",
+      "message": "You are not currently logged in.",
+      "data": { "status": 401, "nonce": "recorded-nonce" }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

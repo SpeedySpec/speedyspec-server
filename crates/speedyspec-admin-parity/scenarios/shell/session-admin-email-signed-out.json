@@ -1,0 +1,30 @@
+{
+  "name": "session-admin-email-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/session/admin-email",
+  "method": "POST",
+  "body": {
+    "action": "remind"
+  },
+  "user": null,
+  "watch": {
+    "options": [
+      "admin_email_lifespan"
+    ]
+  },
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

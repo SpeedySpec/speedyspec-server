@@ -1,0 +1,265 @@
+{
+  "name": "screen-assets-administrator",
+  "enabled": false,
+  "note": "Authentication, Screens and Dependencies are not bound: the admin API signs no one in and renders no classic screen until those areas are implemented.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/screen-assets",
+  "method": "GET",
+  "query": [
+    [
+      "path",
+      "index.php"
+    ]
+  ],
+  "user": "administrator",
+  "ignore": [
+    "/body/scripts/3/data"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "ajaxurl": "/wp-admin/admin-ajax.php",
+      "baseline": [
+        "jquery-core",
+        "jquery-migrate",
+        "hoverIntent",
+        "utils",
+        "wp-dom-ready",
+        "wp-hooks",
+        "wp-i18n",
+        "wp-a11y"
+      ],
+      "globals": {
+        "adminpage": "index-php",
+        "decimalPoint": ".",
+        "isRtl": 0,
+        "pagenow": "dashboard",
+        "thousandsSeparator": ",",
+        "typenow": ""
+      },
+      "pluginScripts": false,
+      "scripts": [
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "jquery-core",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/jquery/jquery.js?ver=3.7.1",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "jquery-migrate",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/jquery/jquery-migrate.js?ver=3.6.0",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "hoverIntent",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/hoverIntent.js?ver=1.10.2",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "var userSettings = {\"url\":\"/\",\"uid\":\"1\",\"time\":\"1796314684\",\"secure\":\"\"};",
+          "handle": "utils",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/utils.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "wp-dom-ready",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/dom-ready.js?ver=3fe927cab37bf38d6a23",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "wp-hooks",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/hooks.js?ver=f0f188028580e8dc1255",
+          "translations": ""
+        },
+        {
+          "after": "wp.i18n.setLocaleData( { 'text direction\\u0004ltr': [ 'ltr' ] } );",
+          "before": "",
+          "data": "",
+          "handle": "wp-i18n",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/i18n.js?ver=1dfe7db3940c23ea9216",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "wp-a11y",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/a11y.js?ver=31c6cec5a4ff7aff483d",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "jQuery.uiBackCompat = true;",
+          "data": "",
+          "handle": "jquery-ui-core",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/jquery/ui/core.js?ver=1.14.2",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "jquery-ui-mouse",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/jquery/ui/mouse.js?ver=1.14.2",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "jquery-ui-sortable",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/jquery/ui/sortable.js?ver=1.14.2",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "wp-tooltip",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/wp-tooltip.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "postbox",
+          "sameOrigin": true,
+          "src": "/wp-admin/js/postbox.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "underscore",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/underscore.js?ver=1.13.8",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "var _wpUtilSettings = {\"ajax\":{\"url\":\"/wp-admin/admin-ajax.php\"}};",
+          "handle": "wp-util",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/wp-util.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "moment.updateLocale( 'en_US', {\"months\":[\"January\",\"February\",\"March\",\"April\",\"May\",\"June\",\"July\",\"August\",\"September\",\"October\",\"November\",\"December\"],\"monthsShort\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"weekdays\":[\"Sunday\",\"Monday\",\"Tuesday\",\"Wednesday\",\"Thursday\",\"Friday\",\"Saturday\"],\"weekdaysShort\":[\"Sun\",\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\",\"Sat\"],\"week\":{\"dow\":1},\"longDateFormat\":{\"LT\":\"g:i a\",\"LTS\":null,\"L\":null,\"LL\":\"F j, Y\",\"LLL\":\"F j, Y g:i a\",\"LLLL\":null}} );",
+          "before": "",
+          "data": "",
+          "handle": "moment",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/vendor/moment.js?ver=2.31.0",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "wp-deprecated",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/deprecated.js?ver=fe587bac92b7d0ef760e",
+          "translations": ""
+        },
+        {
+          "after": "wp.date.setSettings( {\"l10n\":{\"locale\":\"en_US\",\"months\":[\"January\",\"February\",\"March\",\"April\",\"May\",\"June\",\"July\",\"August\",\"September\",\"October\",\"November\",\"December\"],\"monthsShort\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"weekdays\":[\"Sunday\",\"Monday\",\"Tuesday\",\"Wednesday\",\"Thursday\",\"Friday\",\"Saturday\"],\"weekdaysShort\":[\"Sun\",\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\",\"Sat\"],\"meridiem\":{\"am\":\"am\",\"pm\":\"pm\",\"AM\":\"AM\",\"PM\":\"PM\"},\"relative\":{\"future\":\"%s from now\",\"past\":\"%s ago\",\"s\":\"a second\",\"ss\":\"%d seconds\",\"m\":\"a minute\",\"mm\":\"%d minutes\",\"h\":\"an hour\",\"hh\":\"%d hours\",\"d\":\"a day\",\"dd\":\"%d days\",\"M\":\"a month\",\"MM\":\"%d months\",\"y\":\"a year\",\"yy\":\"%d years\"},\"startOfWeek\":1},\"formats\":{\"time\":\"g:i a\",\"date\":\"F j, Y\",\"datetime\":\"F j, Y g:i a\",\"datetimeAbbreviated\":\"M j, Y g:i a\"},\"timezone\":{\"offset\":0,\"offsetFormatted\":\"0\",\"string\":\"\",\"abbr\":\"\"}} );",
+          "before": "",
+          "data": "",
+          "handle": "wp-date",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/dist/date.js?ver=af0f72250d99230696c5",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "var quicktagsL10n = {\"closeAllOpenTags\":\"Close all open tags\",\"closeTags\":\"close tags\",\"enterURL\":\"Enter the URL\",\"enterImageURL\":\"Enter the URL of the image\",\"enterImageDescription\":\"Enter a description of the image\",\"textdirection\":\"text direction\",\"toggleTextdirection\":\"Switch Editor Text Direction\",\"dfw\":\"Distraction-free writing mode\",\"strong\":\"Bold\",\"strongClose\":\"Close bold tag\",\"em\":\"Italic\",\"emClose\":\"Close italic tag\",\"link\":\"Insert link\",\"blockquote\":\"Blockquote\",\"blockquoteClose\":\"Close blockquote tag\",\"del\":\"Deleted text (strikethrough)\",\"delClose\":\"Close deleted text tag\",\"ins\":\"Inserted text\",\"insClose\":\"Close inserted text tag\",\"image\":\"Insert image\",\"ul\":\"Bulleted list\",\"ulClose\":\"Close bulleted list tag\",\"ol\":\"Numbered list\",\"olClose\":\"Close numbered list tag\",\"li\":\"List item\",\"liClose\":\"Close list item tag\",\"code\":\"Code\",\"codeClose\":\"Close code tag\",\"more\":\"Insert Read More tag\"};",
+          "handle": "quicktags",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/quicktags.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "var thickboxL10n = {\"next\":\"Next \\u003E\",\"prev\":\"\\u003C Prev\",\"image\":\"Image\",\"of\":\"of\",\"close\":\"Close\",\"noiframes\":\"This feature requires inline frames. You have iframes disabled or your browser does not support them.\",\"loadingAnimation\":\"http://localhost:8995/wp-includes/js/thickbox/loadingAnimation.gif\"};",
+          "handle": "thickbox",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/thickbox/thickbox.js?ver=3.1-20121105",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "plugin-install",
+          "sameOrigin": true,
+          "src": "/wp-admin/js/plugin-install.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "shortcode",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/shortcode.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        },
+        {
+          "after": "",
+          "before": "",
+          "data": "",
+          "handle": "media-upload",
+          "sameOrigin": true,
+          "src": "/wp-admin/js/media-upload.js?ver=7.2-RC1-65559-src",
+          "translations": ""
+        }
+      ],
+      "styles": [
+        {
+          "after": "",
+          "handle": "thickbox",
+          "media": "all",
+          "sameOrigin": true,
+          "src": "/wp-includes/js/thickbox/thickbox.css?ver=7.2-RC1-65559-src"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "gate-changes-visitor",
+  "origin": "design",
+  "mount": "root",
+  "route": "/gate/changes",
+  "method": "GET",
+  "query": [
+    [
+      "since",
+      "0"
+    ]
+  ],
+  "user": null,
+  "ignore": [
+    "/body"
+  ],
+  "expect": {
+    "status": 404,
+    "body": null,
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

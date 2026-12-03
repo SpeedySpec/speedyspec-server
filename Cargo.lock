@@ -4935,6 +4935,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "speedyspec-fastcgi",
 ]
 
 [[package]]
