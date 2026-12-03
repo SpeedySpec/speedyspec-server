@@ -5806,7 +5806,6 @@ dependencies = [
  "serde",
  "serde_json",
  "speedyspec-secrets-contracts",
- "speedyspec-secrets-vault",
  "tempfile",
  "ureq",
 ]

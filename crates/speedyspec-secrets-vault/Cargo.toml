@@ -25,5 +25,18 @@ ureq = "3"
 [dev-dependencies]
 speedyspec-secrets-contracts = { version = "0.1.0", features = ["conformance"] }
 tempfile = "3"
-# The crate itself with its fake transport, so `cargo test -p speedyspec-secrets-vault` needs no flag.
-speedyspec-secrets-vault = { path = ".", features = ["testing"] }
+
+# The tests that drive the fake transport need the `testing` feature: `cargo test -p speedyspec-secrets-vault
+# --features testing`. A dev-dependency on the crate itself would enable it with no flag, but release-please's
+# workspace plugin reads that as a dependency cycle and stops every release.
+[[test]]
+name = "client"
+required-features = ["testing"]
+
+[[test]]
+name = "kv"
+required-features = ["testing"]
+
+[[test]]
+name = "transit"
+required-features = ["testing"]
