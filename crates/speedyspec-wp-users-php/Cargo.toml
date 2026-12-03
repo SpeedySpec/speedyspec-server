@@ -15,6 +15,7 @@ role = "php"
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
 speedyspec-container-php.workspace = true
+speedyspec-operation-contracts.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-ext.workspace = true
 speedyspec-php-serialize.workspace = true
@@ -23,6 +24,8 @@ speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-query-contracts.workspace = true
 speedyspec-wp-users = { path = "../speedyspec-wp-users" }
 speedyspec-wp-users-contracts.workspace = true
 speedyspec-wp-users-sql = { path = "../speedyspec-wp-users-sql" }
@@ -40,6 +43,7 @@ speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
 speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
+speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
 serde_json = "1"
 sha2 = "0.11"
@@ -51,6 +55,10 @@ harness = false
 
 [[test]]
 name = "user"
+harness = false
+
+[[test]]
+name = "current_user"
 harness = false
 
 [[test]]
@@ -71,4 +79,8 @@ harness = false
 
 [[test]]
 name = "wordpress"
+harness = false
+
+[[test]]
+name = "consumers"
 harness = false

@@ -118,7 +118,7 @@ fn main() {
              && !str_ends_with($file('get_userdata'), 'pluggable.php') \
              && !str_ends_with($file('get_user_by'), 'pluggable.php') \
              && !str_ends_with($file('cache_users'), 'pluggable.php') \
-             && str_ends_with($file('wp_get_current_user'), 'pluggable.php');",
+             && !str_ends_with($file('wp_get_current_user'), 'pluggable.php');",
     );
     // ms-functions.php's user functions exist only where WordPress loads that file: on multisite (wp-settings.php
     // L505), where each is a one-line body over its native.

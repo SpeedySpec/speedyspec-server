@@ -1,0 +1,2697 @@
+{
+ "area": "users-current",
+ "scenarios": [
+  {
+   "name": "set_current_user",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "string:user:admin"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       null,
+       "foo"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "foo"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "foo"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       0
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       null
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:sub"
+      ],
+      {
+       "current": {
+        "stdclass": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": {
+        "compat_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": {
+        "id_as_string": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       },
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       },
+       "on_set": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       99999
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed",
+       "admin"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       true
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       ""
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": "unset"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:sub"
+      ],
+      {
+       "current": "null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set_current_user",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "string:user:admin"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       null,
+       "foo"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "foo"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "foo"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       0
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       null
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:sub"
+      ],
+      {
+       "current": {
+        "stdclass": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": {
+        "compat_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": {
+        "id_as_string": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       },
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       },
+       "on_set": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       99999
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed",
+       "admin"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       true
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       ""
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:ed"
+      ],
+      {
+       "current": "unset"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:sub"
+      ],
+      {
+       "current": "null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "current_user_shapes",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "null"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "int0"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "str0"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "empty"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "array"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "int5"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "abc"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": "string:user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": {
+         "raw": "abc"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": {
+         "raw": 0
+        }
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": null
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "compat_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": "user:admin"
+       },
+       "on_set": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "current_user_shapes",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "null"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "int0"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "str0"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "empty"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "array"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "int5"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "abc"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": "string:user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": {
+         "raw": "abc"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": {
+         "raw": 0
+        }
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": null
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "compat_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "stdclass": "user:admin"
+       },
+       "on_set": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "determine_current_user",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": "string:user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "null",
+       "determine": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": 0
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": false
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": "foo"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": "null",
+       "determine": "user:ed"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": "null",
+       "determine": "user:sub"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": "null",
+       "determine": "user:ed"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       },
+       "determine": "user:admin"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "determine_current_user",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": "string:user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "null",
+       "determine": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": 0
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": false
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": "foo"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": "null",
+       "determine": "user:ed"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": "null",
+       "determine": "user:sub"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": "null",
+       "determine": "user:ed"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       },
+       "determine": "user:admin"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "logged_in_and_ids",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {}
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       0
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       99999
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       "string:user:sub"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "read"
+      ],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "logged_in_and_ids",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {}
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       0
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       99999
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [
+       "string:user:sub"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "read"
+      ],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "setup",
+      [],
+      {
+       "current": "unset",
+       "on_set": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "current_user_can",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "manage_options"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_user",
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "administrator"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       7
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "manage_options"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_user",
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "read"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "subscriber"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "read"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "exist"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "current_user_can",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "manage_options"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_user",
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "administrator"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       7
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "manage_options"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_user",
+       "user:ed"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "read"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "subscriber"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "read"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "exist"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "can_for_site",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       12345,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       },
+       "on_switch": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "manage_network"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "can_for_site",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       12345,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_post",
+       "post:one"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": 0
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       },
+       "on_switch": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "manage_network"
+      ],
+      {
+       "current": {
+        "wp_user": "user:admin"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "can_for_site_membership",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "read"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "add_to_blog",
+      [
+       "site:2",
+       "user:sub",
+       "editor"
+      ],
+      {}
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       12345,
+       "read"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       1,
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can",
+      [
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "can_for_site_string_site",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "string:site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set_current_user_unset",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": "null",
+       "on_set": "unset"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "on_set": "unset",
+       "determine": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "on_set": "unset",
+       "determine": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "on_set": "unset",
+       "determine": "user:ed"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set_current_user_unset",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "set",
+      [
+       "user:admin"
+      ],
+      {
+       "current": "null",
+       "on_set": "unset"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "on_set": "unset",
+       "determine": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "logged_in",
+      [],
+      {
+       "on_set": "unset",
+       "determine": "user:admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {
+       "on_set": "unset",
+       "determine": "user:ed"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "can_for_site_junk_site",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "add_to_blog",
+      [
+       "site:2",
+       "user:sub",
+       "editor"
+      ],
+      {}
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "abc",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       },
+       "site": "site:2",
+       "switch_roles": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "0x1A",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       },
+       "site": "site:2",
+       "switch_roles": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       },
+       "site": "site:2",
+       "switch_roles": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "abc",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:sub"
+       },
+       "switch_roles": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "xmlrpc",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": "user:admin",
+       "xmlrpc": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {}
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "null",
+       "determine": "user:admin"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "xmlrpc",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "unset",
+       "determine": "user:admin",
+       "xmlrpc": true
+      }
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "id",
+      [],
+      {}
+     ]
+    },
+    {
+     "call": "compat_current_user",
+     "args": [
+      "get",
+      [],
+      {
+       "current": "null",
+       "determine": "user:admin"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

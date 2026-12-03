@@ -6,8 +6,9 @@
 //!
 //! - [`text_areas`]: UTF-8, `WP_Token_Map`, i18n, kses, the formatting text functions, shortcodes and theme.json. kses
 //!   is built first: the text functions and shortcodes take its API.
-//! - [`transport_areas`]: operations, then abilities, REST and XML-RPC over them. Capabilities are WordPress's
-//!   `user_can()` ([`PhpIdentity`]), sites are told apart by what PHP reports ([`PhpSiteKey`]), and bindings live for
+//! - [`transport_areas`]: operations, then abilities, REST and XML-RPC over them. Capabilities go through
+//!   [`IdentityProxy`]: the `Identity` bound at the users key (the users area's `NativeIdentity`, or a PHP one), and
+//!   `user_can()` through PHP ([`PhpIdentity`]) when nothing is bound (a worker without a database), sites are told apart by what PHP reports ([`PhpSiteKey`]), and bindings live for
 //!   the worker ([`MemoryBindingStore`]).
 //! - [`rewrite_area`]: the rewrite API, over the options contracts in a worker with a database, and over PHP's
 //!   `get_option()` without one.
@@ -34,6 +35,7 @@ use speedyspec_wp_shortcode_php::ShortcodeArea;
 use speedyspec_wp_text_php::TextArea;
 use speedyspec_wp_theme_json_php::ThemeJsonArea;
 use speedyspec_wp_token_map_php::TokenMapArea;
+use speedyspec_wp_users_php::IdentityProxy;
 use speedyspec_wp_utf8_php::Utf8Area;
 use speedyspec_xmlrpc_php::{XmlRpcArea, XmlRpcService};
 
@@ -69,7 +71,8 @@ pub fn transport_areas(
     admin_routes: Rc<dyn RouteRegistry>,
     serves_admin: bool,
 ) -> Vec<Rc<dyn NativeArea>> {
-    let identity: Rc<dyn Identity> = Rc::new(PhpIdentity::new());
+    let identity: Rc<dyn Identity> =
+        Rc::new(IdentityProxy::new(container, Rc::new(PhpIdentity::new())));
     let bindings = Rc::new(MemoryBindingStore::new());
     let operations = Rc::new(OperationArea::new(
         container.clone(),

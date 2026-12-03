@@ -1,7 +1,7 @@
 //! A PHP implementation bound at a users port's key (the contracts' keys) is the port the natives reach, for its
 //! request: the role store, the post facts `map_meta_cap()` reads, the capabilities surface, `get_user_by()` (which
 //! `get_userdata()` and `user_can()` reach), the user repository, and the formatting `get_data_by()` sanitizes the
-//! login with.
+//! login with, and the current user's pluggables (`CurrentUserGetter`, `CurrentUserSetter`).
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -64,6 +64,25 @@ final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
     public function esc_attr($text) { return $text; }
     public function esc_url($url) { return $url; }
     public function esc_js($text) { return $text; }
+}
+"#;
+
+/// The current user's pluggables, bound in PHP.
+const CURRENT_PORTS: &str = r#"
+final class Guide_Getter implements SpeedySpec\WpUsers\CurrentUserGetter {
+    public static $user = null;
+    public static $calls = 0;
+    public function wp_get_current_user() { self::$calls++; return self::$user; }
+}
+final class Guide_Setter implements SpeedySpec\WpUsers\CurrentUserSetter {
+    public static $seen = array();
+    public function wp_set_current_user($id, $name) {
+        self::$seen[] = array($id, $name);
+        $user = new WP_User($id, $name);
+        $user->guide = 'bound';
+        $GLOBALS['current_user'] = $user;
+        return $user;
+    }
 }
 "#;
 
@@ -182,6 +201,50 @@ fn main() {
         ),
     ] {
         support::yes(php, &network, &mut failures, name, &code);
+    }
+
+    // The current user's pluggables, over compat/users-current's fixture: a PHP CurrentUserGetter is the user every
+    // current-user function sees, and a PHP CurrentUserSetter is what _wp_get_current_user() calls after
+    // determine_current_user.
+    let current = format!(
+        "{} {CURRENT_PORTS}",
+        support::area_fixture_code("users-current", &support::prepared(), false)
+    );
+    let user = |label: &str| format!("$GLOBALS['speedyspec_compat_users_ids']['user:{label}']");
+    for (name, code) in [
+        (
+            "bound_getter_is_the_current_user_everywhere",
+            format!(
+                "Guide_Getter::$user = new WP_User({ed}); wp_set_current_user(0); \
+                 SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\CurrentUserGetter', fn () => new Guide_Getter(), true); \
+                 setup_userdata(); \
+                 return {ed} === get_current_user_id() && is_user_logged_in() && current_user_can('edit_others_posts') \
+                     && !current_user_can('manage_options') && {ed} === $GLOBALS['user_ID'] && 'ed' === $GLOBALS['user_login'] \
+                     && 0 === $GLOBALS['current_user']->ID && Guide_Getter::$calls >= 4;",
+                ed = user("ed")
+            ),
+        ),
+        (
+            "bound_setter_is_what_determine_reaches",
+            format!(
+                "function guide_determine($id) {{ return {sub}; }} add_filter('determine_current_user', 'guide_determine'); \
+                 SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\CurrentUserSetter', fn () => new Guide_Setter(), true); \
+                 $GLOBALS['current_user'] = null; $found = wp_get_current_user(); \
+                 return array(array({sub}, '')) === Guide_Setter::$seen && $found instanceof WP_User && 'bound' === $found->guide;",
+                sub = user("sub")
+            ),
+        ),
+        (
+            "bound_logged_in_check_is_what_is_user_logged_in_reaches",
+            "final class Guide_Logged_In implements SpeedySpec\\WpUsers\\LoggedInCheck { \
+                 public function is_user_logged_in() { return true; } } \
+             wp_set_current_user(0); $before = is_user_logged_in(); \
+             SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\LoggedInCheck', fn () => new Guide_Logged_In(), true); \
+             return false === $before && true === is_user_logged_in() && 0 === get_current_user_id();"
+                .to_owned(),
+        ),
+    ] {
+        support::yes(php, &current, &mut failures, name, &code);
     }
 
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.

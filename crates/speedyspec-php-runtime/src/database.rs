@@ -64,8 +64,9 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 /// The `default` engine from `config`, and the areas that use it, in the order they must be registered:
 /// `WpDbArea`, `ObjectCacheArea`, `MetaArea`, `PostsArea`, `QueryArea`, `OptionsArea`, `CronArea`, `RewriteArea`, `TaxonomyArea`
 /// (its request start registers the built-in taxonomies, calling the others' functions), `UsersArea` (after
-/// `TaxonomyArea`; it reads users through the object cache, wpdb and the metadata API, its request start adds the
-/// `user_has_cap` defaults and the users `last_changed` actions, and its natives call the others' functions). The engine must answer
+/// `TaxonomyArea`; it reads users through the object cache, wpdb and the metadata API, binds its adapters at the posts,
+/// query and identity users keys, its request start adds the `user_has_cap` defaults and the users `last_changed`
+/// actions, and its natives call the others' functions). The engine must answer
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
 pub fn boot_database(
     config: WpDbConfig,

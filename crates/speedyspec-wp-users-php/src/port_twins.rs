@@ -20,10 +20,11 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_users::UserDataMapper;
 use speedyspec_wp_users_contracts::{
     BlockContextFacts, CacheCleaners, Capabilities, CapabilityPosts, CapabilityTerms, Comments,
-    Constants, FileMods, Formatting, Microtime, Notices, ObjectMeta, PostFacts, PostTypeFacts,
-    RoleEntry, RoleSet, RoleStore, Roles, SiteFacts, SiteId, Sites, StatusFacts, TermFacts,
-    Translator, User, UserByField, UserById, UserCacheWarmer, UserError, UserField, UserId,
-    UserLookup, UserRepository, Users,
+    Constants, CurrentUser, CurrentUserGetter, CurrentUserSetter, FileMods, Formatting,
+    LoggedInCheck, Microtime, Notices, ObjectMeta, PostFacts, PostTypeFacts, RoleEntry, RoleSet,
+    RoleStore, Roles, SiteFacts, SiteId, Sites, StatusFacts, TermFacts, Translator, User,
+    UserByField, UserById, UserCacheWarmer, UserError, UserField, UserId, UserLookup,
+    UserRepository, Users,
 };
 
 use crate::adapters::{block_facts, failed, post_facts, site_facts, status_facts, type_facts};
@@ -197,6 +198,44 @@ pub trait UserByFieldTwin {
 #[php_port(name = "SpeedySpec\\WpUsers\\UserCacheWarmer")]
 pub trait UserCacheWarmerTwin {
     fn cache_users(&self, ids: Value) -> Result<Value, PortError>;
+}
+
+/// The current user from Rust (`wp_get_current_user()`, `get_current_user_id()`, `is_user_logged_in()`,
+/// `wp_set_current_user()`, `current_user_can()` and `current_user_can_for_site()`); the arguments come as a list.
+#[php_port(name = "SpeedySpec\\WpUsers\\CurrentUser")]
+pub trait CurrentUserTwin {
+    fn current(&self) -> Result<Value, PortError>;
+    fn id(&self) -> Result<Value, PortError>;
+    fn logged_in(&self) -> Result<Value, PortError>;
+    fn set(&self, id: Value, name: Value) -> Result<Value, PortError>;
+    fn can(&self, capability: Value, args: Value) -> Result<Value, PortError>;
+    fn can_for_site(&self, site: Value, capability: Value, args: Value)
+    -> Result<Value, PortError>;
+}
+
+/// `wp_set_current_user()`: the global `$current_user` after `set_current_user`.
+#[php_port(name = "SpeedySpec\\WpUsers\\CurrentUserSetter")]
+pub trait CurrentUserSetterTwin {
+    fn wp_set_current_user(&self, id: Value, name: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_get_current_user()`: the current `WP_User`.
+#[php_port(name = "SpeedySpec\\WpUsers\\CurrentUserGetter")]
+pub trait CurrentUserGetterTwin {
+    fn wp_get_current_user(&self) -> Result<Value, PortError>;
+}
+
+/// `is_user_logged_in()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\LoggedInCheck")]
+pub trait LoggedInCheckTwin {
+    fn is_user_logged_in(&self) -> Result<Value, PortError>;
+}
+
+/// The operation contracts' `Identity`, bound at `IDENTITY`: `user` is the id or `null` for anonymous, `args` the
+/// neutral arguments as a list. A failure denies.
+#[php_port(name = "SpeedySpec\\WpUsers\\Identity")]
+pub trait IdentityTwin {
+    fn can(&self, user: Value, capability: Value, args: Value) -> Result<Value, PortError>;
 }
 
 /// `sanitize_user()` and the escapers.
@@ -499,8 +538,8 @@ impl Sites for PhpBound {
         Ok(to_php_string(&self.call("base_prefix", Vec::new())?))
     }
 
-    fn switch_to_blog(&self, s: i64) -> Result<bool, UserError> {
-        self.yes("switch_to_blog", vec![Value::Int(s)])
+    fn switch_to_blog(&self, s: &PhpValue) -> Result<bool, UserError> {
+        self.yes("switch_to_blog", vec![php(s)?])
     }
 
     fn restore_current_blog(&self) -> Result<bool, UserError> {
@@ -698,6 +737,88 @@ impl UserCacheWarmer for PhpBound {
     }
 }
 
+impl CurrentUser for PhpBound {
+    fn current(&self) -> Result<HookValue, UserError> {
+        self.raw("current", Vec::new())
+    }
+
+    fn id(&self) -> Result<i64, UserError> {
+        Ok(to_php_int(&self.call("id", Vec::new())?))
+    }
+
+    fn logged_in(&self) -> Result<bool, UserError> {
+        self.yes("logged_in", Vec::new())
+    }
+
+    fn set(&self, id: &HookValue, name: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("set", vec![id.clone(), name.clone()])
+    }
+
+    fn can(&self, capability: &PhpValue, args: &[HookValue]) -> Result<bool, UserError> {
+        self.yes("can", vec![php(capability)?, list(args)])
+    }
+
+    fn can_for_site(
+        &self,
+        s: &HookValue,
+        capability: &PhpValue,
+        args: &[HookValue],
+    ) -> Result<bool, UserError> {
+        self.yes(
+            "can_for_site",
+            vec![s.clone(), php(capability)?, list(args)],
+        )
+    }
+}
+
+impl CurrentUserSetter for PhpBound {
+    fn wp_set_current_user(
+        &self,
+        id: &HookValue,
+        name: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw("wp_set_current_user", vec![id.clone(), name.clone()])
+    }
+}
+
+impl CurrentUserGetter for PhpBound {
+    fn wp_get_current_user(&self) -> Result<HookValue, UserError> {
+        self.raw("wp_get_current_user", Vec::new())
+    }
+}
+
+impl LoggedInCheck for PhpBound {
+    fn is_user_logged_in(&self) -> Result<bool, UserError> {
+        self.yes("is_user_logged_in", Vec::new())
+    }
+}
+
+impl speedyspec_operation_contracts::Identity for PhpBound {
+    fn can(
+        &self,
+        user: Option<u64>,
+        capability: &str,
+        args: &[speedyspec_operation_contracts::Value],
+    ) -> bool {
+        let user = user.map_or(Value::Null, |u| Value::Int(i64::try_from(u).unwrap_or(0)));
+        let args = Value::Array(
+            args.iter()
+                .enumerate()
+                .map(|(i, v)| (Key::Int(i as i64), crate::consumers::neutral_php(v)))
+                .collect(),
+        );
+        let answer = self.raw("can", vec![user, Value::Str(capability.to_owned()), args]);
+        let _ = crate::adapters::take_parked();
+        match answer {
+            Ok(can) => crate::adapters::truthy(&can),
+            Err(err) => {
+                eprintln!("speedyspec_wordpress: the capability check user_can() failed: {err}");
+                false
+            }
+        }
+    }
+}
+
 impl Formatting for PhpBound {
     fn sanitize_user(&self, name: &PhpValue, strict: bool) -> Result<PhpValue, UserError> {
         self.call("sanitize_user", vec![php(name)?, Value::Bool(strict)])
@@ -818,5 +939,25 @@ pub(crate) fn microtime(object: PhpObject) -> Rc<dyn Microtime> {
 }
 
 pub(crate) fn cache_cleaners(object: PhpObject) -> Rc<dyn CacheCleaners> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn current_user(object: PhpObject) -> Rc<dyn CurrentUser> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn current_user_setter(object: PhpObject) -> Rc<dyn CurrentUserSetter> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn current_user_getter(object: PhpObject) -> Rc<dyn CurrentUserGetter> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn logged_in_check(object: PhpObject) -> Rc<dyn LoggedInCheck> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn identity(object: PhpObject) -> Rc<dyn speedyspec_operation_contracts::Identity> {
     Rc::new(PhpBound::new(object))
 }
