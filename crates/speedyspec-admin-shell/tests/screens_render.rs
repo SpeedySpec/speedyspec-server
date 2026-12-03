@@ -805,6 +805,7 @@ impl World {
             options: Rc::new(Unused),
             meta: Rc::new(meta_support::UnusedMeta),
             users: None,
+            profiles: None,
             capabilities: None,
             user_sites: None,
             auth: None,

@@ -31,9 +31,9 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_sites_contracts::{MySites, UserSite};
 use speedyspec_wp_users_contracts::{
-    AuthFailure, Authentication, Capabilities, Credentials, Nonces, SessionClaims, SessionMethod,
-    SessionTokens, SignedIn, Sites, TokenIssueError, TokenRejected, UserError, UserId, Users,
-    WpSession,
+    AuthFailure, Authentication, Capabilities, Credentials, Nonces, Redacted, SessionClaims,
+    SessionMethod, SessionTokens, SignedIn, Sites, TokenIssueError, TokenRejected, User, UserError,
+    UserField, UserId, UserProfiles, Users, WpSession,
 };
 
 const SITE: &str = "https://site.test";
@@ -121,12 +121,42 @@ impl Options for FakeOptions {
     }
 }
 
+/// A `wp_users` row whose display name is `User {id}`.
+fn row(id: i64) -> User {
+    User {
+        id: UserId(id),
+        login: format!("user{id}").into_bytes(),
+        pass: Redacted::new(Vec::new()),
+        nicename: format!("user{id}").into_bytes(),
+        email: Vec::new(),
+        url: Vec::new(),
+        registered: Vec::new(),
+        activation_key: Redacted::new(Vec::new()),
+        status: 0,
+        display_name: format!("User {id}").into_bytes(),
+        spam: None,
+        deleted: None,
+        extra: Vec::new(),
+    }
+}
+
+/// Every user exists; the shell looks one up by its id.
 struct FakeUsers;
 
 impl Users for FakeUsers {
-    fn display_name(&self, user: UserId) -> Result<Option<String>, UserError> {
-        Ok(Some(format!("User {}", user.0)))
+    fn data_by(&self, _: &PhpValue, _: &PhpValue) -> Result<Option<PhpValue>, UserError> {
+        unimplemented!()
     }
+    fn user_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        assert_eq!(field, UserField::Id);
+        let id = std::str::from_utf8(value).unwrap().parse().unwrap();
+        Ok(Some(row(id)))
+    }
+}
+
+struct FakeProfiles;
+
+impl UserProfiles for FakeProfiles {
     fn user_locale(&self, _: UserId) -> Result<String, UserError> {
         Ok("en_US".into())
     }
@@ -642,6 +672,7 @@ struct World {
     auth: Option<Rc<FakeAuth>>,
     tokens: Option<Rc<FakeTokens>>,
     users: bool,
+    profiles: bool,
     nonces: bool,
     cookies: Rc<FakeCookies>,
     helpers: Rc<FakeHelpers>,
@@ -670,6 +701,7 @@ impl World {
             auth: Some(Rc::new(FakeAuth::default())),
             tokens: Some(Rc::new(FakeTokens::default())),
             users: true,
+            profiles: true,
             nonces: true,
             cookies: Rc::new(FakeCookies::default()),
             helpers: Rc::new(FakeHelpers::default()),
@@ -687,6 +719,9 @@ impl World {
             options: self.options.clone(),
             meta: Rc::new(meta_support::UnusedMeta),
             users: self.users.then(|| Rc::new(FakeUsers) as Rc<dyn Users>),
+            profiles: self
+                .profiles
+                .then(|| Rc::new(FakeProfiles) as Rc<dyn UserProfiles>),
             capabilities: Some(self.capabilities.clone()),
             user_sites: Some(self.sites.clone()),
             auth: self.auth.clone().map(|a| a as Rc<dyn Authentication>),
@@ -948,6 +983,7 @@ fn get_with_bearer() {
 fn get_unbound_users_and_nonces_are_unavailable() {
     let mut world = World::new();
     world.users = false;
+    world.profiles = false;
     world.nonces = false;
     let world = Rc::new(world);
     let mut call = get();
@@ -959,6 +995,35 @@ fn get_unbound_users_and_nonces_are_unavailable() {
     );
     assert_eq!(got["nonce"], serde_json::Value::Null);
     assert_eq!(got["unavailable"], serde_json::json!(["users", "nonces"]));
+}
+
+#[test]
+fn get_name_from_users_and_avatar_from_profiles() {
+    // The display name is the `wp_users` row's, through the users surface; the avatar is the profiles port's. Either
+    // unbound leaves its own field empty and `users` unavailable once.
+    let mut world = World::new();
+    world.profiles = false;
+    let world = Rc::new(world);
+    let mut call = get();
+    call.user = Some(7);
+    let got = ok(world.call(call));
+    assert_eq!(
+        got["user"],
+        serde_json::json!({"id": 7, "name": "User 7", "avatar": ""})
+    );
+    assert_eq!(got["unavailable"], serde_json::json!(["users"]));
+
+    let mut world = World::new();
+    world.users = false;
+    let world = Rc::new(world);
+    let mut call = get();
+    call.user = Some(7);
+    let got = ok(world.call(call));
+    assert_eq!(
+        got["user"],
+        serde_json::json!({"id": 7, "name": "", "avatar": "https://avatar.test/7"})
+    );
+    assert_eq!(got["unavailable"], serde_json::json!(["users"]));
 }
 
 #[test]

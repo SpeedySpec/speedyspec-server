@@ -13,7 +13,7 @@
 //! `wp_admin_list_per_page_option()`, `wp_admin_save_screen_option()` (with the `set-screen-option` and
 //! `set_screen_option_{$option}` filters) and `wp_admin_set_list_mode()` are ported here.
 //!
-//! Patterns: Ports and Adapters (user meta through the `Metadata` port, user settings through `Users`, WordPress's
+//! Patterns: Ports and Adapters (user meta through the `Metadata` port, user settings through `UserProfiles`, WordPress's
 //! helpers and filters through `ShellHelpers` and `ShellHooks`); Transaction Script (one request, one script, as the
 //! reference's `update_item()`).
 
@@ -25,7 +25,7 @@ use speedyspec_admin_contracts::{
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_meta_contracts::{MetaKey, MetaType, ObjectId};
-use speedyspec_wp_users_contracts::{UserId, Users};
+use speedyspec_wp_users_contracts::{UserId, UserProfiles};
 
 use crate::components::page_capability;
 use crate::errors::{
@@ -208,10 +208,10 @@ fn save(ports: &ShellPorts, user: UserId, request: &Preferences) -> Result<Admin
     }
 
     if let Some(mode) = &request.mode {
-        match &ports.users {
+        match &ports.profiles {
             None => unavailable.push("users"),
-            Some(users) => {
-                if set_list_mode(ports, users.as_ref(), user, mode)? {
+            Some(profiles) => {
+                if set_list_mode(ports, profiles.as_ref(), user, mode)? {
                     saved.insert("mode".into(), Value::from(mode.as_str()));
                 }
             }
@@ -219,15 +219,15 @@ fn save(ports: &ShellPorts, user: UserId, request: &Preferences) -> Result<Admin
     }
 
     if let Some(tab) = &request.category_tab {
-        match &ports.users {
+        match &ports.profiles {
             None => {
                 if !unavailable.contains(&"users") {
                     unavailable.push("users");
                 }
             }
-            Some(users) => {
+            Some(profiles) => {
                 let value = (tab == "pop").then_some("pop");
-                if users
+                if profiles
                     .set_user_setting(user, "cats", value)
                     .map_err(|_| internal(ports))?
                 {
@@ -457,14 +457,14 @@ fn save_screen_option(
 /// `wp_admin_set_list_mode( $mode )`: the `posts_list_mode` user setting, for `list` or `excerpt` only.
 fn set_list_mode(
     ports: &ShellPorts,
-    users: &dyn Users,
+    profiles: &dyn UserProfiles,
     user: UserId,
     mode: &str,
 ) -> Result<bool, AdminError> {
     if !matches!(mode, "list" | "excerpt") {
         return Ok(false);
     }
-    users
+    profiles
         .set_user_setting(user, "posts_list_mode", Some(mode))
         .map_err(|_| internal(ports))
 }

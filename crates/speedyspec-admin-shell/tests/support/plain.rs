@@ -606,6 +606,7 @@ impl World {
             options: Rc::new(FakeOptions(self.blogname.clone())),
             meta: Rc::new(crate::meta_support::UnusedMeta),
             users: None,
+            profiles: None,
             capabilities: self.capabilities.clone().map(|c| c as Rc<dyn Capabilities>),
             user_sites: Some(Rc::new(FakeUserSites(1))),
             auth: None,

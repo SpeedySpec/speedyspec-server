@@ -35,9 +35,9 @@ pub fn update_options_page(
             // `get_user_locale()`: the current user's (user 0 is the current user, as WordPress reads it).
             let locale = || {
                 ports
-                    .users
+                    .profiles
                     .as_ref()
-                    .and_then(|users| users.user_locale(UserId(0)).ok())
+                    .and_then(|profiles| profiles.user_locale(UserId(0)).ok())
             };
             let user_language_old = locale();
             for option in options {

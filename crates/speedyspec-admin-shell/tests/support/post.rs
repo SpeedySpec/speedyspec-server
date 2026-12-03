@@ -24,7 +24,7 @@ use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_scripts_contracts::DependencyKind;
-use speedyspec_wp_users_contracts::{Nonces, UserError, UserId, Users};
+use speedyspec_wp_users_contracts::{Nonces, UserError, UserId, UserProfiles};
 
 use crate::{i18n_support, meta_support};
 
@@ -347,12 +347,9 @@ impl Nonces for FakeNonces {
 }
 
 /// The current user's locale is the `WPLANG` option's, else `en_US`.
-pub struct FakeUsers(pub Rc<FakeOptions>);
+pub struct FakeProfiles(pub Rc<FakeOptions>);
 
-impl Users for FakeUsers {
-    fn display_name(&self, _: UserId) -> Result<Option<String>, UserError> {
-        unimplemented!()
-    }
+impl UserProfiles for FakeProfiles {
     fn user_locale(&self, user: UserId) -> Result<String, UserError> {
         assert_eq!(
             user,
@@ -701,7 +698,7 @@ pub struct World {
     pub caps: RefCell<Vec<String>>,
     pub filters: RefCell<HashMap<String, Value>>,
     pub nonces_bound: Cell<bool>,
-    pub users_bound: Cell<bool>,
+    pub profiles_bound: Cell<bool>,
     pub multisite: Cell<bool>,
 }
 
@@ -726,7 +723,7 @@ impl World {
             caps: RefCell::new(vec!["manage_options".into()]),
             filters: RefCell::new(HashMap::new()),
             nonces_bound: Cell::new(true),
-            users_bound: Cell::new(false),
+            profiles_bound: Cell::new(false),
             multisite: Cell::new(false),
         });
         *world.helpers.world.borrow_mut() = Some(Rc::downgrade(&world));
@@ -749,10 +746,11 @@ impl World {
             menu: Rc::new(Unused),
             options: self.options.clone(),
             meta: Rc::new(meta_support::UnusedMeta),
-            users: self
-                .users_bound
+            users: None,
+            profiles: self
+                .profiles_bound
                 .get()
-                .then(|| Rc::new(FakeUsers(self.options.clone())) as Rc<dyn Users>),
+                .then(|| Rc::new(FakeProfiles(self.options.clone())) as Rc<dyn UserProfiles>),
             capabilities: None,
             user_sites: None,
             auth: None,

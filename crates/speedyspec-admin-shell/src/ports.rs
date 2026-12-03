@@ -17,7 +17,8 @@ use speedyspec_wp_screen_contracts::Screens;
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind, ScriptModules};
 use speedyspec_wp_sites_contracts::MySites;
 use speedyspec_wp_users_contracts::{
-    Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId, Users,
+    Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId,
+    UserProfiles, Users,
 };
 
 use crate::settings::SettingsError;
@@ -37,7 +38,10 @@ pub struct ShellPorts {
     /// The metadata API (`update_user_meta()` and friends, as `Metadata` with the `user` type); always bound, as the
     /// options are.
     pub meta: Rc<dyn Metadata>,
+    /// The users lane's read surface: a user's `wp_users` row (the display name).
     pub users: Option<Rc<dyn Users>>,
+    /// A user's locale, avatar and `wp_user_settings`.
+    pub profiles: Option<Rc<dyn UserProfiles>>,
     pub capabilities: Option<Rc<dyn Capabilities>>,
     /// The users contracts' `Sites`: `current_blog_id`.
     pub user_sites: Option<Rc<dyn Sites>>,

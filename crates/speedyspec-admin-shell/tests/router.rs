@@ -27,11 +27,14 @@ use speedyspec_admin_shell::{
     ShellHooks, ShellPorts, shell_operations, shell_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Kind, Value};
+use speedyspec_php_serialize::PhpValue;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_scripts_contracts::ScriptModules;
-use speedyspec_wp_users_contracts::{UserError, UserId, Users};
+use speedyspec_wp_users_contracts::{
+    Redacted, User, UserError, UserField, UserId, UserProfiles, Users,
+};
 
 const SITE: &str = "https://site.test";
 
@@ -108,12 +111,42 @@ impl Options for FakeOptions {
     }
 }
 
+/// A `wp_users` row whose display name is `User {id}`.
+fn row(id: i64) -> User {
+    User {
+        id: UserId(id),
+        login: format!("user{id}").into_bytes(),
+        pass: Redacted::new(Vec::new()),
+        nicename: format!("user{id}").into_bytes(),
+        email: Vec::new(),
+        url: Vec::new(),
+        registered: Vec::new(),
+        activation_key: Redacted::new(Vec::new()),
+        status: 0,
+        display_name: format!("User {id}").into_bytes(),
+        spam: None,
+        deleted: None,
+        extra: Vec::new(),
+    }
+}
+
+/// Every user exists; the shell looks one up by its id.
 struct FakeUsers;
 
 impl Users for FakeUsers {
-    fn display_name(&self, user: UserId) -> Result<Option<String>, UserError> {
-        Ok(Some(format!("User {}", user.0)))
+    fn data_by(&self, _: &PhpValue, _: &PhpValue) -> Result<Option<PhpValue>, UserError> {
+        unimplemented!()
     }
+    fn user_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        assert_eq!(field, UserField::Id);
+        let id = std::str::from_utf8(value).unwrap().parse().unwrap();
+        Ok(Some(row(id)))
+    }
+}
+
+struct FakeProfiles;
+
+impl UserProfiles for FakeProfiles {
     fn user_locale(&self, _: UserId) -> Result<String, UserError> {
         log("user_locale");
         Ok("de_DE".into())
@@ -565,6 +598,7 @@ struct World {
     classic_admin: Rc<FakeClassicAdmin>,
     helpers: Rc<FakeHelpers>,
     users: bool,
+    profiles: bool,
     modules: bool,
     multisite: bool,
 }
@@ -585,6 +619,7 @@ impl World {
             classic_admin: Rc::new(FakeClassicAdmin::default()),
             helpers: Rc::new(FakeHelpers::default()),
             users: true,
+            profiles: true,
             modules: true,
             multisite: false,
         })
@@ -599,6 +634,9 @@ impl World {
             options: self.options.clone(),
             meta: Rc::new(meta_support::UnusedMeta),
             users: self.users.then(|| Rc::new(FakeUsers) as Rc<dyn Users>),
+            profiles: self
+                .profiles
+                .then(|| Rc::new(FakeProfiles) as Rc<dyn UserProfiles>),
             capabilities: None,
             user_sites: None,
             auth: None,
@@ -811,7 +849,9 @@ fn manifest_shape() {
 #[test]
 fn unbound_users_and_modules_are_unavailable() {
     let mut world = World::new();
-    Rc::get_mut(&mut world).unwrap().users = false;
+    let world_mut = Rc::get_mut(&mut world).unwrap();
+    world_mut.users = false;
+    world_mut.profiles = false;
     Rc::get_mut(&mut world).unwrap().modules = false;
     let reply = world.get(Some(7), &[]);
     assert_eq!(reply.status, 200);

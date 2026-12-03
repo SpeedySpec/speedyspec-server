@@ -369,7 +369,7 @@ fn form_values_nest_like_parse_str() {
 #[test]
 fn update_options_page_saves_and_reports() {
     let world = World::new();
-    world.users_bound.set(true);
+    world.profiles_bound.set(true);
     let ports = world.ports();
     let mut values = vec![
         ("acme_color".to_owned(), HookValue::Str("  #abc\n".into())),

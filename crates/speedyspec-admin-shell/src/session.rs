@@ -13,7 +13,7 @@ use speedyspec_admin_contracts::{
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
-use speedyspec_wp_users_contracts::UserId;
+use speedyspec_wp_users_contracts::{UserField, UserId};
 
 use crate::errors::{checked, internal, not_logged_in};
 use crate::{PortsFactory, ShellPorts, page_components};
@@ -148,23 +148,45 @@ fn host_of(url: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
+/// The user's display name (the `wp_users` row, through [`Users`](speedyspec_wp_users_contracts::Users)) and avatar
+/// URL (through [`UserProfiles`](speedyspec_wp_users_contracts::UserProfiles)). A field whose port is unbound is
+/// `""`, and `users` is unavailable.
+pub(crate) fn name_and_avatar(
+    ports: &ShellPorts,
+    user: UserId,
+    unavailable: &mut Vec<&'static str>,
+) -> Result<(String, String), AdminError> {
+    let mut users_unavailable = || {
+        if !unavailable.contains(&"users") {
+            unavailable.push("users");
+        }
+    };
+    let name = match &ports.users {
+        Some(users) => users
+            .user_by(UserField::Id, user.0.to_string().as_bytes())
+            .map_err(|_| internal(ports))?
+            .map(|found| String::from_utf8_lossy(&found.display_name).into_owned())
+            .unwrap_or_default(),
+        None => {
+            users_unavailable();
+            String::new()
+        }
+    };
+    let avatar = match &ports.profiles {
+        Some(profiles) => profiles.avatar_url(user).map_err(|_| internal(ports))?,
+        None => {
+            users_unavailable();
+            String::new()
+        }
+    };
+    Ok((name, avatar))
+}
+
 /// The session body: `{user: {id, name, avatar}, nonce, components}`, with `unavailable` naming `users` or
 /// `nonces` when they are unbound (their fields are then `""` and `null`).
 pub(crate) fn session_body(ports: &ShellPorts, user: UserId) -> Result<Value, AdminError> {
     let mut unavailable = Vec::new();
-    let (name, avatar) = match &ports.users {
-        Some(users) => (
-            users
-                .display_name(user)
-                .map_err(|_| internal(ports))?
-                .unwrap_or_default(),
-            users.avatar_url(user).map_err(|_| internal(ports))?,
-        ),
-        None => {
-            unavailable.push("users");
-            (String::new(), String::new())
-        }
-    };
+    let (name, avatar) = name_and_avatar(ports, user, &mut unavailable)?;
     let nonce = match &ports.nonces {
         Some(nonces) => Value::from(nonces.create("wp_rest")),
         None => {

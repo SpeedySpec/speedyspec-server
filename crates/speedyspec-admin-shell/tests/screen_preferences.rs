@@ -33,7 +33,7 @@ use speedyspec_wp_meta_contracts::{
 };
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_scripts_contracts::DependencyKind;
-use speedyspec_wp_users_contracts::{UserError, UserId, Users};
+use speedyspec_wp_users_contracts::{UserError, UserId, UserProfiles};
 
 // ---- Fakes -------------------------------------------------------------------------------------------------------
 
@@ -160,14 +160,11 @@ impl Metadata for FakeMeta {
 
 /// The user settings set, in order: `(user, name, value)`.
 #[derive(Default)]
-struct FakeUsers {
+struct FakeProfiles {
     settings: RefCell<Vec<(i64, String, Option<String>)>>,
 }
 
-impl Users for FakeUsers {
-    fn display_name(&self, _: UserId) -> Result<Option<String>, UserError> {
-        unimplemented!()
-    }
+impl UserProfiles for FakeProfiles {
     fn user_locale(&self, _: UserId) -> Result<String, UserError> {
         unimplemented!()
     }
@@ -544,7 +541,7 @@ struct World {
     identity: Rc<FakeIdentity>,
     pages: Rc<MemoryPageRegistry>,
     meta: Rc<FakeMeta>,
-    users: Option<Rc<FakeUsers>>,
+    profiles: Option<Rc<FakeProfiles>>,
     hooks: Rc<FakeHooks>,
 }
 
@@ -553,7 +550,7 @@ impl World {
         Self::build(true)
     }
 
-    fn build(users_bound: bool) -> Rc<World> {
+    fn build(profiles_bound: bool) -> Rc<World> {
         let identity = Rc::new(FakeIdentity::default());
         identity.caps.borrow_mut().insert(
             ADMIN_USER,
@@ -569,7 +566,7 @@ impl World {
             identity,
             pages: Rc::new(MemoryPageRegistry::new()),
             meta: Rc::new(FakeMeta::default()),
-            users: users_bound.then(|| Rc::new(FakeUsers::default())),
+            profiles: profiles_bound.then(|| Rc::new(FakeProfiles::default())),
             hooks: Rc::new(FakeHooks::default()),
         })
     }
@@ -582,7 +579,8 @@ impl World {
             menu: Rc::new(Unused),
             options: Rc::new(Unused),
             meta: self.meta.clone(),
-            users: self.users.clone().map(|u| u as Rc<dyn Users>),
+            users: None,
+            profiles: self.profiles.clone().map(|p| p as Rc<dyn UserProfiles>),
             capabilities: None,
             user_sites: None,
             auth: None,
@@ -1017,7 +1015,7 @@ fn mode_is_a_user_setting() {
     let reply = world.save("edit-post", body(&[("mode", Value::from("excerpt"))]));
     assert_eq!(ok(&reply), &body(&[("mode", Value::from("excerpt"))]));
     assert_eq!(
-        world.users.as_ref().unwrap().settings.borrow().clone(),
+        world.profiles.as_ref().unwrap().settings.borrow().clone(),
         vec![(
             ADMIN_USER as i64,
             "posts_list_mode".to_owned(),
@@ -1034,7 +1032,7 @@ fn category_tab_is_the_cats_setting() {
     let reply = world.save("link", body(&[("categoryTab", Value::from("all"))]));
     assert_eq!(ok(&reply), &body(&[("categoryTab", Value::from("all"))]));
     assert_eq!(
-        world.users.as_ref().unwrap().settings.borrow().clone(),
+        world.profiles.as_ref().unwrap().settings.borrow().clone(),
         vec![
             (ADMIN_USER as i64, "cats".to_owned(), Some("pop".to_owned())),
             (ADMIN_USER as i64, "cats".to_owned(), None),

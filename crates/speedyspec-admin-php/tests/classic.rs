@@ -1116,6 +1116,7 @@ impl ScreenRoute {
             options: Rc::new(speedyspec_admin_php::PhpOptions),
             meta: Rc::new(speedyspec_admin_php::PhpMetadata),
             users: None,
+            profiles: None,
             capabilities: None,
             user_sites: None,
             auth: None,

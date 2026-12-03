@@ -29,7 +29,7 @@ use crate::importer::{Importer, importer_screen};
 use crate::imports::imports;
 use crate::legacy::{empty_map, legacy_page, resolve_legacy};
 use crate::router_version::{fingerprint, refresh_router_version, router_version};
-use crate::session::{caller, param};
+use crate::session::{caller, name_and_avatar, param};
 use crate::value::{hook_int, hook_value};
 use crate::{DataExitAnswer, PortsFactory, ShellPorts};
 
@@ -133,8 +133,8 @@ impl Base {
     ) -> Result<Value, AdminError> {
         let user = self.user;
         let version = router_version(ports)?;
-        let code = match &ports.users {
-            Some(users) => users.user_locale(user).map_err(|_| internal(ports))?,
+        let code = match &ports.profiles {
+            Some(profiles) => profiles.user_locale(user).map_err(|_| internal(ports))?,
             None => String::new(),
         };
         let option = |name: &str| {
@@ -157,19 +157,7 @@ impl Base {
                 Value::Int(hook_int(&option("start_of_week")?)),
             ),
         ]);
-        let (name, avatar) = match &ports.users {
-            Some(users) => (
-                users
-                    .display_name(user)
-                    .map_err(|_| internal(ports))?
-                    .unwrap_or_default(),
-                users.avatar_url(user).map_err(|_| internal(ports))?,
-            ),
-            None => {
-                unavailable.push("users");
-                (String::new(), String::new())
-            }
-        };
+        let (name, avatar) = name_and_avatar(ports, user, unavailable)?;
         let home = ports.helpers.home_url("/");
         let imports = imports(
             ports,

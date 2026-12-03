@@ -470,6 +470,7 @@ impl World {
             options: self.options.clone(),
             meta: Rc::new(meta_support::UnusedMeta),
             users: None,
+            profiles: None,
             capabilities: None,
             user_sites: None,
             auth: self

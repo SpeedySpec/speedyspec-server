@@ -261,6 +261,7 @@ impl AdminArea {
             options,
             meta,
             users: port!(dyn users::Users, users::USERS),
+            profiles: port!(dyn users::UserProfiles, users::USER_PROFILES),
             capabilities: port!(dyn users::Capabilities, users::CAPABILITIES),
             user_sites: port!(dyn users::Sites, users::SITES),
             auth: port!(dyn users::Authentication, users::AUTHENTICATION),
