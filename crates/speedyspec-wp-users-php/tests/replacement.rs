@@ -355,13 +355,24 @@ fn main() {
     }
 
     // The write ports: wp_set_password(), the change mail, the repository's insert and the formatting registration
-    // checks the email with.
+    // checks the email with, over users-write's fixture with every port class declared, so a read port and a write
+    // port bound in one request are each what the natives reach. Registration binds Guide_Write_Formatting: the read
+    // cases' Guide_Formatting sanitizes every login to 'ed', which register_new_user() rejects as invalid_username.
     let write = format!(
-        "{} {WRITE_PORTS}",
+        "{} {PORTS} {USER_PORTS} {WRITE_PORTS}",
         support::area_fixture_code("users-write", &support::prepared(), false)
     );
     let ed = "$GLOBALS['speedyspec_compat_users_ids']['user:ed']";
     for (name, code) in [
+        (
+            "bound_read_and_write_ports_together",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserRepository', fn () => new Guide_Repository(), true); \
+             SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\PasswordSetter', fn () => new Guide_Password_Setter(), true); \
+             $ghost = get_user_by('login', 'ghost'); wp_set_password('a-passphrase', 9); \
+             return 77 === $ghost->ID && array(array('login', 'ghost')) === Guide_Repository::$seen \
+                 && array(array('a-passphrase', 9)) === Guide_Password_Setter::$seen;"
+                .to_owned(),
+        ),
         (
             "bound_password_setter_is_what_wp_set_password_calls",
             "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\PasswordSetter', fn () => new Guide_Password_Setter(), true); \
