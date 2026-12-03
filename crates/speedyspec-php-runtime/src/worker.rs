@@ -394,10 +394,30 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         let _ = routes.register(speedyspec_admin_rest::backend_route());
     }));
     let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
+    // The admin's origin allow list (Ruling R4): a bad pattern refuses to boot rather than allow nothing silently.
+    let (cors, hosting) =
+        match speedyspec_admin::cors::CorsPolicy::from_env(&spec.env).and_then(|cors| {
+            Ok((
+                cors,
+                speedyspec_admin_php::AdminHosting::from_env(&spec.env)?,
+            ))
+        }) {
+            Ok(both) => both,
+            Err(err) => {
+                let message = format!("{}: {err}", speedyspec_admin::cors::ADMIN_ORIGINS_ENV);
+                log("php_worker_boot_failed", &spec, &message);
+                return 1;
+            }
+        };
+    admin.set_hosting(hosting);
+    // Only the admin API app answers CORS preflights, before PHP (Chain of Responsibility).
+    let preflight =
+        serves_admin.then(|| crate::preflight::PreflightChain::new(cors.clone(), &spec.env));
     areas.extend(crate::ports::transport_areas(
         &container,
         admin.routes(),
         serves_admin,
+        cors,
     ));
     areas.push(Rc::new(admin));
     areas.push(Rc::new(crypto));
@@ -476,6 +496,27 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
                 params,
                 broken: false,
             };
+            // A CORS preflight for the admin API is answered here, before PHP or the database.
+            if let Some((status, headers)) = preflight
+                .as_ref()
+                .and_then(|chain| chain.answer(&request.params))
+            {
+                let headers: Vec<String> =
+                    headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+                request.send_headers(status, &headers);
+                requests += 1;
+                let report = WorkerReport {
+                    memory: 0,
+                    requests,
+                    poisoned: false,
+                    next_cron: next_wake.take(),
+                };
+                let _ = responder.write_stderr(&report.encode());
+                if responder.end_request(0).is_err() || !head.keep_conn {
+                    break;
+                }
+                continue;
+            }
             // A db.php drop-in would replace the native wpdb: refused, every request, before PHP runs. It is looked
             // for where WP_CONTENT_DIR points: the site directory's wp-content, or the release's without one.
             let drop_in = database.as_ref().and_then(|_| {

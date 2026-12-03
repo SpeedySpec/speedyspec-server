@@ -132,3 +132,168 @@ async fn admin_functions_exist_in_every_app() {
     let answer = worker.get(&app.join("index.php"), "/").await;
     assert_eq!(answer.body(), "[true,true]", "{}", answer.stdout);
 }
+
+const ADMIN_ORIGIN: &str = "https://admin.example.com";
+
+/// A script whose `init` callback writes `marker`, so a test can tell whether PHP served the request.
+fn marker_script(marker: &std::path::Path) -> String {
+    format!(
+        "<?php add_action( 'init', function () {{ file_put_contents( {:?}, 'ran' ); }} ); do_action( 'init' ); echo 'php';",
+        marker.display().to_string()
+    )
+}
+
+fn allow_list() -> (String, String) {
+    (
+        "SPEEDYSPEC_ADMIN_ORIGINS".into(),
+        format!("{ADMIN_ORIGIN}, https://*.sites.example"),
+    )
+}
+
+/// An `OPTIONS` preflight for `uri` from `origin`, to a worker with `env`: the answer, and whether PHP ran.
+async fn preflight(env: &[(String, String)], uri: &str, origin: &str) -> (support::Answer, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("marker");
+    let app = support::release(dir.path(), "app", &marker_script(&marker));
+    let mut worker = support::spawn(dir.path(), &app, None, env);
+    worker.ready().await;
+    let answer = worker
+        .request(
+            "OPTIONS",
+            &app.join("index.php"),
+            uri,
+            &[
+                ("HTTP_ORIGIN", origin),
+                ("HTTP_ACCESS_CONTROL_REQUEST_METHOD", "POST"),
+                (
+                    "HTTP_ACCESS_CONTROL_REQUEST_HEADERS",
+                    "content-type, x-wp-nonce",
+                ),
+            ],
+        )
+        .await;
+    (answer, marker.exists())
+}
+
+fn cors_headers(answer: &support::Answer) -> Vec<String> {
+    answer
+        .headers()
+        .into_iter()
+        .filter(|h| h.to_ascii_lowercase().starts_with("access-control-") || h.starts_with("Vary"))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn preflight_before_php() {
+    let env = vec![admin_role().remove(0), allow_list()];
+    for uri in [
+        "/wp-json/ss-admin-api/v1/menu",
+        "/wp-json/ss-admin-api/v1",
+        "/?rest_route=/ss-admin-api/v1/screens/acme",
+        "/index.php?rest_route=%2Fss-admin-api%2Fv1%2Fmenu",
+        "/ss-admin-api/v1/gate/site",
+        "/ss-admin-api/v1/gate/session",
+    ] {
+        let (answer, ran) = preflight(&env, uri, ADMIN_ORIGIN).await;
+        assert!(!ran, "{uri}: PHP served the preflight");
+        assert_eq!(answer.status(), 204, "{uri}: {}", answer.stdout);
+        assert_eq!(answer.body(), "", "{uri}");
+        assert_eq!(
+            cors_headers(&answer),
+            [
+                format!("Access-Control-Allow-Origin: {ADMIN_ORIGIN}"),
+                "Access-Control-Allow-Credentials: true".to_owned(),
+                "Vary: Origin".to_owned(),
+                "Access-Control-Expose-Headers: X-WP-Total, X-WP-TotalPages, Link, ETag, X-SS-Admin-Unavailable"
+                    .to_owned(),
+                "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE".to_owned(),
+                "Access-Control-Allow-Headers: Authorization, Content-Type, X-WP-Nonce, X-SS-Admin-Base, If-None-Match"
+                    .to_owned(),
+                "Access-Control-Max-Age: 600".to_owned(),
+            ],
+            "{uri}: {}",
+            answer.stdout
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn preflight_disallowed() {
+    let env = vec![admin_role().remove(0), allow_list()];
+    for origin in ["https://evil.example", "null", "*"] {
+        let (answer, ran) = preflight(&env, "/wp-json/ss-admin-api/v1/menu", origin).await;
+        assert!(!ran, "{origin}: PHP served the preflight");
+        assert_eq!(answer.status(), 204, "{origin}: {}", answer.stdout);
+        assert!(
+            cors_headers(&answer).is_empty(),
+            "{origin}: {}",
+            answer.stdout
+        );
+    }
+    // Not the admin API: PHP answers (WordPress's own OPTIONS handling).
+    for uri in [
+        "/wp-json/wp/v2/posts",
+        "/wp-json/ss-admin-api/v10/menu",
+        "/SS-ADMIN-API/v1/gate/site",
+        "/ss-admin-api/v1/gate/other",
+    ] {
+        let (_, ran) = preflight(&env, uri, ADMIN_ORIGIN).await;
+        assert!(ran, "{uri}: PHP did not serve it");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_worker_has_no_preflight() {
+    for env in [
+        vec![allow_list()],
+        vec![
+            ("SPEEDYSPEC_APP_ROLE".into(), "front-end".into()),
+            allow_list(),
+        ],
+    ] {
+        let (answer, ran) = preflight(&env, "/wp-json/ss-admin-api/v1/menu", ADMIN_ORIGIN).await;
+        assert!(ran, "PHP did not serve it: {}", answer.stdout);
+        assert_eq!(answer.body(), "php");
+        assert!(cors_headers(&answer).is_empty(), "{}", answer.stdout);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rest_prefix_from_the_environment() {
+    let env = vec![
+        admin_role().remove(0),
+        allow_list(),
+        ("SPEEDYSPEC_REST_PREFIX".into(), "/api/".into()),
+    ];
+    let (answer, ran) = preflight(&env, "/api/ss-admin-api/v1/menu", ADMIN_ORIGIN).await;
+    assert!(!ran && answer.status() == 204, "{}", answer.stdout);
+    let (_, ran) = preflight(&env, "/wp-json/ss-admin-api/v1/menu", ADMIN_ORIGIN).await;
+    assert!(ran, "the default prefix still answered before PHP");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn bad_allow_list_refuses_to_boot() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", "<?php echo 'php';");
+    let mut worker = support::spawn(
+        dir.path(),
+        &app,
+        None,
+        &[("SPEEDYSPEC_ADMIN_ORIGINS".into(), "*".into())],
+    );
+    // Bounded: a worker that accepted the list would serve until killed (the Drop kills it).
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = worker.child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "the worker booted with a bad allow list"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    assert!(!status.success());
+    assert!(worker.stderr_text().contains("SPEEDYSPEC_ADMIN_ORIGINS"));
+}

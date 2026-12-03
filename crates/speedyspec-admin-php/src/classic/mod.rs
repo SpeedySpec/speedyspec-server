@@ -84,8 +84,8 @@ impl PhpClassicEnvironment {
         )
     }
 
-    /// The detached admin's origin, from the request's admin base: asset URLs on the site's origin are made
-    /// root-relative only when it is the site's own.
+    /// The detached admin's origin: asset URLs on the site's origin are made root-relative only when it is the site's
+    /// own. Unset, it is the origin of the request's accepted `X-SS-Admin-Base` ([`crate::request_admin_origin`]).
     pub fn with_admin_origin(mut self, origin: Option<String>) -> Self {
         self.admin_origin = origin;
         self
@@ -352,7 +352,11 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             previous,
             scripts: self.scripts.clone(),
             styles: self.styles.clone(),
-            admin_origin: self.admin_origin.clone(),
+            // Set by the caller, or the request's accepted `X-SS-Admin-Base`.
+            admin_origin: self
+                .admin_origin
+                .clone()
+                .or_else(crate::hosting::request_admin_origin),
             exit_answer: self.exit_answer.clone(),
             parts: RefCell::new(Vec::new()),
             exited: RefCell::new(None),

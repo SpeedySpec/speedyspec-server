@@ -88,6 +88,7 @@ speedyspec-operation-contracts.workspace = true
 speedyspec-operation-php = { path = "../speedyspec-operation-php" }
 speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true
+speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }

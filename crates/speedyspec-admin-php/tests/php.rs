@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminPath, MenuSource, PageData};
-use speedyspec_admin_php::AdminArea;
+use speedyspec_admin_php::{AdminArea, AdminHosting};
 use speedyspec_container::Container;
 use speedyspec_hooks::{Key, Value};
 use speedyspec_hooks_memory::MemoryHooks;
@@ -103,6 +103,9 @@ function test_core($path, $label, $parent = null, $position = null) {
 
 #[path = "php/menu_php.rs"]
 mod menu_php;
+
+#[path = "php/hosting.rs"]
+mod hosting;
 
 type Case = fn(&Php, &AdminArea) -> Result<(), String>;
 
@@ -302,6 +305,23 @@ const CASES: &[(&str, Case)] = &[
     (
         "add_user_under_profile_without_list_users",
         menu_php::add_user_under_profile_without_list_users,
+    ),
+    ("admin_url_uses_base", hosting::admin_url_uses_base),
+    (
+        "admin_url_ignores_disallowed_base",
+        hosting::admin_url_ignores_disallowed_base,
+    ),
+    (
+        "network_admin_url_uses_base",
+        hosting::network_admin_url_uses_base,
+    ),
+    (
+        "base_cleared_next_request",
+        hosting::base_cleared_next_request,
+    ),
+    (
+        "allowed_http_origins_has_list",
+        hosting::allowed_http_origins_has_list,
     ),
 ];
 
@@ -2193,6 +2213,11 @@ fn main() -> ExitCode {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), request_object());
+    let origins = [(
+        speedyspec_admin::cors::ADMIN_ORIGINS_ENV.to_owned(),
+        hosting::ORIGINS.to_owned(),
+    )];
+    admin.set_hosting(AdminHosting::from_env(&origins).expect("a valid allow list"));
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin.clone())];
     let php = match Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),

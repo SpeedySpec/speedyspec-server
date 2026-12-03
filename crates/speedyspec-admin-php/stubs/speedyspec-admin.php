@@ -76,6 +76,26 @@ function _wp_admin_throw_die($message = '', $title = '', $args = array()): never
 function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 
 /**
+ * Adds the detached admin's allowed origins (SPEEDYSPEC_ADMIN_ORIGINS) to the allowed HTTP origins: the exact ones, and the request's Origin when a subdomain pattern allows it (an allowed_http_origins filter).
+ */
+function _ss_admin_allowed_http_origins($origins): mixed {}
+
+/**
+ * Puts an admin URL on the request's accepted X-SS-Admin-Base (an admin_url filter).
+ */
+function _ss_admin_base_admin_url($url): mixed {}
+
+/**
+ * Puts a network admin URL on the request's accepted X-SS-Admin-Base (a network_admin_url filter).
+ */
+function _ss_admin_base_network_admin_url($url): mixed {}
+
+/**
+ * Puts a user admin URL on the request's accepted X-SS-Admin-Base (a user_admin_url filter).
+ */
+function _ss_admin_base_user_admin_url($url): mixed {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

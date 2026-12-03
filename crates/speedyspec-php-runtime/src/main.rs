@@ -5,6 +5,7 @@
 
 mod database;
 mod ports;
+mod preflight;
 mod scheduling;
 mod secrets;
 mod wake;

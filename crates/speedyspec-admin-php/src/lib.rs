@@ -18,6 +18,7 @@ mod classic_menu;
 mod convert;
 mod core_menu;
 mod exit_answer;
+mod hosting;
 mod keys;
 mod menu_functions;
 mod pages;
@@ -47,6 +48,7 @@ pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
+pub use hosting::{AdminHosting, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 
@@ -70,6 +72,7 @@ struct State {
     menu_built: Rc<Cell<bool>>,
     registrars: RefCell<Vec<Registrar>>,
     request_object: RequestObject,
+    hosting: RefCell<AdminHosting>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -97,6 +100,10 @@ impl AdminArea {
         "_wp_admin_die_handler",
         "_wp_admin_throw_die",
         "_wp_admin_redirect_filter",
+        "_ss_admin_allowed_http_origins",
+        "_ss_admin_base_admin_url",
+        "_ss_admin_base_network_admin_url",
+        "_ss_admin_base_user_admin_url",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -139,6 +146,7 @@ impl AdminArea {
                 menu_built: Rc::new(Cell::new(false)),
                 registrars: RefCell::new(Vec::new()),
                 request_object,
+                hosting: RefCell::new(AdminHosting::default()),
             }),
         }
     }
@@ -146,6 +154,12 @@ impl AdminArea {
     /// Adds `registrar`, run at the start of every request.
     pub fn add_registrar(&self, registrar: Registrar) {
         self.state.registrars.borrow_mut().push(registrar);
+    }
+
+    /// Sets where the detached admin may be served from: its exact origins go on `allowed_http_origins`, and a
+    /// request's `X-SS-Admin-Base` on an allowed origin replaces `admin_url()`'s base for that request.
+    pub fn set_hosting(&self, hosting: AdminHosting) {
+        *self.state.hosting.borrow_mut() = hosting;
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -225,6 +239,16 @@ impl AdminArea {
             (classic::die::REDIRECT_FILTER, |_, a| {
                 classic::die::redirect_filter(a)
             }),
+            (hosting::ALLOWED_ORIGINS_FILTER, |s, a| {
+                hosting::allowed_http_origins(&s.hosting.borrow(), a)
+            }),
+            (hosting::ADMIN_URL_FILTER, |_, a| hosting::base_url("", a)),
+            (hosting::NETWORK_ADMIN_URL_FILTER, |_, a| {
+                hosting::base_url("network/", a)
+            }),
+            (hosting::USER_ADMIN_URL_FILTER, |_, a| {
+                hosting::base_url("user/", a)
+            }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -299,6 +323,7 @@ impl NativeArea for AdminArea {
     }
 
     fn request_start(&self) {
+        hosting::request_start(&self.state.hosting.borrow());
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }
@@ -311,5 +336,6 @@ impl NativeArea for AdminArea {
         admin_init_guard::request_end();
         classic::die::request_end();
         exit_answer::request_end();
+        hosting::request_end();
     }
 }

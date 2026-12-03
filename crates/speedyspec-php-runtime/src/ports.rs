@@ -15,6 +15,7 @@
 use std::rc::Rc;
 
 use speedyspec_abilities_php::{AbilitiesArea, AbilitiesService};
+use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin_contracts::RouteRegistry;
 use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
 use speedyspec_container::Container;
@@ -63,11 +64,12 @@ fn rest_base_url() -> String {
 }
 
 /// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) when
-/// `serves_admin`: only the admin API app does.
+/// `serves_admin`: only the admin API app does. Its responses' CORS headers come from `cors` in every app.
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
     serves_admin: bool,
+    cors: CorsPolicy,
 ) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> = Rc::new(PhpIdentity::new());
     let bindings = Rc::new(MemoryBindingStore::new());
@@ -95,6 +97,10 @@ pub fn transport_areas(
     ))
     .with_preparer(Rc::new(move |bindings: &dyn BindingStore| {
         bind_operation_routes(admin_routes.as_ref(), bindings, serves_admin)
+    }));
+    // Every worker: `ss-admin-api/v1` responses never carry WordPress's any-origin CORS echo, only the allow list's.
+    rest = rest.with_admin_cors(Rc::new(move |origin: Option<&str>| {
+        cors.response_headers(origin)
     }));
     if !serves_admin {
         // A worker that is not the admin API serves nothing under its namespace, whatever binds there.
@@ -125,4 +131,15 @@ pub fn rewrite_area(
         None => Rc::new(PhpRewriteOptions),
     };
     RewriteArea::new(container.clone(), hooks.clone(), options)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rest_adapter_names_the_admin_namespace() {
+        assert_eq!(
+            speedyspec_rest_php::ADMIN_NAMESPACE,
+            speedyspec_admin_contracts::NAMESPACE
+        );
+    }
 }

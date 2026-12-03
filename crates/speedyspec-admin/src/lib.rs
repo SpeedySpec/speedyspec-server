@@ -1,5 +1,5 @@
 //! The admin route API behind `ss-admin-api/v1`: the page registry, the menu builder, the admin router and where a
-//! redirect leads ([`redirect_target`]).
+//! redirect leads ([`redirect_target`]), and the admin origin allow list's CORS answers ([`cors::CorsPolicy`]).
 //!
 //! Depends only on contracts: `speedyspec-admin-contracts` for its ports, `speedyspec-operation-contracts` for
 //! capabilities (`Identity`). PHP, the classic menu globals and transports are adapters in other crates.
@@ -10,6 +10,7 @@
 //! [`MenuSource`]: speedyspec_admin_contracts::MenuSource
 
 mod areas;
+pub mod cors;
 mod menu;
 mod pages;
 mod redirect;

@@ -28,6 +28,10 @@ struct Built {
 /// Runs on a service's bindings before each request's server is chosen.
 pub type BindingPreparer = Rc<dyn Fn(&dyn BindingStore)>;
 
+/// The CORS headers of an admin API response, given the request's `Origin`: none for an origin the admin may not be
+/// served from (the runtime passes a closure over the admin's CORS policy).
+pub type CorsHeaders = Rc<dyn Fn(Option<&str>) -> Vec<(String, String)>>;
+
 /// Builds and keeps the REST server of the site the current request serves, with the PHP hooks and authenticator. The
 /// server is rebuilt when the site's registries are new (a new site, or plugins or theme changed) or the REST bindings
 /// changed.
@@ -41,6 +45,7 @@ pub struct RestService {
     native: Option<Rc<dyn NativeRoutes>>,
     preparers: Vec<BindingPreparer>,
     hidden: Vec<String>,
+    admin_cors: Option<CorsHeaders>,
 }
 
 impl RestService {
@@ -61,6 +66,7 @@ impl RestService {
             native: None,
             preparers: Vec::new(),
             hidden: Vec::new(),
+            admin_cors: None,
         }
     }
 
@@ -76,6 +82,20 @@ impl RestService {
     pub fn with_hidden_namespace(mut self, namespace: &str) -> RestService {
         self.hidden.push(namespace.to_owned());
         self
+    }
+
+    /// This service, answering CORS for the admin API (Decorator over WordPress's `rest_pre_serve_request`): on a
+    /// `ss-admin-api/v1` response WordPress's `rest_send_cors_headers`, which echoes any `Origin` with credentials, is
+    /// removed, and the headers `headers` gives for the request's `Origin` are sent instead (none for an origin not
+    /// allowed). Other namespaces are left to WordPress.
+    pub fn with_admin_cors(mut self, headers: CorsHeaders) -> RestService {
+        self.admin_cors = Some(headers);
+        self
+    }
+
+    /// The admin API's CORS headers, when [`RestService::with_admin_cors`] set them.
+    pub(crate) fn admin_cors(&self) -> Option<CorsHeaders> {
+        self.admin_cors.clone()
     }
 
     /// This service, running `prepare` on its bindings before each request's server is chosen (the admin API's
@@ -115,6 +135,7 @@ impl RestService {
     /// legacy routes changed. It serves the site's operations plus the legacy routes.
     pub fn server(&self) -> Result<Rc<RestServer>, OperationError> {
         crate::area::ensure_legacy_hook();
+        crate::cors::ensure_hook(self);
         let site = self.operations.site()?;
         // wp_operations_init may have fired earlier in this request (an Operations::call) before the hook was added:
         // build WordPress's REST server now, so rest_api_init registers the legacy routes.

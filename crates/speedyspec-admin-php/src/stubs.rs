@@ -140,6 +140,30 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "The admin's one wp_redirect filter: records the redirect and throws while a classic screen's callback runs, remembers it during the guarded admin_init; otherwise the location is returned unchanged.",
         ),
         f(
+            "_ss_admin_allowed_http_origins",
+            vec![p("origins", "", None)],
+            "mixed",
+            "Adds the detached admin's allowed origins (SPEEDYSPEC_ADMIN_ORIGINS) to the allowed HTTP origins: the exact ones, and the request's Origin when a subdomain pattern allows it (an allowed_http_origins filter).",
+        ),
+        f(
+            "_ss_admin_base_admin_url",
+            vec![p("url", "", None)],
+            "mixed",
+            "Puts an admin URL on the request's accepted X-SS-Admin-Base (an admin_url filter).",
+        ),
+        f(
+            "_ss_admin_base_network_admin_url",
+            vec![p("url", "", None)],
+            "mixed",
+            "Puts a network admin URL on the request's accepted X-SS-Admin-Base (a network_admin_url filter).",
+        ),
+        f(
+            "_ss_admin_base_user_admin_url",
+            vec![p("url", "", None)],
+            "mixed",
+            "Puts a user admin URL on the request's accepted X-SS-Admin-Base (a user_admin_url filter).",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),
