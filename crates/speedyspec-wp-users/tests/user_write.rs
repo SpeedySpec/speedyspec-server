@@ -1481,7 +1481,7 @@ fn filters_answer_odd_types() {
     let w = world();
     w.filter("username_exists", |_| HookValue::Str("yes".into()));
     assert_eq!(
-        username_exists(&s("nobody"), &w.ports()).unwrap(),
+        username_exists(&s("nobody"), &w.steps, &w.ports()).unwrap(),
         HookValue::Str("yes".into())
     );
     assert_eq!(
@@ -1691,15 +1691,15 @@ fn exists_and_validate() {
         HookValue::Bool(false)
     );
     assert_eq!(
-        username_exists(&s("ed"), &w.ports()).unwrap(),
+        username_exists(&s("ed"), &w.steps, &w.ports()).unwrap(),
         HookValue::Int(2)
     );
     assert_eq!(
-        username_exists(&s("nobody"), &w.ports()).unwrap(),
+        username_exists(&s("nobody"), &w.steps, &w.ports()).unwrap(),
         HookValue::Bool(false)
     );
     assert_eq!(
-        email_exists(&s("ed@example.org"), &w.ports()).unwrap(),
+        email_exists(&s("ed@example.org"), &w.steps, &w.ports()).unwrap(),
         HookValue::Int(2)
     );
     let keys = additional_user_keys(&to_hook_value(&user_object(&w.row(2))), &w.steps).unwrap();

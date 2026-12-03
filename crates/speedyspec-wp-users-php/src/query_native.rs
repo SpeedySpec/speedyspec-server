@@ -25,7 +25,7 @@ use crate::{Shared, shared};
 
 /// The Hook API as the user query's rules read it: a filter's answer as plain values (PHP's references read, an
 /// object kept as itself), so the rules can look inside an array a callback returned.
-pub(crate) struct QueryHooks<'a>(&'a crate::adapters::ParkingHooks);
+pub(crate) struct QueryHooks<'a>(pub(crate) &'a crate::adapters::ParkingHooks);
 
 impl HookApi for QueryHooks<'_> {
     fn skip_if_empty(&self, hook: &HookName, count: Count) -> Result<bool, HookError> {

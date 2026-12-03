@@ -189,7 +189,7 @@ pub fn insert_user(
             "Username may not be longer than 60 characters.",
         )?));
     }
-    if !update && truthy(&username_exists(&text(&user_login), ports)?) {
+    if !update && truthy(&username_exists(&text(&user_login), steps, ports)?) {
         return Ok(Err(wp_error(
             read,
             "existing_user_login",
@@ -255,7 +255,7 @@ pub fn insert_user(
         !update || !strcaseeq(&bytes(&user_email), &bytes(&old_prop("user_email")?));
     if email_changed
         && !ports.constants.is_defined("WP_IMPORTING")?
-        && truthy(&super::email_exists(&user_email, ports)?)
+        && truthy(&super::email_exists(&user_email, steps, ports)?)
     {
         return Ok(Err(wp_error(
             read,

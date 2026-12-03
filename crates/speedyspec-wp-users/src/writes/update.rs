@@ -269,14 +269,13 @@ pub fn update_user(
 
     // L2965-L3003: the current user's cookie.
     let current = ports.current.current()?;
-    let current_id = pv(&current).and_then(|c| match c {
-        PhpValue::Object { properties, .. } => properties
-            .into_iter()
-            .find(|(k, _)| *k == key("ID"))
-            .map(|(_, v)| v),
-        _ => None,
-    });
-    if current_id == Some(PhpValue::Int(user_id)) && plaintext.is_some() {
+    // `$current_user->ID`, read through PHP (a live object), compared strictly.
+    let current_id = if truthy(&current) {
+        steps.prop(&current, "ID")?
+    } else {
+        PhpValue::Null
+    };
+    if current_id == PhpValue::Int(user_id) && plaintext.is_some() {
         let cookie = ports.cookies.logged_in_cookie()?;
         let life = filter(
             read,

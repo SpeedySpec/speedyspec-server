@@ -1,4 +1,20 @@
 {
-  "breaks": [],
+  "breaks": [
+    {
+      "scenario": "delete_inputs",
+      "step": 3,
+      "why": "wp_delete_user() trashes the user's post through wp_delete_post() -> wp_trash_post() -> wp_insert_post(), which is the posts port's native: its slug context (post-writes.php) reads get_option( 'permalink_structure' ) up front, one SELECT RC2 doesn't run there; every other statement, row, hook and answer of the step is RC2's. A difference of the posts port, not of the users writes (users phase 5 can't change it: the posts crates are another lane)."
+    },
+    {
+      "scenario": "delete_reassign",
+      "step": 1,
+      "why": "wp_delete_user() trashes the user's post through wp_delete_post() -> wp_trash_post() -> wp_insert_post(), which is the posts port's native: its slug context (post-writes.php) reads get_option( 'permalink_structure' ) up front, one SELECT RC2 doesn't run there; every other statement, row, hook and answer of the step is RC2's. A difference of the posts port, not of the users writes (users phase 5 can't change it: the posts crates are another lane)."
+    },
+    {
+      "scenario": "delete_with_posts",
+      "step": 0,
+      "why": "wp_delete_user() trashes the user's post through wp_delete_post() -> wp_trash_post() -> wp_insert_post(), which is the posts port's native: its slug context (post-writes.php) reads get_option( 'permalink_structure' ) up front, one SELECT RC2 doesn't run there; every other statement, row, hook and answer of the step is RC2's. A difference of the posts port, not of the users writes (users phase 5 can't change it: the posts crates are another lane); and forcing a type deleted with the user, the posts port's wp_delete_post() reads the post from its cache where RC2 runs one more SELECT * FROM wp_posts WHERE ID = %d LIMIT 1."
+    }
+  ],
   "wordpress_tests": []
 }

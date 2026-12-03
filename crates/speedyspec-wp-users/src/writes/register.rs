@@ -84,7 +84,7 @@ pub fn register_new_user(
             )?,
         )?;
         sanitized = text(b"");
-    } else if truthy(&username_exists(&sanitized, ports)?) {
+    } else if truthy(&username_exists(&sanitized, steps, ports)?) {
         add(
             ports,
             &errors,
@@ -147,7 +147,7 @@ pub fn register_new_user(
             )?,
         )?;
         user_email = text(b"");
-    } else if truthy(&email_exists(&user_email, ports)?) {
+    } else if truthy(&email_exists(&user_email, steps, ports)?) {
         let format = tr(
             ports,
             "<strong>Error:</strong> This email address is already registered. <a href=\"%s\">Log in</a> with this address or choose another one.",

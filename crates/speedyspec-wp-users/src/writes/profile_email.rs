@@ -74,7 +74,7 @@ pub fn send_confirmation_on_profile_email(
         return Ok(PhpValue::Null);
     }
     let current_int = to_php_int(&current_id);
-    if truthy(&email_exists(&posted, ports)?) {
+    if truthy(&email_exists(&posted, steps, ports)?) {
         let message = read.translator.translate(
             "<strong>Error:</strong> The email address is already used.",
             None,
