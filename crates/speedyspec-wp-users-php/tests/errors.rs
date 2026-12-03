@@ -249,5 +249,82 @@ fn main() {
         matches!(&second, Ok(v) if from_hook_value(v).ok() == Some(edit_posts.clone())),
         &second,
     );
+    // The user query's hooks: each exception reaches the caller unchanged, and the object holds what RC2 had set.
+    let query_setup = support::area_fixture_code("users-query", &support::prepared(), false);
+    for (hook, accepted, holds) in [
+        (
+            "pre_get_users",
+            1,
+            "'ed' === $q->query_vars['search'] && null === $q->query_fields",
+        ),
+        (
+            "user_search_columns",
+            3,
+            "is_string($q->query_orderby) && null === $q->request",
+        ),
+        (
+            "get_meta_sql",
+            6,
+            "$q->meta_query instanceof WP_Meta_Query && null === $q->query_orderby",
+        ),
+        (
+            "pre_user_query",
+            1,
+            "str_contains($q->query_where, 'user_login LIKE') && null === $q->request",
+        ),
+        ("users_pre_query", 2, "null === $q->request"),
+        (
+            "found_users_query",
+            2,
+            "is_string($q->request) && 0 === $q->get_total()",
+        ),
+    ] {
+        let code = format!(
+            "class Guide_Thrown extends RuntimeException {{}} \
+             function guide_throw(...$a) {{ throw new Guide_Thrown('from {hook}'); }} \
+             add_filter('{hook}', 'guide_throw', 10, {accepted}); \
+             $q = new WP_User_Query(); \
+             try {{ $q->prepare_query(array('search' => 'ed', 'meta_key' => 'rank', 'fields' => 'ID')); $q->query(); return false; }} \
+             catch (Guide_Thrown $e) {{ return 'from {hook}' === $e->getMessage() && {holds}; }}"
+        );
+        support::yes(
+            php,
+            &query_setup,
+            &mut failures,
+            &format!("{hook}_throws"),
+            &code,
+        );
+    }
+    // The counts' hooks: each exception reaches the caller unchanged; a switch_blog exception inside count_users()
+    // leaves the site switched, as WordPress leaves it.
+    let multi_query = support::area_fixture_code("users-query", &support::prepared(), true);
+    // switch_to_blog() fires switch_blog after switching, so its exception leaves site 2 current, as in WordPress.
+    for (hook, accepted, call, blog) in [
+        ("pre_count_users", 3, "count_users()", 1),
+        ("wp_is_large_user_count", 3, "wp_is_large_user_count()", 1),
+        ("get_usernumposts", 4, "count_user_posts(1)", 1),
+        (
+            "pre_count_many_users_posts",
+            4,
+            "count_many_users_posts(array(1))",
+            1,
+        ),
+        ("switch_blog", 3, "count_users('time', 2)", 2),
+    ] {
+        let code = format!(
+            "class Guide_Thrown extends RuntimeException {{}} \
+             function guide_throw(...$a) {{ throw new Guide_Thrown('from {hook}'); }} \
+             add_filter('{hook}', 'guide_throw', 10, {accepted}); \
+             try {{ {call}; return false; }} \
+             catch (Guide_Thrown $e) {{ return 'from {hook}' === $e->getMessage() && {blog} === get_current_blog_id(); }}"
+        );
+        support::yes(
+            php,
+            &multi_query,
+            &mut failures,
+            &format!("{hook}_throws"),
+            &code,
+        );
+    }
     support::finish(failures);
 }

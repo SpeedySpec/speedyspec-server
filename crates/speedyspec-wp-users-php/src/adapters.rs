@@ -475,6 +475,23 @@ impl Sites for PhpSites {
             _ => Vec::new(),
         })
     }
+
+    fn is_main_site(&self) -> Result<bool, UserError> {
+        not_parked()?;
+        if !exists("is_main_site") {
+            return Ok(!self.is_multisite()? || self.current_blog_id()? == 1);
+        }
+        Ok(truthy(&call_php("is_main_site", &[])?))
+    }
+
+    fn is_large_network_users(&self) -> Result<bool, UserError> {
+        not_parked()?;
+        Ok(exists("wp_is_large_network")
+            && truthy(&call_php(
+                "wp_is_large_network",
+                &[Value::Str("users".into())],
+            )?))
+    }
 }
 
 /// A site's facts from `site_facts()`' or `sites_facts()`' array, or `None`; a field the array lacks is `null`.
@@ -605,6 +622,20 @@ impl Notices for PhpNotices {
             call_php(
                 "_deprecated_argument",
                 &[function.into(), version.into(), message.into()].map(Value::Str),
+            )?;
+        }
+        Ok(())
+    }
+    fn trigger_error(&self, function: &str, message: &str, level: i64) -> Result<(), UserError> {
+        not_parked()?;
+        if exists("wp_trigger_error") {
+            call_php(
+                "wp_trigger_error",
+                &[
+                    Value::Str(function.into()),
+                    Value::Str(message.into()),
+                    Value::Int(level),
+                ],
             )?;
         }
         Ok(())
@@ -1243,6 +1274,14 @@ impl Sites for Resolved<dyn Sites> {
     fn sites(&self, ids: &[i64], all: bool) -> Result<Vec<SiteFacts>, UserError> {
         self.port().sites(ids, all)
     }
+
+    fn is_main_site(&self) -> Result<bool, UserError> {
+        self.port().is_main_site()
+    }
+
+    fn is_large_network_users(&self) -> Result<bool, UserError> {
+        self.port().is_large_network_users()
+    }
 }
 
 impl UserLookup for Resolved<dyn UserLookup> {
@@ -1309,6 +1348,10 @@ impl Notices for Resolved<dyn Notices> {
         message: &str,
     ) -> Result<(), UserError> {
         self.port().deprecated_argument(function, version, message)
+    }
+
+    fn trigger_error(&self, function: &str, message: &str, level: i64) -> Result<(), UserError> {
+        self.port().trigger_error(function, message, level)
     }
 }
 

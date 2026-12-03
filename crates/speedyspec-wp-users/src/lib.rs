@@ -27,11 +27,17 @@
 //!   (`_wp_get_current_user()`'s order over a [`CurrentUserShape`]) and [`userdata_globals`] (`setup_userdata()`'s
 //!   globals from [`UserdataFacts`]).
 //!
+//! - The user query ([`prepare_query`], a Builder of the five clauses over [`UserQueryPorts`]), with
+//!   [`UserQuerySteps`] as the Template Method's hook a PHP subclass fills and [`RustSteps`] as RC2's own steps;
+//!   [`query`] runs it through the salted `user-queries` cache, and [`NativeUserQueries`] and [`NativeUserCounts`] are
+//!   the Rust surfaces of the query and user.php's counting functions.
+//!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
 //! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]).
 
 mod caches;
+mod counts;
 mod current;
 mod get_data_by;
 mod grants;
@@ -48,12 +54,14 @@ mod sanitize;
 mod super_admins;
 mod user_caps;
 mod user_data;
+mod user_query;
 mod values;
 
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,
     update_user_caches,
 };
+pub use counts::NativeUserCounts;
 pub use current::{
     CurrentUserShape, CurrentUserStep, UserdataFacts, current_user_step, keeps_current_user,
     userdata_globals,
@@ -82,3 +90,8 @@ pub use user_caps::{
     remove_role_change, role_caps, set_role_actions, set_role_start, valid_site_id,
 };
 pub use user_data::UserDataMapper;
+pub use user_query::{
+    NativeUserQueries, RustSteps, UserQueryPorts, UserQueryRoles, UserQuerySteps,
+    default_search_columns, esc_like, fill_query_vars, get_salted, get_search_sql, last_changed,
+    parse_id_list, parse_order, prepare_query, query, sanitize_key, search_wild, set_salted,
+};

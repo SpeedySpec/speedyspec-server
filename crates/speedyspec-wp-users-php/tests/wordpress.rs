@@ -2,7 +2,7 @@
 //! inside the embedded PHP, over the native roles, `map_meta_cap()`, `WP_User` and user read functions beside the
 //! native post, meta, options and taxonomy functions, single site and multisite, each run in a process of its own. A
 //! test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
-//! compat/users-read/breaks.json or compat/users-current/breaks.json.
+//! compat/users-read/breaks.json, compat/users-current/breaks.json or compat/users-query/breaks.json.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
 //! that it was skipped.
@@ -109,7 +109,12 @@ struct Run {
 const DIR: &str = "wordpress/users";
 const CONFIG: &str = "tests/php/phpunit-users.xml";
 const TESTSUITE: &str = "wordpress-users";
-const AREAS: &[&str] = &["users-capabilities", "users-read", "users-current"];
+const AREAS: &[&str] = &[
+    "users-capabilities",
+    "users-read",
+    "users-current",
+    "users-query",
+];
 
 /// Tests the stub test case cannot run (none so far): a PHPUnit `--exclude-filter` pattern, or empty for none.
 const EXCLUDE_FILTER: &str = "";
@@ -119,13 +124,13 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 956,
+        min_tests: 1111,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 986,
+        min_tests: 1167,
     },
 ];
 

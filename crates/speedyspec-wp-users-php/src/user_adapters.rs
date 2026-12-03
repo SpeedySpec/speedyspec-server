@@ -61,6 +61,16 @@ impl Formatting for PhpFormatting {
     fn esc_js(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
         self.run("esc_js", &[php_value(text)?], text)
     }
+    fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, UserError> {
+        not_parked()?;
+        if !exists("wp_parse_args") {
+            return Ok(match args {
+                PhpValue::Array(_) => args.clone(),
+                _ => PhpValue::Array(Vec::new()),
+            });
+        }
+        rust_value(&call_php("wp_parse_args", &[php_value(args)?])?)
+    }
 }
 
 /// PHP's `microtime()`, which is always declared (and which the compat runner's frozen clock answers).
@@ -284,6 +294,10 @@ impl Formatting for Resolved<dyn Formatting> {
 
     fn esc_js(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
         self.port().esc_js(text)
+    }
+
+    fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, UserError> {
+        self.port().parse_args(args)
     }
 }
 

@@ -6,10 +6,14 @@ user/mapMetaCapDisallowUnfilteredHtml.php (Tests_User_MapMetaCapDisallowUnfilter
 (Tests_User_Capabilities), user/authorCan.php (Tests_User_AuthorCan), user/sanitizeUserField.php
 (Tests_User_SanitizeUserField), user/updateUserCaches.php (Tests_User_UpdateUserCaches), user/multisite.php
 (Tests_User_Multisite), user/getActiveBlogForUser.php (Tests_User_GetActiveBlogForUser), user/wpSetCurrentUser.php
-(Tests_User_wpSetCurrentUser) and tests/user.php (Tests_User)
+(Tests_User_wpSetCurrentUser), user/query.php (Tests_User_Query), user/queryCache.php (Tests_User_Query_Cache),
+user/dateQuery.php (Tests_User_DateQuery), user/countUsers.php (Tests_User_CountUsers), user/getUserCount.php
+(Tests_User_GetUserCount), user/countUserPosts.php (Tests_User_CountUserPosts), user/wpGetUsersWithNoRole.php
+(Tests_User_wpGetUsersWithNoRole) and tests/user.php (Tests_User)
 unchanged, under the class names as file names (PHPUnit 11 finds a test class by its file
 name), except where a test is marked `@group documented-break`: each is listed in
-compat/users-capabilities/breaks.json, compat/users-read/breaks.json or compat/users-current/breaks.json with the reason.
+compat/users-capabilities/breaks.json, compat/users-read/breaks.json, compat/users-current/breaks.json or
+compat/users-query/breaks.json with the reason.
 
 Tests_User_MapMetaCapDisallowUnfilteredHtml's one test is @runInSeparateProcess, which PHPUnit cannot start in the
 embedded PHP (it would spawn another PHP binary), so it is `@group documented-break`; the recorded scenarios
@@ -26,6 +30,15 @@ get_user_by(), cache_users(), update_user_caches(), clean_user_cache(), sanitize
 option functions, user_can(), author_can(), user_can_for_site(), get_blogs_of_user(), is_user_member_of_blog() and the
 rest) are the native area's, and so are the current-user functions (wp_set_current_user(), wp_get_current_user(),
 is_user_logged_in(), _wp_get_current_user(), get_current_user_id(), setup_userdata(), current_user_can() and
-current_user_can_for_site()). Their write and query tests (wp_insert_user(), wp_update_user(), WP_User_Query) use
-WordPress's own code over the natives until the users port's phases 4 and 5.
+current_user_can_for_site()), and WP_User_Query, get_users() and the user counts (count_users(), get_user_count(),
+wp_is_large_user_count(), wp_maybe_update_user_counts(), wp_update_user_counts(), wp_schedule_update_user_counts(),
+wp_get_users_with_no_role(), count_user_posts() and count_many_users_posts()). Their write tests (wp_insert_user(),
+wp_update_user()) use WordPress's own code over the natives until the users port's phase 5.
 getActiveBlogForUser.php tests WordPress's own get_active_blog_for_user() over the native membership functions.
+
+Tests_User_Query.php is unchanged but for its data providers: data_returning_field_subset_as_string() and
+data_returning_field_subset_as_array() key each data set's first value 'field', as the tests name their parameter,
+where RC2 has 'fields'; and data_compat_fields() hands its data sets over by position (array_map( 'array_values', … )),
+since two of its three tests take one parameter. WordPress's PHPUnit (9) passes a data set's values in order and ignores
+its keys; PHPUnit 11 passes string keys as named arguments, so RC2's fail with "Unknown named parameter".
+queryCache.php's class is Tests_User_Query_Cache, so the file has that name.
