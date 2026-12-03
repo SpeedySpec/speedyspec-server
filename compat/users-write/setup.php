@@ -873,12 +873,16 @@ function speedyspec_compat_uw_callbacks(): array
 
 /**
  * A fixture label's id (`user:ed`) wherever it stands in a value, or the value itself. `string:user:ed` is the id as
- *  a string.
+ *  a string; `{"__object": {...}}` is a `stdClass` with those properties.
  *
  * @return mixed
  */
 function speedyspec_compat_uw_id($value)
 {
+    if (is_array($value) && ['__object'] === array_keys($value) && is_array($value['__object']))
+    {
+        return (object) speedyspec_compat_uw_id($value['__object']);
+    }
     if (is_array($value))
     {
         $out = [];
@@ -1071,7 +1075,8 @@ function speedyspec_compat_uw_cookie(string $life, string $login): void
  *  Context: the callbacks of `speedyspec_compat_uw_callbacks()` by key (`true` adds one); `current` (a user label made
  *  the current user for the step); `post` (`$_POST` for the step); `pagenow`; `cookie` (`long` or `short`, the current
  *  user's logged-in cookie); `wp_lang` (`$_COOKIE['wp_lang']`); `errors` (`object` sets the `$errors` global to a
- *  `WP_Error` first); `site` (the step runs switched to that site). Each callback and value is removed after its step.
+ *  `WP_Error` first); `site` (the step runs switched to that site); `unwatched` (no hook is watched, so the step's
+ *  hooks have no callback). Each callback and value is removed after its step.
  *
  * @return array<string, mixed>
  */
@@ -1116,7 +1121,8 @@ function compat_users_write(string $op, array $args = [], array $context = []): 
     {
         add_filter($hook, $callback, 10, $accepted);
     }
-    foreach (speedyspec_compat_uw_hooks() as $hook => $accepted)
+    $watched = empty($context['unwatched']) ? speedyspec_compat_uw_hooks() : [];
+    foreach ($watched as $hook => $accepted)
     {
         add_filter($hook, 'speedyspec_compat_uw_seen', PHP_INT_MIN, $accepted);
     }
@@ -1155,7 +1161,7 @@ function compat_users_write(string $op, array $args = [], array $context = []): 
     {
         $output = ob_get_clean();
         remove_filter('query', 'speedyspec_compat_uw_query', PHP_INT_MAX);
-        foreach (speedyspec_compat_uw_hooks() as $hook => $accepted)
+        foreach ($watched as $hook => $accepted)
         {
             remove_filter($hook, 'speedyspec_compat_uw_seen', PHP_INT_MIN);
         }

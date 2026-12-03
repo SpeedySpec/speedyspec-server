@@ -4914,6 +4914,149 @@
     }
    ],
    "multisite": true
+  },
+  {
+   "name": "meta_objects",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_write",
+     "args": [
+      "wp_insert_user",
+      [
+       "array",
+       {
+        "user_login": "prefs",
+        "user_pass": "pw-prefs",
+        "user_email": "prefs@example.org",
+        "meta_input": {
+         "prefs": {
+          "__object": {
+           "x": 1
+          }
+         },
+         "plain": "kept"
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_write",
+     "args": [
+      "wp_update_user",
+      [
+       "array",
+       {
+        "ID": "user:ed",
+        "meta_input": {
+         "prefs": {
+          "__object": {
+           "y": 2
+          }
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_write",
+     "args": [
+      "wp_insert_user",
+      [
+       "array",
+       {
+        "user_login": "quiet",
+        "user_pass": "pw-quiet",
+        "user_email": "quiet@example.org",
+        "meta_input": {
+         "prefs": {
+          "__object": {
+           "x": 1
+          }
+         }
+        }
+       }
+      ],
+      {
+       "unwatched": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "meta_objects",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_write",
+     "args": [
+      "wp_insert_user",
+      [
+       "array",
+       {
+        "user_login": "prefs",
+        "user_pass": "pw-prefs",
+        "user_email": "prefs@example.org",
+        "meta_input": {
+         "prefs": {
+          "__object": {
+           "x": 1
+          }
+         },
+         "plain": "kept"
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_write",
+     "args": [
+      "wp_update_user",
+      [
+       "array",
+       {
+        "ID": "user:ed",
+        "meta_input": {
+         "prefs": {
+          "__object": {
+           "y": 2
+          }
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_write",
+     "args": [
+      "wp_insert_user",
+      [
+       "array",
+       {
+        "user_login": "quiet",
+        "user_pass": "pw-quiet",
+        "user_email": "quiet@example.org",
+        "meta_input": {
+         "prefs": {
+          "__object": {
+           "x": 1
+          }
+         }
+        }
+       }
+      ],
+      {
+       "unwatched": true
+      }
+     ]
+    }
+   ],
+   "multisite": true
   }
  ]
 }

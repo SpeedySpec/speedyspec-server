@@ -98,6 +98,41 @@ fn main() {
              && array(array($id, 'editor', array())) === $roles;",
     );
 
+    // An object inside $userdata reaches every hook as itself, as RC2 passes $userdata on.
+    yes(
+        "meta_objects_reach_hooks",
+        &setup,
+        "function guide_prefs_registered($user_id, $userdata) { $GLOBALS['guide_prefs'][] = $userdata['meta_input']['prefs']; } \
+         function guide_prefs_updated($user_id, $old_user_data, $userdata) { $GLOBALS['guide_prefs'][] = $userdata['meta_input']['prefs']; } \
+         function guide_prefs_meta($custom_meta, $user, $update, $userdata) { $GLOBALS['guide_prefs'][] = $userdata['meta_input']['prefs']; \
+             return $custom_meta; } \
+         add_action('user_register', 'guide_prefs_registered', 10, 2); \
+         add_action('profile_update', 'guide_prefs_updated', 10, 3); \
+         add_filter('insert_custom_user_meta', 'guide_prefs_meta', 10, 4); \
+         $prefs = (object) array('x' => 1); \
+         $id = wp_insert_user(array('user_login' => 'g_prefs', 'user_pass' => 'x', 'user_email' => 'g_prefs@example.org', \
+             'meta_input' => array('prefs' => $prefs))); \
+         if (!is_int($id)) { return $id; } \
+         $later = (object) array('y' => 2); \
+         $updated = wp_update_user(array('ID' => $id, 'meta_input' => array('prefs' => $later))); \
+         if ($updated !== $id) { return $updated; } \
+         $seen = $GLOBALS['guide_prefs'] ?? array(); \
+         return (4 === count($seen) && $prefs === $seen[0] && $prefs === $seen[1] && $later === $seen[2] && $later === $seen[3] \
+             && $later == get_user_meta($id, 'prefs', true)) ?: var_export($seen, true);",
+    );
+
+    // With no callback on the hooks, the object is stored as maybe_serialize() writes it.
+    yes(
+        "meta_objects_stored",
+        &setup,
+        "global $wpdb; \
+         $id = wp_insert_user(array('user_login' => 'g_stored', 'user_pass' => 'x', 'user_email' => 'g_stored@example.org', \
+             'meta_input' => array('prefs' => (object) array('x' => 1)))); \
+         if (!is_int($id)) { return $id; } \
+         $stored = $wpdb->get_var($wpdb->prepare(\"SELECT meta_value FROM $wpdb->usermeta WHERE user_id = %d AND meta_key = 'prefs'\", $id)); \
+         return 'O:8:\"stdClass\":1:{s:1:\"x\";i:1;}' === $stored ?: var_export($stored, true);",
+    );
+
     // Without the compat setup, which takes default-filters.php L555-L556 away again.
     yes(
         "wiring",
