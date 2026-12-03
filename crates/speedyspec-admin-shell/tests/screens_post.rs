@@ -204,6 +204,36 @@ fn admin_post_exit_answers_no_content() {
     assert_eq!(world.exit_body(), (204, Value::Null));
 }
 
+/// With an admin base in effect `admin_url()` is the static admin's, but `admin_url( 'admin-post.php' )` stays on the
+/// site: a form posting there (or to the site's own `wp-admin/`) is accepted; anything outside both is still refused.
+#[test]
+fn site_admin_actions_accepted_under_an_admin_base() {
+    let world = World::new();
+    *world.helpers.admin_base.borrow_mut() = Some("https://admin.example/app/".into());
+    world.on("admin_init", vec![Callback::Prints("")]);
+    world.on("admin_post_acme_quiet", vec![Callback::Prints("ignored")]);
+    for action in [
+        "https://site.test/wp-admin/admin-post.php",
+        "https://site.test/wp-admin/admin-post.php?x=1",
+        "http://site.test/wp-admin/admin-post.php",
+        "https://admin.example/app/admin-post.php",
+    ] {
+        let reply = world.post("acme", Some(7), Some(action), &[], "action=acme_quiet");
+        assert_eq!(reply.status, 204, "{action}: {:?}", reply.body);
+    }
+    for action in [
+        "https://site.test/other/admin-post.php",
+        "https://site.test/admin-post.php",
+        "https://elsewhere.test/wp-admin/admin-post.php",
+        "https://admin.example/elsewhere/admin-post.php",
+        "https://site.test/wp-admin/../wp-login.php",
+    ] {
+        let reply = world.post("acme", Some(7), Some(action), &[], "action=acme_quiet");
+        assert_eq!(reply.status, 400, "{action}: {:?}", reply.body);
+        assert_eq!(text(&reply.body, "code"), "ss_admin_invalid_action");
+    }
+}
+
 #[test]
 fn foreign_action_url_400() {
     let world = World::new();

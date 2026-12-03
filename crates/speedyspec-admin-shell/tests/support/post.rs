@@ -417,6 +417,8 @@ pub struct FakeHelpers {
     pub allowed: RefCell<Vec<(String, Vec<String>)>>,
     pub exit_answers: RefCell<Vec<Option<ScreenExitAnswer>>>,
     pub failure: RefCell<Option<ShellFailure>>,
+    /// The request's admin base (`X-SS-Admin-Base`), behind `admin_url()` when set.
+    pub admin_base: RefCell<Option<String>>,
 }
 
 impl FakeHelpers {
@@ -439,7 +441,10 @@ impl FakeHelpers {
 impl RedirectHelpers for FakeHelpers {
     fn admin_url(&self) -> String {
         self.php("admin_url");
-        ADMIN.into()
+        self.admin_base
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| ADMIN.into())
     }
     fn validate_redirect(&self, url: &str) -> String {
         if url.starts_with("https://site.test/") || url.starts_with('/') {
@@ -538,7 +543,7 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn site_url(&self) -> String {
-        unimplemented!()
+        "https://site.test".into()
     }
     fn admin_origin(&self) -> Option<String> {
         unimplemented!()
@@ -718,6 +723,7 @@ impl World {
                 ]),
                 exit_answers: RefCell::new(Vec::new()),
                 failure: RefCell::new(None),
+                admin_base: RefCell::new(None),
             }),
             options: Rc::new(FakeOptions::default()),
             caps: RefCell::new(vec!["manage_options".into()]),

@@ -1,8 +1,9 @@
 //! `POST ss-admin-api/v1/screens/{page}` (operation `ss-admin-api/screens-post`): a form a classic plugin page printed,
 //! posted (Ruling R2). The body is the form, `application/x-www-form-urlencoded`; query argument `action_url` is the
 //! form's `action` as the page printed it (empty for the page itself). The action URL picks the [`PostTarget`]: the
-//! page (`admin.php?page={page}`, or the page's own URL), `options.php` or `admin-post.php`, all in the site's
-//! `wp-admin/`; any other is 400 `ss_admin_invalid_action`.
+//! page (`admin.php?page={page}`, or the page's own URL), `options.php` or `admin-post.php`, under the admin's URL
+//! (`admin_url()`, which an admin base moves) or the site's own `wp-admin/` (where `admin_url( 'admin-post.php' )`
+//! stays); any other is 400 `ss_admin_invalid_action`.
 //!
 //! The form's nonce is checked by the plugin's own `check_admin_referer()` (or `options.php`'s), which needs the nonces
 //! area: while it is not bound, the post answers 501 (`nonces`) before anything runs, so a plugin's check never passes
@@ -88,9 +89,18 @@ fn post_target(ports: &ShellPorts, action_url: &str, page: &str) -> Result<Resol
     };
     let admin = ports.helpers.admin_url();
     let absolute = absolute_redirect_url(action_url, &admin).ok_or_else(invalid)?;
-    let rest = without_scheme(&absolute)
-        .strip_prefix(without_scheme(&admin))
-        .filter(|_| !admin.is_empty())
+    // Under the admin (`admin_url()`, the static admin's base when `X-SS-Admin-Base` moved it), or under the site's
+    // own `wp-admin/`: the endpoints only WordPress serves (`admin_url( 'admin-post.php' )`) stay there whatever the
+    // base, so a form printed with them posts there.
+    let site = ports.helpers.site_url();
+    let site_admin = site
+        .contains("://")
+        .then(|| format!("{}/wp-admin/", site.trim_end_matches('/')));
+    let rest = [Some(admin.as_str()), site_admin.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|prefix| !prefix.is_empty())
+        .find_map(|prefix| without_scheme(&absolute).strip_prefix(without_scheme(prefix)))
         .ok_or_else(invalid)?;
     let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
     let (file, query) = rest.split_once('?').unwrap_or((rest, ""));

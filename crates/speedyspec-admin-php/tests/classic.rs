@@ -32,7 +32,7 @@ use speedyspec_wp_scripts_contracts::{Dependencies, Dependency, DependencyKind};
 /// The WordPress functions the environment calls, as small stand-ins.
 const WORDPRESS: &str = r#"
 function __($text, $domain = 'default') { return $text; }
-function admin_url($path = '') { return 'http://x.test/wp-admin/' . $path; }
+function admin_url($path = '') { return apply_filters('admin_url', 'http://x.test/wp-admin/' . $path, $path, null, 'admin'); }
 function network_admin_url($path = '') { return 'http://x.test/wp-admin/network/' . $path; }
 function user_admin_url($path = '') { return 'http://x.test/wp-admin/user/' . $path; }
 function site_url() { return 'http://x.test'; }
@@ -363,6 +363,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "admin_post_runs_without_a_screen",
         case_admin_post_without_screen,
+    ),
+    (
+        "admin_post_accepted_under_an_admin_base",
+        case_admin_post_under_admin_base,
     ),
     (
         "posts_with_nonces_unbound_run_nothing",
@@ -2208,6 +2212,43 @@ fn case_admin_post_without_screen(php: &Php, _env: &Env) -> Result<(), String> {
         php,
         "return end($GLOBALS['log']);",
         Value::Str("admin_post_nopriv_acme_save".into()),
+    )
+}
+
+/// A served request whose `X-SS-Admin-Base` moved `admin_url()` to the static admin: a form printed with
+/// `admin_url( 'admin-post.php' )` (which stays on the site) posts there and runs; one outside the site's `wp-admin/`
+/// is still refused.
+fn case_admin_post_under_admin_base(php: &Php, _env: &Env) -> Result<(), String> {
+    let plugin = format!(
+        "{ACME_PLUGIN}
+         {SETTINGS_PLUGIN}
+         add_action('admin_post_acme_save', function () {{ $GLOBALS['log'][] = 'admin_post_acme_save ' . $_POST['acme_color']; }});
+         $GLOBALS['log'] = [];
+         $answers = [];
+         foreach ([admin_url('admin-post.php'), 'http://x.test/elsewhere/admin-post.php', 'https://evil.test/wp-admin/admin-post.php'] as $action) {{
+             $answers[] = json_decode(test_screen_post('acme', $action, 'action=acme_save&acme_color=%23abc', 7, 'nonces'), true);
+         }}
+         echo json_encode(['admin' => admin_url(), 'post' => admin_url('admin-post.php'), 'answers' => $answers, 'log' => $GLOBALS['log']]);"
+    );
+    let (status, _, body) = serve_with(
+        php,
+        &plugin,
+        &[("HTTP_X_SS_ADMIN_BASE", "https://admin.test/app/")],
+    )?;
+    let got: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("{e}: {body}"))?;
+    let invalid = |at: usize| {
+        got["answers"][at]["status"] == 400
+            && got["answers"][at]["body"]["code"] == "ss_admin_invalid_action"
+    };
+    check(
+        status == 200
+            && got["admin"] == "https://admin.test/app/"
+            && got["post"] == "http://x.test/wp-admin/admin-post.php"
+            && got["answers"][0]["status"] == 204
+            && invalid(1)
+            && invalid(2)
+            && got["log"] == serde_json::json!(["admin_init", "admin_post_acme_save #abc"]),
+        || got.to_string(),
     )
 }
 
