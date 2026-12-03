@@ -1,0 +1,6054 @@
+{
+ "area": "users-query",
+ "scenarios": [
+  {
+   "name": "fields",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all_with_meta"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "id"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "display_name"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "display_name"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "user_email",
+         "user_url",
+         "user_registered",
+         "display_name",
+         "user_nicename"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "unknown_field"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "Display_Name",
+         "spam",
+         "user_status"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "nope"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "count_total": false
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login"
+        ],
+        "count_total": false
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "orderby",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "nicename"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "email"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "url"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "registered"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "name"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "display_name"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "id"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "user_login"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "include",
+        "include": [
+         "user:sub",
+         "user:admin",
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login nicename"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "email,registered"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": ""
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "bogus"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "meta_value",
+        "meta_key": "rank"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "meta_value_num",
+        "meta_key": "rank"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": [
+         "display_name",
+         "registered"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": {
+         "display_name": "DESC",
+         "login": "asc"
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "nicename__in",
+        "nicename__in": [
+         "writer",
+         "ed",
+         "zed-admin"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login__in",
+        "login__in": [
+         "sub",
+         "au",
+         "o'brien"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "team_clause",
+        "meta_query": {
+         "team_clause": {
+          "key": "team",
+          "compare": "EXISTS"
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": {
+         "rank_clause": "DESC"
+        },
+        "meta_query": {
+         "rank_clause": {
+          "key": "rank",
+          "type": "NUMERIC"
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "rank",
+        "orderby": "rank"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": "asc"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": ""
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": 5
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": "DESC"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": "desc"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "limits",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3,
+        "offset": 2
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3,
+        "paged": 2
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3,
+        "paged": 3,
+        "count_total": false
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": -1
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": "2",
+        "offset": "1"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "search",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "ed"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*ed"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "ed*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*ed*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*50%_off*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "c-sub@example.org"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*@example.org"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "2"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "http://ed.example.org"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "https://*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "Zoe"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": " au "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*e*",
+        "search_columns": [
+         "user_login",
+         "display_name",
+         "bogus"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*e*",
+        "search_columns": [
+         "ID"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "ed"
+       }
+      ],
+      {
+       "user_search_columns": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*ed*"
+       }
+      ],
+      {
+       "class": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "search_sql",
+      [
+       "a",
+       [
+        "ID",
+        "user_login"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "search_sql",
+      [
+       "50%",
+       [
+        "user_email"
+       ],
+       "both"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "filters",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": [
+         "user:ed",
+         "user:au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": "user:ed"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": "1,3,abc"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "exclude": [
+         "user:ed",
+         "user:au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": [
+         "user:ed"
+        ],
+        "exclude": [
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "nicename": "writer"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "nicename__in": [
+         "writer",
+         "ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "nicename__not_in": [
+         "writer",
+         "ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "login": "sub"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "login__in": [
+         "sub",
+         "au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "login__not_in": [
+         "sub",
+         "au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "rank",
+        "meta_value": "10",
+        "meta_compare": ">",
+        "meta_type": "NUMERIC"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_query": [
+         {
+          "key": "team",
+          "value": "red"
+         },
+         {
+          "key": "rank",
+          "value": "5",
+          "compare": ">",
+          "type": "NUMERIC"
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_query": {
+         "relation": "OR",
+         "0": {
+          "key": "team",
+          "value": "red"
+         },
+         "1": {
+          "key": "team",
+          "value": "green"
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "date_query": [
+         {
+          "after": "2020-01-01"
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "date_query": {
+         "year": 2021
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "date_query": "2020"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "roles_current_site",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor,author"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": [
+         "editor",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": " editor , author "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role__in": [
+         "subscriber",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role__not_in": [
+         "subscriber"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor",
+        "role__in": [
+         "author"
+        ],
+        "role__not_in": [
+         "administrator"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "edit_posts"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "edit_posts,publish_posts"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": [
+         "manage_options"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability__in": [
+         "publish_posts",
+         "moderate_comments"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability__not_in": [
+         "edit_posts"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "edit_posts",
+        "role__not_in": [
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "who": "authors"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "who": "authors",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": [
+         "page"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": "post"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "nope"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "roles_blog_zero",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": "editor,author"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": [
+         "editor",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": " editor , author "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role__in": [
+         "subscriber",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role__not_in": [
+         "subscriber"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": "editor",
+        "role__in": [
+         "author"
+        ],
+        "role__not_in": [
+         "administrator"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "capability": "edit_posts"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "callbacks",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 2
+       }
+      ],
+      {
+       "pre_get_users": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "pre_get_users_fields": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "pre_user_query": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "users_pre_query": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all"
+       }
+      ],
+      {
+       "users_pre_query": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count",
+        "search": "*e*",
+        "meta_key": "rank"
+       }
+      ],
+      {
+       "class": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "role": "editor"
+       }
+      ],
+      {
+       "class": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {}
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       "role=editor&fields=ID"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       "fields=ID&orderby=email&order=DESC"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "get",
+       "results"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "get",
+       "total_users"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "get",
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "set",
+       "total_users",
+       9
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "set",
+       "foo",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "isset",
+       "results"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "isset",
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "unset",
+       "total_users"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "unset",
+       "foo"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "get_users",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {}
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "role": "subscriber",
+        "fields": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "fields": "all_with_meta",
+        "include": [
+         "user:ed",
+         "user:sub"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       "role=editor"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "number": 1,
+        "count_total": true,
+        "fields": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "meta_key": "team",
+        "meta_value": "blue",
+        "role": "subscriber"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cache",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "set_role",
+       "user:sub",
+       "editor"
+      ]
+     ],
+     "clock": 1767225610
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all",
+        "include": [
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "update_user",
+       {
+        "ID": "user:ed",
+        "display_name": "Zed Ed"
+       }
+      ]
+     ],
+     "clock": 1767225620
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all",
+        "include": [
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "delete_post",
+       "post:by_admin"
+      ]
+     ],
+     "clock": 1767225630
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "update_meta",
+       "user:au",
+       "team",
+       "red"
+      ]
+     ],
+     "clock": 1767225640
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "team",
+        "meta_value": "red"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "user_email",
+         "user_url"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "user_email",
+         "user_url"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "cache_results": false
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*50%_off*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*50%_off*"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "counts",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time",
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory",
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "bogus"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [],
+      {
+       "pre_count_users": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory"
+      ],
+      {
+       "pre_count_users": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      [],
+      {
+       "no_live_counts": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      [],
+      {
+       "large": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [],
+      {
+       "large": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:ed",
+       "page"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:ed",
+       [
+        "page",
+        "post",
+        "page"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:co",
+       "post",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:co",
+       "post",
+       false
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "string:user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:au"
+      ],
+      {
+       "numposts": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:au",
+        "user:ed",
+        "user:admin",
+        "user:sub"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:au",
+        "user:ed",
+        "user:admin",
+        "user:sub"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "3",
+        0,
+        3
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:ed"
+       ],
+       [
+        "page",
+        "post"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:co"
+       ],
+       "post",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       []
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       "user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:au"
+       ]
+      ],
+      {
+       "pre_many": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "no_roles_left",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "remove_roles"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "read"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "before_plugins_loaded",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "plugins_loaded": false
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [],
+      {
+       "plugins_loaded": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "schedule",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "schedule_installing",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      [],
+      {
+       "installing": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fields",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all_with_meta"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "id"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "display_name"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "display_name"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "user_email",
+         "user_url",
+         "user_registered",
+         "display_name",
+         "user_nicename"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "unknown_field"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "Display_Name",
+         "spam",
+         "user_status"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "nope"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "count_total": false
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login"
+        ],
+        "count_total": false
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "orderby",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "nicename"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "email"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "url"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "registered"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "name"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "display_name"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "id"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "user_login"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "include",
+        "include": [
+         "user:sub",
+         "user:admin",
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login nicename"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "email,registered"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": ""
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "bogus"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "meta_value",
+        "meta_key": "rank"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "meta_value_num",
+        "meta_key": "rank"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": [
+         "display_name",
+         "registered"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": {
+         "display_name": "DESC",
+         "login": "asc"
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "nicename__in",
+        "nicename__in": [
+         "writer",
+         "ed",
+         "zed-admin"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login__in",
+        "login__in": [
+         "sub",
+         "au",
+         "o'brien"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "team_clause",
+        "meta_query": {
+         "team_clause": {
+          "key": "team",
+          "compare": "EXISTS"
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": {
+         "rank_clause": "DESC"
+        },
+        "meta_query": {
+         "rank_clause": {
+          "key": "rank",
+          "type": "NUMERIC"
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "rank",
+        "orderby": "rank"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": "asc"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": ""
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": 5
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": "DESC"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "login",
+        "order": "desc"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "limits",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3,
+        "offset": 2
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3,
+        "paged": 2
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 3,
+        "paged": 3,
+        "count_total": false
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": -1
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": "2",
+        "offset": "1"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "search",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "ed"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*ed"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "ed*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*ed*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*50%_off*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "c-sub@example.org"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*@example.org"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "2"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "http://ed.example.org"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "https://*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "Zoe"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": " au "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*e*",
+        "search_columns": [
+         "user_login",
+         "display_name",
+         "bogus"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*e*",
+        "search_columns": [
+         "ID"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "ed"
+       }
+      ],
+      {
+       "user_search_columns": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*ed*"
+       }
+      ],
+      {
+       "class": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "search_sql",
+      [
+       "a",
+       [
+        "ID",
+        "user_login"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "search_sql",
+      [
+       "50%",
+       [
+        "user_email"
+       ],
+       "both"
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "filters",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": [
+         "user:ed",
+         "user:au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": "user:ed"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": "1,3,abc"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "exclude": [
+         "user:ed",
+         "user:au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "include": [
+         "user:ed"
+        ],
+        "exclude": [
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "nicename": "writer"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "nicename__in": [
+         "writer",
+         "ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "nicename__not_in": [
+         "writer",
+         "ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "login": "sub"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "login__in": [
+         "sub",
+         "au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "login__not_in": [
+         "sub",
+         "au"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "rank",
+        "meta_value": "10",
+        "meta_compare": ">",
+        "meta_type": "NUMERIC"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_query": [
+         {
+          "key": "team",
+          "value": "red"
+         },
+         {
+          "key": "rank",
+          "value": "5",
+          "compare": ">",
+          "type": "NUMERIC"
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_query": {
+         "relation": "OR",
+         "0": {
+          "key": "team",
+          "value": "red"
+         },
+         "1": {
+          "key": "team",
+          "value": "green"
+         }
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "date_query": [
+         {
+          "after": "2020-01-01"
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "date_query": {
+         "year": 2021
+        }
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "date_query": "2020"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "roles_current_site",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor,author"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": [
+         "editor",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": " editor , author "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role__in": [
+         "subscriber",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role__not_in": [
+         "subscriber"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor",
+        "role__in": [
+         "author"
+        ],
+        "role__not_in": [
+         "administrator"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "edit_posts"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "edit_posts,publish_posts"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": [
+         "manage_options"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability__in": [
+         "publish_posts",
+         "moderate_comments"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability__not_in": [
+         "edit_posts"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "edit_posts",
+        "role__not_in": [
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "who": "authors"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "who": "authors",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": [
+         "page"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": "post"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "nope"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "roles_blog_zero",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": "editor,author"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": [
+         "editor",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": " editor , author "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role__in": [
+         "subscriber",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role__not_in": [
+         "subscriber"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "role": "editor",
+        "role__in": [
+         "author"
+        ],
+        "role__not_in": [
+         "administrator"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 0,
+        "capability": "edit_posts"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "roles_site_two",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": "editor,author"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": [
+         "editor",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": " editor , author "
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role__in": [
+         "subscriber",
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role__not_in": [
+         "subscriber"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": "editor",
+        "role__in": [
+         "author"
+        ],
+        "role__not_in": [
+         "administrator"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "capability": "edit_posts"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "capability": "edit_posts,publish_posts"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "capability": [
+         "manage_options"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "capability__in": [
+         "publish_posts",
+         "moderate_comments"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "capability__not_in": [
+         "edit_posts"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "capability": "edit_posts",
+        "role__not_in": [
+         "author"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "who": "authors"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "who": "authors",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "has_published_posts": [
+         "page"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "has_published_posts": "post"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": "editor",
+        "meta_key": "team",
+        "meta_value": "blue"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "role": "nope"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "callbacks",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "number": 2
+       }
+      ],
+      {
+       "pre_get_users": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "pre_get_users_fields": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "pre_user_query": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "users_pre_query": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all"
+       }
+      ],
+      {
+       "users_pre_query": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count",
+        "search": "*e*",
+        "meta_key": "rank"
+       }
+      ],
+      {
+       "class": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "role": "editor"
+       }
+      ],
+      {
+       "class": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {}
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       "role=editor&fields=ID"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       "fields=ID&orderby=email&order=DESC"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "get",
+       "results"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "get",
+       "total_users"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "get",
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "set",
+       "total_users",
+       9
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "set",
+       "foo",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "isset",
+       "results"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "isset",
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "unset",
+       "total_users"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "magic",
+      [
+       "unset",
+       "foo"
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "get_users",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {}
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "role": "subscriber",
+        "fields": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "fields": "all_with_meta",
+        "include": [
+         "user:ed",
+         "user:sub"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       "role=editor"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "number": 1,
+        "count_total": true,
+        "fields": "ID"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_users",
+      [
+       {
+        "meta_key": "team",
+        "meta_value": "blue",
+        "role": "subscriber"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "cache",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "set_role",
+       "user:sub",
+       "editor"
+      ]
+     ],
+     "clock": 1767225610
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "role": "editor"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all",
+        "include": [
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "update_user",
+       {
+        "ID": "user:ed",
+        "display_name": "Zed Ed"
+       }
+      ]
+     ],
+     "clock": 1767225620
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "all",
+        "include": [
+         "user:ed"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "delete_post",
+       "post:by_admin"
+      ]
+     ],
+     "clock": 1767225630
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "update_meta",
+       "user:au",
+       "team",
+       "red"
+      ]
+     ],
+     "clock": 1767225640
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "team",
+        "meta_value": "red"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "user_email",
+         "user_url"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": [
+         "ID",
+         "user_login",
+         "user_email",
+         "user_url"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "cache_results": false
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*50%_off*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*50%_off*"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "has_published_posts": true
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "blog_id": 2,
+        "orderby": "post_count"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "counts",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time",
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory",
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "bogus"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [],
+      {
+       "pre_count_users": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory"
+      ],
+      {
+       "pre_count_users": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time",
+       2
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory",
+       2
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time",
+       "2"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "time"
+      ],
+      {
+       "site": "site:2"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "abc"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_update_user_counts",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "get_user_count",
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      [],
+      {
+       "no_live_counts": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_maybe_update_user_counts",
+      [],
+      {
+       "large": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_is_large_user_count",
+      [],
+      {
+       "large": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:ed",
+       "page"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:ed",
+       [
+        "page",
+        "post",
+        "page"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:co",
+       "post",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:co",
+       "post",
+       false
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "string:user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_user_posts",
+      [
+       "user:au"
+      ],
+      {
+       "numposts": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:au",
+        "user:ed",
+        "user:admin",
+        "user:sub"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:au",
+        "user:ed",
+        "user:admin",
+        "user:sub"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "3",
+        0,
+        3
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:ed"
+       ],
+       [
+        "page",
+        "post"
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:co"
+       ],
+       "post",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       []
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       "user:au"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_many_users_posts",
+      [
+       [
+        "user:au"
+       ]
+      ],
+      {
+       "pre_many": true
+      }
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "no_roles_left",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "write",
+      [
+       "remove_roles"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_get_users_with_no_role",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [
+       "memory"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "capability": "read"
+       }
+      ]
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "before_plugins_loaded",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID"
+       }
+      ],
+      {
+       "plugins_loaded": false
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "count_users",
+      [],
+      {
+       "plugins_loaded": false
+      }
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "schedule",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      []
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      [],
+      {
+       "site": "site:2"
+      }
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "schedule_installing",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      [],
+      {
+       "installing": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "wp_schedule_update_user_counts",
+      []
+     ]
+    }
+   ],
+   "multisite": true
+  }
+ ]
+}
