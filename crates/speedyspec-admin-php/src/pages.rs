@@ -222,10 +222,12 @@ pub(crate) fn register_admin_page(
             );
         }
     }
-    let screen_callback = |hook: &str| {
+    let screen_callback = |hook: &'static str| {
         field(&args, hook).map(|c| {
-            Rc::new(PhpScreenCallback(Callable::new(c.clone())))
-                as Rc<dyn speedyspec_admin_contracts::ScreenCallback>
+            Rc::new(PhpScreenCallback {
+                callback: Callable::new(c.clone()),
+                hook,
+            }) as Rc<dyn speedyspec_admin_contracts::ScreenCallback>
         })
     };
     let (screen_setup, screen_scripts) = (

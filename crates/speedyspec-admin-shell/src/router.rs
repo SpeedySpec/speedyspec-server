@@ -55,15 +55,15 @@ pub(crate) fn page_capability(page: &AdminPage) -> String {
 }
 
 /// The route's checked arguments.
-struct Args {
+pub(crate) struct Args {
     /// `None`: no `path` was given, so the answer has no page.
-    path: Option<String>,
-    context: AdminContext,
+    pub(crate) path: Option<String>,
+    pub(crate) context: AdminContext,
 }
 
 /// The route's arguments, as `WP_REST_Request::has_valid_params()` checks them: `path` (string) and `context`
 /// (`site`, `network` or `user`; default `site`). A refused request's answer is the error.
-fn check_args(ports: &ShellPorts, call: &AdminCall) -> Result<Args, AdminReply> {
+pub(crate) fn check_args(ports: &ShellPorts, call: &AdminCall) -> Result<Args, AdminReply> {
     let not_of_type = |name: &str| {
         ports
             .helpers
@@ -321,7 +321,7 @@ enum Answer {
 }
 
 /// `rest_admin_page_not_found`, 404.
-fn not_found(ports: &ShellPorts) -> AdminError {
+pub(crate) fn not_found(ports: &ShellPorts) -> AdminError {
     error(
         "rest_admin_page_not_found",
         ports.helpers.translate("The admin page does not exist."),
@@ -330,12 +330,14 @@ fn not_found(ports: &ShellPorts) -> AdminError {
 }
 
 /// `_wp_admin_area_exists()`: the network and user admins exist only on multisite.
-fn area_exists(ports: &ShellPorts, context: AdminContext) -> bool {
+pub(crate) fn area_exists(ports: &ShellPorts, context: AdminContext) -> bool {
     context == AdminContext::Site || ports.multisite
 }
 
-/// `_wp_admin_area_path()`: the path relative to `wp-admin/`, with its area's prefix.
-fn area_path(path: &str, context: AdminContext) -> String {
+/// `_wp_admin_area_path()`: the path relative to `wp-admin/`, with its area's prefix; the empty path is the area's
+/// dashboard.
+pub(crate) fn area_path(path: &str, context: AdminContext) -> String {
+    let path = if path.is_empty() { "index.php" } else { path };
     match context {
         AdminContext::Site => path.to_owned(),
         AdminContext::Network | AdminContext::User => {
@@ -682,5 +684,6 @@ mod tests {
             "network/sites.php"
         );
         assert_eq!(area_path("index.php", AdminContext::Site), "index.php");
+        assert_eq!(area_path("", AdminContext::User), "user/index.php");
     }
 }

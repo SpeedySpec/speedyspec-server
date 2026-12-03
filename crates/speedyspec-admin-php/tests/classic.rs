@@ -13,7 +13,8 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminPath, CapturedOutput, ClassicEnvironment, FormPost, Interrupted,
     PageData, PageRegistry, RouteName, ScreenEntry,
 };
-use speedyspec_admin_php::{AdminArea, PhpClassicEnvironment};
+use speedyspec_admin_php::{AdminArea, AdminHosting, PhpClassicEnvironment, PhpShellHelpers};
+use speedyspec_admin_shell::{DataExitAnswer, ShellHelpers};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_hooks_memory::MemoryHooks;
@@ -209,6 +210,8 @@ struct Env {
     scripts: Rc<FakeScripts>,
     styles: Rc<FakeScripts>,
     classic: PhpClassicEnvironment,
+    pages: Rc<dyn PageRegistry>,
+    helpers: Rc<PhpShellHelpers>,
 }
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -313,6 +316,11 @@ const CASES: &[(&str, Case)] = &[
     ("die_outside_a_screen_dies", case_die_outside_screen),
     ("capture_assets_styles_rtl_and_conditional", case_styles),
     ("snapshot_wins_over_screen_restore", case_snapshot_wins),
+    (
+        "screen_hook_output_discarded_failure_alone",
+        case_screen_hook_captured,
+    ),
+    ("shell_helpers_assets_and_globals", case_shell_helpers),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "exit_under_native_callback_answers_json",
@@ -323,7 +331,168 @@ const CASES: &[(&str, Case)] = &[
         case_exit_in_captured_action,
     ),
     ("data_callback_exit_answers_json", case_data_callback_exit),
+    (
+        "screen_hook_exit_answers_the_routes_shape",
+        case_screen_hook_exit,
+    ),
+    (
+        "notice_exit_answers_the_routes_shape",
+        case_notice_exit_route_answer,
+    ),
 ];
+
+/// The acme page's `screen_setup`, as registered.
+fn screen_setup(env: &Env) -> Result<Rc<dyn speedyspec_admin_contracts::ScreenCallback>, String> {
+    env.pages
+        .get(&AdminPath::new("admin.php?page=acme").map_err(|e| e.to_string())?)
+        .and_then(|page| page.screen_setup)
+        .ok_or_else(|| "no screen_setup".to_owned())
+}
+
+/// A page's screen hook runs inside the scope with the screen's ID and query; what it prints is discarded, and one
+/// that throws or dies fails alone, everything put back.
+fn case_screen_hook_captured(php: &Php, env: &Env) -> Result<(), String> {
+    for (body, fails) in [
+        (
+            "$GLOBALS['seen'] = [$id, $query, $GLOBALS['pagenow'] ?? null]; echo 'discarded';",
+            false,
+        ),
+        (
+            "echo 'half'; ob_start(); throw new RuntimeException('x');",
+            true,
+        ),
+        ("wp_die('nope');", true),
+    ] {
+        reset(php)?;
+        run(
+            php,
+            &format!(
+                "unregister_admin_page('admin.php?page=acme');
+                 register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'screen_setup' => function ($id, $query) {{ {body} }}]);"
+            ),
+        )?;
+        let hook = screen_setup(env)?;
+        let before = state(php)?;
+        let (result, printed) = {
+            let scope = env
+                .classic
+                .enter_screen(&acme(), None)
+                .map_err(|e| e.to_string())?;
+            let level = run(php, "ob_start(); return ob_get_level();")?;
+            let result = hook.call("settings_page_acme", &acme().query);
+            let printed = run(php, "return ob_get_level() . ':' . ob_get_clean();")?;
+            drop(scope);
+            (result, (level, printed))
+        };
+        check(result.is_err() == fails, || format!("{body}: {result:?}"))?;
+        check(
+            matches!(&printed, (Value::Int(l), Value::Str(p)) if *p == format!("{l}:")),
+            || format!("{body}: printed {printed:?}"),
+        )?;
+        let after = state(php)?;
+        check(before == after, || format!("{body}: state not restored"))?;
+        if !fails {
+            expect_php(
+                php,
+                "return serialize($GLOBALS['seen']);",
+                Value::Str(
+                    r#"a:3:{i:0;s:18:"settings_page_acme";i:1;a:1:{s:4:"page";s:4:"acme";}i:2;s:9:"admin.php";}"#
+                        .into(),
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The helpers the notices and screen assets routes read assets, the locale's number format and globals through.
+fn case_shell_helpers(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    let assets = env
+        .helpers
+        .captured_assets(DependencyKind::Scripts, &["inside".to_owned()]);
+    let listed: Vec<(&str, &str)> = assets
+        .iter()
+        .map(|a| (a.handle.as_str(), a.src.as_str()))
+        .collect();
+    check(
+        listed
+            == [
+                ("dep", "http://x.test/wp-includes/dep.js?ver=1"),
+                ("inside", "https://cdn.test/inside.js?ver=1"),
+            ],
+        || format!("{assets:?}"),
+    )?;
+    check(
+        env.helpers.ajax_url() == "http://x.test/wp-admin/admin-ajax.php",
+        || env.helpers.ajax_url(),
+    )?;
+    run(
+        php,
+        "$GLOBALS['wp_locale'] = (object) ['number_format' => ['thousands_sep' => '.', 'decimal_point' => ',']];",
+    )?;
+    check(
+        env.helpers.number_format() == (".".into(), ",".into()),
+        || format!("{:?}", env.helpers.number_format()),
+    )?;
+    run(
+        php,
+        "$GLOBALS['wp_meta_boxes'] = ['kept']; unset($GLOBALS['wp_dashboard_control_callbacks']);",
+    )?;
+    let restore = env
+        .helpers
+        .snapshot_globals(&["wp_meta_boxes", "wp_dashboard_control_callbacks"]);
+    run(
+        php,
+        "$GLOBALS['wp_meta_boxes'] = ['changed']; $GLOBALS['wp_dashboard_control_callbacks'] = ['added'];",
+    )?;
+    restore();
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['wp_meta_boxes'], isset($GLOBALS['wp_dashboard_control_callbacks'])]);",
+        Value::Str(r#"a:2:{i:0;a:1:{i:0;s:4:"kept";}i:1;b:0;}"#.into()),
+    )?;
+    // A loader filter that dies: the helper's failure, for the route to answer.
+    run(
+        php,
+        "add_filter('script_loader_src', function () { wp_die('no scripts'); });",
+    )?;
+    env.helpers
+        .captured_assets(DependencyKind::Scripts, &["dep".to_owned()]);
+    check(
+        matches!(
+            env.helpers.take_failure(),
+            Some(speedyspec_admin_shell::ShellFailure::Died { ref message, .. }) if message == "no scripts"
+        ),
+        || "the die is the helper's failure".into(),
+    )
+}
+
+/// A screen hook that exits under the native callback: the route's answer, not the hook's output.
+fn case_screen_hook_exit(php: &Php, _env: &Env) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js', 'screen_setup' => function () { echo '<html>bye</html>'; exit; }]);
+             test_screen_hook();
+             echo 'unreached';",
+        )?,
+        r#"{"route":"shape"}"#,
+    )
+}
+
+/// A notice callback that exits while a route set its answer: the route's answer, not the environment's.
+fn case_notice_exit_route_answer(php: &Php, _env: &Env) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "add_action('acme_notices', function () { echo 'a'; exit; });
+             test_route_notices();
+             echo 'unreached';",
+        )?,
+        r#"{"route":"shape"}"#,
+    )
+}
 
 fn case_enter_and_restore(php: &Php, env: &Env) -> Result<(), String> {
     reset(php)?;
@@ -716,6 +885,20 @@ impl speedyspec_php::WebRequest for Collected {
 struct ScreenRoute {
     classic: PhpClassicEnvironment,
     pages: Rc<dyn PageRegistry>,
+    helpers: Rc<PhpShellHelpers>,
+}
+
+/// The answer a shell route sets before it runs a screen's hooks.
+fn route_answer() -> DataExitAnswer {
+    Rc::new(|| {
+        (
+            200,
+            speedyspec_operation_contracts::Value::map([(
+                "route",
+                speedyspec_operation_contracts::Value::from("shape"),
+            )]),
+        )
+    })
 }
 
 fn native_error(e: impl std::fmt::Display) -> speedyspec_php::native::NativeError {
@@ -761,7 +944,33 @@ impl NativeArea for ScreenRoute {
             let reply = source.data(&call).map_err(native_error)?;
             Ok(Value::Str(format!("{reply:?}")))
         });
-        vec![render, notices, data]
+        let (classic, pages, helpers) = (
+            self.classic.clone(),
+            self.pages.clone(),
+            self.helpers.clone(),
+        );
+        let screen_hook = speedyspec_php::native::function("test_screen_hook", move |_| {
+            let hook = pages
+                .get(&AdminPath::new("admin.php?page=acme").map_err(native_error)?)
+                .and_then(|page| page.screen_setup)
+                .ok_or_else(|| native_error("no screen_setup"))?;
+            helpers.set_screen_exit_answer(Some(route_answer()));
+            let scope = classic.enter_screen(&acme(), None).map_err(native_error)?;
+            let result = hook.call("settings_page_acme", &acme().query);
+            drop(scope);
+            helpers.set_screen_exit_answer(None);
+            Ok(Value::Str(format!("{result:?}")))
+        });
+        let (classic, helpers) = (self.classic.clone(), self.helpers.clone());
+        let route_notices = speedyspec_php::native::function("test_route_notices", move |_| {
+            helpers.set_screen_exit_answer(Some(route_answer()));
+            let scope = classic.enter_screen(&acme(), None).map_err(native_error)?;
+            let captured = scope.capture_action("acme_notices", &[]);
+            drop(scope);
+            helpers.set_screen_exit_answer(None);
+            Ok(Value::Str(format!("{captured:?}")))
+        });
+        vec![render, notices, data, screen_hook, route_notices]
     }
 }
 
@@ -910,12 +1119,17 @@ fn main() -> ExitCode {
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
     let classic = PhpClassicEnvironment::from_container(&container);
     let pages = admin.pages();
+    let helpers = Rc::new(
+        PhpShellHelpers::new(AdminHosting::from_env(&[]).expect("no allow list"))
+            .with_dependencies(Some(scripts.clone()), Some(styles.clone())),
+    );
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(hooks),
         Rc::new(admin),
         Rc::new(ScreenRoute {
             classic: classic.clone(),
-            pages,
+            pages: pages.clone(),
+            helpers: helpers.clone(),
         }),
     ];
     let php = match Php::boot(BootOptions {
@@ -934,6 +1148,8 @@ fn main() -> ExitCode {
         scripts,
         styles,
         classic,
+        pages,
+        helpers,
     };
     let mut failed = 0;
     for (name, case) in CASES {

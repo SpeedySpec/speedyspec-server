@@ -12,6 +12,10 @@ The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
   WordPress's cookies and the token in an `HttpOnly` carrier cookie the gate reads.
 - `DELETE session`: ends the sessions the request carries.
 - `POST session/admin-email` (`ss-admin-api/session-admin-email`): answers the administration email verification.
+- `GET notices` (`ss-admin-api/notices`): what a native page's classic admin notice callbacks print, each on its
+  own, and the scripts and styles they queue after the classic admin's baseline scripts.
+- `GET screen-assets` (`ss-admin-api/screen-assets`): the scripts and styles a native page's classic screen queues on
+  `admin_enqueue_scripts`, its screen globals, and whether a plugin's script is among them.
 
 At the app's root, not under the REST root, `gate` answers the server's gate and the public probes:
 `/ss-admin-api/v1/gate/site` (installed, maintenance), `/ss-admin-api/v1/gate/session` (the carrier cookie's JWT and

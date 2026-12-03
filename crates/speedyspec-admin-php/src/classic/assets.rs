@@ -75,14 +75,14 @@ fn origin(url: &str) -> String {
 /// site's or one with no proxy). A URL is made root-relative only when its origin is the site's and the admin is
 /// served from that same origin: a home origin that differs from the site's would otherwise load from the admin's
 /// host.
-struct Origins {
+pub(crate) struct Origins {
     site_scheme: String,
     site: Vec<String>,
     relative: Option<String>,
 }
 
 impl Origins {
-    fn new(admin_origin: Option<&str>) -> Self {
+    pub(crate) fn new(admin_origin: Option<&str>) -> Self {
         let url_of = |name: &str| php(name, &[]).map(|v| text_of(&v)).unwrap_or_default();
         let site_url = url_of("site_url");
         let site_origin = origin(&site_url);
@@ -199,7 +199,7 @@ fn rtl_style(
 }
 
 /// `_wp_admin_captured_assets()`: `handles` and their dependencies, in load order.
-fn captured(
+pub(crate) fn captured(
     dependencies: &dyn Dependencies,
     origins: &Origins,
     handles: &[String],
@@ -290,16 +290,20 @@ pub(crate) fn capture(
             captured(d.as_ref(), &origins, &new)
         })
     };
-    let ajaxurl = php("admin_url", &[Value::Str("admin-ajax.php".into())])
-        .ok()
-        .and_then(|url| origins.resolve(&text_of(&url)))
-        .map(|(url, _)| url)
-        .unwrap_or_default();
     CapturedAssets {
         scripts: added(scripts, &scripts_before),
         styles: added(styles, &styles_before),
-        ajaxurl,
+        ajaxurl: ajax_url(&origins),
     }
+}
+
+/// `_wp_admin_root_relative( admin_url( 'admin-ajax.php' ) )['url']`: the classic `ajaxurl`.
+pub(crate) fn ajax_url(origins: &Origins) -> String {
+    php("admin_url", &[Value::Str("admin-ajax.php".into())])
+        .ok()
+        .and_then(|url| origins.resolve(&text_of(&url)))
+        .map(|(url, _)| url)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

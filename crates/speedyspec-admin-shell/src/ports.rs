@@ -5,13 +5,13 @@ use std::rc::Rc;
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::{
-    AdminContext, ClassicAdmin, ClassicEnvironment, MenuSource, PageRegistry, RouteRegistry,
-    ScreenEntry,
+    AdminContext, CapturedAsset, ClassicAdmin, ClassicEnvironment, MenuSource, PageRegistry,
+    RouteRegistry, ScreenEntry,
 };
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
-use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind, ScriptModules};
 use speedyspec_wp_sites_contracts::MySites;
 use speedyspec_wp_users_contracts::{
     Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId, Users,
@@ -54,8 +54,12 @@ pub struct ShellPorts {
     pub database: Rc<dyn DatabaseHealth>,
 }
 
-/// Builds the answer of a request whose page data callback exited: the HTTP status and the JSON body.
+/// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and
+/// the JSON body.
 pub type DataExitAnswer = Rc<dyn Fn() -> (u16, Value)>;
+
+/// Puts back the globals a [`ShellHelpers::snapshot_globals`] call kept.
+pub type RestoreGlobals = Box<dyn FnOnce()>;
 
 /// Whether the database answers right now: a trivial query on the connection, never a cached value (`/readyz`).
 pub trait DatabaseHealth {
@@ -141,6 +145,23 @@ pub trait ShellHelpers: RedirectHelpers {
     /// empty data map): the router's whole answer, so the client still gets the router's shape. It is built when the
     /// exit happens (PHP still running), so what it reads comes after the callback, as in the reference.
     fn set_data_exit_answer(&self, answer: Option<DataExitAnswer>);
+
+    // The notices and screen assets (Task 13).
+    /// `_wp_admin_captured_assets( wp_scripts() or wp_styles(), $handles, … )`: `handles` and their dependencies, in
+    /// load order, their URLs resolved as the loaders resolve them (Ruling R5 for root-relative URLs); empty when that
+    /// registry is not bound.
+    fn captured_assets(&self, kind: DependencyKind, handles: &[String]) -> Vec<CapturedAsset>;
+    /// `_wp_admin_root_relative( admin_url( 'admin-ajax.php' ) )['url']` (Ruling R5): the classic `ajaxurl`.
+    fn ajax_url(&self) -> String;
+    /// `$wp_locale->number_format`: its thousands separator and its decimal point.
+    fn number_format(&self) -> (String, String);
+    /// `_wp_admin_snapshot_globals( $names )`: the globals as they are now; calling the answer puts them back
+    /// (`_wp_admin_restore_globals()`), unsetting those that were not set.
+    fn snapshot_globals(&self, names: &[&str]) -> RestoreGlobals;
+    /// What the request answers if plugin code exits while a route runs a classic screen's hooks (`None`: the
+    /// classic environment's own answer): the route's answer, so the client still gets the route's shape. It is
+    /// built when the exit happens.
+    fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>);
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

@@ -266,13 +266,15 @@ impl AdminArea {
             styles: styles.clone(),
             modules: port!(dyn ScriptModules, SCRIPT_MODULES),
             classic: Rc::new(
-                PhpClassicEnvironment::new(screens, scripts, styles)
+                PhpClassicEnvironment::new(screens, scripts.clone(), styles.clone())
                     .with_admin_origin(request_admin_origin()),
             ),
             classic_admin: Rc::new(self.classic_admin()),
             cookies: Rc::new(PhpResponseCookies),
             helpers: Rc::new(
-                PhpShellHelpers::new(hosting).with_classic_admin(self.classic_admin()),
+                PhpShellHelpers::new(hosting)
+                    .with_classic_admin(self.classic_admin())
+                    .with_dependencies(scripts, styles),
             ),
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),

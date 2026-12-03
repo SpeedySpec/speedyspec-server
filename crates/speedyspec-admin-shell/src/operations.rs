@@ -20,7 +20,9 @@ use speedyspec_operation_contracts::{
 
 use crate::PortsFactory;
 use crate::admin_email::AdminEmail;
+use crate::notices::Notices;
 use crate::router::Router;
+use crate::screen_assets::ScreenAssets;
 use crate::sign_on::SessionCreate;
 
 /// The router manifest (`GET router`).
@@ -29,6 +31,10 @@ pub const ROUTER: &str = "ss-admin-api/router";
 pub const SESSION_CREATE: &str = "ss-admin-api/session-create";
 /// Answering the administration email verification (`POST session/admin-email`).
 pub const SESSION_ADMIN_EMAIL: &str = "ss-admin-api/session-admin-email";
+/// A native page's classic admin notices (`GET notices`).
+pub const NOTICES: &str = "ss-admin-api/notices";
+/// The scripts and styles a native page's classic screen queues (`GET screen-assets`).
+pub const SCREEN_ASSETS: &str = "ss-admin-api/screen-assets";
 
 /// The transport the shell's operations are served on.
 const REST: &str = "rest";
@@ -66,7 +72,25 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Answer the administration email verification",
             "Confirms the administration email, or asks to be reminded later.",
-            Rc::new(AdminEmail { ports }),
+            Rc::new(AdminEmail {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            NOTICES,
+            Kind::Query,
+            "Admin notices",
+            "What the classic admin notice callbacks of a native page print, and the scripts and styles they queue.",
+            Rc::new(Notices {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            SCREEN_ASSETS,
+            Kind::Query,
+            "Admin screen assets",
+            "The scripts and styles a native page's classic screen queues on admin_enqueue_scripts.",
+            Rc::new(ScreenAssets { ports }),
         ),
     ]
 }

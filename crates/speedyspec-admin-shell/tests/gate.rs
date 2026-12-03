@@ -329,6 +329,25 @@ impl ShellHelpers for FakeHelpers {
     fn set_data_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
         unimplemented!()
     }
+    fn captured_assets(
+        &self,
+        _: speedyspec_wp_scripts_contracts::DependencyKind,
+        _: &[String],
+    ) -> Vec<speedyspec_admin_contracts::CapturedAsset> {
+        unimplemented!()
+    }
+    fn ajax_url(&self) -> String {
+        unimplemented!()
+    }
+    fn number_format(&self) -> (String, String) {
+        unimplemented!()
+    }
+    fn snapshot_globals(&self, _: &[&str]) -> speedyspec_admin_shell::RestoreGlobals {
+        unimplemented!()
+    }
+    fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

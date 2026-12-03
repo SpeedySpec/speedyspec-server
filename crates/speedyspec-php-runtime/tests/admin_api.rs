@@ -1119,6 +1119,64 @@ async fn router_through_worker() {
     assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn notices_and_screen_assets_through_worker() {
+    for route in ["/ss-admin-api/v1/notices", "/ss-admin-api/v1/screen-assets"] {
+        let got = dispatch(&admin_role(), route).await;
+        assert_eq!(got["status"], 401, "{route}: {got}");
+        assert_eq!(got["data"]["code"], "rest_not_logged_in", "{route}: {got}");
+        let got = dispatch(&[], route).await;
+        assert_eq!(got["status"], 404, "{route}: {got}");
+        assert_eq!(got["data"]["code"], "rest_no_route", "{route}: {got}");
+    }
+}
+
+/// A registered page's notices and screen assets on the admin-api worker, signed in: no screen or script registry is
+/// bound in this worker, so both answer their empty shape and name what was unavailable.
+#[tokio::test(flavor = "current_thread")]
+async fn notices_and_screen_assets_signed_in_without_a_screen() {
+    let prelude = format!(
+        "{SIGNED_IN_ROUTER}\nif ( ! function_exists( 'admin_url' ) ) {{ function admin_url( $path = '' ) {{ return 'https://site.test/wp-admin/' . $path; }} }}\nadd_action( 'admin_notices', function () {{ echo '<div>never run</div>'; }} );\n"
+    );
+    for (route, assets) in [
+        ("/ss-admin-api/v1/notices", "/assets"),
+        ("/ss-admin-api/v1/screen-assets", ""),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let script = probe_query(route, r#"{"path":"admin.php?page=acme"}"#, &prelude);
+        let app = support::release(dir.path(), "app", &script);
+        let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+        worker.ready().await;
+        let answer = worker.get(&app.join("index.php"), "/").await;
+        let got: serde_json::Value = serde_json::from_str(answer.body())
+            .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+        assert_eq!(
+            got["status"],
+            200,
+            "{route}: {got}\n{}",
+            worker.stderr_text()
+        );
+        let data = &got["data"];
+        assert_eq!(
+            data["unavailable"],
+            serde_json::json!(["screen", "scripts"]),
+            "{route}: {got}"
+        );
+        let assets = data.pointer(assets).unwrap();
+        assert_eq!(assets["scripts"], serde_json::json!([]), "{route}: {got}");
+        assert_eq!(assets["baseline"], serde_json::json!([]), "{route}: {got}");
+        assert_eq!(
+            assets["ajaxurl"], "https://site.test/wp-admin/admin-ajax.php",
+            "{route}: {got}"
+        );
+        if route.ends_with("notices") {
+            assert_eq!(data["notices"], serde_json::json!([]), "{route}: {got}");
+        } else {
+            assert_eq!(data["globals"], serde_json::Value::Null, "{route}: {got}");
+        }
+    }
+}
+
 /// A signed-in user 7 who may `read`, the WordPress helpers the router calls as small stand-ins, the options in
 /// memory, the classic menu already built (`admin_menu` fired, so the empty menu globals are WordPress's), and a page
 /// whose `data_callback` answers what the `WP_REST_Request` it is given holds.

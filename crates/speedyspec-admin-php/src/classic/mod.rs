@@ -11,7 +11,7 @@
 //! `Screens` and `Dependencies` ports); Memento ([`snapshot::Snapshot`], restored in `Drop`); Strategy (the native
 //! `wp_die()` handler, [`die`]).
 
-mod assets;
+pub(crate) mod assets;
 pub(crate) mod capture;
 pub(crate) mod die;
 mod snapshot;
@@ -570,11 +570,16 @@ impl Drop for PhpScreenScope {
         if let Some(hook) = self.exited.borrow_mut().take() {
             // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
             // takes its globals with it.
+            // The route's own answer, when the route running the screen set one.
+            let answer = match crate::exit_answer::screen_answer() {
+                Some(route) => Rc::new(move |_: &[(String, String)]| route()) as ExitAnswer,
+                None => self.exit_answer.clone(),
+            };
             crate::exit_answer::latch(Latched {
                 level: self.level,
                 hook,
                 parts: self.parts.take(),
-                answer: self.exit_answer.clone(),
+                answer,
             });
         }
         // As the reference's restore: the die handlers first, then the buffers, the screen, and last the globals and

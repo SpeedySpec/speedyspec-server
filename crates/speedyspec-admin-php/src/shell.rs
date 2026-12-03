@@ -6,21 +6,26 @@
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::NAMESPACE;
 use std::cell::RefCell;
+use std::rc::Rc;
 
-use speedyspec_admin_contracts::{AdminContext, Interrupted, ScreenEntry};
-use speedyspec_admin_shell::{ResponseCookies, ShellFailure, ShellHelpers, ShellHooks};
+use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
+use speedyspec_admin_shell::{
+    DataExitAnswer, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers, ShellHooks,
+};
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php::native::NativeError;
 use speedyspec_wp_options_contracts::{Options, OptionsError};
+use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind};
 use speedyspec_wp_users_contracts::UserId;
 
+use crate::classic::assets::{Origins, ajax_url, captured};
 use crate::classic::die::Interception;
 use crate::classic_admin::PhpClassicAdmin;
 use crate::convert::{from_php, to_php};
 use crate::hosting::AdminHosting;
 use crate::php_array::{key_of_str, key_text};
-use crate::wp::{call, constant, text_of, truthy};
+use crate::wp::{call, constant, object_vars, prop, text_of, truthy};
 
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
@@ -58,6 +63,8 @@ fn s(text: &str) -> Php {
 pub struct PhpShellHelpers {
     hosting: AdminHosting,
     classic: Option<PhpClassicAdmin>,
+    scripts: Option<Rc<dyn Dependencies>>,
+    styles: Option<Rc<dyn Dependencies>>,
     failure: RefCell<Option<ShellFailure>>,
 }
 
@@ -67,8 +74,36 @@ impl PhpShellHelpers {
         PhpShellHelpers {
             hosting,
             classic: None,
+            scripts: None,
+            styles: None,
             failure: RefCell::new(None),
         }
+    }
+
+    /// The same, listing scripts and styles from these registries (`None`: not bound, nothing listed).
+    pub fn with_dependencies(
+        mut self,
+        scripts: Option<Rc<dyn Dependencies>>,
+        styles: Option<Rc<dyn Dependencies>>,
+    ) -> Self {
+        self.scripts = scripts;
+        self.styles = styles;
+        self
+    }
+
+    /// `run` with `wp_die()` intercepted (the loader filters and URL helpers it calls are plugin code): a die is kept
+    /// for [`ShellHelpers::take_failure`], and `run`'s answer is still given.
+    fn die_guarded<T>(&self, run: impl FnOnce() -> T) -> T {
+        let die = Interception::begin(false).ok();
+        let answer = run();
+        if let Some(Interrupted::Died { message, status }) =
+            die.as_ref().and_then(Interception::take)
+        {
+            self.failure
+                .borrow_mut()
+                .get_or_insert(ShellFailure::Died { message, status });
+        }
+        answer
     }
 
     /// The same, reading the classic admin's menu globals through `classic` (a page's classic screen, the menu's
@@ -302,6 +337,58 @@ impl ShellHelpers for PhpShellHelpers {
 
     fn set_data_exit_answer(&self, answer: Option<speedyspec_admin_shell::DataExitAnswer>) {
         crate::exit_answer::set_data_answer(answer);
+    }
+
+    fn captured_assets(&self, kind: DependencyKind, handles: &[String]) -> Vec<CapturedAsset> {
+        let registry = match kind {
+            DependencyKind::Scripts => &self.scripts,
+            DependencyKind::Styles => &self.styles,
+        };
+        let Some(registry) = registry else {
+            return Vec::new();
+        };
+        self.die_guarded(|| {
+            let origins = Origins::new(self.admin_origin().as_deref());
+            captured(registry.as_ref(), &origins, handles)
+        })
+    }
+
+    fn ajax_url(&self) -> String {
+        self.die_guarded(|| ajax_url(&Origins::new(self.admin_origin().as_deref())))
+    }
+
+    fn number_format(&self) -> (String, String) {
+        let format = speedyspec_php::global("wp_locale")
+            .and_then(|locale| object_vars(&locale).ok())
+            .map(|vars| prop(&vars, "number_format"))
+            .and_then(|format| match format.read().into_owned() {
+                Php::Array(items) => Some(items),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let entry = |name: &str| {
+            crate::php_array::get(&format, &Key::Str(name.to_owned()))
+                .map(text_of)
+                .unwrap_or_default()
+        };
+        (entry("thousands_sep"), entry("decimal_point"))
+    }
+
+    fn snapshot_globals(&self, names: &[&str]) -> RestoreGlobals {
+        let kept: Vec<(String, Option<Php>)> = names
+            .iter()
+            .map(|name| ((*name).to_owned(), speedyspec_php::global(name)))
+            .collect();
+        Box::new(move || {
+            // A global that was not set comes back as `null` (`isset()` false), as the screen snapshot does.
+            for (name, value) in kept {
+                let _ = speedyspec_php::set_global(&name, &value.unwrap_or(Php::Null));
+            }
+        })
+    }
+
+    fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>) {
+        crate::exit_answer::set_screen_answer(answer);
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

@@ -217,22 +217,52 @@ impl PageCapabilityFilter for PhpCapabilityFilter {
 }
 
 /// A page's `screen_setup` or `screen_scripts`, called inside the screen's scope as `_wp_admin_run_screen_hook()`
-/// calls it: with the screen's ID and the query it is given.
-pub(crate) struct PhpScreenCallback(pub(crate) Callable);
+/// calls it (`_wp_admin_capture_callback_as()`): with the screen's ID and the query it is given, what it prints
+/// discarded; one that throws or calls `wp_die()` fails alone (logged under `WP_DEBUG`). One that exits ends the
+/// request: the route's answer (or the classic environment's) is the response.
+pub(crate) struct PhpScreenCallback {
+    pub(crate) callback: Callable,
+    /// `screen_setup` or `screen_scripts`, for the log.
+    pub(crate) hook: &'static str,
+}
 
 impl ScreenCallback for PhpScreenCallback {
     fn call(&self, screen_id: &str, query: &BTreeMap<String, String>) -> Result<(), AdminError> {
+        use crate::classic::capture::{buffered, exit_pending, ob_level};
+        use speedyspec_admin_contracts::Interrupted;
+
         let query = query
             .iter()
             .map(|(key, value)| (Key::Str(key.clone()), Value::Str(value.clone())))
             .collect();
-        self.0
-            .call(&[Value::Str(screen_id.to_owned()), Value::Array(query)])
-            .map(|_| ())
-            .map_err(|failure| AdminError::Handler {
-                code: "ss_admin_screen_callback_failed".into(),
-                message: failure.error.to_string(),
-                status: 500,
-            })
+        let args = [Value::Str(screen_id.to_owned()), Value::Array(query)];
+        let label = format!("The {} of the admin page {screen_id}", self.hook);
+        let failed = || AdminError::Handler {
+            code: "ss_admin_screen_callback_failed".into(),
+            message: format!("{label} failed."),
+            status: 500,
+        };
+        // Unintercepted, an exit would print the callback's output as the answer: the callback does not run.
+        crate::exit_answer::ensure_handler().map_err(|_| failed())?;
+        let level = ob_level().unwrap_or(0);
+        match buffered(label.as_bytes(), || self.callback.call(&args)) {
+            Ok(_) => Ok(()),
+            Err(why) => {
+                if why == Interrupted::Exited && exit_pending() {
+                    let answer = match crate::exit_answer::screen_answer() {
+                        Some(route) => Rc::new(move |_: &[(String, String)]| route())
+                            as crate::exit_answer::ExitAnswer,
+                        None => crate::exit_answer::default_exit_answer(),
+                    };
+                    crate::exit_answer::latch(crate::exit_answer::Latched {
+                        level,
+                        hook: None,
+                        parts: Vec::new(),
+                        answer,
+                    });
+                }
+                Err(failed())
+            }
+        }
     }
 }

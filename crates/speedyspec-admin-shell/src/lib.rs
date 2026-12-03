@@ -9,7 +9,9 @@
 //! - [`shell_registrar`] registers the routes: `router` (`ss-admin-api/router`, an operation: it fires `admin_menu`,
 //!   `_admin_menu`, `admin_page_access_denied` and pages' data callbacks), `session` (`GET`, `DELETE`; plain),
 //!   `session` `POST` (`ss-admin-api/session-create`) and `session/admin-email` (`ss-admin-api/session-admin-email`),
-//!   both operations because they fire hooks (`login_redirect`, the admin email intervals).
+//!   both operations because they fire hooks (`login_redirect`, the admin email intervals), and `notices`
+//!   (`ss-admin-api/notices`) and `screen-assets` (`ss-admin-api/screen-assets`), operations that run a native page's
+//!   classic screen hooks (`admin_notices` and the other notice actions, `admin_enqueue_scripts`).
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - [`gate`] answers the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`,
 //!   `/healthz`, `/readyz`, `/versionz`), which are not REST routes.
@@ -27,10 +29,13 @@ pub mod gate;
 mod importer;
 mod imports;
 mod legacy;
+mod native_screen;
+mod notices;
 mod operations;
 mod ports;
 mod router;
 mod router_version;
+mod screen_assets;
 mod session;
 mod sign_in;
 mod sign_on;
@@ -44,11 +49,12 @@ use speedyspec_rest_contracts::RestMethod;
 pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
-    ROUTER, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations,
+    NOTICES, ROUTER, SCREEN_ASSETS, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation,
+    shell_operations,
 };
 pub use ports::{
-    DataExitAnswer, DatabaseHealth, ResponseCookies, ShellFailure, ShellHelpers, ShellHooks,
-    ShellPorts,
+    DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers,
+    ShellHooks, ShellPorts,
 };
 pub use session::carrier_cookie_name;
 pub use sign_in::{admin_email_due, sign_in_destination};
@@ -103,7 +109,28 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
                 "admin_email_remind_interval".into(),
             ],
         };
-        for route in [router, session, create, admin_email] {
+        let notices = AdminRoute {
+            name: route_name(NOTICES),
+            route: "/notices".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Operation(NOTICES.into()),
+            capability: None,
+            hooks: vec![
+                "admin_notices".into(),
+                "network_admin_notices".into(),
+                "user_admin_notices".into(),
+                "all_admin_notices".into(),
+            ],
+        };
+        let screen_assets = AdminRoute {
+            name: route_name(SCREEN_ASSETS),
+            route: "/screen-assets".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Operation(SCREEN_ASSETS.into()),
+            capability: None,
+            hooks: vec!["admin_enqueue_scripts".into()],
+        };
+        for route in [router, session, create, admin_email, notices, screen_assets] {
             // The shell's own patterns always compile.
             let _ = routes.register(route);
         }
