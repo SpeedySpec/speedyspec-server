@@ -326,6 +326,18 @@ impl ResponseCookies for PhpResponseCookies {
     }
 }
 
+/// Whether WordPress's own `$wpdb` reaches the database (`$wpdb->check_connection( false )`), for a worker without a
+/// native database: WordPress's `get_option()` swallows database errors, so it can't tell. No `$wpdb`, or a check
+/// that throws, does not answer.
+pub struct PhpDatabaseHealth;
+
+impl speedyspec_admin_shell::DatabaseHealth for PhpDatabaseHealth {
+    fn answers(&self) -> bool {
+        const CHECK: &str = "global $wpdb; try { return isset( $wpdb ) && is_object( $wpdb ) && method_exists( $wpdb, 'check_connection' ) && (bool) $wpdb->check_connection( false ); } catch ( \\Throwable $e ) { return false; }";
+        speedyspec_php::eval("speedyspec://admin/database", CHECK).is_ok_and(|v| truthy(&v))
+    }
+}
+
 /// The options through WordPress's own functions, for a worker without a database (the database's options API
 /// replaces it wherever there is one).
 pub struct PhpOptions;

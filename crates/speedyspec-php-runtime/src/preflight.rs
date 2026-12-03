@@ -7,7 +7,7 @@
 //! the root gate paths.
 
 use speedyspec_admin::cors::CorsPolicy;
-use speedyspec_admin_shell::gate::{GateEndpoint, match_gate_path};
+use speedyspec_admin_shell::gate::{GateEndpoint, match_gate_path, mount_path};
 use speedyspec_rest_php::in_admin_namespace;
 
 use crate::probes::{BeforePhp, EarlyAnswer};
@@ -22,7 +22,8 @@ pub struct Preflight<'a> {
     pub origin: Option<&'a str>,
     pub request_method: &'a str,
     pub request_headers: &'a str,
-    /// The request path, query cut off, as sent (not decoded).
+    /// The request path, query cut off, as sent (not decoded), relative to the app's mount (`SPEEDYSPEC_MOUNT`) when
+    /// it is under it.
     pub path: &'a str,
     pub query: &'a str,
 }
@@ -38,6 +39,7 @@ impl<'a> Preflight<'a> {
         };
         let uri = param("REQUEST_URI").unwrap_or("");
         let (path, uri_query) = uri.split_once('?').unwrap_or((uri, ""));
+        let path = mount_path(path, param("SPEEDYSPEC_MOUNT").unwrap_or("")).unwrap_or(path);
         Preflight {
             method: param("REQUEST_METHOD").unwrap_or(""),
             origin: param("HTTP_ORIGIN"),

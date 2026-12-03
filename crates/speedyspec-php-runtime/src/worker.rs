@@ -421,11 +421,25 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         Some(database) => database.options.clone(),
         None => Rc::new(speedyspec_admin_php::PhpOptions),
     };
+    // Whether the database answers, for `/readyz`: a trivial query on the native database, else WordPress's own
+    // `$wpdb` (its `get_option()` swallows database errors).
+    let database_health: Rc<dyn speedyspec_admin_shell::DatabaseHealth> = match &database {
+        Some(database) => Rc::new(crate::database::EngineHealth(database.registry.clone())),
+        None => Rc::new(speedyspec_admin_php::PhpDatabaseHealth),
+    };
     let shell_ports: speedyspec_admin_shell::PortsFactory = {
         let admin = admin.clone();
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
             Rc::new(speedyspec_operation_php::PhpIdentity::new());
-        Rc::new(move || admin.shell_ports(identity.clone(), shell_options.clone(), RUNTIME_VERSION))
+        let database_health = database_health.clone();
+        Rc::new(move || {
+            admin.shell_ports(
+                identity.clone(),
+                shell_options.clone(),
+                database_health.clone(),
+                RUNTIME_VERSION,
+            )
+        })
     };
     admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
     let mut admin_operations = Vec::new();
@@ -438,20 +452,23 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         );
         admin_operations.push(operation.spec);
     }
-    // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights and `/healthz`. It also
-    // serves the gate's endpoints and the other probes at its root, from `parse_request`.
-    let before_php: Vec<Box<dyn crate::probes::BeforePhp>> = if serves_admin {
+    // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights, `/healthz`, and `/readyz`
+    // while the native database does not answer (WordPress would only stop at its database error page). It also
+    // serves the gate's endpoints and the probes at its root, from `parse_request`.
+    let mut before_php: Vec<Box<dyn crate::probes::BeforePhp>> = Vec::new();
+    if serves_admin {
         admin.serve_gate(shell_ports.clone());
-        vec![
-            Box::new(crate::preflight::PreflightChain::new(
-                cors.clone(),
-                &spec.env,
-            )),
-            Box::new(crate::probes::LiveProbe),
-        ]
-    } else {
-        Vec::new()
-    };
+        before_php.push(Box::new(crate::preflight::PreflightChain::new(
+            cors.clone(),
+            &spec.env,
+        )));
+        before_php.push(Box::new(crate::probes::LiveProbe));
+        if database.is_some() {
+            before_php.push(Box::new(crate::probes::UnreadyProbe(
+                database_health.clone(),
+            )));
+        }
+    }
     areas.extend(crate::ports::transport_areas(
         &container,
         admin.routes(),

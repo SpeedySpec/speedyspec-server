@@ -33,7 +33,8 @@ mkdir -p "$work/app"
 cat >"$work/app/index.php" <<'PHP'
 <?php
 header( 'X-Reached: stub' );
-echo 'reached ' . $_SERVER['REQUEST_URI'] . ' base=' . ( $_SERVER['HTTP_X_SS_ADMIN_BASE'] ?? '' );
+// "-" when the front sent no X-SS-Admin-Base (an empty one would be a front inventing it).
+echo 'reached ' . $_SERVER['REQUEST_URI'] . ' base=' . ( array_key_exists( 'HTTP_X_SS_ADMIN_BASE', $_SERVER ) ? $_SERVER['HTTP_X_SS_ADMIN_BASE'] : '-' );
 PHP
 chmod -R a+rX "$work"
 
@@ -80,10 +81,10 @@ start() { # front
 }
 
 failures=0
-check() { # front port path expect(blocked|reached)
-    local front="$1" port="$2" path="$3" expect="$4" status body
-    body="$(curl -sS --max-time 10 -H 'X-SS-Admin-Base: https://admin.example.com/app/' \
-        -o - -w '\n%{http_code}' "http://127.0.0.1:$port$path")"
+check() { # front port path expect(blocked|reached|bare)
+    local front="$1" port="$2" path="$3" expect="$4" status body base=(-H 'X-SS-Admin-Base: https://admin.example.com/app/')
+    [ "$expect" = bare ] && base=()
+    body="$(curl -sS --max-time 10 ${base[@]+"${base[@]}"} -o - -w '\n%{http_code}' "http://127.0.0.1:$port$path")"
     status="${body##*$'\n'}"
     body="${body%$'\n'*}"
     case "$expect" in
@@ -100,6 +101,14 @@ check() { # front port path expect(blocked|reached)
                 echo "ok   $front $path: reached the stub"
             else
                 echo "FAIL $front $path: $status $body (expected the stub, REQUEST_URI and X-SS-Admin-Base as sent)"
+                failures=$((failures + 1))
+            fi
+            ;;
+        bare)
+            if [ "$status" = 200 ] && [ "$body" = "reached $path base=-" ]; then
+                echo "ok   $front $path: no X-SS-Admin-Base sent, none passed on"
+            else
+                echo "FAIL $front $path: $status $body (expected no HTTP_X_SS_ADMIN_BASE at all)"
                 failures=$((failures + 1))
             fi
             ;;
@@ -122,6 +131,7 @@ for front in "${fronts[@]}"; do
         /wp-json/ss-admin-api/v1/router /healthz /readyz /versionz; do
         check "$front" "$port" "$path" reached
     done
+    check "$front" "$port" /ss-admin-api/v1/gate/site bare
 done
 
 if [ "$failures" -gt 0 ]; then

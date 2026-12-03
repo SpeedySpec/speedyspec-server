@@ -13,8 +13,8 @@ use speedyspec_admin_contracts::{
     PageRegistry, RouteHandler, RouteName, RouteRegistry, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_shell::{
-    ResponseCookies, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellFailure, ShellHelpers, ShellHooks,
-    ShellPorts, page_components, shell_operations, shell_registrar,
+    DatabaseHealth, ResponseCookies, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellFailure,
+    ShellHelpers, ShellHooks, ShellPorts, page_components, shell_operations, shell_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
@@ -330,6 +330,14 @@ impl Nonces for FakeNonces {
 
 struct Unused;
 
+struct DatabaseUp;
+
+impl DatabaseHealth for DatabaseUp {
+    fn answers(&self) -> bool {
+        true
+    }
+}
+
 impl ClassicEnvironment for Unused {
     fn enter_screen(
         &self,
@@ -602,6 +610,7 @@ impl World {
             hooks: self.hooks.clone(),
             multisite: self.multisite,
             runtime_version: "0.0.0-test",
+            database: Rc::new(DatabaseUp),
         }
     }
 

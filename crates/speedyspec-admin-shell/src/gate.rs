@@ -284,12 +284,31 @@ pub fn live() -> AdminReply {
 /// `/readyz`: `{"status": "ok"}` when the database answers (`siteurl` reads without error, installed or not), else
 /// 503 `{"status": "unavailable"}` with `Retry-After: 5`. Never a reason: the probe is public.
 pub fn ready(ports: &ShellPorts) -> AdminReply {
-    if ports.options.get_option("siteurl", None).is_ok() {
+    // The database itself, not a value WordPress may have cached or swallowed an error for.
+    if ports.database.answers() && ports.options.get_option("siteurl", None).is_ok() {
         return live();
     }
+    unready()
+}
+
+/// `/readyz`'s 503: `{"status": "unavailable"}`, `Retry-After: 5`, no reason.
+pub fn unready() -> AdminReply {
     let mut reply = json(503, Value::map([("status", Value::from("unavailable"))]));
     reply.headers.push(("Retry-After".into(), "5".into()));
     reply
+}
+
+/// `raw_path` relative to the app's mount (`SPEEDYSPEC_MOUNT`, as speedyspec-server sends it: `/` or `/admin-api/`):
+/// the mount's path, exactly and case-sensitively, removed from its start. `None` when the path is not under the
+/// mount. An empty mount or `/` is the root: the path as it is.
+pub fn mount_path<'a>(raw_path: &'a str, mount: &str) -> Option<&'a str> {
+    let mount = mount.trim_end_matches('/');
+    if mount.is_empty() {
+        return Some(raw_path);
+    }
+    raw_path
+        .strip_prefix(mount)
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// `/versionz`: `{"speedyspec": runtime_version}` through [`VERSIONZ_FILTER`]. A non-empty map of scalars answers

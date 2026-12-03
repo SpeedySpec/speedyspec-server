@@ -1,23 +1,31 @@
 //! The gate's dispatch: a native callback on `parse_request` at `PHP_INT_MIN`, before `rest_api_loaded` (at 10), in
 //! front of WordPress's REST server (Chain of Responsibility). Only the admin API app adds it.
 //!
-//! The raw `REQUEST_URI` path (query cut off, never percent-decoded or slash-merged), with `home_url()`'s path prefix
-//! removed as `WP::parse_request()` removes it, goes to the shell's [`match_gate_path`] and [`match_probe_path`]. A
+//! The raw `REQUEST_URI` path (query cut off, never percent-decoded or slash-merged), relative to the app's root, goes
+//! to the shell's [`match_gate_path`] and [`match_probe_path`]. The root is the mount speedyspec-server names
+//! (`SPEEDYSPEC_MOUNT`, removed exactly, as the server built the path); behind another front, which names none,
+//! `home_url()`'s path prefix removed as `WP::parse_request()` removes it. A
 //! match is answered here and the request ends, as `rest_api_loaded()` ends a REST request; anything else passes on
 //! untouched, so `/wp-json/ss-admin-api/v1/gate/*`, `?rest_route=…`, `/index.php/…`, other letter case and encoded
 //! spellings are WordPress's to answer.
 //!
 //! The reply carries the admin allow list's CORS headers for an allowed `Origin`, nothing for any other.
+//!
+//! What the gate reads of the request is captured as the request starts, before any plugin loads, so plugin code can't
+//! change it (a plugin that rewrites `$_SERVER['REMOTE_ADDR']` can't make a visitor look like the server). A request
+//! is the server's own only when `REMOTE_ADDR` was sent and is empty (speedyspec-server's internal calls); a front
+//! that sends none is a client.
 
 use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin_contracts::AdminReply;
 use speedyspec_admin_shell::PortsFactory;
 use speedyspec_admin_shell::gate::{
     self, GATE_CHANGES_PATH, GATE_SESSION_PATH, GATE_SITE_PATH, GateRequest, HEALTHZ_PATH,
-    READYZ_PATH, VERSIONZ_PATH, match_gate_path, match_probe_path,
+    READYZ_PATH, VERSIONZ_PATH, match_gate_path, match_probe_path, mount_path,
 };
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
+use std::cell::RefCell;
 
 use crate::wp::{call, text_of, truthy};
 
@@ -34,11 +42,43 @@ const PATHS: [&str; 6] = [
     VERSIONZ_PATH,
 ];
 
-/// The request's parts the gate reads, through the compiler so the JIT `$_SERVER` is filled.
-const REQUEST: &str = "return array( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ), (string) ( $_SERVER['REMOTE_ADDR'] ?? '' ), $_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ORIGIN'] ?? null, ( isset( $_GET['since'] ) && is_string( $_GET['since'] ) ) ? $_GET['since'] : null );";
+/// The request's parts the gate reads, through the compiler so the JIT `$_SERVER` is filled. `REMOTE_ADDR` is `null`
+/// when it was not sent at all.
+const REQUEST: &str = "return array( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ), array_key_exists( 'REMOTE_ADDR', $_SERVER ) ? (string) $_SERVER['REMOTE_ADDR'] : null, $_SERVER['HTTP_COOKIE'] ?? null, $_SERVER['HTTP_ORIGIN'] ?? null, ( isset( $_GET['since'] ) && is_string( $_GET['since'] ) ) ? $_GET['since'] : null, $_SERVER['SPEEDYSPEC_MOUNT'] ?? null );";
 
-/// Adds the callback, first on `parse_request`.
+/// The request as it arrived, captured before any plugin ran.
+struct Captured {
+    uri: String,
+    method: String,
+    remote_addr: Option<String>,
+    cookie: Option<String>,
+    origin: Option<String>,
+    since: Option<String>,
+    mount: Option<String>,
+}
+
+thread_local! {
+    static CAPTURED: RefCell<Option<Captured>> = const { RefCell::new(None) };
+}
+
+/// Captures the request, then adds the callback, first on `parse_request`.
 pub(crate) fn request_start() {
+    let captured = match speedyspec_php::eval("speedyspec://admin/gate", REQUEST) {
+        Ok(Value::Array(parts)) => {
+            let parts: Vec<Value> = parts.into_iter().map(|(_, v)| v).collect();
+            Some(Captured {
+                uri: string(parts.first()).unwrap_or_default(),
+                method: string(parts.get(1)).unwrap_or_default(),
+                remote_addr: string(parts.get(2)),
+                cookie: string(parts.get(3)),
+                origin: string(parts.get(4)),
+                since: string(parts.get(5)),
+                mount: string(parts.get(6)),
+            })
+        }
+        _ => None,
+    };
+    CAPTURED.with(|c| *c.borrow_mut() = captured);
     if !call("function_exists", &[Value::Str("add_action".into())]).is_ok_and(|v| truthy(&v)) {
         return;
     }
@@ -51,6 +91,11 @@ pub(crate) fn request_start() {
             Value::Int(1),
         ],
     );
+}
+
+/// The request ended: what was captured is forgotten.
+pub(crate) fn request_end() {
+    CAPTURED.with(|c| c.borrow_mut().take());
 }
 
 /// The path of an absolute URL (`home_url()`), `/` trimmed.
@@ -90,43 +135,49 @@ fn string(value: Option<&Value>) -> Option<String> {
 
 /// `_ss_admin_gate_dispatch( $wp )`: `$wp` is not read.
 pub(crate) fn dispatch(ports: &PortsFactory, cors: &CorsPolicy) -> Result<Value, NativeError> {
-    let parts = match speedyspec_php::eval("speedyspec://admin/gate", REQUEST) {
-        Ok(Value::Array(parts)) => parts.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-        _ => return Ok(Value::Null),
+    let Some(request) = CAPTURED.with(|c| c.borrow_mut().take()) else {
+        return Ok(Value::Null);
     };
-    let uri = string(parts.first()).unwrap_or_default();
-    let path = uri.split('?').next().unwrap_or_default();
+    let path = request.uri.split('?').next().unwrap_or_default();
     if !candidate(path) {
         return Ok(Value::Null);
     }
-    let method = string(parts.get(1)).unwrap_or_default();
-    let home =
-        if call("function_exists", &[Value::Str("home_url".into())]).is_ok_and(|v| truthy(&v)) {
-            text_of(&call("home_url", &[])?)
-        } else {
-            String::new()
-        };
-    let path = app_path(path, url_path(&home));
+    let path = match request.mount.as_deref().filter(|m| !m.is_empty()) {
+        // speedyspec-server named the mount: the app's root is there, whatever WordPress's home is.
+        Some(mount) => match mount_path(path, mount) {
+            Some(path) => path,
+            None => return Ok(Value::Null),
+        },
+        None => {
+            let home = if call("function_exists", &[Value::Str("home_url".into())])
+                .is_ok_and(|v| truthy(&v))
+            {
+                text_of(&call("home_url", &[])?)
+            } else {
+                String::new()
+            };
+            app_path(path, url_path(&home))
+        }
+    };
+    let method = request.method.as_str();
     let reply = if let Some(endpoint) = match_gate_path(path) {
-        let cookie = string(parts.get(3));
-        let since = string(parts.get(5));
-        let request = GateRequest {
-            method: &method,
-            cookie: cookie.as_deref(),
-            since: since.as_deref(),
-            from_server: string(parts.get(2)).unwrap_or_default().is_empty(),
+        let gate_request = GateRequest {
+            method,
+            cookie: request.cookie.as_deref(),
+            since: request.since.as_deref(),
+            // Sent, and empty: only speedyspec-server's own calls.
+            from_server: request.remote_addr.as_deref() == Some(""),
         };
-        gate::answer(&ports(), endpoint, &request)
+        gate::answer(&ports(), endpoint, &gate_request)
     } else if let Some(probe) = match_probe_path(path) {
-        gate::probe(&ports(), probe, &method)
+        gate::probe(&ports(), probe, method)
     } else {
         return Ok(Value::Null);
     };
-    let origin = string(parts.get(4));
     send(
         &reply,
         method == "HEAD",
-        &cors.response_headers(origin.as_deref()),
+        &cors.response_headers(request.origin.as_deref()),
     );
     // The request ends here, as `rest_api_loaded()` ends a REST request.
     let _ = speedyspec_php::eval("speedyspec://admin/gate", "exit;");

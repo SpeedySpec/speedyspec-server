@@ -57,7 +57,9 @@ pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
-pub use shell::{PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks};
+pub use shell::{
+    PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
+};
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -218,11 +220,13 @@ impl AdminArea {
 
     /// The admin shell's ports for the current request: every area resolved from the container (`None` where
     /// nothing is bound), the classic adapters, and the PHP helpers, hooks and cookies. `identity` checks
-    /// capabilities for a user (the runtime's `user_can()`), `options` is the database's options API.
+    /// capabilities for a user (the runtime's `user_can()`), `options` is the database's options API, `database`
+    /// tells whether the database answers.
     pub fn shell_ports(
         &self,
         identity: Rc<dyn Identity>,
         options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        database: Rc<dyn speedyspec_admin_shell::DatabaseHealth>,
         runtime_version: &'static str,
     ) -> speedyspec_admin_shell::ShellPorts {
         use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
@@ -269,6 +273,7 @@ impl AdminArea {
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,
+            database,
         }
     }
 
@@ -441,5 +446,6 @@ impl NativeArea for AdminArea {
         exit_answer::request_end();
         hosting::request_end();
         auth::request_end();
+        gate_dispatch::request_end();
     }
 }

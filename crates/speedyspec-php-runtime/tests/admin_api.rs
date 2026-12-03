@@ -478,13 +478,15 @@ echo json_encode( [ $user, $errors->get_error_code(), $errors->get_error_data() 
 
 // ---- The gate and the probes at the app's root ---------------------------------------------------------------------
 
-/// A WordPress stand-in: `get_option()` (with a `siteurl`), `home_url()` at `home`, an `init` callback writing
-/// `marker`, `extra` PHP, then `parse_request` as `WP::parse_request()` fires it, then `wordpress` (WordPress went on).
+/// A WordPress stand-in: `get_option()` (with a `siteurl`), `home_url()` at `home`, a `$wpdb` whose connection check
+/// answers `$ss_db_up` (true unless `extra` sets it), an `init` callback writing `marker`, `extra` PHP, then
+/// `parse_request` as `WP::parse_request()` fires it, then `wordpress` (WordPress went on).
 fn wordpress_script(marker: &std::path::Path, home: &str, extra: &str) -> String {
     format!(
         r#"<?php
 if ( ! function_exists( 'get_option' ) ) {{ function get_option( $name, $default = false ) {{ return 'siteurl' === $name ? 'https://site.test' : $default; }} }}
 if ( ! function_exists( 'home_url' ) ) {{ function home_url( $path = '' ) {{ return {home:?} . $path; }} }}
+$wpdb = new class {{ public function check_connection( $allow_bail = true ) {{ return $GLOBALS['ss_db_up'] ?? true; }} }};
 add_action( 'init', function () {{ file_put_contents( {marker:?}, 'ran' ); }} );
 {extra}
 do_action( 'init' );
@@ -598,8 +600,16 @@ async fn gate_site_at_root_200() {
     .await;
     assert_eq!(answer.status(), 401, "{}", answer.stdout);
     assert_eq!(body_json(&answer)["code"], "rest_not_logged_in");
-    // `changes`: only the server's own calls (no client address); unbound, a reset.
-    let (answer, _) = root_get("/ss-admin-api/v1/gate/changes?since=3").await;
+    // `changes`: only the server's own calls (a client address sent, and empty); unbound, a reset.
+    let (answer, _) = root_request(
+        &env,
+        "GET",
+        "/ss-admin-api/v1/gate/changes?since=3",
+        &[("REMOTE_ADDR", "")],
+        "https://site.test",
+        "",
+    )
+    .await;
     assert_eq!(answer.status(), 200, "{}", answer.stdout);
     assert_eq!(
         body_json(&answer),
@@ -614,6 +624,9 @@ async fn gate_site_at_root_200() {
         "",
     )
     .await;
+    assert_eq!(answer.status(), 404, "{}", answer.stdout);
+    // A front that sends no client address at all is not the server either.
+    let (answer, _) = root_get("/ss-admin-api/v1/gate/changes").await;
     assert_eq!(answer.status(), 404, "{}", answer.stdout);
     // Any other method: 405.
     let (answer, _) = root_request(
@@ -876,4 +889,218 @@ async fn public_worker_healthz_reaches_wordpress() {
             );
         }
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plugin_rewriting_remote_addr_cannot_open_changes() {
+    // A plugin (a proxy-IP fixer) that empties REMOTE_ADDR after the request started: the gate still sees the client.
+    let (answer, _) = root_request(
+        &[admin_role().remove(0), allow_list()],
+        "GET",
+        "/ss-admin-api/v1/gate/changes?since=3",
+        &[("REMOTE_ADDR", "203.0.113.9")],
+        "https://site.test",
+        "$_SERVER['REMOTE_ADDR'] = ''; unset( $_SERVER['REMOTE_ADDR'] );",
+    )
+    .await;
+    assert_eq!(answer.status(), 404, "{}", answer.stdout);
+    assert_eq!(body_json(&answer)["code"], "rest_no_route");
+}
+
+/// The admin API app mounted at `/admin-api/`: speedyspec-server sends `SPEEDYSPEC_MOUNT` and builds its calls as
+/// mount + path.
+fn mounted() -> Vec<(String, String)> {
+    vec![admin_role().remove(0), allow_list()]
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn probes_and_gate_under_a_mount() {
+    let mount = [("SPEEDYSPEC_MOUNT", "/admin-api/")];
+    // /healthz under the mount: before PHP.
+    let (answer, ran) = root_request(
+        &mounted(),
+        "GET",
+        "/admin-api/healthz",
+        &mount,
+        "https://site.test",
+        "",
+    )
+    .await;
+    assert!(!ran, "PHP served the probe");
+    assert_eq!(answer.status(), 200, "{}", answer.stdout);
+    assert_eq!(answer.body(), r#"{"status":"ok"}"#);
+    // The gate and the other probes, in PHP: the mount is the app's root, whatever WordPress's home path is.
+    for (uri, status) in [
+        ("/admin-api/ss-admin-api/v1/gate/site", 200),
+        ("/admin-api/readyz", 200),
+        ("/admin-api/versionz", 200),
+        ("/admin-api/ss-admin-api/v1/gate/session", 401),
+    ] {
+        let (answer, _) =
+            root_request(&mounted(), "GET", uri, &mount, "https://site.test/blog", "").await;
+        assert_eq!(answer.status(), status, "{uri}: {}", answer.stdout);
+        assert!(
+            !answer.body().contains("wordpress"),
+            "{uri}: {}",
+            answer.stdout
+        );
+    }
+    // Outside the mount, or the root path of a mounted app: WordPress's.
+    for uri in [
+        "/ss-admin-api/v1/gate/site",
+        "/healthz",
+        "/blog/ss-admin-api/v1/gate/site",
+        "/Admin-api/ss-admin-api/v1/gate/site",
+    ] {
+        let (answer, ran) =
+            root_request(&mounted(), "GET", uri, &mount, "https://site.test/blog", "").await;
+        assert!(ran, "{uri}: PHP did not run");
+        assert_eq!(answer.body(), "wordpress", "{uri}: {}", answer.stdout);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn preflight_under_a_mount() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("marker");
+    let app = support::release(dir.path(), "app", &marker_script(&marker));
+    let mut worker = support::spawn(dir.path(), &app, None, &mounted());
+    worker.ready().await;
+    for uri in [
+        "/admin-api/ss-admin-api/v1/gate/site",
+        "/admin-api/wp-json/ss-admin-api/v1/menu",
+    ] {
+        let answer = worker
+            .request(
+                "OPTIONS",
+                &app.join("index.php"),
+                uri,
+                &[
+                    ("SPEEDYSPEC_MOUNT", "/admin-api/"),
+                    ("HTTP_ORIGIN", ADMIN_ORIGIN),
+                    ("HTTP_ACCESS_CONTROL_REQUEST_METHOD", "GET"),
+                ],
+            )
+            .await;
+        assert_eq!(answer.status(), 204, "{uri}: {}", answer.stdout);
+        assert_eq!(
+            header_value(&answer, "Access-Control-Allow-Origin"),
+            Some(ADMIN_ORIGIN),
+            "{uri}"
+        );
+    }
+    assert!(!marker.exists(), "PHP served a preflight");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn readyz_503_when_wordpress_database_is_down() {
+    // Without a native database, WordPress's get_option() swallows the error; the connection check does not.
+    let (answer, _) = root_request(
+        &[admin_role().remove(0), allow_list()],
+        "GET",
+        "/readyz",
+        &[],
+        "https://site.test",
+        "$ss_db_up = false;",
+    )
+    .await;
+    assert_eq!(answer.status(), 503, "{}", answer.stdout);
+    assert_eq!(
+        body_json(&answer),
+        serde_json::json!({"status": "unavailable"})
+    );
+    assert_eq!(header_value(&answer, "Retry-After"), Some("5"));
+}
+
+/// A TCP proxy to `target` on a free local port; `cut()` closes it and every connection through it.
+struct Proxy {
+    port: u16,
+    accept: tokio::task::JoinHandle<()>,
+    connections: std::sync::Arc<std::sync::Mutex<Vec<tokio::task::AbortHandle>>>,
+}
+
+impl Proxy {
+    async fn start(target: String) -> Proxy {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connections = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = connections.clone();
+        let accept = tokio::spawn(async move {
+            while let Ok((mut inbound, _)) = listener.accept().await {
+                let target = target.clone();
+                let handle = tokio::spawn(async move {
+                    if let Ok(mut outbound) = tokio::net::TcpStream::connect(&target).await {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                    }
+                });
+                kept.lock().unwrap().push(handle.abort_handle());
+            }
+        });
+        Proxy {
+            port,
+            accept,
+            connections,
+        }
+    }
+
+    fn cut(&self) {
+        self.accept.abort();
+        for connection in self.connections.lock().unwrap().drain(..) {
+            connection.abort();
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn readyz_503_before_php_when_native_database_is_down() {
+    let Some(mut env) = support::mysql_env("gateready_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let host = env.iter().find(|(k, _)| k == "DB_HOST").unwrap().1.clone();
+    let proxy = Proxy::start(host).await;
+    for (key, value) in &mut env {
+        if key == "DB_HOST" {
+            *value = format!("127.0.0.1:{}", proxy.port);
+        }
+    }
+    env.extend(mounted());
+    let stubs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wordpress-stubs.php");
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("marker");
+    let app = support::release(
+        dir.path(),
+        "app",
+        &format!(
+            r#"<?php
+require {stubs:?};
+file_put_contents( {marker:?}, 'ran' );
+global $wpdb;
+$wpdb->set_prefix( getenv( 'TABLE_PREFIX' ) );
+wp_cache_init();
+$wpdb->query( "CREATE TABLE IF NOT EXISTS {{$wpdb->options}} (option_id bigint(20) unsigned NOT NULL auto_increment, option_name varchar(191) NOT NULL default '', option_value longtext NOT NULL, autoload varchar(20) NOT NULL default 'yes', PRIMARY KEY (option_id), UNIQUE KEY option_name (option_name), KEY autoload (autoload)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci" );
+if ( ! function_exists( 'home_url' ) ) {{ function home_url( $path = '' ) {{ return 'https://site.test' . $path; }} }}
+do_action( 'parse_request', new stdClass() );
+echo 'wordpress';
+"#,
+            stubs = stubs.display().to_string(),
+            marker = marker.display().to_string(),
+        ),
+    );
+    let mut worker = support::spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let script = app.join("index.php");
+    let answer = worker.get(&script, "/readyz").await;
+    assert_eq!(answer.status(), 200, "{}", answer.stdout);
+    assert_eq!(answer.body(), r#"{"status":"ok"}"#, "{}", answer.stdout);
+    assert!(marker.exists(), "PHP checked that WordPress loaded");
+    std::fs::remove_file(&marker).unwrap();
+    // The database goes away: answered before PHP, which would only reach WordPress's database error page.
+    proxy.cut();
+    let answer = worker.get(&script, "/readyz").await;
+    assert_eq!(answer.status(), 503, "{}", answer.stdout);
+    assert_eq!(answer.body(), r#"{"status":"unavailable"}"#);
+    assert_eq!(header_value(&answer, "Retry-After"), Some("5"));
+    assert!(!marker.exists(), "PHP ran with the database down");
 }

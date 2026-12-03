@@ -15,9 +15,11 @@ use speedyspec_admin_contracts::{
 use speedyspec_admin_shell::gate::{
     GATE_CHANGES_PATH, GATE_SESSION_PATH, GATE_SITE_PATH, GATE_VERSION, GateEndpoint, GateRequest,
     HEALTHZ_PATH, Probe, READYZ_PATH, VERSIONZ_FILTER, VERSIONZ_PATH, answer, match_gate_path,
-    match_probe_path, probe, ready, version,
+    match_probe_path, mount_path, probe, ready, version,
 };
-use speedyspec_admin_shell::{ResponseCookies, ShellFailure, ShellHelpers, ShellHooks, ShellPorts};
+use speedyspec_admin_shell::{
+    DatabaseHealth, ResponseCookies, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
+};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_options_contracts::{Options, OptionsError};
@@ -150,6 +152,15 @@ impl SessionChanges for FakeChanges {
             "5" => ("5".into(), ChangeSet::Users(Vec::new())),
             _ => ("5".into(), ChangeSet::Reset),
         }
+    }
+}
+
+/// Whether the database answers.
+struct FakeDatabase(Cell<bool>);
+
+impl DatabaseHealth for FakeDatabase {
+    fn answers(&self) -> bool {
+        self.0.get()
     }
 }
 
@@ -334,6 +345,7 @@ struct World {
     changes: Option<Rc<FakeChanges>>,
     helpers: Rc<FakeHelpers>,
     hooks: Rc<FakeHooks>,
+    database: Rc<FakeDatabase>,
 }
 
 impl World {
@@ -353,6 +365,7 @@ impl World {
             changes: Some(Rc::new(FakeChanges::default())),
             helpers: Rc::new(FakeHelpers::default()),
             hooks: Rc::new(FakeHooks::default()),
+            database: Rc::new(FakeDatabase(Cell::new(true))),
         }
     }
 
@@ -382,6 +395,7 @@ impl World {
             hooks: self.hooks.clone(),
             multisite: false,
             runtime_version: "9.8.7",
+            database: self.database.clone(),
         }
     }
 
@@ -904,6 +918,37 @@ fn readyz_database_down_503() {
     );
     assert_eq!(header(&reply, "Retry-After"), Some("5"));
     assert_json_no_store(&reply);
+    // Options that still read (a cache, or WordPress's get_option() swallowing the error) do not make it ready: the
+    // database itself must answer.
+    world.options.down.set(false);
+    world.database.0.set(false);
+    let reply = ready(&world.ports());
+    assert_eq!(reply.status, 503);
+    assert_eq!(
+        json(&reply.body),
+        serde_json::json!({"status": "unavailable"})
+    );
+    assert_eq!(probe(&world.ports(), Probe::Ready, "GET").status, 503);
+}
+
+#[test]
+fn paths_under_a_mount() {
+    assert_eq!(mount_path("/healthz", "/"), Some("/healthz"));
+    assert_eq!(mount_path("/healthz", ""), Some("/healthz"));
+    assert_eq!(
+        mount_path("/admin-api/healthz", "/admin-api/"),
+        Some("/healthz")
+    );
+    assert_eq!(
+        mount_path("/admin-api/ss-admin-api/v1/gate/site", "/admin-api/"),
+        Some(GATE_SITE_PATH)
+    );
+    assert_eq!(mount_path("/admin-api", "/admin-api/"), Some(""));
+    // Exact and case-sensitive; never another mount that merely starts the same.
+    assert_eq!(mount_path("/healthz", "/admin-api/"), None);
+    assert_eq!(mount_path("/Admin-api/healthz", "/admin-api/"), None);
+    assert_eq!(mount_path("/admin-apix/healthz", "/admin-api/"), None);
+    assert_eq!(mount_path("//admin-api/healthz", "/admin-api/"), None);
 }
 
 #[test]

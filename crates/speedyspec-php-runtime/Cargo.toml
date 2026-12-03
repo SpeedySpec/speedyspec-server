@@ -106,4 +106,4 @@ base64 = "0.22"
 tempfile = "3"
 bytes = "1"
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt", "macros", "net", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util"] }

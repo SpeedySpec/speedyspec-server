@@ -48,6 +48,15 @@ impl BootFailure {
     }
 }
 
+/// Whether the `default` engine answers a trivial query now (`/readyz`).
+pub struct EngineHealth(pub Rc<EngineRegistry>);
+
+impl speedyspec_admin_shell::DatabaseHealth for EngineHealth {
+    fn answers(&self) -> bool {
+        check(&self.0).is_ok()
+    }
+}
+
 /// A trivial query on the `default` engine, before any area uses it.
 fn check(registry: &EngineRegistry) -> Result<(), String> {
     let store = registry.sql("default").map_err(|e| e.to_string())?;

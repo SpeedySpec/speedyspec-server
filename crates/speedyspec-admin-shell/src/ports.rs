@@ -41,6 +41,13 @@ pub struct ShellPorts {
     pub multisite: bool,
     /// `speedyspec-php-runtime`'s `CARGO_PKG_VERSION`, injected by the runtime.
     pub runtime_version: &'static str,
+    /// Whether the database answers, for `/readyz`.
+    pub database: Rc<dyn DatabaseHealth>,
+}
+
+/// Whether the database answers right now: a trivial query on the connection, never a cached value (`/readyz`).
+pub trait DatabaseHealth {
+    fn answers(&self) -> bool;
 }
 
 /// The WordPress helpers with no Rust port yet, called in PHP. Each task adds the ones it uses (P15).
