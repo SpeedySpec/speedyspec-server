@@ -24,6 +24,7 @@ use crate::notices::Notices;
 use crate::router::Router;
 use crate::screen_assets::ScreenAssets;
 use crate::screen_preferences::ScreenPreferences;
+use crate::screens::post::ScreensPost;
 use crate::screens::render::ScreensRender;
 use crate::sign_on::SessionCreate;
 
@@ -43,6 +44,10 @@ pub const SCREEN_PREFERENCES: &str = "ss-admin-api/screen-preferences";
 
 /// A classic plugin page, rendered as `wp-admin/admin.php?page={page}` renders it (`GET screens/{page}`).
 pub const SCREENS_RENDER: &str = "ss-admin-api/screens-render";
+
+/// A form a classic plugin page printed, posted to the page, `options.php` or `admin-post.php`
+/// (`POST screens/{page}`).
+pub const SCREENS_POST: &str = "ss-admin-api/screens-post";
 
 /// The transport the shell's operations are served on.
 const REST: &str = "rest";
@@ -116,7 +121,16 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
             Kind::Query,
             "Plugin screen",
             "A classic plugin page as admin.php renders it: its title, head, notices, body and footer, and the scripts and styles it queues.",
-            Rc::new(ScreensRender { ports }),
+            Rc::new(ScreensRender {
+                ports: ports.clone(),
+            }),
+        )),
+        screen_post_args(operation(
+            SCREENS_POST,
+            Kind::Command,
+            "Plugin screen form",
+            "Posts a form a classic plugin page printed: to the page itself, to options.php (the Settings API) or to admin-post.php.",
+            Rc::new(ScreensPost { ports }),
         )),
     ]
 }
@@ -244,6 +258,29 @@ fn plugin_page_args(mut operation: ShellOperation) -> ShellOperation {
         )]),
         additional_properties: true,
     });
+    operation
+}
+
+/// Declares the plugin screen post's arguments on its input: the route's `page` and `action_url` (the form's `action`
+/// as the page printed it; empty or absent for the page itself). The body is the form, form-encoded. Declared, not
+/// constrained (`Any`, not required): the handler reads them.
+fn screen_post_args(operation: ShellOperation) -> ShellOperation {
+    let mut operation = plugin_page_args(operation);
+    if let SchemaKind::Object { properties, .. } = &mut operation.spec.input.schema.kind {
+        properties.insert(
+            "action_url".to_owned(),
+            Property {
+                schema: Schema {
+                    description: Some(
+                        "The form's action URL as the page printed it: the page itself (empty), options.php or admin-post.php, in the site's wp-admin/."
+                            .to_owned(),
+                    ),
+                    ..Schema::of(SchemaKind::Any)
+                },
+                required: false,
+            },
+        );
+    }
     operation
 }
 

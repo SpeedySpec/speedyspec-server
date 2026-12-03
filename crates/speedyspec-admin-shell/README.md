@@ -21,6 +21,11 @@ The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
   each part kept on its own: `{title, body, head, footer, notices, scripts, styles, screen}`. A redirect answers its
   `wp_admin_redirect_target()`, a `wp_die()` its error, an `exit` the parts printed before it. `{page}` is one path
   segment (`/` as `%2F`); the other query arguments are the page's `$_GET`.
+- `POST screens/{page}` (`ss-admin-api/screens-post`): a form the plugin page printed, form-encoded, with its
+  `action` in `action_url`: to the page itself (re-rendered with the form as its `$_POST`), to `options.php` (the
+  Settings API's save, `_wp_update_options_page()`; the core settings groups save through their own routes) or to
+  `admin-post.php` (`admin_post_{action}`; its redirect, else 204). Any other action is 400
+  `ss_admin_invalid_action`; while the nonces area is unbound, every post is 501 before anything runs.
 - `GET translations`: a text domain's Jed locale data from the language files WordPress loads (core's `default`, a
   plugin's or a theme's through the i18n contracts' `TextDomainDirectories`), with the requested page's script
   translations merged in, an `ETag` and `If-None-Match` 304s. `wp-admin-site` needs no sign-in.

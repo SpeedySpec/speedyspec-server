@@ -9,6 +9,7 @@ use speedyspec_admin_contracts::{
     RouteRegistry, ScreenEntry,
 };
 use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_i18n_contracts::{TextDomainDirectories, TranslationFileReader};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
@@ -18,6 +19,8 @@ use speedyspec_wp_sites_contracts::MySites;
 use speedyspec_wp_users_contracts::{
     Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId, Users,
 };
+
+use crate::settings::SettingsError;
 
 /// Everything a shell route reads through, resolved for one request.
 #[derive(Clone)]
@@ -219,6 +222,30 @@ pub trait ShellHelpers: RedirectHelpers {
     /// `$_REQUEST['action']`, "Settings saved." for a request with `updated` and `page`, and what `settings_errors()`
     /// prints. The screen must be entered.
     fn options_head(&self) -> String;
+
+    // The plugin screen posts (Task 17).
+    /// `sanitize_text_field( $text )`, its `sanitize_text_field` filter included.
+    fn sanitize_text_field(&self, text: &str) -> String;
+    /// `set_transient( $name, $value, $expiration )`: whether it was set.
+    fn set_transient(&self, name: &str, value: HookValue, expiration: i64) -> bool;
+    /// `wp_get_allowed_options()` (its `allowed_options` filter included): each options group with its option names,
+    /// in order.
+    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)>;
+    /// `add_settings_error( $setting, $code, $message, $type )`.
+    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str);
+    /// `get_settings_errors()`: the settings errors of this request (and the `settings_errors` transient's, as it
+    /// reads them).
+    fn get_settings_errors(&self) -> Vec<SettingsError>;
+    /// `load_default_textdomain( $locale )`: whether the text domain loaded.
+    fn load_default_textdomain(&self, locale: &str) -> bool;
+    /// `wp_get_referer()`: `$_REQUEST['_wp_http_referer']` (else the `Referer` header) when it is not the request's
+    /// own URL and `wp_validate_redirect()` allows it; `None` for `false`. The screen must be entered.
+    fn wp_get_referer(&self) -> Option<String>;
+    /// `_deprecated_argument( $function_name, $version, $message )`.
+    fn deprecated_argument(&self, function: &str, version: &str, message: &str);
+    /// `has_action( $hook )` is truthy: a callback is hooked to `hook`.
+    fn has_action(&self, hook: &str) -> bool;
+
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

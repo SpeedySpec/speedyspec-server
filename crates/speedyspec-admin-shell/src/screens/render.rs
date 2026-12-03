@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::redirect_target;
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, PlainRouteHandler, ScreenRender,
+    AdminCall, AdminError, AdminReply, FormPost, PlainRouteHandler, ScreenRender,
 };
 use speedyspec_operation_contracts::Value;
 
@@ -136,7 +136,7 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// The route's `page`, decoded: one path segment, so a `/` in the slug comes as `%2F`.
-fn page_param(call: &AdminCall) -> Option<String> {
+pub(crate) fn page_param(call: &AdminCall) -> Option<String> {
     match call.path_params.get("page") {
         Some(Value::String(page)) => Some(percent_decode(page)).filter(|page| !page.is_empty()),
         _ => None,
@@ -145,7 +145,7 @@ fn page_param(call: &AdminCall) -> Option<String> {
 
 /// The request's query as the page's `$_GET`: its scalar arguments as PHP reads them as strings (not `rest_route`, the
 /// REST server's own); `page` is the route's.
-fn classic_query(call: &AdminCall) -> BTreeMap<String, String> {
+pub(crate) fn classic_query(call: &AdminCall) -> BTreeMap<String, String> {
     call.query
         .iter()
         .filter(|(key, _)| key.as_str() != "rest_route" && key.as_str() != "page")
@@ -168,12 +168,25 @@ fn get_item(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErr
         return Err(not_logged_in(ports));
     };
     let page = page_param(call).ok_or_else(|| not_found(ports))?;
+    let run = ScreenRun::new(ports, u64::try_from(user.0).ok());
+    run_page(&run, &page, classic_query(call), None)
+}
+
+/// Runs plugin page `page` with `query` as its `$_GET` (and `post` as its `$_POST`), answered as `GET screens/{page}`
+/// answers: the parts, a redirect's target or a die's error; with no screen bound, the empty parts and `screen` among
+/// the unavailable areas (nothing of the page ran).
+pub(crate) fn run_page(
+    run: &ScreenRun<'_>,
+    page: &str,
+    query: BTreeMap<String, String>,
+    post: Option<FormPost>,
+) -> Result<AdminReply, AdminError> {
+    let ports = run.ports();
     let mut unavailable = Vec::new();
     if scripts_unbound(ports) {
         unavailable.push("scripts");
     }
-    let run = ScreenRun::new(ports, u64::try_from(user.0).ok());
-    match run.render(&page, classic_query(call), None) {
+    match run.render(page, query, post) {
         Ok(outcome) => answer(ports, outcome, &unavailable),
         // No screen to run the page in: nothing of it ran.
         Err(AdminError::Unavailable { area }) if area == "screen" => {

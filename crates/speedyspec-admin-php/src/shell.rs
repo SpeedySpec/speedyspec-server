@@ -10,7 +10,8 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
-    ResponseCookies, RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks,
+    ResponseCookies, RestoreGlobals, ScreenExitAnswer, SettingsError, ShellFailure, ShellHelpers,
+    ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
@@ -576,6 +577,117 @@ impl ShellHelpers for PhpShellHelpers {
         } else {
             String::new()
         }
+    }
+
+    fn sanitize_text_field(&self, text: &str) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        self.text("sanitize_text_field", &[s(text)])
+    }
+
+    fn set_transient(&self, name: &str, value: Php, expiration: i64) -> bool {
+        if crate::exit_answer::exiting() {
+            return false;
+        }
+        self.yes("set_transient", &[s(name), value, Php::Int(expiration)])
+    }
+
+    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
+        if crate::exit_answer::exiting() {
+            return Vec::new();
+        }
+        match self
+            .run("wp_get_allowed_options", &[])
+            .map(|v| v.read().into_owned())
+        {
+            Some(Php::Array(groups)) => groups
+                .iter()
+                .map(|(group, options)| {
+                    let names = match &*options.read() {
+                        Php::Array(names) => names.iter().map(|(_, name)| text_of(name)).collect(),
+                        _ => Vec::new(),
+                    };
+                    (key_text(group), names)
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str) {
+        if crate::exit_answer::exiting() {
+            return;
+        }
+        self.run(
+            "add_settings_error",
+            &[s(setting), s(code), s(message), s(kind)],
+        );
+    }
+
+    fn get_settings_errors(&self) -> Vec<SettingsError> {
+        if crate::exit_answer::exiting() {
+            return Vec::new();
+        }
+        let Some(Php::Array(errors)) = self
+            .run("get_settings_errors", &[])
+            .map(|v| v.read().into_owned())
+        else {
+            return Vec::new();
+        };
+        errors
+            .iter()
+            .filter_map(|(_, error)| {
+                let Php::Array(fields) = &*error.read() else {
+                    return None;
+                };
+                let field = |name: &str| {
+                    crate::php_array::get(fields, &key_of_str(name))
+                        .map(text_of)
+                        .unwrap_or_default()
+                };
+                Some(SettingsError {
+                    setting: field("setting"),
+                    code: field("code"),
+                    message: field("message"),
+                    kind: field("type"),
+                })
+            })
+            .collect()
+    }
+
+    fn load_default_textdomain(&self, locale: &str) -> bool {
+        if crate::exit_answer::exiting() {
+            return false;
+        }
+        self.yes("load_default_textdomain", &[s(locale)])
+    }
+
+    fn wp_get_referer(&self) -> Option<String> {
+        if crate::exit_answer::exiting() {
+            return None;
+        }
+        match self.run("wp_get_referer", &[]) {
+            Some(referer) if truthy(&referer) => Some(text_of(&referer)),
+            _ => None,
+        }
+    }
+
+    fn deprecated_argument(&self, function: &str, version: &str, message: &str) {
+        if crate::exit_answer::exiting() {
+            return;
+        }
+        self.run(
+            "_deprecated_argument",
+            &[s(function), s(version), s(message)],
+        );
+    }
+
+    fn has_action(&self, hook: &str) -> bool {
+        if crate::exit_answer::exiting() {
+            return false;
+        }
+        self.yes("has_action", &[s(hook)])
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

@@ -15,7 +15,9 @@
 //!   `screen-preferences/{screen}` `POST` (`ss-admin-api/screen-preferences`), an operation for its screen option
 //!   filters (`set-screen-option`, `set_screen_option_{option}`), `screens/{page}` `GET`
 //!   (`ss-admin-api/screens-render`), an operation that runs a classic plugin page as `wp-admin/admin.php` does
-//!   ([`ScreenRun`]), and the plain `translations` (`GET`: a text domain's
+//!   ([`ScreenRun`]), `screens/{page}` `POST` (`ss-admin-api/screens-post`), an operation that posts a plugin page's
+//!   form to the page, `options.php` (the Settings API's save, [`update_options_page`]) or `admin-post.php`
+//!   ([`PostTarget`]), and the plain `translations` (`GET`: a text domain's
 //!   Jed locale data, core's, a plugin's or a theme's, with the page's script translations) and `sites` (`GET`: the
 //!   user's sites).
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
@@ -26,7 +28,8 @@
 //!
 //! Patterns: Ports and Adapters (every dependency is a port; PHP adapters live in `speedyspec-admin-php`); Service
 //! Locator, optional (the ports are resolved per request by the factory the registrar is given); Strategy (the
-//! session tokens behind `SessionTokens`); Template Method ([`ScreenRun`]: `admin.php`'s steps for a plugin page).
+//! session tokens behind `SessionTokens`, and [`PostTarget`]: where a plugin page's form posts to); Template Method
+//! ([`ScreenRun`]: `admin.php`'s steps for a plugin page).
 
 mod admin_email;
 mod components;
@@ -45,6 +48,7 @@ mod screen_assets;
 mod screen_preferences;
 mod screens;
 mod session;
+mod settings;
 mod sign_in;
 mod sign_on;
 mod sites;
@@ -59,15 +63,18 @@ use speedyspec_rest_contracts::RestMethod;
 pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
-    NOTICES, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SCREENS_RENDER, SESSION_ADMIN_EMAIL,
-    SESSION_CREATE, ShellOperation, shell_operations,
+    NOTICES, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SCREENS_POST, SCREENS_RENDER,
+    SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations,
 };
 pub use ports::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
     ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
 };
-pub use screens::{ScreenOutcome, ScreenRun};
+pub use screens::{
+    AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,
+};
 pub use session::carrier_cookie_name;
+pub use settings::{SettingsError, form_values, update_options_page};
 pub use sign_in::{admin_email_due, sign_in_destination};
 
 /// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
@@ -187,6 +194,27 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
             .map(String::from)
             .to_vec(),
         };
+        let screens_post = AdminRoute {
+            name: route_name(SCREENS_POST),
+            route: "/screens/(?P<page>[^/]+)".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(SCREENS_POST.into()),
+            capability: None,
+            // The page's own run fires the screens_render route's hooks; options.php and admin-post.php fire these.
+            hooks: [
+                "admin_init",
+                "current_screen",
+                "option_page_capability_{option_page}",
+                "check_admin_referer",
+                "allowed_options",
+                "admin_post_{action}",
+                "admin_post_nopriv_{action}",
+                "admin_post",
+                "admin_post_nopriv",
+            ]
+            .map(String::from)
+            .to_vec(),
+        };
         let translations = AdminRoute {
             name: route_name(TRANSLATIONS),
             route: "/translations".into(),
@@ -216,6 +244,7 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
             screen_assets,
             screen_preferences,
             screens_render,
+            screens_post,
             translations,
             sites,
         ] {

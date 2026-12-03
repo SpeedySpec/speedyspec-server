@@ -16,7 +16,11 @@
 //! Memento (the scope puts back the globals, superglobals, screen and buffers entering changed; the meta box globals
 //! are kept and put back); Value Object ([`ScreenOutcome`]).
 
+pub(crate) mod post;
 pub(crate) mod render;
+mod targets;
+
+pub use targets::{AdminPostTarget, OptionsTarget, PageTarget, PostTarget};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -175,6 +179,16 @@ impl<'a> ScreenRun<'a> {
     /// The run of a plugin screen for `user`.
     pub fn new(ports: &'a ShellPorts, user: Option<u64>) -> Self {
         ScreenRun { ports, user }
+    }
+
+    /// The ports the run reads through.
+    pub(crate) fn ports(&self) -> &'a ShellPorts {
+        self.ports
+    }
+
+    /// The signed-in user the run is for.
+    pub(crate) fn user(&self) -> Option<u64> {
+        self.user
     }
 
     /// Runs plugin page `page` (`$_GET['page']`), with `query` as its `$_GET` (`page` added) and, for a form post,
