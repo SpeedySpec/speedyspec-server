@@ -13,12 +13,14 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_options_contracts::{NetworkOptions, OptionsError};
 use speedyspec_wp_users::{
-    RustSteps, UserQueryPorts, UserQueryRoles, UserQuerySteps, default_search_columns, esc_like,
-    fill_query_vars, parse_id_list, parse_order, prepare_query, sanitize_key, search_wild,
+    NativeUserCounts, NativeUserQueries, RustSteps, UserQueryPorts, UserQueryRoles, UserQuerySteps,
+    default_search_columns, esc_like, fill_query_vars, parse_id_list, parse_order, prepare_query,
+    query, sanitize_key, search_wild,
 };
 use speedyspec_wp_users_contracts::{
     ActionCounts, CountSchedule, Formatting, Microtime, Notices, Sites, SqlText, Translator,
-    UserCacheWarmer, UserError, UserQueryClauses, UserQueryPosts, UserQueryState,
+    UserCacheWarmer, UserCounts, UserError, UserQueries, UserQueryClauses, UserQueryPosts,
+    UserQueryState,
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -95,7 +97,6 @@ struct FakeWpdb {
     answers: RefCell<Vec<(String, Vec<WpRow>)>>,
 }
 
-#[allow(dead_code)] // The run's tests answer rows.
 fn row(cols: &[(&str, &str)]) -> WpRow {
     WpRow {
         fields: cols
@@ -106,7 +107,6 @@ fn row(cols: &[(&str, &str)]) -> WpRow {
 }
 
 impl FakeWpdb {
-    #[allow(dead_code)] // The run's tests answer rows.
     fn answer(&self, starts: &str, rows: Vec<WpRow>) {
         self.answers.borrow_mut().push((starts.to_owned(), rows));
     }
@@ -1181,6 +1181,12 @@ impl UserQuerySteps for Recording<'_> {
         self.seen.borrow_mut().push("set_meta_query".into());
         self.inner.set_meta_query(state, meta)
     }
+    fn users_pre_query(&self, state: &mut UserQueryState) -> Result<HookValue, UserError> {
+        self.inner.users_pre_query(state)
+    }
+    fn set_results(&self, state: &mut UserQueryState, results: HookValue) -> Result<(), UserError> {
+        self.inner.set_results(state, results)
+    }
     fn pre_get_users(&self, state: &mut UserQueryState) -> Result<(), UserError> {
         self.seen.borrow_mut().push("pre_get_users".into());
         self.inner.pre_get_users(state)
@@ -1235,4 +1241,388 @@ fn steps_are_called() {
         b"ab-cd_9".to_vec()
     );
     assert_eq!(parse_id_list(&s("1, 3,abc,3")), vec![1, 3, 0]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Task 4: the run, the cache and the counts.
+
+impl Rig {
+    fn run(&self, args: PhpValue) -> UserQueryState {
+        let mut state = UserQueryState::default();
+        let ports = self.ports();
+        let steps = RustSteps::new(&ports, HookValue::Null);
+        prepare_query(&mut state, &args, &steps, &ports).expect("prepare_query");
+        query(&mut state, &steps, &ports).expect("query");
+        state
+    }
+
+    fn sent(&self) -> Vec<String> {
+        std::mem::take(&mut *self.wpdb.sent.borrow_mut())
+    }
+
+    fn cached(&self, group: &str) -> Vec<(String, HookValue)> {
+        self.cache
+            .0
+            .borrow()
+            .iter()
+            .filter(|((g, _), _)| g.contains(&format!("\"{group}\"")))
+            .map(|((_, k), v)| (k.clone(), v.clone()))
+            .collect()
+    }
+}
+
+#[test]
+fn request_whitespace() {
+    let rig = Rig::new(false);
+    rig.wpdb
+        .answer("SELECT SQL_CALC_FOUND_ROWS", vec![row(&[("ID", "2")])]);
+    let state = rig.run(arr(vec![("fields", s("ID")), ("number", PhpValue::Int(2))]));
+    assert_eq!(
+        text(&state.request),
+        "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t LIMIT 0, 2"
+    );
+    assert!(text(&state.request).starts_with('S'));
+    assert_eq!(
+        rig.sent(),
+        vec![text(&state.request), "SELECT FOUND_ROWS()".to_owned()]
+    );
+}
+
+#[test]
+fn cache_salt_and_shape() {
+    let rig = Rig::new(false);
+    rig.wpdb.answer(
+        "SELECT SQL_CALC_FOUND_ROWS",
+        vec![row(&[("ID", "2")]), row(&[("ID", "3")])],
+    );
+    rig.wpdb
+        .answer("FOUND_ROWS", vec![row(&[("FOUND_ROWS()", "2")])]);
+    let state = rig.run(arr(vec![("fields", s("ID")), ("search", s("*a%b*"))]));
+    assert!(text(&state.query_where).contains("{ph}"));
+    // md5 of the request with the escape removed: "…LIKE '%a\\\\%b%'…", as PHP's md5() gives it.
+    assert!(
+        text(&state.request)
+            .replace("{ph}", "%")
+            .contains("user_login LIKE '%a\\\\%b%'")
+    );
+    let key = "get_users:830e54cc7167f0a1a15b29c89e0edb6c".to_owned();
+    let entries = rig.cached("user-queries");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].0, format!("{:?}", HookValue::Str(key)));
+    let entry = from_hook_value(&entries[0].1).unwrap();
+    assert_eq!(get(&entry, "salt"), &s("0.00000000 1767225600"));
+    assert_eq!(
+        get(get(&entry, "data"), "user_data"),
+        &list(vec![s("2"), s("3")])
+    );
+    assert_eq!(get(get(&entry, "data"), "total_users"), &PhpValue::Int(2));
+    // A hit sends nothing, fires no found_users_query, and answers the stored total.
+    rig.sent();
+    rig.watch("found_users_query");
+    let again = rig.run(arr(vec![("fields", s("ID")), ("search", s("*a%b*"))]));
+    assert!(rig.sent().is_empty());
+    assert!(rig.log.borrow().is_empty());
+    assert_eq!(again.total_users, PhpValue::Int(2));
+    assert_eq!(again.results, list(vec![s("2"), s("3")]));
+    // has_published_posts salts with the posts value too.
+    rig.run(arr(vec![
+        ("fields", s("ID")),
+        ("has_published_posts", PhpValue::Bool(true)),
+    ]));
+    let salted = rig
+        .cached("user-queries")
+        .into_iter()
+        .map(|(_, v)| from_hook_value(&v).unwrap())
+        .find(|e| text(get(e, "salt")).contains(':'))
+        .expect("an entry salted by users and posts");
+    assert_eq!(
+        text(get(&salted, "salt")),
+        "0.00000000 1767225600:0.00000000 1767225600"
+    );
+    // More than three fields: nothing cached, and cache_results false on the object.
+    let before = rig.cached("user-queries").len();
+    let seven = list(
+        [
+            "ID",
+            "user_login",
+            "user_email",
+            "user_url",
+            "user_registered",
+            "display_name",
+            "user_nicename",
+        ]
+        .map(s)
+        .to_vec(),
+    );
+    let state = rig.run(arr(vec![("fields", seven)]));
+    assert_eq!(
+        get(&state.query_vars, "cache_results"),
+        &PhpValue::Bool(false)
+    );
+    assert_eq!(rig.cached("user-queries").len(), before);
+}
+
+#[test]
+fn fields_results() {
+    let rig = Rig::new(false);
+    rig.wpdb.answer(
+        "SELECT SQL_CALC_FOUND_ROWS wp_users.ID,wp_users.user_login",
+        vec![row(&[("ID", "2"), ("user_login", "ed")])],
+    );
+    rig.wpdb.answer(
+        "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n",
+        vec![row(&[("ID", "2")]), row(&[("ID", "5")])],
+    );
+    let state = rig.run(arr(vec![("fields", list(vec![s("ID"), s("user_login")]))]));
+    let PhpValue::Array(rows) = &state.results else {
+        panic!("rows")
+    };
+    let PhpValue::Object { class, properties } = &rows[0].1 else {
+        panic!("a stdClass row")
+    };
+    assert_eq!(class, "stdClass");
+    assert_eq!(
+        properties
+            .iter()
+            .map(|(k, _)| k.clone())
+            .collect::<Vec<_>>(),
+        vec![k("ID"), k("user_login"), k("id")]
+    );
+    let state = rig.run(arr(vec![("fields", s("all_with_meta"))]));
+    assert_eq!(
+        state.results,
+        PhpValue::Array(vec![(PhpKey::Int(2), s("2")), (PhpKey::Int(5), s("5"))])
+    );
+    assert_eq!(rig.warmer.0.borrow().len(), 1);
+    let state = rig.run(arr(vec![("fields", s("all"))]));
+    assert_eq!(state.results, list(vec![s("2"), s("5")]));
+    let state = rig.run(arr(vec![("fields", s("ID"))]));
+    assert_eq!(state.results, list(vec![s("2"), s("5")]));
+    // users_pre_query's answer skips the statements.
+    rig.sent();
+    rig.answer(
+        "users_pre_query",
+        HookValue::Array(vec![(Key::Int(0), HookValue::Int(555))]),
+    );
+    let state = rig.run(arr(vec![("fields", s("ID"))]));
+    assert_eq!(state.results, list(vec![PhpValue::Int(555)]));
+    assert!(rig.sent().is_empty());
+}
+
+#[test]
+fn query_before_plugins_loaded() {
+    let mut rig = Rig::new(false);
+    rig.fired = Fired(0);
+    rig.run(arr(vec![("fields", s("ID"))]));
+    assert_eq!(
+        rig.notices.0.borrow().clone(),
+        vec![
+            "doing_it_wrong WP_User_Query::query User queries should not be run before the <code>plugins_loaded</code> hook. 6.1.1"
+        ]
+    );
+}
+
+#[test]
+fn count_strategies() {
+    let rig = Rig::new(false);
+    rig.wpdb.answer(
+        "COUNT(NULLIF",
+        vec![row(&[
+            ("a", "1"),
+            ("b", "2"),
+            ("c", "0"),
+            ("d", "4"),
+            ("e", "1"),
+            ("f", "9"),
+        ])],
+    );
+    rig.wpdb.answer(
+        "SELECT meta_value",
+        vec![
+            row(&[("meta_value", "a:1:{s:13:\"administrator\";b:1;}")]),
+            row(&[("meta_value", "a:2:{s:6:\"editor\";b:1;s:6:\"author\";b:1;}")]),
+            row(&[("meta_value", "a:0:{}")]),
+            row(&[("meta_value", "garbage")]),
+            row(&[("meta_value", "a:1:{s:9:\"gone_role\";b:1;}")]),
+        ],
+    );
+    let ports = rig.ports();
+    let counts = NativeUserCounts::new(&ports);
+    let time = counts.count_users(&s("time"), &PhpValue::Null).unwrap();
+    assert_eq!(get(&time, "total_users"), &PhpValue::Int(9));
+    assert_eq!(
+        get(&time, "avail_roles"),
+        &arr(vec![
+            ("administrator", PhpValue::Int(1)),
+            ("editor", PhpValue::Int(2)),
+            ("subscriber", PhpValue::Int(4)),
+            ("none", PhpValue::Int(1))
+        ])
+    );
+    let sent = rig.sent();
+    assert!(
+        sent[0].contains("COUNT(NULLIF(`meta_value` LIKE '{ph}\\\"administrator\\\"{ph}', false))"),
+        "{}",
+        sent[0]
+    );
+    assert!(sent[0].contains("WHERE meta_key = 'wp_capabilities'"));
+    let memory = counts.count_users(&s("memory"), &PhpValue::Null).unwrap();
+    assert_eq!(get(&memory, "total_users"), &PhpValue::Int(5));
+    assert_eq!(
+        get(&memory, "avail_roles"),
+        &arr(vec![
+            ("none", PhpValue::Int(1)),
+            ("administrator", PhpValue::Int(1)),
+            ("editor", PhpValue::Int(1)),
+            ("author", PhpValue::Int(1)),
+            ("gone_role", PhpValue::Int(1))
+        ])
+    );
+    rig.answer("pre_count_users", HookValue::Str("pre".into()));
+    assert_eq!(
+        counts.count_users(&s("time"), &PhpValue::Null).unwrap(),
+        s("pre")
+    );
+    assert_eq!(
+        counts.count_users(&s("memory"), &PhpValue::Null).unwrap(),
+        s("pre")
+    );
+}
+
+#[test]
+fn count_edges() {
+    let rig = Rig::new(true);
+    let ports = rig.ports();
+    let counts = NativeUserCounts::new(&ports);
+    // A string site id switches, even for the current site, with the caller's value.
+    counts.count_users(&s("time"), &s("1")).unwrap();
+    assert_eq!(
+        rig.sites.switches.borrow().clone(),
+        vec!["switch Str([49])", "restore"]
+    );
+    // No roles left: NOT REGEXP ''.
+    struct NoRoles;
+    impl UserQueryRoles for NoRoles {
+        fn names(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+            Ok(PhpValue::Array(Vec::new()))
+        }
+        fn roles_for_site(&self, _: u64) -> Result<PhpValue, UserError> {
+            Ok(PhpValue::Array(Vec::new()))
+        }
+    }
+    let mut bare = rig.ports();
+    bare.roles = &NoRoles;
+    rig.sent();
+    NativeUserCounts::new(&bare)
+        .users_with_no_role(&PhpValue::Null)
+        .unwrap();
+    assert!(rig.sent()[0].ends_with("AND meta_value NOT REGEXP ''"));
+    // A non-numeric network id answers 0 without a statement.
+    assert_eq!(counts.get_user_count(&s("abc")).unwrap(), 0);
+    assert!(rig.sent().is_empty());
+    // count_many_users_posts( array( '3', 0, 3 ) ) asks for IN (3), keyed by 3; cached for an hour in post-queries.
+    rig.wpdb.answer(
+        "GROUP BY post_author",
+        vec![row(&[("post_author", "3"), ("COUNT(*)", "2")])],
+    );
+    let many = counts
+        .count_many_users_posts(
+            &list(vec![s("3"), PhpValue::Int(0), PhpValue::Int(3)]),
+            &s("post"),
+            &PhpValue::Bool(false),
+        )
+        .unwrap();
+    assert_eq!(
+        from_hook_value(&many).unwrap(),
+        PhpValue::Array(vec![(PhpKey::Int(3), s("2"))])
+    );
+    let sent = rig.sent();
+    assert!(
+        sent[0].ends_with("AND post_author IN (3) GROUP BY post_author"),
+        "{}",
+        sent[0]
+    );
+    assert_eq!(rig.cached("post-queries").len(), 1);
+    assert_eq!(rig.cache.1.borrow().last(), Some(&3600));
+    // get_usernumposts receives the sorted, unique post types.
+    rig.watch("get_usernumposts");
+    counts
+        .count_user_posts(
+            &PhpValue::Int(3),
+            &list(vec![s("page"), s("post"), s("page")]),
+            &PhpValue::Bool(false),
+        )
+        .unwrap();
+    assert!(
+        rig.log.borrow()[0].contains("{0: \"page\", 1: \"post\"}"),
+        "{:?}",
+        rig.log.borrow()
+    );
+}
+
+#[test]
+fn count_network_rules() {
+    let rig = Rig::new(false);
+    let ports = rig.ports();
+    let counts = NativeUserCounts::new(&ports);
+    assert_eq!(counts.get_user_count(&PhpValue::Null).unwrap(), -1);
+    assert!(rig.notices.0.borrow().is_empty());
+    counts.get_user_count(&PhpValue::Int(1)).unwrap();
+    assert!(rig.notices.0.borrow()[0].starts_with("doing_it_wrong get_user_count Unable to pass <code>$network_id</code> if not using multisite. 6.0.0"));
+    rig.wpdb
+        .answer("SELECT COUNT(ID) as c", vec![row(&[("c", "12")])]);
+    assert!(counts.update_user_counts(&PhpValue::Null).unwrap());
+    assert_eq!(
+        rig.network.0.borrow().clone(),
+        vec![(None, "user_count=Str(\"12\")".to_owned())]
+    );
+    assert_eq!(rig.sent(), vec!["SELECT COUNT(ID) as c FROM wp_users"]);
+    rig.answer("enable_live_network_counts", HookValue::Bool(false));
+    assert_eq!(
+        counts.maybe_update_user_counts(&PhpValue::Null).unwrap(),
+        HookValue::Bool(false)
+    );
+}
+
+#[test]
+fn schedule_once() {
+    let rig = Rig::new(false);
+    let ports = rig.ports();
+    let counts = NativeUserCounts::new(&ports);
+    counts.schedule_update_user_counts().unwrap();
+    counts.schedule_update_user_counts().unwrap();
+    assert_eq!(
+        rig.schedule.scheduled.borrow().clone(),
+        vec![(
+            1_767_225_600,
+            "twicedaily".to_owned(),
+            "wp_update_user_counts".to_owned()
+        )]
+    );
+    let mut installing = Rig::new(false);
+    installing.schedule.installing = true;
+    NativeUserCounts::new(&installing.ports())
+        .schedule_update_user_counts()
+        .unwrap();
+    assert!(installing.schedule.scheduled.borrow().is_empty());
+    let second = Rig::new(true);
+    *second.sites.current.borrow_mut() = 2;
+    NativeUserCounts::new(&second.ports())
+        .schedule_update_user_counts()
+        .unwrap();
+    assert!(second.schedule.scheduled.borrow().is_empty());
+}
+
+#[test]
+fn get_users_answers_results() {
+    let rig = Rig::new(false);
+    rig.wpdb
+        .answer("SELECT wp_users.ID", vec![row(&[("ID", "4")])]);
+    let ports = rig.ports();
+    let users = NativeUserQueries::new(&ports)
+        .get_users(&arr(vec![("fields", s("ID"))]))
+        .unwrap();
+    assert_eq!(from_hook_value(&users).unwrap(), list(vec![s("4")]));
+    // count_total is forced false: no FOUND_ROWS.
+    assert_eq!(rig.sent().len(), 1);
 }

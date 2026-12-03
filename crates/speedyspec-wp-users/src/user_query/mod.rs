@@ -10,6 +10,7 @@
 mod cache;
 mod clauses;
 mod orderby;
+mod run;
 mod search;
 mod steps;
 mod vars;
@@ -24,8 +25,11 @@ use speedyspec_wp_users_contracts::{
     UserCacheWarmer, UserError, UserQueryClauses, UserQueryPosts, UserQueryState,
 };
 
+pub(crate) use cache::md5_hex;
 pub use cache::{get_salted, last_changed, set_salted};
 pub use clauses::prepare_query;
+pub use run::{NativeUserQueries, query};
+pub(crate) use run::{get_col, get_results_n, get_var};
 pub use search::{default_search_columns, get_search_sql, search_wild};
 pub use steps::RustSteps;
 pub use vars::{esc_like, fill_query_vars, parse_id_list, parse_order, sanitize_key};
@@ -68,9 +72,8 @@ pub struct UserQueryPorts<'a> {
 
 /// The `$wp_roles` reads the query and the counts make.
 pub trait UserQueryRoles {
-    /// `wp_roles()->get_names()`, switched to `site` around it when `count_users()` and
-    /// `wp_get_users_with_no_role()` switch (user.php L1414-L1420, L3796-L3802): `site` is null for no switch, else
-    /// the caller's value as it is.
+    /// `wp_roles()->get_names()` (user.php L1414-L1420, L3796-L3802). `site` is the site the caller switched to
+    /// around this call (the rules switch), or null for none.
     fn names(&self, site: &PhpValue) -> Result<PhpValue, UserError>;
     /// `$wp_roles->for_site( $blog_id ); $wp_roles->roles` (class-wp-user-query.php L458-L459).
     fn roles_for_site(&self, blog_id: u64) -> Result<PhpValue, UserError>;
@@ -109,6 +112,11 @@ pub trait UserQuerySteps {
     /// `$this->meta_query = new WP_Meta_Query()` (L379): the object the later steps read.
     fn set_meta_query(&self, state: &mut UserQueryState, meta: &HookValue)
     -> Result<(), UserError>;
+    /// `apply_filters_ref_array( 'users_pre_query', array( null, &$this ) )` (L808), with the object's state read
+    /// back after: the filter's answer.
+    fn users_pre_query(&self, state: &mut UserQueryState) -> Result<HookValue, UserError>;
+    /// `$this->results = $results`: the object's results, which may hold live objects.
+    fn set_results(&self, state: &mut UserQueryState, results: HookValue) -> Result<(), UserError>;
     /// `do_action_ref_array( 'pre_get_users', array( &$this ) )` (L277), with the object's state read back after.
     fn pre_get_users(&self, state: &mut UserQueryState) -> Result<(), UserError>;
     /// `do_action_ref_array( 'pre_user_query', array( &$this ) )` (L772), with the object's state read back after.

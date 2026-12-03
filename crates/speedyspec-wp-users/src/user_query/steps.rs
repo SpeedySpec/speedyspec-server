@@ -18,6 +18,7 @@ pub struct RustSteps<'a> {
     ports: &'a UserQueryPorts<'a>,
     owner: HookValue,
     meta: RefCell<HookValue>,
+    results: RefCell<HookValue>,
 }
 
 impl<'a> RustSteps<'a> {
@@ -27,12 +28,18 @@ impl<'a> RustSteps<'a> {
             ports,
             owner,
             meta: RefCell::new(HookValue::Bool(false)),
+            results: RefCell::new(HookValue::Null),
         }
     }
 
     /// The `WP_Meta_Query` the query built, or `false` before `prepare_query()` makes one.
     pub fn meta(&self) -> HookValue {
         self.meta.borrow().clone()
+    }
+
+    /// The results as last set, live values included.
+    pub fn results(&self) -> HookValue {
+        self.results.borrow().clone()
     }
 
     /// `parse_orderby()`'s body with `outer` as `$this`, so a step that wraps these one sees its own `get()`.
@@ -118,6 +125,23 @@ impl UserQuerySteps for RustSteps<'_> {
     ) -> Result<(), UserError> {
         *self.meta.borrow_mut() = meta.clone();
         state.meta_query = crate::php::pv(meta).unwrap_or(PhpValue::Bool(true));
+        Ok(())
+    }
+
+    fn users_pre_query(&self, _state: &mut UserQueryState) -> Result<HookValue, UserError> {
+        self.ports
+            .hooks
+            .apply_filters(
+                &HookName::from("users_pre_query"),
+                HookValue::Null,
+                vec![self.owner.clone()],
+            )
+            .map_err(hook_error)
+    }
+
+    fn set_results(&self, state: &mut UserQueryState, results: HookValue) -> Result<(), UserError> {
+        state.results = crate::php::pv(&results).unwrap_or(PhpValue::Null);
+        *self.results.borrow_mut() = results;
         Ok(())
     }
 
