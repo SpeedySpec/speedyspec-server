@@ -23,11 +23,16 @@
 //!   site membership steps ([`capability_site_ids`], [`member_key`], [`new_primary`]) and the author reassignment
 //!   ([`reassign_author`], a Table Data Gateway).
 //!
+//! - The current user: [`keeps_current_user`] (`wp_set_current_user()`'s early exit), [`current_user_step`]
+//!   (`_wp_get_current_user()`'s order over a [`CurrentUserShape`]) and [`userdata_globals`] (`setup_userdata()`'s
+//!   globals from [`UserdataFacts`]).
+//!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
 //! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]).
 
 mod caches;
+mod current;
 mod get_data_by;
 mod grants;
 mod has_cap;
@@ -48,6 +53,10 @@ mod values;
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,
     update_user_caches,
+};
+pub use current::{
+    CurrentUserShape, CurrentUserStep, UserdataFacts, current_user_step, keeps_current_user,
+    userdata_globals,
 };
 pub use get_data_by::{NativeUsers, UserReadPorts, UserWritePorts, get_data_by};
 pub use grants::{
