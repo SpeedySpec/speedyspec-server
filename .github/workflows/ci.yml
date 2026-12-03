@@ -268,7 +268,7 @@ jobs:
         run: scripts/linux-php.sh scripts/build-php.sh
       - name: Test with OpenBao
         run: |
-          scripts/linux-php.sh cargo test -p speedyspec-secrets-vault
+          scripts/linux-php.sh cargo test -p speedyspec-secrets-vault --features testing
           scripts/linux-php.sh cargo test -p speedyspec-php-runtime --test vault
 
   kubernetes:

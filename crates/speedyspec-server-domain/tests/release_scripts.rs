@@ -570,6 +570,68 @@ const UNRELEASED_TEST_CRATES: [&str; 2] =
     ["speedyspec-wp-kses-testkit", "speedyspec-wp-text-corpus"];
 
 impl Workspace {
+    /// Each dependency cycle among the workspace's crates (dev-dependencies included), once, as
+    /// `dependency cycle: a -> b -> a`: release-please's `cargo-workspace` plugin refuses one and stops every release.
+    fn cycles(&self) -> Vec<String> {
+        let mut found: Vec<Vec<String>> = Vec::new();
+        let mut edges: Vec<(String, String)> = self.depends_on.clone();
+        edges.sort();
+        edges.dedup();
+        for (from, to) in &edges {
+            // The shortest way back from `to` to `from` closes a cycle through this edge.
+            let mut back: std::collections::BTreeMap<String, String> = Default::default();
+            let mut queue = std::collections::VecDeque::from([to.clone()]);
+            let mut reached = from == to;
+            while let Some(at) = queue.pop_front() {
+                if reached {
+                    break;
+                }
+                for (a, b) in &edges {
+                    if *a == at && !back.contains_key(b) && b != to {
+                        back.insert(b.clone(), a.clone());
+                        if b == from {
+                            reached = true;
+                            break;
+                        }
+                        queue.push_back(b.clone());
+                    }
+                }
+            }
+            if !reached {
+                continue;
+            }
+            let mut path = vec![from.clone()];
+            if from != to {
+                let mut tail = vec![from.clone()];
+                let mut at = from.clone();
+                while let Some(prev) = back.get(&at) {
+                    tail.push(prev.clone());
+                    at = prev.clone();
+                    if at == *to {
+                        break;
+                    }
+                }
+                tail.reverse();
+                path.extend(tail);
+            } else {
+                path.push(to.clone());
+            }
+            let mut members: Vec<String> = path[..path.len() - 1].to_vec();
+            members.sort();
+            if !found.iter().any(|f| {
+                let mut g = f[..f.len() - 1].to_vec();
+                g.sort();
+                g == members
+            }) {
+                found.push(path);
+            }
+        }
+        found
+            .into_iter()
+            .map(|path| format!("dependency cycle: {}", path.join(" -> ")))
+            .collect()
+    }
+
     /// The crates a component depends on, directly or not: a release of one of them is a release of that component.
     fn released_with_a_component(&self) -> std::collections::BTreeSet<String> {
         let mut seen = std::collections::BTreeSet::new();
@@ -650,6 +712,7 @@ fn release_config_errors(
             errors.push(format!("{dir} is not a workspace crate"));
         }
     }
+    errors.extend(workspace.cycles());
     if config.get("release-as").is_some() {
         errors.push("release-as".into());
     }
@@ -733,6 +796,35 @@ fn release_config_refuses_what_would_stall_a_release() {
             .iter()
             .any(|e| e.contains("speedyspec-server-gate is not a release-please package")),
         "a crate the server is built from"
+    );
+}
+
+/// release-please's `cargo-workspace` plugin refuses a dependency cycle among workspace crates (dev-dependencies
+/// included) and stops every release: a crate that dev-depends on itself, or two crates that dev-depend on each
+/// other.
+#[test]
+fn release_config_refuses_a_dependency_cycle() {
+    let (config, manifest) = release_config();
+    let mut itself = workspace();
+    itself.depends_on.push((
+        "speedyspec-server-gate".into(),
+        "speedyspec-server-gate".into(),
+    ));
+    let errors = release_config_errors(&itself, &config, &manifest);
+    assert!(
+        errors
+            .iter()
+            .any(|e| e == "dependency cycle: speedyspec-server-gate -> speedyspec-server-gate"),
+        "{errors:?}"
+    );
+    let mut each_other = workspace();
+    each_other
+        .depends_on
+        .push(("speedyspec-server-gate".into(), "speedyspec-server".into()));
+    let errors = release_config_errors(&each_other, &config, &manifest);
+    assert!(
+        errors.iter().any(|e| e.starts_with("dependency cycle: ")),
+        "{errors:?}"
     );
 }
 
