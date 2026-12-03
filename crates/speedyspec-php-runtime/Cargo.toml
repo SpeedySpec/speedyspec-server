@@ -11,6 +11,10 @@ license.workspace = true
 name = "speedyspec-php-runtime"
 path = "src/main.rs"
 
+[[bench]]
+name = "shell"
+harness = false
+
 [package.metadata.speedyspec]
 seam = "server"
 role = "root"
@@ -104,6 +108,8 @@ speedyspec-wp-users-contracts.workspace = true
 zeroize = "1.8"
 
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
 base64 = "0.22"
 tempfile = "3"
 bytes = "1"
