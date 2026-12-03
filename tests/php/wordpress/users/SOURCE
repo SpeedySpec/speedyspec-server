@@ -5,10 +5,11 @@ tests/phpunit/tests/user/wpRoles.php (Tests_User_wpRoles), user/mapMetaCap.php (
 user/mapMetaCapDisallowUnfilteredHtml.php (Tests_User_MapMetaCapDisallowUnfilteredHtml), user/capabilities.php
 (Tests_User_Capabilities), user/authorCan.php (Tests_User_AuthorCan), user/sanitizeUserField.php
 (Tests_User_SanitizeUserField), user/updateUserCaches.php (Tests_User_UpdateUserCaches), user/multisite.php
-(Tests_User_Multisite), user/getActiveBlogForUser.php (Tests_User_GetActiveBlogForUser) and tests/user.php (Tests_User)
+(Tests_User_Multisite), user/getActiveBlogForUser.php (Tests_User_GetActiveBlogForUser), user/wpSetCurrentUser.php
+(Tests_User_wpSetCurrentUser) and tests/user.php (Tests_User)
 unchanged, under the class names as file names (PHPUnit 11 finds a test class by its file
 name), except where a test is marked `@group documented-break`: each is listed in
-compat/users-capabilities/breaks.json or compat/users-read/breaks.json with the reason.
+compat/users-capabilities/breaks.json, compat/users-read/breaks.json or compat/users-current/breaks.json with the reason.
 
 Tests_User_MapMetaCapDisallowUnfilteredHtml's one test is @runInSeparateProcess, which PHPUnit cannot start in the
 embedded PHP (it would spawn another PHP binary), so it is `@group documented-break`; the recorded scenarios
@@ -23,6 +24,8 @@ which the Hook API port doesn't carry yet, so it is `@group documented-break` (c
 user.php, capabilities.php and multisite.php run whole. WP_User and the user read functions (get_userdata(),
 get_user_by(), cache_users(), update_user_caches(), clean_user_cache(), sanitize_user_field(), the user meta and
 option functions, user_can(), author_can(), user_can_for_site(), get_blogs_of_user(), is_user_member_of_blog() and the
-rest) are the native area's. Their write, query and current-user tests (wp_insert_user(), wp_update_user(),
-WP_User_Query, wp_get_current_user()) use WordPress's own code over the natives until the users port's phases 3 to 5.
+rest) are the native area's, and so are the current-user functions (wp_set_current_user(), wp_get_current_user(),
+is_user_logged_in(), _wp_get_current_user(), get_current_user_id(), setup_userdata(), current_user_can() and
+current_user_can_for_site()). Their write and query tests (wp_insert_user(), wp_update_user(), WP_User_Query) use
+WordPress's own code over the natives until the users port's phases 4 and 5.
 getActiveBlogForUser.php tests WordPress's own get_active_blog_for_user() over the native membership functions.
