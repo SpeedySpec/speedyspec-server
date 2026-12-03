@@ -28,7 +28,6 @@ mod importer;
 mod imports;
 mod legacy;
 mod operations;
-mod page_lookup;
 mod ports;
 mod router;
 mod router_version;
@@ -48,7 +47,8 @@ pub use operations::{
     ROUTER, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations,
 };
 pub use ports::{
-    DatabaseHealth, ResponseCookies, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
+    DataExitAnswer, DatabaseHealth, ResponseCookies, ShellFailure, ShellHelpers, ShellHooks,
+    ShellPorts,
 };
 pub use session::carrier_cookie_name;
 pub use sign_in::{admin_email_due, sign_in_destination};

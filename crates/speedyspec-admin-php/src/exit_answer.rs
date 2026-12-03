@@ -19,6 +19,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use speedyspec_admin_shell::DataExitAnswer;
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Value as Neutral;
 use speedyspec_php::native::NativeError;
@@ -68,19 +69,21 @@ pub(crate) struct Latched {
 thread_local! {
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
     static LATCHED: RefCell<Option<Latched>> = const { RefCell::new(None) };
-    static DATA_ANSWER: RefCell<Option<(u16, Neutral)>> = const { RefCell::new(None) };
+    static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
 }
 
-/// Sets what the request answers if a page's data callback exits (`None`: empty data).
-pub(crate) fn set_data_answer(answer: Option<(u16, Neutral)>) {
+/// Sets what builds the request's answer if a page's data callback exits (`None`: empty data).
+pub(crate) fn set_data_answer(answer: Option<DataExitAnswer>) {
     DATA_ANSWER.with(|a| *a.borrow_mut() = answer);
 }
 
-/// What the request answers when a page's data callback exited.
-pub(crate) fn data_answer() -> (u16, Neutral) {
+/// What builds the answer of a request whose page data callback exited: what the caller set, else empty data. The
+/// latch keeps it, and the shutdown function builds the answer (PHP runs normally there; while the exit unwinds it
+/// cannot be called into).
+pub(crate) fn data_answer() -> DataExitAnswer {
     DATA_ANSWER
         .with(|a| a.borrow().clone())
-        .unwrap_or_else(|| (200, Neutral::map(Vec::<(String, Neutral)>::new())))
+        .unwrap_or_else(|| Rc::new(|| (200, Neutral::map(Vec::<(String, Neutral)>::new()))))
 }
 
 /// Registers the shutdown function, once per request.

@@ -300,7 +300,7 @@ impl ShellHelpers for PhpShellHelpers {
             .is_some_and(|classic| classic.menu_refuses_screen(lookup, context))
     }
 
-    fn set_data_exit_answer(&self, answer: Option<(u16, Value)>) {
+    fn set_data_exit_answer(&self, answer: Option<speedyspec_admin_shell::DataExitAnswer>) {
         crate::exit_answer::set_data_answer(answer);
     }
 

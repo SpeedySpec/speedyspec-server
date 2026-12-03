@@ -15,8 +15,8 @@ use speedyspec_admin_contracts::{
     ScreenEntry, ScreenScope, SlotModule,
 };
 use speedyspec_admin_shell::{
-    DatabaseHealth, ROUTER, ResponseCookies, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
-    shell_operations, shell_registrar,
+    DataExitAnswer, DatabaseHealth, ROUTER, ResponseCookies, ShellFailure, ShellHelpers,
+    ShellHooks, ShellPorts, shell_operations, shell_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Kind, Value};
 use speedyspec_rest_contracts::RestMethod;
@@ -26,6 +26,19 @@ use speedyspec_wp_scripts_contracts::ScriptModules;
 use speedyspec_wp_users_contracts::{UserError, UserId, Users};
 
 const SITE: &str = "https://site.test";
+
+thread_local! {
+    /// What the router read or ran, in order: plugin code, filters and option reads, as the reference's hook order.
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn log(what: impl Into<String>) {
+    LOG.with(|l| l.borrow_mut().push(what.into()));
+}
+
+fn take_log() -> Vec<String> {
+    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
 
 // ---- Fakes -------------------------------------------------------------------------------------------------------
 
@@ -53,6 +66,7 @@ impl Options for FakeOptions {
         name: &str,
         default: Option<HookValue>,
     ) -> Result<HookValue, OptionsError> {
+        log(format!("option:{name}"));
         Ok(self
             .values
             .borrow()
@@ -93,6 +107,7 @@ impl Users for FakeUsers {
         Ok(Some(format!("User {}", user.0)))
     }
     fn user_locale(&self, _: UserId) -> Result<String, UserError> {
+        log("user_locale");
         Ok("de_DE".into())
     }
     fn avatar_url(&self, user: UserId) -> Result<String, UserError> {
@@ -147,6 +162,7 @@ struct FakeScope(Rc<FakeClassic>);
 
 impl ScreenScope for FakeScope {
     fn do_action(&self, hook: &str, _: &[Value]) -> Result<String, Interrupted> {
+        log(hook);
         self.0.fired.borrow_mut().push(hook.to_owned());
         match self.0.denied.borrow().clone() {
             Some(interrupted) => Err(interrupted),
@@ -258,9 +274,11 @@ type KsesCall = (String, Vec<(String, Vec<String>)>);
 struct FakeHelpers {
     admin_origin: RefCell<Option<String>>,
     uuids: Cell<u32>,
+    /// `wp_generate_uuid4()` failing: `""` every time.
+    uuid_fails: Cell<bool>,
     refuses: Cell<bool>,
     kses_calls: RefCell<Vec<KsesCall>>,
-    exit_answers: RefCell<Vec<Option<(u16, Value)>>>,
+    exit_answers: RefCell<Vec<Option<DataExitAnswer>>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -280,6 +298,7 @@ impl ShellHelpers for FakeHelpers {
         kses_filter(s, &[]).trim().to_owned()
     }
     fn home_url(&self, path: &str) -> String {
+        log("home_url");
         format!("{SITE}{path}")
     }
     fn is_rtl(&self) -> bool {
@@ -295,6 +314,7 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn kses_post(&self, html: &str) -> String {
+        log("kses_post");
         kses_filter(html, &["p", "a", "strong", "em"])
     }
     fn kses(&self, html: &str, allowed: &[(&str, &[&str])]) -> String {
@@ -371,6 +391,9 @@ impl ShellHelpers for FakeHelpers {
         self.admin_origin.borrow().clone()
     }
     fn uuid4(&self) -> String {
+        if self.uuid_fails.get() {
+            return String::new();
+        }
         self.uuids.set(self.uuids.get() + 1);
         format!("uuid-{}", self.uuids.get())
     }
@@ -390,7 +413,7 @@ impl ShellHelpers for FakeHelpers {
     fn menu_refuses_screen(&self, _: &str, _: AdminContext) -> bool {
         self.refuses.get()
     }
-    fn set_data_exit_answer(&self, answer: Option<(u16, Value)>) {
+    fn set_data_exit_answer(&self, answer: Option<DataExitAnswer>) {
         self.exit_answers.borrow_mut().push(answer);
     }
     fn take_failure(&self) -> Option<ShellFailure> {
@@ -437,8 +460,22 @@ struct FakeData {
 
 impl PageDataSource for FakeData {
     fn data(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        log("data_callback");
         self.calls.borrow_mut().push(call.clone());
         Ok(self.reply.clone())
+    }
+}
+
+/// A data source that fails.
+struct FailingData;
+
+impl PageDataSource for FailingData {
+    fn data(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+        Err(AdminError::Handler {
+            code: "boom".into(),
+            message: "boom".into(),
+            status: 500,
+        })
     }
 }
 
@@ -827,8 +864,8 @@ fn registered_page_with_data() {
     );
     // An exiting callback would have answered the router's whole shape, with no data; then the answer is unset.
     let answers = world.helpers.exit_answers.borrow();
-    assert_eq!(answers.len(), 2, "{answers:?}");
-    let (status, exit) = answers[0].clone().expect("set before the callback");
+    assert_eq!(answers.len(), 2);
+    let (status, exit) = answers[0].as_ref().expect("set before the callback")();
     assert_eq!(status, 200);
     assert_eq!(get(&exit, &["apiVersion"]), &Value::Int(1));
     assert_eq!(get(&exit, &["page", "data"]), &empty_map());
@@ -836,7 +873,7 @@ fn registered_page_with_data() {
         get(&exit, &["page", "menuCurrent"]),
         &Value::from("tools.php")
     );
-    assert_eq!(answers[1], None);
+    assert!(answers[1].is_none());
 }
 
 #[test]
@@ -1302,4 +1339,261 @@ fn help_kses() {
             ("sidebar", Value::from("<p>More no</p>")),
         ])
     );
+}
+
+/// The position of `what` in `log`.
+fn at(log: &[String], what: &str) -> usize {
+    log.iter()
+        .position(|l| l == what)
+        .unwrap_or_else(|| panic!("{what} not in {log:?}"))
+}
+
+#[test]
+fn hook_order_as_the_reference() {
+    let world = World::new();
+    let mut tools = page("tools.php", "read", "core/tools");
+    tools.data = PageData::Source(Rc::new(FakeData {
+        reply: AdminReply::ok(Value::map([("a", Value::Int(1))])),
+        calls: RefCell::new(Vec::new()),
+    }));
+    world.register(tools);
+    world.pages.add_help_tab(
+        &AdminPath::new("tools.php").unwrap(),
+        HelpTab {
+            id: "t".into(),
+            title: "T".into(),
+            content: "<p>c</p>".into(),
+            priority: 10,
+            context: AdminContext::Site,
+        },
+    );
+    take_log();
+    let reply = world.get(Some(7), &[("path", "tools.php")]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    let log = take_log();
+    // The version is refreshed, then the page (data callback, then its help), then the manifest.
+    let refreshed = at(&log, "option:wp_admin_router_fingerprint");
+    let data = at(&log, "data_callback");
+    let help = at(&log, "kses_post");
+    let version = log
+        .iter()
+        .rposition(|l| l == "option:wp_admin_router_version")
+        .unwrap();
+    let order = [
+        refreshed,
+        data,
+        help,
+        version,
+        at(&log, "user_locale"),
+        at(&log, "option:date_format"),
+        at(&log, "option:start_of_week"),
+        at(&log, "home_url"),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{log:?}");
+}
+
+#[test]
+fn refused_and_missing_pages_read_no_manifest() {
+    let world = World::new();
+    world.register(page(
+        "options-general.php",
+        "manage_network",
+        "core/settings-general",
+    ));
+    take_log();
+    let reply = world.get(Some(7), &[("path", "options-general.php")]);
+    assert_eq!(reply.status, 403);
+    let log = take_log();
+    assert!(
+        log.contains(&"admin_page_access_denied".to_owned()),
+        "{log:?}"
+    );
+    for read in ["user_locale", "option:date_format", "home_url"] {
+        assert!(
+            !log.contains(&read.to_owned()),
+            "{read} read on a 403: {log:?}"
+        );
+    }
+    let reply = world.get(Some(7), &[("path", "nothing.php")]);
+    assert_eq!(reply.status, 404);
+    let log = take_log();
+    assert!(!log.contains(&"user_locale".to_owned()), "{log:?}");
+}
+
+#[test]
+fn redirect_reads_no_help() {
+    let world = World::new();
+    let mut tools = page("tools.php", "read", "core/tools");
+    tools.data = PageData::Source(Rc::new(FakeData {
+        reply: AdminReply {
+            status: 303,
+            body: Value::map([
+                ("redirect", Value::from("import.php")),
+                ("location", Value::Null),
+            ]),
+            headers: Vec::new(),
+        },
+        calls: RefCell::new(Vec::new()),
+    }));
+    world.register(tools);
+    world.pages.set_help_sidebar(
+        &AdminPath::new("tools.php").unwrap(),
+        "<p>s</p>".into(),
+        AdminContext::Site,
+    );
+    take_log();
+    let reply = world.get(Some(7), &[("path", "tools.php")]);
+    assert_eq!(
+        get(&reply.body, &["page", "redirect"]),
+        &Value::from("import.php")
+    );
+    assert!(!take_log().contains(&"kses_post".to_owned()));
+}
+
+#[test]
+fn data_failures_give_empty_data() {
+    let world = World::new();
+    let plain_called = Rc::new(Cell::new(false));
+    struct Plain(Rc<Cell<bool>>);
+    impl speedyspec_admin_contracts::PlainRouteHandler for Plain {
+        fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+            self.0.set(true);
+            Ok(AdminReply::ok(Value::map([("secret", Value::Int(1))])))
+        }
+    }
+    let route = |name: &str, handler: RouteHandler, capability: Option<&str>| AdminRoute {
+        name: RouteName::new(name).unwrap(),
+        route: format!("/{}", name.trim_start_matches("ss-admin-api/")),
+        methods: vec![RestMethod::Get],
+        handler,
+        capability: capability.map(str::to_owned),
+        hooks: vec![],
+    };
+    world
+        .routes
+        .register(route(
+            "ss-admin-api/op-data",
+            RouteHandler::Operation("ss-admin-api/op-data".into()),
+            None,
+        ))
+        .unwrap();
+    world
+        .routes
+        .register(route(
+            "ss-admin-api/guarded-data",
+            RouteHandler::Plain(Rc::new(Plain(plain_called.clone()))),
+            Some("manage_network"),
+        ))
+        .unwrap();
+    for (path, data) in [
+        (
+            "a.php",
+            PageData::Route(RouteName::new("ss-admin-api/op-data").unwrap()),
+        ),
+        (
+            "b.php",
+            PageData::Route(RouteName::new("ss-admin-api/guarded-data").unwrap()),
+        ),
+        (
+            "c.php",
+            PageData::Route(RouteName::new("ss-admin-api/missing").unwrap()),
+        ),
+        ("d.php", PageData::Source(Rc::new(FailingData))),
+    ] {
+        let mut p = page(path, "read", "core/x");
+        p.data = data;
+        world.register(p);
+        let reply = world.get(Some(7), &[("path", path)]);
+        assert_eq!(reply.status, 200, "{path}: {}", json(&reply.body));
+        assert_eq!(get(&reply.body, &["page", "data"]), &empty_map(), "{path}");
+    }
+    assert!(
+        !plain_called.get(),
+        "the route's capability was not checked"
+    );
+}
+
+#[test]
+fn version_bump_is_bounded() {
+    let world = World::new();
+    world.helpers.uuid_fails.set(true);
+    // An earlier failed bump left md5( '' ).
+    world.options.values.borrow_mut().insert(
+        "wp_admin_router_version".into(),
+        HookValue::Str("d41d8c".into()),
+    );
+    let reply = world.get(Some(7), &[]);
+    let version = get(&reply.body, &["version"]).clone();
+    assert!(
+        matches!(&version, Value::String(v) if v.len() == 6 && v != "d41d8c"),
+        "{version:?}"
+    );
+}
+
+#[test]
+fn unsafe_importer_redirect_is_not_found() {
+    let world = World::new();
+    world.classic_admin.importers.borrow_mut().insert(
+        "admin.php?import=x".into(),
+        Value::map([("redirect", Value::from("https://evil.test/"))]),
+    );
+    // A classic screen at the same path is never reached.
+    world.classic_admin.legacy.borrow_mut().insert(
+        "admin.php?import=x".into(),
+        Value::map([
+            ("path", Value::from("admin.php?import=x")),
+            ("title", Value::from("X")),
+            ("component", Value::from("core/legacy")),
+            ("legacy", Value::map([("src", Value::from("/x"))])),
+        ]),
+    );
+    let reply = world.get(Some(7), &[("path", "admin.php?import=x")]);
+    assert_eq!(reply.status, 404);
+}
+
+#[test]
+fn page_lookup_any_order_encoding_and_length() {
+    let world = World::new();
+    world.register(page("edit.php", "read", "core/posts"));
+    world
+        .pages
+        .unregister(&AdminPath::new("edit.php?post_type=product&mode=x%20y").unwrap());
+    world.pages.add_help_tab(
+        &AdminPath::new("edit.php?mode=list&post_type=post").unwrap(),
+        HelpTab {
+            id: "h".into(),
+            title: "Help".into(),
+            content: "c".into(),
+            priority: 1,
+            context: AdminContext::Site,
+        },
+    );
+    let padding: String = (0..14).map(|i| format!("&p{i}=1")).collect();
+    // Unregistered with its pairs in another order and encoding, behind 14 more arguments: the classic screen.
+    let unregistered = format!("edit.php?mode=x+y{padding}&post_type=product");
+    world.classic_admin.legacy.borrow_mut().insert(
+        unregistered.clone(),
+        Value::map([
+            ("path", Value::from(unregistered.as_str())),
+            ("title", Value::from("P")),
+            ("component", Value::from("core/legacy")),
+            ("legacy", Value::map([("src", Value::from("/p"))])),
+        ]),
+    );
+    let reply = world.get(Some(7), &[("path", &unregistered)]);
+    assert_eq!(
+        get(&reply.body, &["page", "component"]),
+        &Value::from("core/legacy")
+    );
+    // Help registered with another order, found behind 14 more arguments.
+    let posts = format!("edit.php?post_type=post{padding}&mode=list");
+    let reply = world.get(Some(7), &[("path", &posts)]);
+    assert_eq!(
+        get(&reply.body, &["page", "component"]),
+        &Value::from("core/posts")
+    );
+    let Value::List(tabs) = get(&reply.body, &["page", "help", "tabs"]) else {
+        panic!()
+    };
+    assert_eq!(tabs.len(), 1, "{}", json(&reply.body));
 }

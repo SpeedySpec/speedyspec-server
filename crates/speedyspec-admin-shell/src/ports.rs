@@ -18,6 +18,7 @@ use speedyspec_wp_users_contracts::{
 };
 
 /// Everything a shell route reads through, resolved for one request.
+#[derive(Clone)]
 pub struct ShellPorts {
     pub identity: Rc<dyn Identity>,
     pub pages: Rc<dyn PageRegistry>,
@@ -52,6 +53,9 @@ pub struct ShellPorts {
     /// Whether the database answers, for `/readyz`.
     pub database: Rc<dyn DatabaseHealth>,
 }
+
+/// Builds the answer of a request whose page data callback exited: the HTTP status and the JSON body.
+pub type DataExitAnswer = Rc<dyn Fn() -> (u16, Value)>;
 
 /// Whether the database answers right now: a trivial query on the connection, never a cached value (`/readyz`).
 pub trait DatabaseHealth {
@@ -134,8 +138,9 @@ pub trait ShellHelpers: RedirectHelpers {
     /// current user.
     fn menu_refuses_screen(&self, lookup: &str, context: AdminContext) -> bool;
     /// What the request answers if plugin code exits while a page's data callback runs (`None`: the default, an
-    /// empty data map): the router's whole answer, so the client still gets the router's shape.
-    fn set_data_exit_answer(&self, answer: Option<(u16, Value)>);
+    /// empty data map): the router's whole answer, so the client still gets the router's shape. It is built when the
+    /// exit happens (PHP still running), so what it reads comes after the callback, as in the reference.
+    fn set_data_exit_answer(&self, answer: Option<DataExitAnswer>);
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

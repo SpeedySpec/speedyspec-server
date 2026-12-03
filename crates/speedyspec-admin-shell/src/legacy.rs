@@ -4,11 +4,11 @@
 //! Ruling R1: a plugin page (a `page` query argument) also names its plugin screen route, `legacy.screen` =
 //! `screens/<page>`, for the static admin to load; core classic screens keep `legacy.src` alone.
 
+use speedyspec_admin::parse_query;
 use speedyspec_admin_contracts::MenuTree;
 use speedyspec_operation_contracts::Value;
 
 use crate::ShellPorts;
-use crate::page_lookup::parse_query;
 
 /// `wp_admin_resolve_legacy_page( $lookup )` for `user`: `{path, title, component, legacy, menuCurrent?}`, or
 /// `None` when it is no classic screen the user may open.

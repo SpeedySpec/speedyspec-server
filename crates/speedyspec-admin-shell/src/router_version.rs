@@ -61,15 +61,24 @@ pub(crate) fn router_version(ports: &ShellPorts) -> Result<String, AdminError> {
     Ok(version)
 }
 
-/// `wp_admin_bump_router_version()`: a new random version, never the current one.
-fn bump_router_version(ports: &ShellPorts) -> Result<(), AdminError> {
+/// How many `wp_generate_uuid4()` values a bump tries before it derives the version from the fingerprint.
+const BUMP_TRIES: u32 = 8;
+
+/// `wp_admin_bump_router_version()`: a new random version, never the current one. Bounded: should
+/// `wp_generate_uuid4()` keep giving the same value (or fail, giving `""`), the version comes from the fingerprint and
+/// a counter instead, which differ at once.
+fn bump_router_version(ports: &ShellPorts, fingerprint: &str) -> Result<(), AdminError> {
     let current = text(&option(ports, VERSION_OPTION)?);
-    let version = loop {
-        let version = md5_hex(ports.helpers.uuid4().as_bytes())[..6].to_owned();
-        if current.as_deref() != Some(version.as_str()) {
-            break version;
-        }
-    };
+    let differs = |version: &String| current.as_deref() != Some(version.as_str());
+    let random = (0..BUMP_TRIES)
+        .map(|_| md5_hex(ports.helpers.uuid4().as_bytes())[..6].to_owned())
+        .find(|v| differs(v));
+    let version = random.unwrap_or_else(|| {
+        (0u32..)
+            .map(|i| md5_hex(format!("{fingerprint}:{i}").as_bytes())[..6].to_owned())
+            .find(|v| differs(v))
+            .expect("two different hashes")
+    });
     update(ports, VERSION_OPTION, HookValue::Str(version))
 }
 
@@ -93,7 +102,7 @@ pub(crate) fn refresh_router_version(
         None => stored.push((key, HookValue::Str(fingerprint.to_owned()))),
     }
     update(ports, FINGERPRINT_OPTION, HookValue::Array(stored))?;
-    bump_router_version(ports)
+    bump_router_version(ports, fingerprint)
 }
 
 /// A position as PHP stored it: an integer when it has no fraction.

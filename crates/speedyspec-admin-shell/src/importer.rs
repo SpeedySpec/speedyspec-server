@@ -15,6 +15,9 @@ pub(crate) enum Importer {
     Refused(AdminReply),
     /// An invalid importer: the admin path to go to.
     Redirect(String),
+    /// An invalid importer whose redirect is not a safe admin path: the page is not found (it never falls through to
+    /// another screen).
+    Unsafe,
     /// The importer's classic screen (`{path, title, component, menuCurrent, legacy}`).
     Screen(Value),
 }
@@ -35,10 +38,12 @@ pub(crate) fn importer_screen(ports: &ShellPorts, lookup: &str) -> Option<Import
     }
     if answer.get("legacy").is_none() {
         // The redirect checks its path; checked again, so that no unsafe path is ever sent.
-        return match answer.get("redirect") {
-            Some(Value::String(path)) => safe_admin_path(path).map(Importer::Redirect),
-            _ => None,
-        };
+        return Some(match answer.get("redirect") {
+            Some(Value::String(path)) => {
+                safe_admin_path(path).map_or(Importer::Unsafe, Importer::Redirect)
+            }
+            _ => Importer::Unsafe,
+        });
     }
     Some(Importer::Screen(answer))
 }

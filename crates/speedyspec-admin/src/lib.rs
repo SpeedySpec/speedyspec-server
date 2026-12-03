@@ -13,6 +13,7 @@ mod areas;
 pub mod cors;
 mod menu;
 mod pages;
+mod path_match;
 mod redirect;
 mod router;
 mod routes;
@@ -20,6 +21,7 @@ mod routes;
 pub use areas::optional_port;
 pub use menu::{MenuBuilder, is_core_page};
 pub use pages::MemoryPageRegistry;
+pub use path_match::parse_query;
 pub use redirect::{
     ByteRedirectHelpers, ByteRedirectTarget, RedirectHelpers, absolute_redirect_url,
     absolute_redirect_url_bytes, redirect_target, redirect_target_bytes, remove_dot_segments,

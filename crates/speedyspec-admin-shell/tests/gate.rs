@@ -326,7 +326,7 @@ impl ShellHelpers for FakeHelpers {
     fn menu_refuses_screen(&self, _: &str, _: speedyspec_admin_contracts::AdminContext) -> bool {
         unimplemented!()
     }
-    fn set_data_exit_answer(&self, _: Option<(u16, Value)>) {
+    fn set_data_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
         unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {

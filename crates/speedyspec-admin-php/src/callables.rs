@@ -100,13 +100,13 @@ fn capture_value(callback: &Callable, args: &[Value], label: &[u8]) -> Option<Va
         // The exit ends the script (under the admin API's native callback): the shared exit answer gives the answer
         // its caller set (the router's whole answer, with no data), else that of a failed data callback; what it
         // printed is discarded.
-        // Read now: the caller goes on (and unsets it) before the script ends.
+        // Taken now: the caller goes on (and unsets it) before the script ends; the shutdown function builds it.
         let answer = crate::exit_answer::data_answer();
         crate::exit_answer::latch(crate::exit_answer::Latched {
             level,
             hook: None,
             parts: Vec::new(),
-            answer: Rc::new(move |_| answer.clone()),
+            answer: Rc::new(move |_| answer()),
         });
     }
     if let Some(level) = level {

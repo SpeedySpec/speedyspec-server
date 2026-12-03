@@ -13,6 +13,8 @@
 //! Patterns: Ports and Adapters (every read goes through [`ShellPorts`]); Composite (the menu tree, built by
 //! [`MenuBuilder`]).
 
+use std::rc::Rc;
+
 use indexmap::IndexMap;
 use speedyspec_admin::{MenuBuilder, safe_admin_path};
 use speedyspec_admin_contracts::{
@@ -22,15 +24,14 @@ use speedyspec_admin_contracts::{
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::UserId;
 
-use crate::errors::{checked, error, internal, invalid_params, not_logged_in};
+use crate::errors::{checked, error, error_reply, internal, invalid_params, not_logged_in};
 use crate::importer::{Importer, importer_screen};
 use crate::imports::imports;
 use crate::legacy::{empty_map, legacy_page, resolve_legacy};
-use crate::page_lookup::{find_help, find_page};
 use crate::router_version::{fingerprint, refresh_router_version, router_version};
 use crate::session::{caller, param};
 use crate::value::{hook_int, hook_value};
-use crate::{PortsFactory, ShellPorts};
+use crate::{DataExitAnswer, PortsFactory, ShellPorts};
 
 /// The handler of `ss-admin-api/router`.
 pub(crate) struct Router {
@@ -103,7 +104,108 @@ fn check_args(ports: &ShellPorts, call: &AdminCall) -> Result<Args, AdminReply> 
     Ok(Args { path, context })
 }
 
-/// `get_item()`.
+/// What the manifest is built from, kept for the answer (and for the answer of a data callback that exits).
+struct Base {
+    user: UserId,
+    pages: Vec<AdminPage>,
+    tree: MenuTree,
+    replacements: Value,
+    slots: Value,
+}
+
+impl Base {
+    /// The whole answer: the manifest, with `page` when one was requested, and `unavailable` when an area was.
+    fn answer(&self, ports: &ShellPorts, page: Option<Value>) -> Result<Value, AdminError> {
+        let mut unavailable = Vec::new();
+        let mut body = self.manifest(ports, &mut unavailable)?;
+        if let (Value::Map(fields), Some(page)) = (&mut body, page) {
+            fields.insert("page".to_owned(), page);
+        }
+        Ok(finish(body, &unavailable))
+    }
+
+    /// The manifest without its page: `apiVersion`, `version`, `locale`, `user`, `homeUrl`, `importMap`, `menu`,
+    /// `replacements`, `slots` and `features`, read in the reference's order (after the page).
+    fn manifest(
+        &self,
+        ports: &ShellPorts,
+        unavailable: &mut Vec<&'static str>,
+    ) -> Result<Value, AdminError> {
+        let user = self.user;
+        let version = router_version(ports)?;
+        let code = match &ports.users {
+            Some(users) => users.user_locale(user).map_err(|_| internal(ports))?,
+            None => String::new(),
+        };
+        let option = |name: &str| {
+            ports
+                .options
+                .get_option(name, None)
+                .map_err(|_| internal(ports))
+        };
+        let locale = Value::map([
+            ("code", Value::from(code)),
+            (
+                "dir",
+                Value::from(if ports.helpers.is_rtl() { "rtl" } else { "ltr" }),
+            ),
+            ("timezone", Value::from(ports.helpers.timezone_string())),
+            ("dateFormat", hook_value(&option("date_format")?)),
+            ("timeFormat", hook_value(&option("time_format")?)),
+            (
+                "startOfWeek",
+                Value::Int(hook_int(&option("start_of_week")?)),
+            ),
+        ]);
+        let (name, avatar) = match &ports.users {
+            Some(users) => (
+                users
+                    .display_name(user)
+                    .map_err(|_| internal(ports))?
+                    .unwrap_or_default(),
+                users.avatar_url(user).map_err(|_| internal(ports))?,
+            ),
+            None => {
+                unavailable.push("users");
+                (String::new(), String::new())
+            }
+        };
+        let home = ports.helpers.home_url("/");
+        let imports = imports(
+            ports,
+            user.0 as u64,
+            &self.pages,
+            &self.replacements,
+            &self.slots,
+        )
+        .unwrap_or_else(|| {
+            unavailable.push("scripts");
+            empty_map()
+        });
+        Ok(Value::map([
+            ("apiVersion", Value::Int(1)),
+            ("version", Value::from(version)),
+            ("locale", locale),
+            (
+                "user",
+                Value::map([
+                    ("id", Value::Int(user.0)),
+                    ("name", Value::from(name)),
+                    ("avatar", Value::from(avatar)),
+                ]),
+            ),
+            ("homeUrl", Value::from(home)),
+            ("importMap", Value::map([("imports", imports)])),
+            ("menu", self.tree.to_value()),
+            ("replacements", self.replacements.clone()),
+            ("slots", self.slots.clone()),
+            ("features", Value::List(Vec::new())),
+        ]))
+    }
+}
+
+/// `get_item()`: the menu tree, the version refreshed, the page resolved (its plugin code runs here), then the
+/// manifest, in the reference's order. A refused or missing page answers before the manifest is read.
 fn get_item(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
     let args = match check_args(ports, call) {
         Ok(args) => args,
@@ -124,31 +226,21 @@ fn get_item(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErr
         &fingerprint(&pages, &replacements, &slots),
         AdminContext::Site,
     )?;
-    let mut unavailable = Vec::new();
-    let mut manifest = manifest(
-        ports,
+    let base = Rc::new(Base {
         user,
-        &pages,
-        &tree,
+        pages,
+        tree,
         replacements,
         slots,
-        &mut unavailable,
-    )?;
-    if let Some(path) = args.path {
-        let envelope = Envelope {
-            manifest: &manifest,
-            unavailable: &unavailable,
-        };
-        match page(ports, call, &path, args.context, user, &tree, envelope)? {
-            Answer::Page(page) => {
-                if let Value::Map(fields) = &mut manifest {
-                    fields.insert("page".to_owned(), page);
-                }
-            }
+    });
+    let page = match args.path {
+        None => None,
+        Some(path) => match page(ports, call, &path, args.context, &base)? {
+            Answer::Page(page) => Some(page),
             Answer::Reply(reply) => return Ok(reply),
-        }
-    }
-    Ok(AdminReply::ok(finish(manifest, &unavailable)))
+        },
+    };
+    Ok(AdminReply::ok(base.answer(ports, page)?))
 }
 
 /// `body` with the areas that were not available, when any.
@@ -158,78 +250,6 @@ fn finish(body: Value, unavailable: &[&str]) -> Value {
     } else {
         with_unavailable(body, unavailable)
     }
-}
-
-/// The manifest without its page: `apiVersion`, `version`, `locale`, `user`, `homeUrl`, `importMap`, `menu`,
-/// `replacements`, `slots` and `features`.
-fn manifest(
-    ports: &ShellPorts,
-    user: UserId,
-    pages: &[AdminPage],
-    tree: &MenuTree,
-    replacements: Value,
-    slots: Value,
-    unavailable: &mut Vec<&'static str>,
-) -> Result<Value, AdminError> {
-    let version = router_version(ports)?;
-    let (code, name, avatar) = match &ports.users {
-        Some(users) => (
-            users.user_locale(user).map_err(|_| internal(ports))?,
-            users
-                .display_name(user)
-                .map_err(|_| internal(ports))?
-                .unwrap_or_default(),
-            users.avatar_url(user).map_err(|_| internal(ports))?,
-        ),
-        None => {
-            unavailable.push("users");
-            (String::new(), String::new(), String::new())
-        }
-    };
-    let option = |name: &str| {
-        ports
-            .options
-            .get_option(name, None)
-            .map_err(|_| internal(ports))
-    };
-    let locale = Value::map([
-        ("code", Value::from(code)),
-        (
-            "dir",
-            Value::from(if ports.helpers.is_rtl() { "rtl" } else { "ltr" }),
-        ),
-        ("timezone", Value::from(ports.helpers.timezone_string())),
-        ("dateFormat", hook_value(&option("date_format")?)),
-        ("timeFormat", hook_value(&option("time_format")?)),
-        (
-            "startOfWeek",
-            Value::Int(hook_int(&option("start_of_week")?)),
-        ),
-    ]);
-    let imports =
-        imports(ports, user.0 as u64, pages, &replacements, &slots).unwrap_or_else(|| {
-            unavailable.push("scripts");
-            empty_map()
-        });
-    Ok(Value::map([
-        ("apiVersion", Value::Int(1)),
-        ("version", Value::from(version)),
-        ("locale", locale),
-        (
-            "user",
-            Value::map([
-                ("id", Value::Int(user.0)),
-                ("name", Value::from(name)),
-                ("avatar", Value::from(avatar)),
-            ]),
-        ),
-        ("homeUrl", Value::from(ports.helpers.home_url("/"))),
-        ("importMap", Value::map([("imports", imports)])),
-        ("menu", tree.to_value()),
-        ("replacements", replacements),
-        ("slots", slots),
-        ("features", Value::List(Vec::new())),
-    ]))
 }
 
 /// `WP_Admin_Page_Registry::get_replacements()`: per contract (in the order first registered), the replacement with
@@ -300,24 +320,6 @@ enum Answer {
     Reply(AdminReply),
 }
 
-/// The manifest so far, for the answer of a data callback that exits.
-#[derive(Clone, Copy)]
-struct Envelope<'a> {
-    manifest: &'a Value,
-    unavailable: &'a [&'static str],
-}
-
-impl Envelope<'_> {
-    /// The whole answer with `page`.
-    fn with_page(self, page: &Value) -> Value {
-        let mut body = self.manifest.clone();
-        if let Value::Map(fields) = &mut body {
-            fields.insert("page".to_owned(), page.clone());
-        }
-        finish(body, self.unavailable)
-    }
-}
-
 /// `rest_admin_page_not_found`, 404.
 fn not_found(ports: &ShellPorts) -> AdminError {
     error(
@@ -353,17 +355,21 @@ fn page(
     call: &AdminCall,
     path: &str,
     context: AdminContext,
-    user: UserId,
-    tree: &MenuTree,
-    envelope: Envelope<'_>,
+    base: &Rc<Base>,
 ) -> Result<Answer, AdminError> {
     let path = if path.is_empty() { "index.php" } else { path };
     if !area_exists(ports, context) {
         return Err(not_found(ports));
     }
     let lookup = area_path(path, context);
-    if let Some(native) = find_page(ports.pages.as_ref(), &lookup) {
-        return native_page(ports, call, path, &lookup, context, user, &native, envelope);
+    if let Some(native) = ports.pages.find(&lookup) {
+        let request = PageRequest {
+            call,
+            path,
+            lookup: &lookup,
+            context,
+        };
+        return Ok(native_page(ports, &request, native, base));
     }
     let importer = match context {
         AdminContext::Site => importer_screen(ports, &lookup),
@@ -371,6 +377,7 @@ fn page(
     };
     let legacy = match importer {
         Some(Importer::Refused(reply)) => return Ok(Answer::Reply(reply)),
+        Some(Importer::Unsafe) => return Err(not_found(ports)),
         Some(Importer::Redirect(to)) => {
             return Ok(Answer::Page(Value::map([
                 ("path", Value::from(path)),
@@ -381,52 +388,58 @@ fn page(
             ])));
         }
         Some(Importer::Screen(screen)) => screen,
-        None => match resolve_legacy(ports, &lookup, user.0 as u64) {
+        None => match resolve_legacy(ports, &lookup, base.user.0 as u64) {
             Some(legacy) => legacy,
             None => return Err(not_found(ports)),
         },
     };
     Ok(Answer::Page(legacy_page(
-        ports, path, &lookup, &legacy, tree,
+        ports, path, &lookup, &legacy, &base.tree,
     )))
 }
 
-/// A registered page, which the user may open or is refused.
-#[allow(clippy::too_many_arguments)]
-fn native_page(
-    ports: &ShellPorts,
-    call: &AdminCall,
-    path: &str,
-    lookup: &str,
+/// The requested page, as `get_page()` reads it.
+struct PageRequest<'a> {
+    call: &'a AdminCall,
+    /// As requested (`index.php` for the empty path).
+    path: &'a str,
+    /// With its area's prefix.
+    lookup: &'a str,
     context: AdminContext,
-    user: UserId,
+}
+
+/// A registered page's answer: `{path, title, component, textDomains, scriptTranslations, data, help, menuCurrent}`
+/// and `module` for a component outside `core/`. The help is read (and kses'd) here, after the data callback.
+fn native_page_value(
+    ports: &ShellPorts,
+    path: &str,
+    context: AdminContext,
     native: &AdminPage,
-    envelope: Envelope<'_>,
-) -> Result<Answer, AdminError> {
-    if !ports
-        .identity
-        .can(Some(user.0 as u64), &page_capability(native), &[])
-    {
-        return Ok(Answer::Reply(refused(ports, lookup, context)));
-    }
-    let title = ports.helpers.strip_tags(&native.title);
-    let component = native.component.as_str();
+    data: IndexMap<String, Value>,
+) -> Value {
     let strings =
         |list: &[String]| Value::List(list.iter().map(|s| Value::from(s.as_str())).collect());
-    let registered_current = native
-        .menu
-        .as_ref()
-        .and_then(|menu| menu.current.as_ref())
-        .map_or(Value::Null, |current| Value::from(current.as_str()));
+    let menu_current = match data.get("menuCurrent") {
+        Some(Value::String(current)) if !current.is_empty() => Value::from(current.as_str()),
+        _ => native
+            .menu
+            .as_ref()
+            .and_then(|menu| menu.current.as_ref())
+            .map_or(Value::Null, |current| Value::from(current.as_str())),
+    };
+    let component = native.component.as_str();
     let mut page = Value::map([
         ("path", Value::from(path)),
-        ("title", Value::from(title.as_str())),
+        (
+            "title",
+            Value::from(ports.helpers.strip_tags(&native.title)),
+        ),
         ("component", Value::from(component)),
         ("textDomains", strings(&native.text_domains)),
         ("scriptTranslations", strings(&native.script_translations)),
-        ("data", empty_map()),
+        ("data", Value::Map(data)),
         ("help", page_help(ports, path, context)),
-        ("menuCurrent", registered_current),
+        ("menuCurrent", menu_current),
     ]);
     if !component.starts_with("core/")
         && let Value::Map(fields) = &mut page
@@ -436,32 +449,66 @@ fn native_page(
             Value::from(native.module.as_deref().unwrap_or("")),
         );
     }
-    // A data callback that exits ends the request: the client still gets the router's answer, with no data.
-    ports
-        .helpers
-        .set_data_exit_answer(Some((200, envelope.with_page(&page))));
-    let data = page_data(ports, call, native);
-    ports.helpers.set_data_exit_answer(None);
-    match data? {
-        // The classic screen redirects on its GET: the admin site goes there.
-        Data::Redirect(to) => Ok(Answer::Page(Value::map([
-            ("path", Value::from(path)),
-            ("title", Value::from(title)),
-            ("component", Value::from(component)),
+    page
+}
+
+/// A registered page, which the user may open or is refused.
+fn native_page(
+    ports: &ShellPorts,
+    request: &PageRequest<'_>,
+    native: AdminPage,
+    base: &Rc<Base>,
+) -> Answer {
+    let user = base.user.0 as u64;
+    if !ports
+        .identity
+        .can(Some(user), &page_capability(&native), &[])
+    {
+        return Answer::Reply(refused(ports, request.lookup, request.context));
+    }
+    let data = if matches!(native.data, PageData::None) {
+        Data::Values(IndexMap::new())
+    } else {
+        // A data callback that exits ends the request: the client still gets the router's answer, with no data, built
+        // when the exit happens, as the reference would have read it after the callback.
+        let exit: DataExitAnswer = {
+            let (ports, base, native) = (ports.clone(), base.clone(), native.clone());
+            let (path, context) = (request.path.to_owned(), request.context);
+            Rc::new(move || {
+                let page = native_page_value(&ports, &path, context, &native, IndexMap::new());
+                match base.answer(&ports, Some(page)) {
+                    Ok(body) => (200, body),
+                    Err(error) => {
+                        let reply = error_reply(error);
+                        (reply.status, reply.body)
+                    }
+                }
+            })
+        };
+        ports.helpers.set_data_exit_answer(Some(exit));
+        let data = page_data(ports, request.call, &native, user);
+        ports.helpers.set_data_exit_answer(None);
+        data
+    };
+    match data {
+        // The classic screen redirects on its GET: the admin site goes there. No help is read.
+        Data::Redirect(to) => Answer::Page(Value::map([
+            ("path", Value::from(request.path)),
+            (
+                "title",
+                Value::from(ports.helpers.strip_tags(&native.title)),
+            ),
+            ("component", Value::from(native.component.as_str())),
             ("redirect", Value::from(to)),
             ("data", empty_map()),
-        ]))),
-        Data::Values(data) => {
-            if let Value::Map(fields) = &mut page {
-                if let Some(Value::String(current)) = data.get("menuCurrent")
-                    && !current.is_empty()
-                {
-                    fields.insert("menuCurrent".to_owned(), Value::from(current.as_str()));
-                }
-                fields.insert("data".to_owned(), Value::Map(data));
-            }
-            Ok(Answer::Page(page))
-        }
+        ])),
+        Data::Values(data) => Answer::Page(native_page_value(
+            ports,
+            request.path,
+            request.context,
+            &native,
+            data,
+        )),
     }
 }
 
@@ -473,43 +520,55 @@ enum Data {
 
 /// `get_page_data()`: the page's data callback's (or data route's) answer. A `WP_Admin_Page_Redirect` arrives as a
 /// 303 `{redirect, location: null}`; its path is checked again, so that no unsafe path is ever sent. Anything but a
-/// map is no data.
-fn page_data(ports: &ShellPorts, call: &AdminCall, page: &AdminPage) -> Result<Data, AdminError> {
+/// map, and any failure, is no data: the page is still answered (`_wp_admin_capture_value()`).
+fn page_data(ports: &ShellPorts, call: &AdminCall, page: &AdminPage, user: u64) -> Data {
+    let empty = || Data::Values(IndexMap::new());
     let reply = match &page.data {
-        PageData::None => return Ok(Data::Values(IndexMap::new())),
-        PageData::Source(source) => source.data(call)?,
-        PageData::Route(route) => route_data(ports, call, route)?,
+        PageData::None => return empty(),
+        PageData::Source(source) => source.data(call),
+        PageData::Route(route) => route_data(ports, call, route, user),
+    };
+    let Ok(reply) = reply else {
+        return empty();
     };
     if reply.status == 303 {
-        return Ok(match reply.body.get("redirect") {
-            Some(Value::String(to)) => match safe_admin_path(to) {
-                Some(to) => Data::Redirect(to),
-                None => Data::Values(IndexMap::new()),
-            },
-            _ => Data::Values(IndexMap::new()),
-        });
+        return match reply.body.get("redirect") {
+            Some(Value::String(to)) => safe_admin_path(to).map_or_else(empty, Data::Redirect),
+            _ => empty(),
+        };
     }
-    Ok(match reply.body {
+    match reply.body {
         Value::Map(data) if (200..300).contains(&reply.status) => Data::Values(data),
-        _ => Data::Values(IndexMap::new()),
-    })
+        _ => empty(),
+    }
 }
 
-/// The answer of a page's data route: a plain admin route, called as a `GET` with the router's request.
+/// The answer of a page's data route: a plain admin route the user may call (its own capability checked as the
+/// admin router checks it), called as a `GET` with the router's request. An operation's route, or one the user may
+/// not call, gives no data.
 fn route_data(
     ports: &ShellPorts,
     call: &AdminCall,
     route: &RouteName,
+    user: u64,
 ) -> Result<AdminReply, AdminError> {
-    let found = ports.routes.routes().into_iter().find(|r| &r.name == route);
-    match found.map(|r| r.handler) {
-        Some(RouteHandler::Plain(handler)) => handler.handle(&AdminCall {
+    let no_data = || Ok(AdminReply::ok(empty_map()));
+    let Some(found) = ports.routes.routes().into_iter().find(|r| &r.name == route) else {
+        return no_data();
+    };
+    if let Some(capability) = &found.capability
+        && !ports.identity.can(Some(user), capability, &[])
+    {
+        return no_data();
+    }
+    match found.handler {
+        RouteHandler::Plain(handler) => handler.handle(&AdminCall {
             route: route.clone(),
             method: speedyspec_rest_contracts::RestMethod::Get,
             ..call.clone()
         }),
         // An operation's data route needs the operation pipeline, which the router does not run.
-        _ => Err(internal(ports)),
+        RouteHandler::Operation(_) => no_data(),
     }
 }
 
@@ -523,7 +582,7 @@ fn page_help(ports: &ShellPorts, path: &str, context: AdminContext) -> Value {
             .and_then(|rest| rest.strip_prefix('/'))
             .unwrap_or(path),
     };
-    let (tabs, sidebar) = find_help(ports.pages.as_ref(), path, context);
+    let (tabs, sidebar) = ports.pages.help(path, context);
     let tabs = tabs
         .into_iter()
         .map(|tab| {
