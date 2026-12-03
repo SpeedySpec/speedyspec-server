@@ -2,9 +2,13 @@
 //! Composed Methods in RC2's order over the write ports and a [`UserWriteSteps`] Template Method the PHP side fills
 //! (the `WP_User` objects RC2 builds, its methods dispatched through PHP so a subclass runs).
 
+mod delete;
 mod exists;
 mod insert;
 mod password;
+mod preferences;
+mod profile_email;
+mod register;
 mod slash;
 mod steps;
 mod update;
@@ -19,9 +23,13 @@ use speedyspec_wp_users_contracts::{
     UserByField, UserById, UserError, UserPosts, UserWriteError,
 };
 
+pub use delete::{delete_user, editable_roles};
 pub use exists::{email_exists, username_exists, validate_username};
 pub use insert::insert_user;
 pub use password::{create_user, set_password};
+pub use preferences::register_persisted_preferences_meta;
+pub use profile_email::{new_user_email_admin_notice, send_confirmation_on_profile_email};
+pub use register::{register_new_user, send_new_user_notifications};
 pub use slash::{
     add_magic_quotes, addslashes, mb_len, mb_prefix, stripslashes, wp_slash, wp_unslash,
 };

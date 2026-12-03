@@ -27,4 +27,6 @@ pub trait UserWriteSteps {
     fn clean_user_cache(&self, user: &HookValue) -> Result<(), UserError>;
     /// `remove_user_from_blog( $id, $site )`.
     fn remove_user_from_blog(&self, id: i64, site: u64) -> Result<HookValue, UserError>;
+    /// `wp_roles()->roles`.
+    fn roles(&self) -> Result<HookValue, UserError>;
 }

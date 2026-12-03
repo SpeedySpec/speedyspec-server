@@ -19,8 +19,11 @@ use speedyspec_wp_meta_contracts::{
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_users::{
     UserQueryRoles, UserReadPorts, UserWriteSteps, UserWritingPorts, add_magic_quotes,
-    additional_user_keys, create_user, email_exists, insert_user, mb_len, mb_prefix, set_password,
-    update_user, username_exists, validate_username, wp_slash, wp_unslash,
+    additional_user_keys, create_user, delete_user, editable_roles, email_exists, insert_user,
+    mb_len, mb_prefix, new_user_email_admin_notice, register_new_user,
+    register_persisted_preferences_meta, send_confirmation_on_profile_email,
+    send_new_user_notifications, set_password, update_user, username_exists, validate_username,
+    wp_slash, wp_unslash,
 };
 use speedyspec_wp_users_contracts::conformance::sample_user;
 use speedyspec_wp_users_contracts::{
@@ -382,11 +385,41 @@ impl Passwords for Hasher {
     }
 }
 
-/// Every port the inserts don't care about, logging what they're asked.
+/// Every other port, logging what it's asked: errors as numbered live objects, `$_POST`, `$_COOKIE` and globals as
+/// maps, mails, notices, registrations, locales, cookies and the post and link deletions.
 struct Rest {
+    users: Rc<MemoryUserRepository>,
     log: Log,
     current: Cell<i64>,
     cookie: RefCell<PhpValue>,
+    errors: RefCell<Vec<Vec<(String, String, PhpValue)>>>,
+    post: RefCell<Vec<(String, PhpValue)>>,
+    cookies: RefCell<Vec<(String, PhpValue)>>,
+    globals: RefCell<Vec<(String, HookValue)>>,
+    types: RefCell<Vec<UserPostTypeFacts>>,
+}
+
+/// The index a fake `WP_Error` object holds.
+fn error_index(error: &HookValue) -> Option<usize> {
+    match from_hook_value(error).ok()? {
+        PhpValue::Object { class, properties } if class == "WP_Error" => match properties.first() {
+            Some((_, PhpValue::Int(i))) => Some(*i as usize),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl Rest {
+    fn error_codes(&self, error: &HookValue) -> Vec<String> {
+        let Some(i) = error_index(error) else {
+            return Vec::new();
+        };
+        self.errors.borrow()[i]
+            .iter()
+            .map(|(c, _, _)| c.clone())
+            .collect()
+    }
 }
 
 impl Mailer for Rest {
@@ -407,23 +440,33 @@ impl Mailer for Rest {
     }
 }
 impl Links for Rest {
-    fn delete_link(&self, _: &PhpValue) -> Result<(), UserError> {
+    fn delete_link(&self, id: &PhpValue) -> Result<(), UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("delete_link {}", text(id)));
         Ok(())
     }
 }
 impl UserPosts for Rest {
     fn post_types(&self) -> Result<Vec<UserPostTypeFacts>, UserError> {
-        Ok(Vec::new())
+        Ok(self.types.borrow().clone())
     }
-    fn delete_post(&self, _: &PhpValue) -> Result<(), UserError> {
+    fn delete_post(&self, id: &PhpValue) -> Result<(), UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("delete_post {}", text(id)));
         Ok(())
     }
 }
 impl CacheCleaners for Rest {
-    fn clean_post_cache(&self, _: i64) -> Result<(), UserError> {
+    fn clean_post_cache(&self, id: i64) -> Result<(), UserError> {
+        self.log.borrow_mut().push(format!("clean_post_cache {id}"));
         Ok(())
     }
-    fn clean_bookmark_cache(&self, _: i64) -> Result<(), UserError> {
+    fn clean_bookmark_cache(&self, id: i64) -> Result<(), UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("clean_bookmark_cache {id}"));
         Ok(())
     }
 }
@@ -439,7 +482,7 @@ impl Locales for Rest {
         Ok(())
     }
     fn available_languages(&self) -> Result<PhpValue, UserError> {
-        Ok(PhpValue::Array(Vec::new()))
+        Ok(PhpValue::Array(vec![(PhpKey::Int(0), s("de_DE"))]))
     }
 }
 impl Urls for Rest {
@@ -455,48 +498,105 @@ impl Urls for Rest {
     fn login_url(&self) -> Result<PhpValue, UserError> {
         Ok(s("http://example.org/wp-login.php"))
     }
-    fn nonce_url(&self, url: &PhpValue, _: &[u8]) -> Result<PhpValue, UserError> {
-        Ok(url.clone())
+    fn nonce_url(&self, url: &PhpValue, action: &[u8]) -> Result<PhpValue, UserError> {
+        Ok(s(&format!(
+            "{}&_wpnonce={}",
+            text(url),
+            String::from_utf8_lossy(action)
+        )))
     }
 }
 impl ErrorObjects for Rest {
     fn new_error(&self) -> Result<HookValue, UserError> {
-        Ok(HookValue::Null)
+        let mut errors = self.errors.borrow_mut();
+        errors.push(Vec::new());
+        Ok(to_hook_value(&PhpValue::Object {
+            class: "WP_Error".into(),
+            properties: vec![(
+                PhpKey::Str(b"i".to_vec()),
+                PhpValue::Int(errors.len() as i64 - 1),
+            )],
+        }))
     }
-    fn add(&self, _: &HookValue, _: &str, _: &PhpValue, _: &PhpValue) -> Result<(), UserError> {
+    fn add(
+        &self,
+        error: &HookValue,
+        code: &str,
+        message: &PhpValue,
+        data: &PhpValue,
+    ) -> Result<(), UserError> {
+        let Some(i) = error_index(error) else {
+            return Err(UserError::Hook("not an error".into()));
+        };
+        self.errors.borrow_mut()[i].push((code.into(), text(message), data.clone()));
         Ok(())
     }
-    fn has_errors(&self, _: &HookValue) -> Result<bool, UserError> {
-        Ok(false)
+    fn has_errors(&self, error: &HookValue) -> Result<bool, UserError> {
+        Ok(!self.error_codes(error).is_empty())
     }
-    fn is_error(&self, _: &HookValue) -> Result<bool, UserError> {
-        Ok(false)
+    fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
+        Ok(error_index(value).is_some())
     }
 }
 impl RequestValues for Rest {
-    fn post(&self, _: &str) -> Result<Option<PhpValue>, UserError> {
-        Ok(None)
+    fn post(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(self
+            .post
+            .borrow()
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone()))
     }
-    fn set_post(&self, _: &str, _: &PhpValue) -> Result<(), UserError> {
+    fn set_post(&self, key: &str, value: &PhpValue) -> Result<(), UserError> {
+        let mut post = self.post.borrow_mut();
+        post.retain(|(k, _)| k != key);
+        post.push((key.into(), value.clone()));
         Ok(())
     }
-    fn cookie(&self, _: &str) -> Result<Option<PhpValue>, UserError> {
-        Ok(None)
+    fn cookie(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(self
+            .cookies
+            .borrow()
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone()))
     }
-    fn global(&self, _: &str) -> Result<HookValue, UserError> {
-        Ok(HookValue::Null)
+    fn global(&self, name: &str) -> Result<HookValue, UserError> {
+        Ok(self
+            .globals
+            .borrow()
+            .iter()
+            .find(|(k, _)| k == name)
+            .map_or(HookValue::Null, |(_, v)| v.clone()))
     }
-    fn set_global(&self, _: &str, _: &HookValue) -> Result<(), UserError> {
+    fn set_global(&self, name: &str, value: &HookValue) -> Result<(), UserError> {
+        let mut globals = self.globals.borrow_mut();
+        globals.retain(|(k, _)| k != name);
+        globals.push((name.into(), value.clone()));
         Ok(())
     }
 }
 impl AdminNotices for Rest {
-    fn admin_notice(&self, _: &PhpValue, _: &PhpValue) -> Result<(), UserError> {
+    fn admin_notice(&self, message: &PhpValue, args: &PhpValue) -> Result<(), UserError> {
+        self.log.borrow_mut().push(format!(
+            "admin_notice {} type={}",
+            text(message),
+            get(args, "type").map(text).unwrap_or_default()
+        ));
         Ok(())
     }
 }
 impl MetaRegistration for Rest {
-    fn register_meta(&self, _: &str, _: &[u8], _: &PhpValue) -> Result<HookValue, UserError> {
+    fn register_meta(
+        &self,
+        object_type: &str,
+        key: &[u8],
+        args: &PhpValue,
+    ) -> Result<HookValue, UserError> {
+        self.log.borrow_mut().push(format!(
+            "register_meta {object_type} {} {args:?}",
+            String::from_utf8_lossy(key)
+        ));
         Ok(HookValue::Bool(true))
     }
 }
@@ -516,18 +616,27 @@ impl AuthCookieRefresh for Rest {
     }
 }
 impl NewUserNotification for Rest {
-    fn notify(&self, _: &PhpValue, _: &PhpValue) -> Result<(), UserError> {
+    fn notify(&self, id: &PhpValue, notify: &PhpValue) -> Result<(), UserError> {
+        self.log.borrow_mut().push(format!(
+            "wp_new_user_notification {} {}",
+            text(id),
+            text(notify)
+        ));
         Ok(())
     }
 }
 impl CurrentUser for Rest {
     fn current(&self) -> Result<HookValue, UserError> {
-        Ok(to_hook_value(&PhpValue::Object {
-            class: "WP_User".into(),
-            properties: vec![(
-                PhpKey::Str(b"ID".to_vec()),
-                PhpValue::Int(self.current.get()),
-            )],
+        let id = self.current.get();
+        Ok(to_hook_value(&match self
+            .users
+            .find_by(UserField::Id, id.to_string().as_bytes())?
+        {
+            Some(user) => user_object(&user),
+            None => PhpValue::Object {
+                class: "WP_User".into(),
+                properties: vec![(PhpKey::Str(b"ID".to_vec()), PhpValue::Int(id))],
+            },
         }))
     }
     fn id(&self) -> Result<i64, UserError> {
@@ -565,17 +674,53 @@ impl Constants for Rest {
     }
 }
 
-/// A `wpdb` the inserts never reach.
-struct NoWpdb;
-impl Wpdb for NoWpdb {
+/// A `wpdb` that logs each statement and answers each `SELECT` with the ids its table's map gives for the user.
+#[derive(Default)]
+struct ScriptWpdb {
+    log: Log,
+    columns: RefCell<Vec<(String, Vec<&'static str>)>>,
+}
+impl Wpdb for ScriptWpdb {
     fn query_statement(&self, _: speedyspec_data::Statement) -> Result<QueryOutcome, WpDbError> {
-        unreachable!("the rules reach the table through the repository")
+        unreachable!("the rules send text")
     }
-    fn query_bytes(&self, _: &[u8]) -> Result<QueryOutcome, WpDbError> {
-        unreachable!("the rules reach the table through the repository")
+    fn query_bytes(&self, sql: &[u8]) -> Result<QueryOutcome, WpDbError> {
+        let sql = String::from_utf8_lossy(sql).into_owned();
+        self.log.borrow_mut().push(format!("sql {sql}"));
+        let ids = self
+            .columns
+            .borrow()
+            .iter()
+            .find(|(prefix, _)| sql.starts_with(prefix.as_str()))
+            .map(|(_, ids)| ids.clone())
+            .unwrap_or_default();
+        Ok(QueryOutcome::Rows(Rc::new(
+            ids.into_iter()
+                .map(|id| speedyspec_wp_db_contracts::WpRow {
+                    fields: vec![("id".into(), Some(id.as_bytes().to_vec()))],
+                })
+                .collect(),
+        )))
     }
-    fn prepare(&self, _: Option<&[u8]>, _: &[WpValue]) -> Option<Vec<u8>> {
-        None
+    fn prepare(&self, query: Option<&[u8]>, args: &[WpValue]) -> Option<Vec<u8>> {
+        let mut out = String::from_utf8_lossy(query?).into_owned();
+        for arg in args {
+            let value = match arg {
+                WpValue::Int(n) => n.to_string(),
+                WpValue::Str(t) => format!("'{t}'"),
+                other => format!("{other:?}"),
+            };
+            out = out.replacen(
+                if matches!(arg, WpValue::Int(_)) {
+                    "%d"
+                } else {
+                    "%s"
+                },
+                &value,
+                1,
+            );
+        }
+        Some(out.into_bytes())
     }
     fn process_fields(
         &self,
@@ -595,13 +740,16 @@ impl Wpdb for NoWpdb {
     }
     fn update(
         &self,
-        _: &str,
-        _: &[(String, WpValue)],
-        _: &[(String, WpValue)],
+        table: &str,
+        data: &[(String, WpValue)],
+        conditions: &[(String, WpValue)],
         _: Option<&[String]>,
         _: Option<&[String]>,
     ) -> Result<u64, WpDbError> {
-        Ok(0)
+        self.log
+            .borrow_mut()
+            .push(format!("update {table} {data:?} where {conditions:?}"));
+        Ok(1)
     }
     fn delete(
         &self,
@@ -759,6 +907,12 @@ impl UserWriteSteps for Steps {
             .push(format!("remove_user_from_blog {id} {site}"));
         Ok(HookValue::Bool(true))
     }
+    fn roles(&self) -> Result<HookValue, UserError> {
+        Ok(to_hook_value(&arr(vec![(
+            "subscriber",
+            arr(vec![("name", s("Subscriber"))]),
+        )])))
+    }
 }
 
 /// `get_user_by()` and `get_userdata()` over the repository, byte for byte.
@@ -800,6 +954,7 @@ struct World {
     options: MapOptions,
     passwords: Hasher,
     rest: Rest,
+    wpdb: ScriptWpdb,
     steps: Steps,
     lookup: Lookup,
     log: Log,
@@ -838,9 +993,19 @@ fn world() -> World {
         options,
         passwords: Hasher { fails: false },
         rest: Rest {
+            users: users.clone(),
             log: log.clone(),
             current: Cell::new(0),
             cookie: RefCell::new(PhpValue::Bool(false)),
+            errors: RefCell::default(),
+            post: RefCell::default(),
+            cookies: RefCell::default(),
+            globals: RefCell::default(),
+            types: RefCell::default(),
+        },
+        wpdb: ScriptWpdb {
+            log: log.clone(),
+            columns: RefCell::default(),
         },
         steps: Steps {
             users: users.clone(),
@@ -917,7 +1082,7 @@ impl World {
                 sites: &self.sites,
             },
             options: &self.options,
-            wpdb: &NoWpdb,
+            wpdb: &self.wpdb,
             constants: &self.rest,
             by_field: &self.lookup,
             by_id: &self.lookup,
@@ -1540,4 +1705,318 @@ fn exists_and_validate() {
     let keys = additional_user_keys(&to_hook_value(&user_object(&w.row(2))), &w.steps).unwrap();
     assert_eq!(text(&keys), "Array");
     let _ = HookError::message("unused");
+}
+
+fn delete_world() -> World {
+    let w = world();
+    w.wpdb.columns.borrow_mut().extend([
+        (
+            "SELECT ID FROM wp_posts WHERE post_author = 2 AND".to_string(),
+            vec!["10", "11"],
+        ),
+        (
+            "SELECT ID FROM wp_posts WHERE post_author = 2".to_string(),
+            vec!["10", "11", "12"],
+        ),
+        ("SELECT link_id FROM wp_links".to_string(), vec!["7"]),
+        (
+            "SELECT umeta_id FROM wp_usermeta".to_string(),
+            vec!["30", "31"],
+        ),
+    ]);
+    *w.rest.types.borrow_mut() = vec![
+        UserPostTypeFacts {
+            name: b"post".to_vec(),
+            delete_with_user: PhpValue::Null,
+            supports_author: true,
+        },
+        UserPostTypeFacts {
+            name: b"wp_block".to_vec(),
+            delete_with_user: PhpValue::Bool(false),
+            supports_author: true,
+        },
+        UserPostTypeFacts {
+            name: b"with_user".to_vec(),
+            delete_with_user: PhpValue::Bool(true),
+            supports_author: false,
+        },
+        UserPostTypeFacts {
+            name: b"no_author".to_vec(),
+            delete_with_user: PhpValue::Null,
+            supports_author: false,
+        },
+    ];
+    for hook in [
+        "delete_user",
+        "post_types_to_delete_with_user",
+        "deleted_user",
+    ] {
+        let log = w.log.clone();
+        w.hooks
+            .add_filter(
+                &HookName::from(hook),
+                Callback::rust(&format!("log_{hook}"), move |args: &[HookValue]| {
+                    let shown: Vec<String> = args
+                        .iter()
+                        .map(|a| {
+                            from_hook_value(a)
+                                .map(|v| format!("{v:?}"))
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    log.borrow_mut()
+                        .push(format!("{hook}({})", shown.join(", ")));
+                    Ok(args.first().cloned().unwrap_or(HookValue::Null))
+                }),
+                &HookValue::Int(i64::MIN),
+                3,
+            )
+            .unwrap();
+    }
+    w
+}
+
+#[test]
+fn delete_inputs() {
+    let w = delete_world();
+    for id in [
+        s("2abc"),
+        PhpValue::Bool(true),
+        PhpValue::Object {
+            class: "stdClass".into(),
+            properties: Vec::new(),
+        },
+        PhpValue::Int(99),
+    ] {
+        assert!(
+            !delete_user(&id, &PhpValue::Null, &w.steps, &w.ports()).unwrap(),
+            "{id:?}"
+        );
+    }
+    assert!(w.logged().is_empty());
+    assert!(delete_user(&s("2"), &s("novalue"), &w.steps, &w.ports()).unwrap());
+    assert!(w.logged()[0].starts_with("delete_user(Int(2), Null,"));
+    let w = delete_world();
+    assert!(delete_user(&PhpValue::Int(2), &s("0"), &w.steps, &w.ports()).unwrap());
+    let log = w.logged();
+    assert!(log[0].starts_with("delete_user(Int(2), Int(0),"), "{log:?}");
+    assert!(
+        log.contains(
+            &"update wp_posts [(\"post_author\", Int(0))] where [(\"post_author\", Int(2))]"
+                .to_string()
+        ),
+        "{log:?}"
+    );
+    let w = delete_world();
+    w.filter("post_types_to_delete_with_user", |_| {
+        to_hook_value(&PhpValue::Array(vec![(PhpKey::Int(0), s("po'st"))]))
+    });
+    delete_user(&PhpValue::Int(2), &PhpValue::Null, &w.steps, &w.ports()).unwrap();
+    assert!(w.logged().iter().any(
+        |l| l == "sql SELECT ID FROM wp_posts WHERE post_author = 2 AND post_type IN ('po'st')"
+    ));
+}
+
+#[test]
+fn delete_order() {
+    let w = delete_world();
+    assert!(delete_user(&PhpValue::Int(2), &PhpValue::Null, &w.steps, &w.ports()).unwrap());
+    let log = w.logged();
+    let expected = [
+        "delete_user(Int(2), Null, Object { class: \"WP_User\"",
+        "post_types_to_delete_with_user(Array([(Int(0), Str([112, 111, 115, 116])), (Int(1), Str([119, 105, 116, 104, 95, 117, 115, 101, 114]))]), Int(2))",
+        "sql SELECT ID FROM wp_posts WHERE post_author = 2 AND post_type IN ('post', 'with_user')",
+        "delete_post 10",
+        "delete_post 11",
+        "sql SELECT link_id FROM wp_links WHERE link_owner = 2",
+        "delete_link 7",
+        "sql SELECT umeta_id FROM wp_usermeta WHERE user_id = 2",
+        "clean_user_cache 2",
+        "deleted_user(Int(2), Null, Object { class: \"WP_User\"",
+    ];
+    assert_eq!(log.len(), expected.len(), "{log:#?}");
+    for (got, want) in log.iter().zip(expected) {
+        assert!(got.starts_with(want), "{got} / {want}");
+    }
+    assert!(
+        w.users.find_by(UserField::Id, b"2").unwrap().is_none(),
+        "the row is deleted"
+    );
+    let mut w = delete_world();
+    w.sites = FakeSites {
+        multisite: true,
+        ..FakeSites::default()
+    };
+    assert!(delete_user(&PhpValue::Int(2), &PhpValue::Int(1), &w.steps, &w.ports()).unwrap());
+    let log = w.logged();
+    assert!(
+        log.iter().any(|l| l == "remove_user_from_blog 2 1"),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|l| l.contains("wp_usermeta")), "{log:?}");
+    assert!(
+        w.users.find_by(UserField::Id, b"2").unwrap().is_some(),
+        "multisite keeps the row"
+    );
+    assert!(
+        log.iter().any(|l| l == "clean_post_cache 12")
+            && log.iter().any(|l| l == "clean_bookmark_cache 7"),
+        "{log:?}"
+    );
+}
+
+fn codes(w: &World, answer: &HookValue) -> Vec<String> {
+    w.rest.error_codes(answer)
+}
+
+#[test]
+fn register_errors() {
+    let w = world();
+    let answer = register_new_user(&s(""), &s("bad"), &w.steps, &w.ports()).unwrap();
+    assert_eq!(codes(&w, &answer), ["empty_username", "invalid_email"]);
+    let answer = register_new_user(&s("ed"), &s("ed@example.org"), &w.steps, &w.ports()).unwrap();
+    assert_eq!(codes(&w, &answer), ["username_exists", "email_exists"]);
+    let answer = register_new_user(&s("Bad Name!"), &s(""), &w.steps, &w.ports()).unwrap();
+    assert_eq!(codes(&w, &answer), ["invalid_username", "empty_email"]);
+    let errors = w.rest.errors.borrow();
+    assert_eq!(
+        errors[1][1].1,
+        "<strong>Error:</strong> This email address is already registered. <a href=\"http://example.org/wp-login.php\">Log in</a> with this address or choose another one."
+    );
+    drop(errors);
+    let w = world();
+    let rest = Rc::new(());
+    let _ = rest;
+    w.hooks
+        .add_filter(
+            &HookName::from("registration_errors"),
+            Callback::rust("adds", |args: &[HookValue]| Ok(args[0].clone())),
+            &HookValue::Int(10),
+            3,
+        )
+        .unwrap();
+    let answer =
+        register_new_user(&s("newone"), &s("n@example.org"), &w.steps, &w.ports()).unwrap();
+    assert_eq!(answer, HookValue::Int(4));
+    let log = w.logged();
+    assert!(
+        log.contains(&"update_meta default_password_nag=1".to_string()),
+        "{log:?}"
+    );
+    let w = world();
+    w.rest
+        .cookies
+        .borrow_mut()
+        .push(("wp_lang".into(), s("de_DE")));
+    let answer = register_new_user(&s("lang"), &s("l@example.org"), &w.steps, &w.ports()).unwrap();
+    assert_eq!(answer, HookValue::Int(4));
+    assert!(w.logged().contains(&"update_meta locale=de_DE".to_string()));
+    let w = world();
+    w.rest
+        .cookies
+        .borrow_mut()
+        .push(("wp_lang".into(), s("fr_FR")));
+    register_new_user(&s("lang"), &s("l@example.org"), &w.steps, &w.ports()).unwrap();
+    assert!(
+        !w.logged()
+            .iter()
+            .any(|l| l.starts_with("update_meta locale"))
+    );
+}
+
+#[test]
+fn profile_email() {
+    let w = world();
+    w.rest.current.set(2);
+    w.rest.set_post("email", &s("x@example.org")).unwrap();
+    assert_eq!(
+        send_confirmation_on_profile_email(&PhpValue::Int(1), &w.steps, &w.ports()).unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        send_confirmation_on_profile_email(&s("2"), &w.steps, &w.ports()).unwrap(),
+        PhpValue::Null
+    );
+    let log = w.logged();
+    assert!(
+        log.iter().any(|l| l.starts_with("update_meta _new_email=")),
+        "{log:?}"
+    );
+    let mail = log.iter().find(|l| l.starts_with("mail")).expect("a mail");
+    assert!(mail.starts_with("mail to=x@example.org subject=[Site & Co] Email Change Request message=Howdy ed,\n\nYou recently requested"), "{mail}");
+    assert!(
+        mail.contains("http://example.org/wp-admin/profile.php?newuseremail="),
+        "{mail}"
+    );
+    assert_eq!(w.rest.post("email").unwrap(), Some(s("ed@example.org")));
+    w.rest.set_post("email", &s("not-an-email")).unwrap();
+    send_confirmation_on_profile_email(&PhpValue::Int(2), &w.steps, &w.ports()).unwrap();
+    assert_eq!(w.rest.post("email").unwrap(), Some(s("ed@example.org")));
+    let errors = w.rest.global("errors").unwrap();
+    assert_eq!(codes(&w, &errors), ["user_email"]);
+    w.rest.set_post("email", &s("admin@example.org")).unwrap();
+    send_confirmation_on_profile_email(&PhpValue::Int(2), &w.steps, &w.ports()).unwrap();
+    assert!(w.logged().contains(&"delete_meta _new_email".to_string()));
+    assert_eq!(codes(&w, &errors), ["user_email", "user_email"]);
+}
+
+#[test]
+fn admin_notice() {
+    let w = world();
+    w.rest.current.set(2);
+    w.meta
+        .add(
+            &MetaType::new("user").unwrap(),
+            ObjectId(2),
+            &MetaKey::new(b"_new_email".to_vec()),
+            arr(vec![("hash", s("h")), ("newemail", s("new@example.org"))]),
+            false,
+        )
+        .unwrap();
+    w.logged();
+    w.rest
+        .set_global("pagenow", &HookValue::Str("index.php".into()))
+        .unwrap();
+    new_user_email_admin_notice(&w.ports()).unwrap();
+    assert!(w.logged().is_empty());
+    w.rest
+        .set_global("pagenow", &HookValue::Str("profile.php".into()))
+        .unwrap();
+    new_user_email_admin_notice(&w.ports()).unwrap();
+    assert_eq!(
+        w.logged(),
+        [
+            "admin_notice Your email address has not been updated yet. Please check your inbox at <code>new@example.org</code> for a confirmation email. <a href=\"http://example.org/wp-admin/profile.php?dismiss=2_new_email&_wpnonce=dismiss-2_new_email\">Cancel request</a> type=info"
+        ]
+    );
+}
+
+#[test]
+fn persisted_preferences_args() {
+    let w = world();
+    register_persisted_preferences_meta(&w.ports()).unwrap();
+    let log = w.logged();
+    assert_eq!(log.len(), 1);
+    assert!(
+        log[0].starts_with(
+            "register_meta user wp_persisted_preferences Array([(Str([116, 121, 112, 101])"
+        ),
+        "{}",
+        log[0]
+    );
+    assert!(
+        log[0].contains("_modified")
+            || log[0].contains("[95, 109, 111, 100, 105, 102, 105, 101, 100]")
+    );
+    let w = world();
+    send_new_user_notifications(&PhpValue::Int(2), &s("admin"), &w.ports()).unwrap();
+    assert_eq!(w.logged(), ["wp_new_user_notification 2 admin"]);
+    let roles = editable_roles(&w.steps, &w.ports()).unwrap();
+    assert_eq!(
+        roles,
+        to_hook_value(&arr(vec![(
+            "subscriber",
+            arr(vec![("name", s("Subscriber"))])
+        )]))
+    );
 }

@@ -98,6 +98,8 @@ pub use user_query::{
 };
 pub use writes::{
     UserWriteSteps, UserWritingPorts, add_magic_quotes, additional_user_keys, addslashes,
-    create_user, email_exists, insert_user, mb_len, mb_prefix, set_password, stripslashes,
+    create_user, delete_user, editable_roles, email_exists, insert_user, mb_len, mb_prefix,
+    new_user_email_admin_notice, register_new_user, register_persisted_preferences_meta,
+    send_confirmation_on_profile_email, send_new_user_notifications, set_password, stripslashes,
     update_user, username_exists, validate_username, wp_slash, wp_unslash,
 };
