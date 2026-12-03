@@ -4882,7 +4882,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-abilities-php"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -4908,7 +4908,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "regex",
  "speedyspec-admin-contracts",
@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-php"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "regex",
  "speedyspec-admin",
@@ -4958,7 +4958,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-rest"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "indexmap",
  "speedyspec-admin",
@@ -5309,7 +5309,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-firewall-infra-options"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "speedyspec-firewall",
  "speedyspec-wp-hooks",
@@ -5323,7 +5323,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-firewall-presentation"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "speedyspec-cache",
  "speedyspec-cache-memory",
@@ -5489,7 +5489,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php-runtime"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -5591,7 +5591,7 @@ checksum = "bbf7ddbd924fbf7e8583cbd52bcfd92bb16fd84df5b2ce38d6895e25be22c821"
 
 [[package]]
 name = "speedyspec-rest"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "indexmap",
  "regex",
@@ -5619,7 +5619,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-rest-php"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -5719,7 +5719,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-secrets"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -5743,7 +5743,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-secrets-options"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "postgres",
@@ -5772,7 +5772,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-secrets-php"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ext-php-rs",
  "speedyspec-container",
@@ -5792,7 +5792,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-secrets-sodium"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libsodium-sys-stable",
  "speedyspec-secrets-contracts",
@@ -5800,7 +5800,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-secrets-vault"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -5812,7 +5812,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5863,7 +5863,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-app"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "semver",
  "sha2 0.11.1",
@@ -5878,7 +5878,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-domain"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "http",
  "semver",
@@ -5890,7 +5890,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-gate"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "http",
  "httpdate",
@@ -5917,7 +5917,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-infra-access-dev"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "http",
  "speedyspec-server-domain",
@@ -5926,7 +5926,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-infra-fs"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ruzstd",
  "semver",
@@ -5942,7 +5942,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-infra-http"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "speedyspec-server-domain",
  "tempfile",
@@ -5952,7 +5952,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-infra-kubernetes"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "http",
  "k8s-openapi",
@@ -5965,7 +5965,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-infra-memory"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ruzstd",
  "semver",
@@ -5976,7 +5976,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-infra-minisign"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minisign",
  "minisign-verify 0.2.5",
@@ -5986,7 +5986,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-presentation"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -6005,7 +6005,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-server-static"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "brotli 8.0.4",
@@ -6022,7 +6022,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-transport"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "speedyspec-container",
  "speedyspec-operation",
@@ -6076,7 +6076,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-cron-options"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "speedyspec-data",
  "speedyspec-data-mysql",
@@ -6096,7 +6096,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-cron-php"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",
@@ -6142,7 +6142,7 @@ checksum = "8b8707255ea528b010182789d5388c40e0eba1659821a7708f1dea056e1b2059"
 
 [[package]]
 name = "speedyspec-wp-crypto-php"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -6166,7 +6166,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-crypto-sodium"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.23.1",
  "libsodium-sys-stable",
@@ -6744,7 +6744,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "indexmap",
  "speedyspec-container",
@@ -6774,7 +6774,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options-memory"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "indexmap",
  "speedyspec-cache",
@@ -6789,7 +6789,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options-php"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -6824,7 +6824,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options-sql"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "postgres",
@@ -6853,7 +6853,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-options-tests"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "speedyspec-cache",
  "speedyspec-cache-memory",
@@ -6871,7 +6871,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-password"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.23.1",
  "hmac 0.13.0",
@@ -6905,7 +6905,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-password-php"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",
@@ -6972,7 +6972,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts-php"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "serde_json",
@@ -7062,7 +7062,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-query"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "md-5",
  "pcre2",
@@ -7093,7 +7093,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-query-php"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "serde_json",
@@ -7227,7 +7227,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-taxonomy"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
@@ -7249,7 +7249,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-taxonomy-php"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",
@@ -7357,7 +7357,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-diff-php"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.23.1",
  "criterion",
@@ -7526,7 +7526,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
@@ -7561,7 +7561,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-php"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",
@@ -7601,7 +7601,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-sql"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "postgres",
  "speedyspec-data",
@@ -7619,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-tests"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
@@ -7676,7 +7676,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-xmlrpc"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -7704,7 +7704,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-xmlrpc-php"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",

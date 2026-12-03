@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.8.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.7.0...speedyspec-php-runtime-v1.8.0) (2026-12-03)
+
+
+### Features
+
+* **query-php:** a native PostQuery, bound where posts asks for one ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query-php:** every worker declares WP_Query and query.php ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query-php:** WP_Query's loop, conditional and query.php natives, with masked reads ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** get_posts(), get_children(), get_pages() and wp_get_recent_posts() in Rust ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** the loop, postdata and the conditionals in Rust ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** the random-content functions in Rust ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** wp_old_slug_redirect() in Rust ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **runtime:** workers bind the native PostQuery and declare WP_Query ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* the Secrets API ([#178](https://github.com/SpeedySpec/speedyspec-server/issues/178)) ([29f892c](https://github.com/SpeedySpec/speedyspec-server/commit/29f892c70f305178718f69333d776c0b2de29678))
+* **users:** the current user native, and the consumers' adapters (users port, phase 3) ([#190](https://github.com/SpeedySpec/speedyspec-server/issues/190)) ([5870b37](https://github.com/SpeedySpec/speedyspec-server/commit/5870b370dc75dc2ea1436fb935b7811a29dd6059))
+* **users:** WP_Roles, WP_Role and map_meta_cap native (users port, phase 1) ([#182](https://github.com/SpeedySpec/speedyspec-server/issues/182)) ([5aceed2](https://github.com/SpeedySpec/speedyspec-server/commit/5aceed2609b29d846d10b8667b0e65fb5d88f556))
+* **users:** WP_User and reading users native (users port, phase 2) ([#183](https://github.com/SpeedySpec/speedyspec-server/issues/183)) ([d6199f6](https://github.com/SpeedySpec/speedyspec-server/commit/d6199f6359ffaaf22cc19511dc7afa1a35a41874))
+* Vault/OpenBao for the Secrets API ([#180](https://github.com/SpeedySpec/speedyspec-server/issues/180)) ([44a466a](https://github.com/SpeedySpec/speedyspec-server/commit/44a466aece4f3bc3604004a684130f54ba58764c))
+
+
+### Bug Fixes
+
+* **query-php:** guarded QUERY_LOOP/QUERY_CONDITIONALS bindings, RC2's dispatch and TypeErrors, failed read-backs ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query-php:** serialize() of plain values as PHP holds them ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** an ArrayAccess query and posts list work as in PHP ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** dispatch the global get_queried_object_id() on $wp_query ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** get_results() of an empty request answers null, as wpdb does ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** old-slug and random-content details folded from review ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+* **query:** the random pool's first lookup uses the request it escaped ([84aa581](https://github.com/SpeedySpec/speedyspec-server/commit/84aa58179921d99225cb5c469392eb687bf8d06b))
+
+
+### Build System
+
+* **deps:** bump base64 from 0.22.1 to 0.23.1 ([#174](https://github.com/SpeedySpec/speedyspec-server/issues/174)) ([d6b9297](https://github.com/SpeedySpec/speedyspec-server/commit/d6b9297571fcf42baed5b7a91f0b257f22bfeff8))
+
 ## [1.7.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.6.4...speedyspec-php-runtime-v1.7.0) (2026-11-30)
 
 
