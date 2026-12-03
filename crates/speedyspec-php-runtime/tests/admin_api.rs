@@ -355,3 +355,70 @@ async fn admin_routes_are_never_batchable() {
         }
     }
 }
+
+/// The container keys the users contracts bind the sign-in and session-token ports under.
+const AUTHENTICATION: &str = "SpeedySpec\\WpUsers\\Authentication";
+const SESSION_TOKENS: &str = "SpeedySpec\\WpUsers\\SessionTokens";
+
+#[tokio::test(flavor = "current_thread")]
+async fn tokens_unbound_without_authentication() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(
+        dir.path(),
+        "app",
+        &format!(
+            "<?php $c = \\SpeedySpec\\Container\\Container::getInstance(); echo json_encode( [ $c->has( '{AUTHENTICATION}' ), $c->has( '{SESSION_TOKENS}' ) ] );"
+        ),
+    );
+    for env in [admin_role(), vec![]] {
+        let mut worker = support::spawn(dir.path(), &app, None, &env);
+        worker.ready().await;
+        let answer = worker.get(&app.join("index.php"), "/").await;
+        assert_eq!(answer.body(), "[false,false]", "{env:?}: {}", answer.stdout);
+    }
+}
+
+/// With nothing bound to verify it, a bearer on an API request is refused: 401 `ss_admin_invalid_session`.
+#[tokio::test(flavor = "current_thread")]
+async fn bearer_refused_while_tokens_unbound() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wordpress = manifest.join("../speedyspec-rest-php/tests/wordpress/class-wp-error.php");
+    let stubs = manifest.join("tests/fixtures/wordpress-stubs.php");
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(
+        dir.path(),
+        "app",
+        &format!(
+            r#"<?php
+require_once {:?};
+require_once {:?};
+define( 'REST_REQUEST', true );
+$user   = apply_filters( 'determine_current_user', false );
+$errors = apply_filters( 'rest_authentication_errors', null );
+echo json_encode( [ $user, $errors->get_error_code(), $errors->get_error_data() ] );"#,
+            wordpress.display().to_string(),
+            stubs.display().to_string()
+        ),
+    );
+    let mut worker = support::spawn(
+        dir.path(),
+        &app,
+        None,
+        &[admin_role().remove(0), allow_list()],
+    );
+    worker.ready().await;
+    let answer = worker
+        .get_with(
+            &app.join("index.php"),
+            "/wp-json/wp/v2/posts",
+            &[("HTTP_AUTHORIZATION", "Bearer a.b.c")],
+        )
+        .await;
+    assert_eq!(
+        answer.body(),
+        r#"[false,"ss_admin_invalid_session",{"status":401}]"#,
+        "{}\n{:?}",
+        answer.stdout,
+        answer.stderr
+    );
+}

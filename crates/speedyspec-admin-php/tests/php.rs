@@ -107,6 +107,9 @@ mod menu_php;
 #[path = "php/hosting.rs"]
 mod hosting;
 
+#[path = "php/bearer.rs"]
+mod bearer;
+
 type Case = fn(&Php, &AdminArea) -> Result<(), String>;
 
 const CASES: &[(&str, Case)] = &[
@@ -305,6 +308,17 @@ const CASES: &[(&str, Case)] = &[
     (
         "add_user_under_profile_without_list_users",
         menu_php::add_user_under_profile_without_list_users,
+    ),
+    ("bearer_sets_user_on_rest", bearer::bearer_sets_user_on_rest),
+    ("bearer_ignored_off_rest", bearer::bearer_ignored_off_rest),
+    (
+        "bad_bearer_401_invalid_session",
+        bearer::bad_bearer_401_invalid_session,
+    ),
+    ("bearer_needs_no_nonce", bearer::bearer_needs_no_nonce),
+    (
+        "bearer_with_tokens_unbound_401",
+        bearer::bearer_with_tokens_unbound_401,
     ),
     ("admin_url_uses_base", hosting::admin_url_uses_base),
     (
@@ -2225,6 +2239,7 @@ fn main() -> ExitCode {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), request_object());
+    bearer::set_container(container.clone());
     admin.set_hosting(hosting::hosting(true));
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin.clone())];
     let php = match Php::boot(BootOptions {

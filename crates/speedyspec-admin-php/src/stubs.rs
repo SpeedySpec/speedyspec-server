@@ -170,6 +170,18 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Adds the hosts of the detached admin's allowed origins and of the request's accepted X-SS-Admin-Base to the allowed redirect hosts (an allowed_redirect_hosts filter).",
         ),
         f(
+            "_ss_admin_bearer_determine_current_user",
+            vec![p("input_user", "", None)],
+            "mixed",
+            "On an API request, makes the user of a verified Authorization: Bearer session token the current user; a refused token is recorded (a determine_current_user filter, at 20).",
+        ),
+        f(
+            "_ss_admin_bearer_authentication_errors",
+            vec![p("result", "", None)],
+            "mixed",
+            "Answers true for a verified bearer session token, and a 401 ss_admin_invalid_session WP_Error for a refused one (a rest_authentication_errors filter, at 90).",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

@@ -101,6 +101,16 @@ function _ss_admin_base_user_admin_url($url): mixed {}
 function _ss_admin_allowed_redirect_hosts($hosts): mixed {}
 
 /**
+ * On an API request, makes the user of a verified Authorization: Bearer session token the current user; a refused token is recorded (a determine_current_user filter, at 20).
+ */
+function _ss_admin_bearer_determine_current_user($input_user): mixed {}
+
+/**
+ * Answers true for a verified bearer session token, and a 401 ss_admin_invalid_session WP_Error for a refused one (a rest_authentication_errors filter, at 90).
+ */
+function _ss_admin_bearer_authentication_errors($result): mixed {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

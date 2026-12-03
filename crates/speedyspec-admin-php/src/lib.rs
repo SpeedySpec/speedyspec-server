@@ -1,6 +1,9 @@
 //! The admin route API in PHP: the detached admin's `register_admin_page()` family and WordPress's admin menu
 //! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
 //!
+//! The bearer authenticator (`auth`) makes an API request's `Authorization: Bearer` session token, verified through
+//! the users contracts' `SessionTokens` port, the current user.
+//!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
 //!
@@ -11,6 +14,7 @@
 //! menu sets and puts back, and everything entering a classic screen changes).
 
 mod admin_init_guard;
+mod auth;
 mod callables;
 mod classic;
 mod classic_admin;
@@ -73,6 +77,7 @@ struct State {
     registrars: RefCell<Vec<Registrar>>,
     request_object: RequestObject,
     hosting: RefCell<AdminHosting>,
+    container: Rc<Container>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -105,6 +110,8 @@ impl AdminArea {
         "_ss_admin_base_network_admin_url",
         "_ss_admin_base_user_admin_url",
         "_ss_admin_allowed_redirect_hosts",
+        "_ss_admin_bearer_determine_current_user",
+        "_ss_admin_bearer_authentication_errors",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -148,6 +155,7 @@ impl AdminArea {
                 registrars: RefCell::new(Vec::new()),
                 request_object,
                 hosting: RefCell::new(AdminHosting::default()),
+                container,
             }),
         }
     }
@@ -254,6 +262,12 @@ impl AdminArea {
             (hosting::USER_ADMIN_URL_FILTER, |_, a| {
                 hosting::base_url("user/", a)
             }),
+            (auth::DETERMINE_CURRENT_USER, |s, a| {
+                auth::determine_current_user(&s.container, a)
+            }),
+            (auth::AUTHENTICATION_ERRORS, |_, a| {
+                auth::authentication_errors(a)
+            }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -329,6 +343,7 @@ impl NativeArea for AdminArea {
 
     fn request_start(&self) {
         hosting::request_start(&self.state.hosting.borrow());
+        auth::request_start();
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }
@@ -342,5 +357,6 @@ impl NativeArea for AdminArea {
         classic::die::request_end();
         exit_answer::request_end();
         hosting::request_end();
+        auth::request_end();
     }
 }

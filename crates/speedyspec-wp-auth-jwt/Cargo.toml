@@ -1,0 +1,22 @@
+[package]
+name = "speedyspec-wp-auth-jwt"
+version = "0.1.0"
+publish = false
+description = "The admin shell's session tokens: compact JWS (HS256) over WordPress sessions, behind the users contracts' SessionTokens port."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "identity"
+role = "implementation"
+
+[dependencies]
+speedyspec-wp-users-contracts.workspace = true
+base64 = "0.22"
+getrandom = "0.3"
+hmac = "0.13"
+serde_json = "1"
+sha2 = "0.11"
+subtle = "2.6"
+zeroize = "1.8"

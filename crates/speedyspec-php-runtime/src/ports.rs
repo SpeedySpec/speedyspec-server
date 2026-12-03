@@ -11,20 +11,25 @@
 //!   the worker ([`MemoryBindingStore`]).
 //! - [`rewrite_area`]: the rewrite API, over the options contracts in a worker with a database, and over PHP's
 //!   `get_option()` without one.
+//! - [`session_tokens`]: the admin's session tokens ([`JwtSessionTokens`]) at `SESSION_TOKENS`, only when an
+//!   `Authentication` is bound (none is until the users area implements it), keyed by `wp_salt( 'auth' )` and issued
+//!   as `home_url( '/' )`.
 
 use std::rc::Rc;
 
 use speedyspec_abilities_php::{AbilitiesArea, AbilitiesService};
 use speedyspec_admin::cors::CorsPolicy;
+use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::RouteRegistry;
 use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
-use speedyspec_container::Container;
+use speedyspec_container::{Container, ContainerError};
 use speedyspec_operation_contracts::Identity;
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
 use speedyspec_php::NativeArea;
 use speedyspec_rest_php::{RestArea, RestService};
 use speedyspec_transport::MemoryBindingStore;
 use speedyspec_transport_contracts::BindingStore;
+use speedyspec_wp_auth_jwt::JwtSessionTokens;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_i18n_php::I18nArea;
 use speedyspec_wp_kses_php::KsesArea;
@@ -35,8 +40,12 @@ use speedyspec_wp_shortcode_php::ShortcodeArea;
 use speedyspec_wp_text_php::TextArea;
 use speedyspec_wp_theme_json_php::ThemeJsonArea;
 use speedyspec_wp_token_map_php::TokenMapArea;
+use speedyspec_wp_users_contracts::{
+    AUTHENTICATION, Authentication, SESSION_TOKENS, SessionTokens,
+};
 use speedyspec_wp_utf8_php::Utf8Area;
 use speedyspec_xmlrpc_php::{XmlRpcArea, XmlRpcService};
+use zeroize::Zeroizing;
 
 /// UTF-8, `WP_Token_Map`, i18n, kses, the formatting text functions, shortcodes and theme.json.
 pub fn text_areas(container: &Rc<Container>, hooks: &Rc<WpHookApi>) -> Vec<Rc<dyn NativeArea>> {
@@ -133,8 +142,200 @@ pub fn rewrite_area(
     RewriteArea::new(container.clone(), hooks.clone(), options)
 }
 
+/// Where the session tokens' secret, issuer and time come from.
+#[derive(Clone)]
+pub struct TokenSources {
+    /// The secret the signing key is derived from; `None` when it cannot be read.
+    pub secret: Rc<dyn Fn() -> Option<Zeroizing<Vec<u8>>>>,
+    /// The issuer; `None` when it cannot be read.
+    pub issuer: Rc<dyn Fn() -> Option<String>>,
+    /// The Unix time.
+    pub clock: Rc<dyn Fn() -> i64>,
+}
+
+impl TokenSources {
+    /// WordPress's: `wp_salt( 'auth' )`, `home_url( '/' )`, and the system clock.
+    pub fn wordpress() -> Self {
+        TokenSources {
+            secret: Rc::new(|| {
+                php_text("wp_salt", "auth").map(|salt| Zeroizing::new(salt.into_bytes()))
+            }),
+            issuer: Rc::new(|| php_text("home_url", "/")),
+            clock: Rc::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+            }),
+        }
+    }
+}
+
+/// `function( argument )` in PHP, when it answers a string.
+fn php_text(function: &str, argument: &str) -> Option<String> {
+    use speedyspec_php_ext::Value;
+    match speedyspec_php::call(
+        &Value::Str(function.to_owned()),
+        &[Value::Str(argument.to_owned())],
+    ) {
+        Ok(Value::Str(text)) => Some(text),
+        _ => None,
+    }
+}
+
+/// Binds [`JwtSessionTokens`] at `SESSION_TOKENS` when `Authentication` is bound; otherwise binds nothing, so the
+/// bearer authenticator refuses every bearer and the session routes answer as if signing in were unavailable.
+///
+/// Built each time it is resolved (once per request), from the `Authentication` bound then and `sources`. An empty
+/// or unreadable secret or issuer is an error, never a weak key.
+pub fn session_tokens(container: &Container, sources: TokenSources) {
+    if !container.has(AUTHENTICATION) {
+        return;
+    }
+    container.bind_port::<dyn SessionTokens>(SESSION_TOKENS, move |c, _| {
+        let refuse =
+            |why: &str| ContainerError::Unresolvable(SESSION_TOKENS.to_owned(), why.to_owned());
+        let auth = optional_port::<dyn Authentication>(c, AUTHENTICATION)?
+            .ok_or_else(|| refuse("no Authentication is bound"))?;
+        let secret = (sources.secret)()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| refuse("wp_salt( 'auth' ) gave no secret"))?;
+        let issuer = (sources.issuer)()
+            .filter(|i| !i.is_empty())
+            .ok_or_else(|| refuse("home_url( '/' ) gave no issuer"))?;
+        Ok(Rc::new(JwtSessionTokens::new(
+            &secret,
+            issuer,
+            auth,
+            sources.clock.clone(),
+        )))
+    });
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use speedyspec_container::Container;
+    use speedyspec_wp_users_contracts::{
+        AUTHENTICATION, AuthFailure, Authentication, Credentials, SESSION_TOKENS, SessionMethod,
+        SessionTokens, SignedIn, TokenRejected, UserError, UserId, WpSession,
+    };
+    use zeroize::Zeroizing;
+
+    use super::{TokenSources, session_tokens};
+
+    /// Sessions active until ended.
+    #[derive(Default)]
+    struct TestAuthentication {
+        ended: RefCell<Vec<String>>,
+    }
+
+    impl Authentication for TestAuthentication {
+        fn sign_on(&self, _: &Credentials) -> Result<SignedIn, AuthFailure> {
+            unimplemented!()
+        }
+        fn application_password_session(
+            &self,
+            _: UserId,
+            _: &str,
+        ) -> Result<SignedIn, AuthFailure> {
+            unimplemented!()
+        }
+        fn session_active(&self, _: UserId, verifier: &str) -> Result<bool, UserError> {
+            Ok(!self.ended.borrow().iter().any(|v| v == verifier))
+        }
+        fn end_session(&self, _: UserId, verifier: &str) -> Result<(), UserError> {
+            self.ended.borrow_mut().push(verifier.to_owned());
+            Ok(())
+        }
+        fn log_out(&self, _: UserId) -> Result<Vec<String>, UserError> {
+            Ok(Vec::new())
+        }
+        fn validate_logged_in(&self, _: &str) -> Option<UserId> {
+            None
+        }
+        fn logged_in_cookie_name(&self) -> String {
+            String::new()
+        }
+    }
+
+    fn sources(secret: &'static str, issuer: &'static str) -> TokenSources {
+        TokenSources {
+            secret: Rc::new(move || Some(Zeroizing::new(secret.as_bytes().to_vec()))),
+            issuer: Rc::new(move || Some(issuer.to_owned())),
+            clock: Rc::new(|| 1_800_000_000),
+        }
+    }
+
+    fn signed_in() -> SignedIn {
+        SignedIn {
+            user: UserId(3),
+            session: WpSession {
+                verifier: "verifier".into(),
+                expiration: 1_800_086_400,
+            },
+            set_cookies: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn tokens_unbound_without_authentication() {
+        let container = Container::new();
+        session_tokens(&container, sources("salt", "https://site.example/"));
+        assert!(!container.has(SESSION_TOKENS));
+    }
+
+    #[test]
+    fn tokens_bound_with_test_authentication() {
+        let container = Container::new();
+        let auth = Rc::new(TestAuthentication::default());
+        let bound: Rc<dyn Authentication> = auth.clone();
+        container.bind_port::<dyn Authentication>(AUTHENTICATION, move |_, _| Ok(bound.clone()));
+        session_tokens(&container, sources("salt", "https://site.example/"));
+        let tokens = container
+            .make_port::<dyn SessionTokens>(SESSION_TOKENS)
+            .expect("bound");
+        let token = tokens.issue(&signed_in(), SessionMethod::Password);
+        assert_eq!(tokens.verify(&token).expect("verifies").user, UserId(3));
+        // Built again per resolve: a fresh instance verifies the same token.
+        let again = container
+            .make_port::<dyn SessionTokens>(SESSION_TOKENS)
+            .unwrap();
+        assert!(again.verify(&token).is_ok());
+        auth.end_session(UserId(3), "verifier").unwrap();
+        assert_eq!(again.verify(&token), Err(TokenRejected::SessionEnded));
+    }
+
+    #[test]
+    fn tokens_refuse_an_empty_secret_or_issuer() {
+        for (secret, issuer) in [("", "https://site.example/"), ("salt", "")] {
+            let container = Container::new();
+            let auth: Rc<dyn Authentication> = Rc::new(TestAuthentication::default());
+            container.bind_port::<dyn Authentication>(AUTHENTICATION, move |_, _| Ok(auth.clone()));
+            session_tokens(&container, sources(secret, issuer));
+            assert!(
+                container
+                    .make_port::<dyn SessionTokens>(SESSION_TOKENS)
+                    .is_err(),
+                "{secret:?} {issuer:?}"
+            );
+        }
+        let container = Container::new();
+        let auth: Rc<dyn Authentication> = Rc::new(TestAuthentication::default());
+        container.bind_port::<dyn Authentication>(AUTHENTICATION, move |_, _| Ok(auth.clone()));
+        let unreadable = TokenSources {
+            secret: Rc::new(|| None),
+            ..sources("salt", "https://site.example/")
+        };
+        session_tokens(&container, unreadable);
+        assert!(
+            container
+                .make_port::<dyn SessionTokens>(SESSION_TOKENS)
+                .is_err()
+        );
+    }
+
     #[test]
     fn rest_adapter_names_the_admin_namespace() {
         assert_eq!(

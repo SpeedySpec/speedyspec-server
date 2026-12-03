@@ -95,6 +95,10 @@ speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
+# The admin's session tokens (src/ports.rs), bound only when the users contracts' Authentication is.
+speedyspec-wp-auth-jwt = { path = "../speedyspec-wp-auth-jwt" }
+speedyspec-wp-users-contracts.workspace = true
+zeroize = "1.8"
 
 [dev-dependencies]
 base64 = "0.22"
