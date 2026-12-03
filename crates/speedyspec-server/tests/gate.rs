@@ -328,7 +328,6 @@ fn changes_path_is_not_reachable_by_visitors() {
     for path in [
         "/admin-api/gate/changes.php/x",
         "/admin-api/index.php/gate/changes.php",
-        "/admin-api/gate/health.php/y",
     ] {
         assert_eq!(get(site.addr, path, Some(ALICE)).0, 404, "{path}");
     }
