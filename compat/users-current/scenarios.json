@@ -2094,21 +2094,6 @@
      "args": [
       "can_for_site",
       [
-       "string:site:2",
-       "edit_posts"
-      ],
-      {
-       "current": {
-        "wp_user": "user:ed"
-       }
-      }
-     ]
-    },
-    {
-     "call": "compat_current_user",
-     "args": [
-      "can_for_site",
-      [
        1,
        "edit_post",
        "post:one"
@@ -2224,21 +2209,6 @@
       "can_for_site",
       [
        12345,
-       "edit_posts"
-      ],
-      {
-       "current": {
-        "wp_user": "user:ed"
-       }
-      }
-     ]
-    },
-    {
-     "call": "compat_current_user",
-     "args": [
-      "can_for_site",
-      [
-       "string:site:2",
        "edit_posts"
       ],
       {
@@ -2429,6 +2399,28 @@
       {
        "current": {
         "wp_user": "user:sub"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "can_for_site_string_site",
+   "multisite": true,
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_current_user",
+     "args": [
+      "can_for_site",
+      [
+       "string:site:2",
+       "edit_posts"
+      ],
+      {
+       "current": {
+        "wp_user": "user:ed"
        }
       }
      ]
