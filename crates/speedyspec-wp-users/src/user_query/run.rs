@@ -244,35 +244,8 @@ pub fn query(
     }
     let fields = var(&state.query_vars, "fields").clone();
     if matches!(fields, PhpValue::Array(_)) {
-        if let Some(PhpValue::Array(items)) = pv(&results) {
-            let first_has_id = items.iter().find(|(k, _)| *k == PhpKey::Int(0)).is_some_and(|(_, row)| {
-                matches!(row, PhpValue::Object { properties, .. }
-                    if properties.iter().any(|(k, v)| *k == PhpKey::Str(b"ID".to_vec()) && !matches!(v, PhpValue::Null)))
-            });
-            if first_has_id {
-                let copied: Vec<(PhpKey, PhpValue)> = items
-                    .into_iter()
-                    .map(|(k, row)| match row {
-                        PhpValue::Object {
-                            class,
-                            mut properties,
-                        } => {
-                            let id = properties
-                                .iter()
-                                .find(|(p, _)| *p == PhpKey::Str(b"ID".to_vec()))
-                                .map_or(PhpValue::Null, |(_, v)| v.clone());
-                            let slot = PhpKey::Str(b"id".to_vec());
-                            match properties.iter_mut().find(|(p, _)| *p == slot) {
-                                Some(existing) => existing.1 = id,
-                                None => properties.push((slot, id)),
-                            }
-                            (k, PhpValue::Object { class, properties })
-                        }
-                        other => (k, other),
-                    })
-                    .collect();
-                steps.set_results(state, hv(&PhpValue::Array(copied)))?;
-            }
+        if let Some(copied) = steps.copy_ids(&results)? {
+            steps.set_results(state, copied)?;
         }
     } else if matches!(&fields, PhpValue::Str(f) if f == b"all_with_meta" || f == b"all") {
         ports.warmer.cache_users(&results)?;
@@ -281,9 +254,15 @@ pub fn query(
         let mut built: Vec<(Key, HookValue)> = Vec::new();
         if let HookValue::Array(ids) = &results {
             for (_, id) in ids {
-                let id_value = pv(id).unwrap_or(PhpValue::Null);
-                let user = steps.new_user(&id_value, &blog_id)?;
+                let user = steps.new_user(id, &blog_id)?;
                 if keyed {
+                    let id_value = match pv(id) {
+                        Some(PhpValue::Object { class, .. } | PhpValue::Custom { class, .. }) => {
+                            return Err(offset_type(&class));
+                        }
+                        Some(value) => value,
+                        None => return Err(offset_type("object")),
+                    };
                     let key = match crate::values::key_of(&id_value) {
                         PhpKey::Int(i) => Key::Int(i),
                         PhpKey::Str(s) => Key::Str(String::from_utf8_lossy(&s).into_owned()),
@@ -377,4 +356,49 @@ impl UserQueries for NativeUserQueries<'_> {
             other => HookValue::Array(vec![(Key::Int(0), other)]),
         })
     }
+}
+
+/// `$r[ $userid ]` with an object: PHP 8's `TypeError`.
+fn offset_type(class: &str) -> UserError {
+    UserError::Type(format!("Cannot access offset of type {class} on array"))
+}
+
+/// RC2's `id` copy (L880-L884) on rows the rules hold as values: `None` when the first row has no `ID` or a row is
+/// a live object (the PHP side copies onto those).
+pub(crate) fn copy_ids(results: &HookValue) -> Option<HookValue> {
+    let Some(PhpValue::Array(items)) = pv(results) else {
+        return None;
+    };
+    let first_has_id = items
+        .iter()
+        .find(|(k, _)| *k == PhpKey::Int(0))
+        .is_some_and(|(_, row)| {
+            matches!(row, PhpValue::Object { properties, .. }
+                if properties.iter().any(|(k, v)| *k == PhpKey::Str(b"ID".to_vec()) && !matches!(v, PhpValue::Null)))
+        });
+    if !first_has_id {
+        return None;
+    }
+    let copied: Vec<(PhpKey, PhpValue)> = items
+        .into_iter()
+        .map(|(k, row)| match row {
+            PhpValue::Object {
+                class,
+                mut properties,
+            } => {
+                let id = properties
+                    .iter()
+                    .find(|(p, _)| *p == PhpKey::Str(b"ID".to_vec()))
+                    .map_or(PhpValue::Null, |(_, v)| v.clone());
+                let slot = PhpKey::Str(b"id".to_vec());
+                match properties.iter_mut().find(|(p, _)| *p == slot) {
+                    Some(existing) => existing.1 = id,
+                    None => properties.push((slot, id)),
+                }
+                (k, PhpValue::Object { class, properties })
+            }
+            other => (k, other),
+        })
+        .collect();
+    Some(hv(&PhpValue::Array(copied)))
 }

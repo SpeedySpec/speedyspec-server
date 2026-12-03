@@ -172,6 +172,61 @@ fn main() {
          $r = (new WP_User_Query(array('fields' => 'all')))->get_results(); \
          return 1 === count($r) && $r[0] instanceof WP_User && 0 === $r[0]->ID;",
     );
+    // A users_pre_query answer of live objects: RC2's `new WP_User( $userid, … )` takes a WP_User (L889-L893), and
+    // the `id` copy writes onto the very rows the filter answered (L880-L884).
+    yes(
+        "users_pre_query_live_users_build_users",
+        "function guide_pre_live_users($r, $q) { return array(get_userdata($GLOBALS['speedyspec_compat_users_ids']['user:ed'])); } \
+         add_filter('users_pre_query', 'guide_pre_live_users', 10, 2); \
+         $r = (new WP_User_Query(array('fields' => 'all')))->get_results(); \
+         remove_filter('users_pre_query', 'guide_pre_live_users', 10); \
+         return 1 === count($r) && $r[0] instanceof WP_User \
+             && $GLOBALS['speedyspec_compat_users_ids']['user:ed'] === $r[0]->ID ? true : var_export($r, true);",
+    );
+    // all_with_meta keys by the answer (`$r[ $userid ]`), and an object is no array key in PHP 8.
+    yes(
+        "users_pre_query_live_users_as_keys_throw",
+        "function guide_pre_live_keys($r, $q) { return array(get_userdata($GLOBALS['speedyspec_compat_users_ids']['user:ed'])); } \
+         add_filter('users_pre_query', 'guide_pre_live_keys', 10, 2); \
+         $threw = null; \
+         try { new WP_User_Query(array('fields' => 'all_with_meta')); } catch (TypeError $e) { $threw = $e->getMessage(); } \
+         remove_filter('users_pre_query', 'guide_pre_live_keys', 10); \
+         return 'Cannot access offset of type WP_User on array' === $threw ? true : var_export($threw, true);",
+    );
+    yes(
+        "users_pre_query_live_rows_get_id",
+        "function guide_pre_live_rows($r, $q) { $row = new stdClass(); $row->ID = '42'; $row->user_login = 'guide'; \
+             $GLOBALS['guide_row'] = $row; return array($row); } \
+         add_filter('users_pre_query', 'guide_pre_live_rows', 10, 2); \
+         $r = (new WP_User_Query(array('fields' => array('ID', 'user_login'))))->get_results(); \
+         remove_filter('users_pre_query', 'guide_pre_live_rows', 10); \
+         return 1 === count($r) && $r[0] === $GLOBALS['guide_row'] && '42' === $r[0]->id ? true : var_export($r, true);",
+    );
+    // A get_meta_sql callback's change to its $context is kept: RC2 appends with `.=` (L625-L626).
+    yes(
+        "meta_sql_context_change_kept",
+        "function guide_meta_where($sql, $queries, $type, $table, $column, $context) { \
+             if ($context instanceof WP_User_Query) { $context->query_where .= ' AND 1=0'; } return $sql; } \
+         add_filter('get_meta_sql', 'guide_meta_where', 10, 6); \
+         $q = new WP_User_Query(array('meta_key' => 'rank', 'fields' => 'ID')); \
+         remove_filter('get_meta_sql', 'guide_meta_where', 10); \
+         return str_starts_with($q->query_where, 'WHERE 1=1 AND 1=0') && array() === $q->get_results() \
+             ? true : $q->query_where;",
+    );
+    // A user_search_columns callback's change to query_vars is read by exclude and date_query (`$qv` is a reference
+    // to `$this->query_vars`, L746-L759).
+    yes(
+        "search_columns_query_vars_change_kept",
+        "function guide_search_exclude($columns, $search, $q) { \
+             $q->query_vars['exclude'] = array($GLOBALS['speedyspec_compat_users_ids']['user:ed']); \
+             $q->query_vars['date_query'] = array(array('before' => '2000-01-01')); return $columns; } \
+         add_filter('user_search_columns', 'guide_search_exclude', 10, 3); \
+         $q = new WP_User_Query(array('search' => 'e', 'fields' => 'ID')); \
+         remove_filter('user_search_columns', 'guide_search_exclude', 10); \
+         $ed = $GLOBALS['speedyspec_compat_users_ids']['user:ed']; \
+         return str_contains($q->query_where, 'wp_users.ID NOT IN (' . $ed . ')') \
+             && str_contains($q->query_where, 'wp_users.user_registered <') ? true : $q->query_where;",
+    );
     // The counts and their wiring (default-filters.php L117-L122, ms-default-filters.php L91-L92).
     yes(
         "count_wiring",
@@ -215,5 +270,52 @@ fn main() {
          return array(array('1', 1), array(1, 1)) === $guide_switches && 11 === $time['total_users'] \
              && 0 === $abc && 0 === $none && array(3) === array_keys($many);",
     );
+    // Without WP_Meta_Query or WP_Date_Query, RC2's `new WP_Meta_Query()` (L379) and `new WP_Date_Query()` (L757)
+    // are PHP's "Class not found" Error: the query fails closed rather than answering every user. The setup runs
+    // without its fixture (which needs both classes); the earlier cases left the tables filled.
+    let without_meta = setup_without(&root, "class-wp-meta-query.php");
+    support::yes(
+        php,
+        &without_meta,
+        &mut failures,
+        "role_query_without_meta_query_throws",
+        "$users = null; $threw = null; \
+         try { $users = get_users(array('role' => 'administrator', 'fields' => 'ID')); } \
+         catch (Error $e) { $threw = $e->getMessage(); } \
+         return !class_exists('WP_Meta_Query', false) && null === $users \
+             && 'Class \"WP_Meta_Query\" not found' === $threw ? true : var_export(array($users, $threw), true);",
+    );
+    let without_date = setup_without(&root, "class-wp-date-query.php");
+    support::yes(
+        php,
+        &without_date,
+        &mut failures,
+        "date_query_without_date_query_throws",
+        "$users = null; $threw = null; \
+         try { $users = get_users(array('date_query' => array(array('before' => '2000-01-01')), 'fields' => 'ID')); } \
+         catch (Error $e) { $threw = $e->getMessage(); } \
+         return !class_exists('WP_Date_Query', false) && null === $users \
+             && 'Class \"WP_Date_Query\" not found' === $threw ? true : var_export(array($users, $threw), true);",
+    );
     support::finish(failures);
+}
+
+/// `compat/users-query`'s setup (without its fixture) over a copy that leaves out `wp-includes/<file>`.
+fn setup_without(root: &std::path::Path, file: &str) -> String {
+    let source = speedyspec_compat::compat_dir()
+        .join("users-query")
+        .join("setup.php");
+    let text = std::fs::read_to_string(&source).expect("the setup reads");
+    let line = format!("require ABSPATH . WPINC . '/{file}';\n");
+    assert!(text.contains(&line), "the setup loads {file}");
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("users-query-without")
+        .join(file);
+    std::fs::create_dir_all(&dir).expect("the copy's folder is made");
+    let copy = dir.join("setup.php");
+    std::fs::write(&copy, text.replace(&line, "")).expect("the copy writes");
+    support::area_setup_code("users-query", root, false).replace(
+        &support::literal(&source.display().to_string()),
+        &support::literal(&copy.display().to_string()),
+    )
 }

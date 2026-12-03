@@ -1169,9 +1169,12 @@ impl UserQuerySteps for Recording<'_> {
         self.seen.borrow_mut().push("get_cache_last_changed".into());
         self.inner.get_cache_last_changed(qv)
     }
-    fn new_user(&self, id: &PhpValue, blog_id: &PhpValue) -> Result<HookValue, UserError> {
+    fn new_user(&self, id: &HookValue, blog_id: &PhpValue) -> Result<HookValue, UserError> {
         self.seen.borrow_mut().push("new_user".into());
         self.inner.new_user(id, blog_id)
+    }
+    fn copy_ids(&self, results: &HookValue) -> Result<Option<HookValue>, UserError> {
+        self.inner.copy_ids(results)
     }
     fn set_meta_query(
         &self,

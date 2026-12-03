@@ -357,6 +357,32 @@ function speedyspec_compat_uq_search_columns($columns, $search, $query): array
 }
 
 /**
+ * Appends ` AND 1=0` to the user query's `query_where` through its `$context` (`get_meta_sql`): the clause the meta
+ *  SQL is appended to.
+ */
+function speedyspec_compat_uq_meta_sql_where($sql, $queries, $type, $primary_table, $primary_id_column, $context)
+{
+    speedyspec_compat_uq_ran(__FUNCTION__, [$type, $primary_table, $primary_id_column]);
+    if ($context instanceof WP_User_Query)
+    {
+        $context->query_where .= ' AND 1=0';
+    }
+    return $sql;
+}
+
+/**
+ * Sets `exclude` (user:ed) and a `date_query` on the query's `query_vars` and answers the columns unchanged
+ *  (`user_search_columns`): the exclude and date clauses read them after the filter.
+ */
+function speedyspec_compat_uq_search_columns_vars($columns, $search, $query): array
+{
+    speedyspec_compat_uq_ran(__FUNCTION__, [$columns, $search]);
+    $query->query_vars['exclude'] = [$GLOBALS['speedyspec_compat_users_ids']['user:ed']];
+    $query->query_vars['date_query'] = [['after' => '2000-01-01']];
+    return $columns;
+}
+
+/**
  * Answers a count of its own (`pre_count_users`).
  */
 function speedyspec_compat_uq_pre_count_users($pre, $strategy, $site_id): array
@@ -414,6 +440,8 @@ function speedyspec_compat_uq_callbacks(): array
         'pre_user_query' => ['pre_user_query', 'speedyspec_compat_uq_pre_user_query', 1],
         'users_pre_query' => ['users_pre_query', 'speedyspec_compat_uq_users_pre_query', 2],
         'user_search_columns' => ['user_search_columns', 'speedyspec_compat_uq_search_columns', 3],
+        'meta_sql_where' => ['get_meta_sql', 'speedyspec_compat_uq_meta_sql_where', 6],
+        'search_columns_vars' => ['user_search_columns', 'speedyspec_compat_uq_search_columns_vars', 3],
         'pre_count_users' => ['pre_count_users', 'speedyspec_compat_uq_pre_count_users', 3],
         'no_live_counts' => ['enable_live_network_counts', 'speedyspec_compat_uq_no_live_counts', 2],
         'large' => ['wp_is_large_user_count', 'speedyspec_compat_uq_large', 3],

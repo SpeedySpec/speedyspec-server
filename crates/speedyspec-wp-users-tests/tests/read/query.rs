@@ -4,8 +4,8 @@
 //! The ports answer what the recording shows WordPress's own code answered: the meta query's SQL is the recorded
 //! `get_meta_sql` value, the date query's the recorded `get_date_sql` value, `get_posts_by_author_sql()` the clause
 //! the recorded join holds, and `$wp_roles` the fixture's roles. A step whose context changes the object from PHP
-//! (`pre_get_users`, `pre_user_query`, `users_pre_query`) or that runs after a write is skipped: the PHP replay
-//! covers it.
+//! (`pre_get_users`, `pre_user_query`, `users_pre_query`, `meta_sql_where`, `search_columns_vars`) or that runs after
+//! a write is skipped: the PHP replay covers it.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -557,6 +557,8 @@ fn prepare_replay(multisite: bool) -> (usize, Vec<String>) {
                 "pre_get_users_fields",
                 "pre_user_query",
                 "users_pre_query",
+                "meta_sql_where",
+                "search_columns_vars",
             ]
             .iter()
             .any(|c| context.get(*c).is_some());

@@ -10,7 +10,7 @@ use super::cache::{cache_key, last_changed_salt};
 use super::search::get_search_sql;
 use super::vars::{fill_query_vars, parse_order};
 use super::{UserQueryPorts, UserQuerySteps, orderby};
-use crate::php::{hook_error, hv};
+use crate::php::hook_error;
 
 /// RC2's body of every step, over the ports. `owner` is the object hooks receive as `$this` (null for a Rust-only
 /// caller); `new_user` answers the id.
@@ -114,8 +114,12 @@ impl UserQuerySteps for RustSteps<'_> {
         last_changed_salt(qv, self.ports)
     }
 
-    fn new_user(&self, id: &PhpValue, _blog_id: &PhpValue) -> Result<HookValue, UserError> {
-        Ok(hv(id))
+    fn new_user(&self, id: &HookValue, _blog_id: &PhpValue) -> Result<HookValue, UserError> {
+        Ok(id.clone())
+    }
+
+    fn copy_ids(&self, results: &HookValue) -> Result<Option<HookValue>, UserError> {
+        Ok(super::run::copy_ids(results))
     }
 
     fn set_meta_query(

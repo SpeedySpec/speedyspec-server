@@ -72,16 +72,29 @@ namespace SpeedySpec\WpUsers\Php
         return \WP_User_Query::class === get_class($query);
     }
 
-    /** `new WP_Meta_Query()`, or `false` when the class isn't declared. */
-    function new_meta_query()
+    /** `isset( $rows[0]->ID )`, then `$row->id = $row->ID` for each row, on the very objects
+     *  (`WP_User_Query::query()`, class-wp-user-query.php L880-L884). */
+    function copy_ids($rows)
     {
-        return class_exists('WP_Meta_Query') ? new \WP_Meta_Query() : false;
+        if (isset($rows[0]->ID)) {
+            foreach ($rows as $row) {
+                $row->id = $row->ID;
+            }
+        }
+        return $rows;
     }
 
-    /** `( new WP_Date_Query( $date_query, 'user_registered' ) )->get_sql()`, or `''` when the class isn't declared. */
+    /** `new WP_Meta_Query()`: PHP's "Class not found" Error when the class isn't declared, as in WordPress. */
+    function new_meta_query(): \WP_Meta_Query
+    {
+        return new \WP_Meta_Query();
+    }
+
+    /** `( new WP_Date_Query( $date_query, 'user_registered' ) )->get_sql()`: PHP's "Class not found" Error when the
+     *  class isn't declared, as in WordPress. */
     function date_query_sql($date_query)
     {
-        return class_exists('WP_Date_Query') ? (new \WP_Date_Query($date_query, 'user_registered'))->get_sql() : '';
+        return (new \WP_Date_Query($date_query, 'user_registered'))->get_sql();
     }
 
     /** `$object->$property = $value` from outside. */

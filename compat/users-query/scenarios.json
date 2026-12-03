@@ -1826,6 +1826,36 @@
        "foo"
       ]
      ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "rank"
+       }
+      ],
+      {
+       "meta_sql_where": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*e*"
+       }
+      ],
+      {
+       "search_columns_vars": true
+      }
+     ]
     }
    ]
   },
@@ -4954,6 +4984,36 @@
        "unset",
        "foo"
       ]
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "meta_key": "rank"
+       }
+      ],
+      {
+       "meta_sql_where": true
+      }
+     ]
+    },
+    {
+     "call": "compat_users_query",
+     "args": [
+      "query",
+      [
+       {
+        "fields": "ID",
+        "search": "*e*"
+       }
+      ],
+      {
+       "search_columns_vars": true
+      }
      ]
     }
    ],

@@ -165,9 +165,8 @@ pub fn prepare_query(
         query_fields = [b"SQL_CALC_FOUND_ROWS ".as_slice(), &query_fields].concat();
     }
     state.query_fields = str_value(query_fields);
-    let mut from = format!("FROM {users}").into_bytes();
     let mut where_ = b"WHERE 1=1".to_vec();
-    state.query_from = str_value(from.clone());
+    state.query_from = str_value(format!("FROM {users}").into_bytes());
     state.query_where = str_value(where_.clone());
 
     let qv = state.query_vars.clone();
@@ -489,10 +488,10 @@ pub fn prepare_query(
             .meta_get_sql(&meta, users.as_bytes(), steps_owner(steps));
         steps.after_hook(state)?;
         let sql = sql?;
-        from.extend(text(var(&sql, "join")));
-        where_.extend(text(var(&sql, "where")));
-        state.query_from = str_value(from.clone());
-        state.query_where = str_value(where_.clone());
+        // `$this->query_from .= …` (L625-L626): onto the clauses as a `get_meta_sql` callback left them.
+        state.query_from = str_value([text(&state.query_from), text(var(&sql, "join"))].concat());
+        state.query_where =
+            str_value([text(&state.query_where), text(var(&sql, "where"))].concat());
         if ports.clauses.meta_has_or_relation(&meta)? {
             state.query_fields =
                 str_value([b"DISTINCT ".as_slice(), &text(&state.query_fields)].concat());
@@ -633,6 +632,8 @@ pub fn prepare_query(
         state.query_where = str_value(where_now);
     }
 
+    // `$qv` is `$this->query_vars` by reference (L286): a `user_search_columns` callback's change is read here.
+    let qv = state.query_vars.clone();
     let mut where_now = text(&state.query_where);
     if !include.is_empty() {
         let ids: Vec<String> = include.iter().map(i64::to_string).collect();

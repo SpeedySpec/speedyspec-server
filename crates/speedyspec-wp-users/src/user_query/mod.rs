@@ -107,8 +107,12 @@ pub trait UserQuerySteps {
     fn generate_cache_key(&self, qv: &PhpValue, sql: &[u8]) -> Result<PhpValue, UserError>;
     /// `$this->get_cache_last_changed( $qv )` (L1072-L1104).
     fn get_cache_last_changed(&self, qv: &PhpValue) -> Result<PhpValue, UserError>;
-    /// `new WP_User( $id, '', $blog_id )` (L889-L893); a Rust caller gets the id.
-    fn new_user(&self, id: &PhpValue, blog_id: &PhpValue) -> Result<HookValue, UserError>;
+    /// `new WP_User( $id, '', $blog_id )` (L889-L893), `$id` as the results hold it (a `users_pre_query` answer may
+    /// hold live objects); a Rust caller gets the id.
+    fn new_user(&self, id: &HookValue, blog_id: &PhpValue) -> Result<HookValue, UserError>;
+    /// `if ( isset( $results[0]->ID ) ) { foreach ( $results as $result ) { $result->id = $result->ID; } }`
+    /// (L880-L884) on the very rows, live objects included: the rows after, or `None` when nothing changed.
+    fn copy_ids(&self, results: &HookValue) -> Result<Option<HookValue>, UserError>;
     /// `$this->meta_query = new WP_Meta_Query()` (L379): the object the later steps read.
     fn set_meta_query(&self, state: &mut UserQueryState, meta: &HookValue)
     -> Result<(), UserError>;

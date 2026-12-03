@@ -308,14 +308,24 @@ impl UserQuerySteps for ObjectSteps<'_> {
         kept(&self.call(None, "get_cache_last_changed", vec![php_value(qv)?])?)
     }
 
-    fn new_user(&self, id: &PhpValue, blog_id: &PhpValue) -> Result<HookValue, UserError> {
+    fn new_user(&self, id: &HookValue, blog_id: &PhpValue) -> Result<HookValue, UserError> {
         if !self.live() {
             return self.inner.new_user(id, blog_id);
         }
         call_helper(
             "make_user",
-            &[php_value(id)?, word(""), php_value(blog_id)?],
+            &[php_value(&kept(id)?)?, word(""), php_value(blog_id)?],
         )
+    }
+
+    fn copy_ids(&self, results: &HookValue) -> Result<Option<HookValue>, UserError> {
+        let rows = kept(results)?;
+        let live_row = matches!(&rows, PhpValue::Array(items)
+            if items.iter().any(|(_, row)| matches!(row, PhpValue::Custom { .. })));
+        if !live_row {
+            return self.inner.copy_ids(results);
+        }
+        call_helper("copy_ids", &[php_value(&rows)?]).map(Some)
     }
 
     fn set_meta_query(
