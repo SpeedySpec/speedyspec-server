@@ -7556,6 +7556,7 @@ dependencies = [
 name = "speedyspec-wp-users-memory"
 version = "0.1.0"
 dependencies = [
+ "speedyspec-php-serialize",
  "speedyspec-wp-users-contracts",
 ]
 
@@ -7609,6 +7610,7 @@ dependencies = [
  "speedyspec-data-postgres",
  "speedyspec-data-query",
  "speedyspec-data-sqlite",
+ "speedyspec-php-serialize",
  "speedyspec-wp-db",
  "speedyspec-wp-db-contracts",
  "speedyspec-wp-hooks",
