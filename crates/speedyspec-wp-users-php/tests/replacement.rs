@@ -64,6 +64,7 @@ final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
     public function esc_attr($text) { return $text; }
     public function esc_url($url) { return $url; }
     public function esc_js($text) { return $text; }
+    public function parse_args($args) { return wp_parse_args($args); }
 }
 "#;
 
@@ -86,6 +87,23 @@ final class Guide_Setter implements SpeedySpec\WpUsers\CurrentUserSetter {
 }
 "#;
 
+/// The user query's posts port and the query surface, bound in PHP.
+const QUERY_PORTS: &str = r#"
+final class Guide_Query_Posts implements SpeedySpec\WpUsers\UserQueryPosts {
+    public static $seen = array();
+    public function posts_by_author_sql($post_type, $full, $author, $public_only) { self::$seen[] = is_array($post_type) ? implode(',', $post_type) : $post_type; return 'WHERE 7 = 7'; }
+    public function public_post_types() { self::$seen[] = 'public_post_types'; return array('guide_type' => 'guide_type'); }
+}
+final class Guide_Queries implements SpeedySpec\WpUsers\UserQueries {
+    public function fill_query_vars($args) { return $args; }
+    public function prepare_query($state, $owner, $query) { return $state; }
+    public function query($state, $owner) { return $state; }
+    public function get_search_sql($search, $columns, $wild) { return ''; }
+    public function parse_orderby($state, $orderby) { return array('', $state); }
+    public function get_users($args) { return array('bound'); }
+}
+"#;
+
 /// A `Sites` over the request's own, whose `sites()` and `base_prefix()` are its own answers.
 const SITES_PORT: &str = r#"
 final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
@@ -99,6 +117,9 @@ final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
     public function base_prefix() { return self::$base ?? $GLOBALS['wpdb']->base_prefix; }
     public function switch_to_blog($site) { return switch_to_blog($site); }
     public function restore_current_blog() { return restore_current_blog(); }
+    public static $large = 0;
+    public function is_main_site() { return is_main_site(); }
+    public function is_large_network_users() { self::$large++; return true; }
     public function site($id) {
         return array('id' => $id, 'domain' => 'bound.example', 'path' => '/', 'network_id' => 1, 'archived' => '0',
             'mature' => '0', 'spam' => '0', 'deleted' => '0');
@@ -245,6 +266,48 @@ fn main() {
         ),
     ] {
         support::yes(php, &current, &mut failures, name, &code);
+    }
+
+    // The user query's and counts' ports, over compat/users-query's fixture.
+    let query = format!(
+        "{} {SITES_PORT} {QUERY_PORTS}",
+        support::area_fixture_code("users-query", &support::prepared(), false)
+    );
+    let multi_query = format!(
+        "{} {SITES_PORT} {QUERY_PORTS}",
+        support::area_fixture_code("users-query", &support::prepared(), true)
+    );
+    for (name, code, network) in [
+        (
+            "bound_query_posts_is_what_has_published_posts_and_post_count_reach",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserQueryPosts', fn () => new Guide_Query_Posts(), true); \
+             $a = new WP_User_Query(array('fields' => 'ID', 'has_published_posts' => true)); \
+             $b = new WP_User_Query(array('fields' => 'ID', 'orderby' => 'post_count')); \
+             return str_contains($a->query_where, \"post_type IN ( 'guide_type' )\") && str_contains($b->query_from, 'WHERE 7 = 7') \
+                 && array('public_post_types', 'post') === Guide_Query_Posts::$seen;",
+            false,
+        ),
+        (
+            "bound_user_queries_is_what_get_users_calls",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserQueries', fn () => new Guide_Queries(), true); \
+             return array('bound') === get_users(array('role' => 'editor'));",
+            false,
+        ),
+        (
+            "bound_sites_answer_the_large_network_check",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+             $q = new WP_User_Query(array('fields' => 'ID', 'search' => 'http://ed.example.org')); \
+             return 1 === Guide_Sites::$large && str_contains($q->query_where, 'user_login LIKE');",
+            true,
+        ),
+    ] {
+        support::yes(
+            php,
+            if network { &multi_query } else { &query },
+            &mut failures,
+            name,
+            code,
+        );
     }
 
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.

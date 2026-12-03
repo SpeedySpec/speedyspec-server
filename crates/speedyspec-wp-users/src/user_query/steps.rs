@@ -124,7 +124,10 @@ impl UserQuerySteps for RustSteps<'_> {
         meta: &HookValue,
     ) -> Result<(), UserError> {
         *self.meta.borrow_mut() = meta.clone();
-        state.meta_query = crate::php::pv(meta).unwrap_or(PhpValue::Bool(true));
+        // A live PHP object has no serialized form; its caller keeps the object's own value.
+        if let Some(value) = crate::php::pv(meta) {
+            state.meta_query = value;
+        }
         Ok(())
     }
 
@@ -142,6 +145,14 @@ impl UserQuerySteps for RustSteps<'_> {
     fn set_results(&self, state: &mut UserQueryState, results: HookValue) -> Result<(), UserError> {
         state.results = crate::php::pv(&results).unwrap_or(PhpValue::Null);
         *self.results.borrow_mut() = results;
+        Ok(())
+    }
+
+    fn before_hook(&self, _state: &UserQueryState) -> Result<(), UserError> {
+        Ok(())
+    }
+
+    fn after_hook(&self, _state: &mut UserQueryState) -> Result<(), UserError> {
         Ok(())
     }
 

@@ -1184,6 +1184,12 @@ impl UserQuerySteps for Recording<'_> {
     fn users_pre_query(&self, state: &mut UserQueryState) -> Result<HookValue, UserError> {
         self.inner.users_pre_query(state)
     }
+    fn before_hook(&self, state: &UserQueryState) -> Result<(), UserError> {
+        self.inner.before_hook(state)
+    }
+    fn after_hook(&self, state: &mut UserQueryState) -> Result<(), UserError> {
+        self.inner.after_hook(state)
+    }
     fn set_results(&self, state: &mut UserQueryState, results: HookValue) -> Result<(), UserError> {
         self.inner.set_results(state, results)
     }

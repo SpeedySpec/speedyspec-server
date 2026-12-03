@@ -253,7 +253,11 @@ function speedyspec_compat_uq_hooks(): array
  */
 function speedyspec_compat_uq_seen(...$args)
 {
-    $GLOBALS['speedyspec_compat_uq_log'][] = ['hook' => current_filter(), 'args' => speedyspec_compat_uq_plain($args)];
+    // update_meta_cache()'s and WP_Meta_Query's sanitize_key( 'user_id' ) are the meta area's, not the query's.
+    if ('sanitize_key' !== current_filter() || 'user_id' !== ($args[1] ?? null))
+    {
+        $GLOBALS['speedyspec_compat_uq_log'][] = ['hook' => current_filter(), 'args' => speedyspec_compat_uq_plain($args)];
+    }
     return $args[0] ?? null;
 }
 
@@ -626,7 +630,9 @@ function compat_users_query(string $op, array $args = [], array $context = []): 
         add_filter($hook, 'speedyspec_compat_uq_seen', PHP_INT_MIN, $accepted);
     }
     add_action('pre_user_query', 'speedyspec_compat_uq_keep', PHP_INT_MAX);
-    add_filter('query', 'speedyspec_compat_uq_query', PHP_INT_MIN);
+    // After wpdb's own priority-0 removal of its placeholder escape (wpdb::add_placeholder_escape()), as the statement is
+    // sent.
+    add_filter('query', 'speedyspec_compat_uq_query', PHP_INT_MAX);
     $GLOBALS['speedyspec_compat_uq_log'] = [];
     $GLOBALS['speedyspec_compat_uq_sql'] = [];
     $GLOBALS['speedyspec_compat_uq_objects'] = [];
@@ -661,7 +667,7 @@ function compat_users_query(string $op, array $args = [], array $context = []): 
     }
     finally
     {
-        remove_filter('query', 'speedyspec_compat_uq_query', PHP_INT_MIN);
+        remove_filter('query', 'speedyspec_compat_uq_query', PHP_INT_MAX);
         remove_action('pre_user_query', 'speedyspec_compat_uq_keep', PHP_INT_MAX);
         foreach (speedyspec_compat_uq_hooks() as $hook => $accepted)
         {
@@ -689,8 +695,12 @@ function compat_users_query(string $op, array $args = [], array $context = []): 
     {
         $report['props'] = speedyspec_compat_uq_props($query);
     }
-    $report['sql'] = $sql;
-    $report['log'] = $log;
+    // A write between two reads is the fixture's plumbing (the posts and users areas own its statements).
+    $report['sql'] = 'write' === $op ? [] : $sql;
+    // Of a write, only the last-changed values it moves: the rest is the posts, meta and taxonomy areas'.
+    $report['log'] = 'write' === $op
+        ? array_values(array_filter($log, static fn ($e) => 'wp_cache_set_last_changed' === ($e['hook'] ?? null)))
+        : $log;
     $report['cache'] = speedyspec_compat_uq_cache(speedyspec_compat_uq_post_keys($op, $args));
     $GLOBALS['speedyspec_compat_uq_objects'] = [];
     $report['user_count'] = get_network_option(null, 'user_count', null);
@@ -1142,5 +1152,8 @@ function speedyspec_compat_area_setup(): void
     $GLOBALS['speedyspec_compat_uq_log'] = [];
     SpeedySpecCompat::$report_globals = false;
     SpeedySpecCompat::$exact_bytes = true;
-    SpeedySpecCompat::$placeholder = $wpdb->placeholder_escape();
+    if (property_exists(SpeedySpecCompat::class, 'placeholder'))
+    {
+        SpeedySpecCompat::$placeholder = $wpdb->placeholder_escape();
+    }
 }

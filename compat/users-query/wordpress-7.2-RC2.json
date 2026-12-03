@@ -1381,7 +1381,7 @@
                 "array": [
                   [
                     0,
-                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"administrator\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"editor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"author\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"contributor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"subscriber\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
+                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '%\\\"administrator\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"editor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"author\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"contributor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"subscriber\\\"%', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
                   ]
                 ]
               }
@@ -1788,7 +1788,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -2001,32 +2001,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -2292,7 +2266,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -2490,7 +2464,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -2692,7 +2666,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -2722,7 +2696,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -3541,32 +3515,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -3828,7 +3776,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -4026,7 +3974,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -4334,36 +4282,7 @@
             [
               "sql",
               {
-                "array": [
-                  [
-                    0,
-                    "SELECT * FROM wp_users WHERE ID = '5' LIMIT 1"
-                  ],
-                  [
-                    1,
-                    "SELECT user_id, meta_key, meta_value FROM wp_usermeta WHERE user_id IN (5) ORDER BY umeta_id ASC"
-                  ],
-                  [
-                    2,
-                    "SELECT umeta_id FROM wp_usermeta WHERE meta_key = 'wp_capabilities' AND user_id = 5"
-                  ],
-                  [
-                    3,
-                    "UPDATE `wp_usermeta` SET `meta_value` = 'a:1:{s:6:\\\"editor\\\";b:1;}' WHERE `user_id` = '5' AND `meta_key` = 'wp_capabilities'"
-                  ],
-                  [
-                    4,
-                    "SELECT user_id, meta_key, meta_value FROM wp_usermeta WHERE user_id IN (5) ORDER BY umeta_id ASC"
-                  ],
-                  [
-                    5,
-                    "SELECT umeta_id FROM wp_usermeta WHERE meta_key = 'wp_user_level' AND user_id = 5"
-                  ],
-                  [
-                    6,
-                    "UPDATE `wp_usermeta` SET `meta_value` = '7' WHERE `user_id` = '5' AND `meta_key` = 'wp_user_level'"
-                  ]
-                ]
+                "array": []
               }
             ],
             [
@@ -4372,58 +4291,6 @@
                 "array": [
                   [
                     0,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -4453,12 +4320,12 @@
                     }
                   ],
                   [
-                    3,
+                    1,
                     {
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
+                          "wp_cache_set_last_changed"
                         ],
                         [
                           "args",
@@ -4466,11 +4333,75 @@
                             "array": [
                               [
                                 0,
-                                "user_id"
+                                "users"
                               ],
                               [
                                 1,
-                                "user_id"
+                                "0.00000000 1767225610"
+                              ],
+                              [
+                                2,
+                                "0.00000000 1767225610"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "wp_cache_set_last_changed"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "users"
+                              ],
+                              [
+                                1,
+                                "0.00000000 1767225610"
+                              ],
+                              [
+                                2,
+                                "0.00000000 1767225610"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "wp_cache_set_last_changed"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "users"
+                              ],
+                              [
+                                1,
+                                "0.00000000 1767225610"
+                              ],
+                              [
+                                2,
+                                "0.00000000 1767225610"
                               ]
                             ]
                           }
@@ -4480,122 +4411,6 @@
                   ],
                   [
                     4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    5,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "wp_cache_set_last_changed"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "users"
-                              ],
-                              [
-                                1,
-                                "0.00000000 1767225610"
-                              ],
-                              [
-                                2,
-                                "0.00000000 1767225610"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    6,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "wp_cache_set_last_changed"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "users"
-                              ],
-                              [
-                                1,
-                                "0.00000000 1767225610"
-                              ],
-                              [
-                                2,
-                                "0.00000000 1767225610"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    7,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "wp_cache_set_last_changed"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "users"
-                              ],
-                              [
-                                1,
-                                "0.00000000 1767225610"
-                              ],
-                              [
-                                2,
-                                "0.00000000 1767225610"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    8,
                     {
                       "array": [
                         [
@@ -4994,7 +4809,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -5207,32 +5022,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -5498,7 +5287,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -5696,7 +5485,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -5898,7 +5687,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -7334,32 +7123,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -7464,24 +7227,7 @@
             [
               "sql",
               {
-                "array": [
-                  [
-                    0,
-                    "SELECT * FROM wp_users WHERE ID = '2' LIMIT 1"
-                  ],
-                  [
-                    1,
-                    "SELECT user_id, meta_key, meta_value FROM wp_usermeta WHERE user_id IN (2) ORDER BY umeta_id ASC"
-                  ],
-                  [
-                    2,
-                    "SELECT ID FROM wp_users WHERE user_nicename = 'ed' AND user_login != 'ed' LIMIT 1"
-                  ],
-                  [
-                    3,
-                    "UPDATE `wp_users` SET `user_pass` = '$generic$compat-fixture', `user_nicename` = 'ed', `user_email` = 'ed@example.org', `user_url` = 'http://ed.example.org', `user_registered` = '2021-03-02 10:00:00', `user_activation_key` = '', `display_name` = 'Zed Ed' WHERE `ID` = '2'"
-                  ]
-                ]
+                "array": []
               }
             ],
             [
@@ -7520,344 +7266,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    5,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    6,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    7,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    8,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    9,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    10,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    11,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    12,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    13,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    14,
                     {
                       "array": [
                         [
@@ -9067,32 +8475,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -11524,56 +10906,7 @@
             [
               "sql",
               {
-                "array": [
-                  [
-                    0,
-                    "SELECT * FROM wp_posts WHERE ID = 4"
-                  ],
-                  [
-                    1,
-                    "SELECT * FROM wp_posts WHERE ID = 4 LIMIT 1"
-                  ],
-                  [
-                    2,
-                    "SELECT meta_id FROM wp_postmeta WHERE meta_key = '_wp_trash_meta_status' AND post_id = 4"
-                  ],
-                  [
-                    3,
-                    "SELECT meta_id FROM wp_postmeta WHERE meta_key = '_wp_trash_meta_time' AND post_id = 4"
-                  ],
-                  [
-                    4,
-                    "SELECT DISTINCT t.term_id\n\t\t\t FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id\n\t\t\t WHERE tt.taxonomy IN ('category') AND tr.object_id IN (4)\n\t\t\t ORDER BY t.name ASC\n\t\t\t "
-                  ],
-                  [
-                    5,
-                    "SELECT DISTINCT t.term_id\n\t\t\t FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id\n\t\t\t WHERE tt.taxonomy IN ('post_tag') AND tr.object_id IN (4)\n\t\t\t ORDER BY t.name ASC\n\t\t\t "
-                  ],
-                  [
-                    6,
-                    "SELECT DISTINCT t.term_id\n\t\t\t FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id\n\t\t\t WHERE tt.taxonomy IN ('post_format') AND tr.object_id IN (4)\n\t\t\t ORDER BY t.name ASC\n\t\t\t "
-                  ],
-                  [
-                    7,
-                    "SELECT ID FROM wp_posts WHERE post_parent = 4 AND post_type = 'revision'"
-                  ],
-                  [
-                    8,
-                    "UPDATE `wp_posts` SET `post_parent` = '0' WHERE `post_parent` = '4' AND `post_type` = 'attachment'"
-                  ],
-                  [
-                    9,
-                    "SELECT comment_ID FROM wp_comments WHERE comment_post_ID = 4 ORDER BY comment_ID DESC"
-                  ],
-                  [
-                    10,
-                    "SELECT meta_id FROM wp_postmeta WHERE post_id = 4 "
-                  ],
-                  [
-                    11,
-                    "DELETE FROM `wp_posts` WHERE `ID` = '4'"
-                  ]
-                ]
+                "array": []
               }
             ],
             [
@@ -11582,139 +10915,6 @@
                 "array": [
                   [
                     0,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "post_id"
-                              ],
-                              [
-                                1,
-                                "post_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "post_id"
-                              ],
-                              [
-                                1,
-                                "post_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "term_id"
-                              ],
-                              [
-                                1,
-                                "term_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "get_meta_sql"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                {
-                                  "array": [
-                                    [
-                                      "join",
-                                      ""
-                                    ],
-                                    [
-                                      "where",
-                                      ""
-                                    ]
-                                  ]
-                                }
-                              ],
-                              [
-                                1,
-                                {
-                                  "array": []
-                                }
-                              ],
-                              [
-                                2,
-                                "term"
-                              ],
-                              [
-                                3,
-                                "t"
-                              ],
-                              [
-                                4,
-                                "term_id"
-                              ],
-                              [
-                                5,
-                                null
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    4,
                     {
                       "array": [
                         [
@@ -11744,169 +10944,7 @@
                     }
                   ],
                   [
-                    5,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "term_id"
-                              ],
-                              [
-                                1,
-                                "term_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    6,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "get_meta_sql"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                {
-                                  "array": [
-                                    [
-                                      "join",
-                                      ""
-                                    ],
-                                    [
-                                      "where",
-                                      ""
-                                    ]
-                                  ]
-                                }
-                              ],
-                              [
-                                1,
-                                {
-                                  "array": []
-                                }
-                              ],
-                              [
-                                2,
-                                "term"
-                              ],
-                              [
-                                3,
-                                "t"
-                              ],
-                              [
-                                4,
-                                "term_id"
-                              ],
-                              [
-                                5,
-                                null
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    7,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "term_id"
-                              ],
-                              [
-                                1,
-                                "term_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    8,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "get_meta_sql"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                {
-                                  "array": [
-                                    [
-                                      "join",
-                                      ""
-                                    ],
-                                    [
-                                      "where",
-                                      ""
-                                    ]
-                                  ]
-                                }
-                              ],
-                              [
-                                1,
-                                {
-                                  "array": []
-                                }
-                              ],
-                              [
-                                2,
-                                "term"
-                              ],
-                              [
-                                3,
-                                "t"
-                              ],
-                              [
-                                4,
-                                "term_id"
-                              ],
-                              [
-                                5,
-                                null
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    9,
+                    1,
                     {
                       "array": [
                         [
@@ -11936,7 +10974,7 @@
                     }
                   ],
                   [
-                    10,
+                    2,
                     {
                       "array": [
                         [
@@ -14484,24 +13522,7 @@
             [
               "sql",
               {
-                "array": [
-                  [
-                    0,
-                    "SELECT * FROM wp_users WHERE ID = '3' LIMIT 1"
-                  ],
-                  [
-                    1,
-                    "SELECT user_id, meta_key, meta_value FROM wp_usermeta WHERE user_id IN (3) ORDER BY umeta_id ASC"
-                  ],
-                  [
-                    2,
-                    "SELECT umeta_id FROM wp_usermeta WHERE meta_key = 'team' AND user_id = 3"
-                  ],
-                  [
-                    3,
-                    "UPDATE `wp_usermeta` SET `meta_value` = 'red' WHERE `user_id` = '3' AND `meta_key` = 'team'"
-                  ]
-                ]
+                "array": []
               }
             ],
             [
@@ -14510,58 +13531,6 @@
                 "array": [
                   [
                     0,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -16438,32 +15407,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -16710,7 +15653,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -16908,7 +15851,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -17110,7 +16053,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -22457,7 +21400,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR user_url LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR user_email LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR user_nicename LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR display_name LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '%50\\\\%\\\\_off%' OR user_url LIKE '%50\\\\%\\\\_off%' OR user_email LIKE '%50\\\\%\\\\_off%' OR user_nicename LIKE '%50\\\\%\\\\_off%' OR display_name LIKE '%50\\\\%\\\\_off%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -26136,32 +25079,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    6,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -30768,32 +29685,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -31182,7 +30073,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id ) LEFT OUTER JOIN (\n\t\t\t\tSELECT post_author, COUNT(*) as post_count\n\t\t\t\tFROM wp_posts\n\t\t\t\tWHERE ( ( post_type = 'post' AND ( post_status = 'publish' ) ) )\n\t\t\t\tGROUP BY post_author\n\t\t\t) p ON (wp_users.ID = p.post_author)\n\t\t\t\t WHERE 1=1 AND ( \n  wp_usermeta.meta_key = 'rank'\n) AND (user_login LIKE '{placeholder}e{placeholder}' OR user_url LIKE '{placeholder}e{placeholder}' OR user_email LIKE '{placeholder}e{placeholder}' OR user_nicename LIKE '{placeholder}e{placeholder}' OR display_name LIKE '{placeholder}e{placeholder}')\n\t\t\t\t ORDER BY post_count ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id ) LEFT OUTER JOIN (\n\t\t\t\tSELECT post_author, COUNT(*) as post_count\n\t\t\t\tFROM wp_posts\n\t\t\t\tWHERE ( ( post_type = 'post' AND ( post_status = 'publish' ) ) )\n\t\t\t\tGROUP BY post_author\n\t\t\t) p ON (wp_users.ID = p.post_author)\n\t\t\t\t WHERE 1=1 AND ( \n  wp_usermeta.meta_key = 'rank'\n) AND (user_login LIKE '%e%' OR user_url LIKE '%e%' OR user_email LIKE '%e%' OR user_nicename LIKE '%e%' OR display_name LIKE '%e%')\n\t\t\t\t ORDER BY post_count ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -31433,32 +30324,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -31701,7 +30566,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -31727,7 +30592,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -31956,7 +30821,7 @@
                     }
                   ],
                   [
-                    7,
+                    6,
                     {
                       "array": [
                         [
@@ -32009,7 +30874,7 @@
                     }
                   ],
                   [
-                    8,
+                    7,
                     {
                       "array": [
                         [
@@ -32207,7 +31072,7 @@
                     }
                   ],
                   [
-                    9,
+                    8,
                     {
                       "array": [
                         [
@@ -32409,7 +31274,7 @@
                     }
                   ],
                   [
-                    10,
+                    9,
                     {
                       "array": [
                         [
@@ -32431,7 +31296,7 @@
                     }
                   ],
                   [
-                    11,
+                    10,
                     {
                       "array": [
                         [
@@ -32461,7 +31326,7 @@
                     }
                   ],
                   [
-                    12,
+                    11,
                     {
                       "array": [
                         [
@@ -33142,7 +32007,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -33389,32 +32254,6 @@
                   ],
                   [
                     3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    4,
                     {
                       "array": [
                         [
@@ -33680,7 +32519,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -33706,7 +32545,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -33904,7 +32743,7 @@
                     }
                   ],
                   [
-                    7,
+                    6,
                     {
                       "array": [
                         [
@@ -34106,7 +32945,7 @@
                     }
                   ],
                   [
-                    8,
+                    7,
                     {
                       "array": [
                         [
@@ -34128,7 +32967,7 @@
                     }
                   ],
                   [
-                    9,
+                    8,
                     {
                       "array": [
                         [
@@ -34322,32 +33161,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    10,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -35253,32 +34066,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -35540,7 +34327,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -35738,7 +34525,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -38452,32 +37239,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -39476,32 +38237,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -40512,32 +39247,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -41536,32 +40245,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -42572,32 +41255,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -43602,32 +42259,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -44626,32 +43257,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -45669,32 +44274,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -46699,32 +45278,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -46872,7 +45425,7 @@
                 "array": [
                   [
                     0,
-                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"administrator\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"editor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"author\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"contributor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"subscriber\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
+                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '%\\\"administrator\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"editor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"author\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"contributor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"subscriber\\\"%', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
                   ]
                 ]
               }
@@ -47166,7 +45719,7 @@
                 "array": [
                   [
                     0,
-                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"administrator\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"editor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"author\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"contributor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"subscriber\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
+                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '%\\\"administrator\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"editor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"author\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"contributor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"subscriber\\\"%', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
                   ]
                 ]
               }
@@ -47460,7 +46013,7 @@
                 "array": [
                   [
                     0,
-                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"administrator\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"editor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"author\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"contributor\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` LIKE '{placeholder}\\\"subscriber\\\"{placeholder}', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
+                    "\n\t\t\tSELECT COUNT(NULLIF(`meta_value` LIKE '%\\\"administrator\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"editor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"author\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"contributor\\\"%', false)), COUNT(NULLIF(`meta_value` LIKE '%\\\"subscriber\\\"%', false)), COUNT(NULLIF(`meta_value` = 'a:0:{}', false)), COUNT(*)\n\t\t\tFROM wp_usermeta\n\t\t\tINNER JOIN wp_users ON user_id = ID\n\t\t\tWHERE meta_key = 'wp_capabilities'\n\t\t"
                   ]
                 ]
               }
@@ -54883,32 +53436,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    5,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -56140,32 +54667,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -85712,32 +84213,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -85984,7 +84459,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -86182,7 +84657,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -86384,7 +84859,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -87229,32 +85704,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -87513,7 +85962,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -87715,7 +86164,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -87921,7 +86370,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -88863,32 +87312,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -89203,7 +87626,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -89446,7 +87869,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -89693,7 +88116,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -90672,32 +89095,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -91000,7 +89397,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -91239,7 +89636,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -91482,7 +89879,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -96886,32 +95283,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    4,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -97078,7 +95449,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"subscriber\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"subscriber\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ]
                 ]
               }
@@ -97287,32 +95658,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -97578,7 +95923,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -97776,7 +96121,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -100256,32 +98601,6 @@
                         ]
                       ]
                     }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
                   ]
                 ]
               }
@@ -100434,7 +98753,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ]
                 ]
               }
@@ -100643,32 +98962,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -100934,7 +99227,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -101132,7 +99425,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -101326,32 +99619,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    5,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -102211,7 +100478,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'team' AND wp_usermeta.meta_value = 'blue' )\n    ) \n    AND \n    ( \n      ( \n        ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '{placeholder}\\\"subscriber\\\"{placeholder}' )\n      )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'team' AND wp_usermeta.meta_value = 'blue' )\n    ) \n    AND \n    ( \n      ( \n        ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '%\\\"subscriber\\\"%' )\n      )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ]
                 ]
               }
@@ -102420,32 +100687,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -102755,7 +100996,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -102953,7 +101194,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -103147,32 +101388,6 @@
                                     ]
                                   ]
                                 }
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    5,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
                               ]
                             ]
                           }
@@ -110374,48 +108589,7 @@
             [
               "sql",
               {
-                "array": [
-                  [
-                    0,
-                    "SELECT autoload FROM wp_options WHERE option_name = 'wp_user_roles' LIMIT 1"
-                  ],
-                  [
-                    1,
-                    "UPDATE `wp_options` SET `option_value` = 'a:4:{s:6:\\\"editor\\\";a:2:{s:4:\\\"name\\\";s:6:\\\"Editor\\\";s:12:\\\"capabilities\\\";a:34:{s:17:\\\"moderate_comments\\\";b:1;s:17:\\\"manage_categories\\\";b:1;s:12:\\\"manage_links\\\";b:1;s:12:\\\"upload_files\\\";b:1;s:15:\\\"unfiltered_html\\\";b:1;s:10:\\\"edit_posts\\\";b:1;s:17:\\\"edit_others_posts\\\";b:1;s:20:\\\"edit_published_posts\\\";b:1;s:13:\\\"publish_posts\\\";b:1;s:10:\\\"edit_pages\\\";b:1;s:4:\\\"read\\\";b:1;s:7:\\\"level_7\\\";b:1;s:7:\\\"level_6\\\";b:1;s:7:\\\"level_5\\\";b:1;s:7:\\\"level_4\\\";b:1;s:7:\\\"level_3\\\";b:1;s:7:\\\"level_2\\\";b:1;s:7:\\\"level_1\\\";b:1;s:7:\\\"level_0\\\";b:1;s:17:\\\"edit_others_pages\\\";b:1;s:20:\\\"edit_published_pages\\\";b:1;s:13:\\\"publish_pages\\\";b:1;s:12:\\\"delete_pages\\\";b:1;s:19:\\\"delete_others_pages\\\";b:1;s:22:\\\"delete_published_pages\\\";b:1;s:12:\\\"delete_posts\\\";b:1;s:19:\\\"delete_others_posts\\\";b:1;s:22:\\\"delete_published_posts\\\";b:1;s:20:\\\"delete_private_posts\\\";b:1;s:18:\\\"edit_private_posts\\\";b:1;s:18:\\\"read_private_posts\\\";b:1;s:20:\\\"delete_private_pages\\\";b:1;s:18:\\\"edit_private_pages\\\";b:1;s:18:\\\"read_private_pages\\\";b:1;}}s:6:\\\"author\\\";a:2:{s:4:\\\"name\\\";s:6:\\\"Author\\\";s:12:\\\"capabilities\\\";a:10:{s:12:\\\"upload_files\\\";b:1;s:10:\\\"edit_posts\\\";b:1;s:20:\\\"edit_published_posts\\\";b:1;s:13:\\\"publish_posts\\\";b:1;s:4:\\\"read\\\";b:1;s:7:\\\"level_2\\\";b:1;s:7:\\\"level_1\\\";b:1;s:7:\\\"level_0\\\";b:1;s:12:\\\"delete_posts\\\";b:1;s:22:\\\"delete_published_posts\\\";b:1;}}s:11:\\\"contributor\\\";a:2:{s:4:\\\"name\\\";s:11:\\\"Contributor\\\";s:12:\\\"capabilities\\\";a:5:{s:10:\\\"edit_posts\\\";b:1;s:4:\\\"read\\\";b:1;s:7:\\\"level_1\\\";b:1;s:7:\\\"level_0\\\";b:1;s:12:\\\"delete_posts\\\";b:1;}}s:10:\\\"subscriber\\\";a:2:{s:4:\\\"name\\\";s:10:\\\"Subscriber\\\";s:12:\\\"capabilities\\\";a:2:{s:4:\\\"read\\\";b:1;s:7:\\\"level_0\\\";b:1;}}}' WHERE `option_name` = 'wp_user_roles'"
-                  ],
-                  [
-                    2,
-                    "SELECT autoload FROM wp_options WHERE option_name = 'wp_user_roles' LIMIT 1"
-                  ],
-                  [
-                    3,
-                    "UPDATE `wp_options` SET `option_value` = 'a:3:{s:6:\\\"author\\\";a:2:{s:4:\\\"name\\\";s:6:\\\"Author\\\";s:12:\\\"capabilities\\\";a:10:{s:12:\\\"upload_files\\\";b:1;s:10:\\\"edit_posts\\\";b:1;s:20:\\\"edit_published_posts\\\";b:1;s:13:\\\"publish_posts\\\";b:1;s:4:\\\"read\\\";b:1;s:7:\\\"level_2\\\";b:1;s:7:\\\"level_1\\\";b:1;s:7:\\\"level_0\\\";b:1;s:12:\\\"delete_posts\\\";b:1;s:22:\\\"delete_published_posts\\\";b:1;}}s:11:\\\"contributor\\\";a:2:{s:4:\\\"name\\\";s:11:\\\"Contributor\\\";s:12:\\\"capabilities\\\";a:5:{s:10:\\\"edit_posts\\\";b:1;s:4:\\\"read\\\";b:1;s:7:\\\"level_1\\\";b:1;s:7:\\\"level_0\\\";b:1;s:12:\\\"delete_posts\\\";b:1;}}s:10:\\\"subscriber\\\";a:2:{s:4:\\\"name\\\";s:10:\\\"Subscriber\\\";s:12:\\\"capabilities\\\";a:2:{s:4:\\\"read\\\";b:1;s:7:\\\"level_0\\\";b:1;}}}' WHERE `option_name` = 'wp_user_roles'"
-                  ],
-                  [
-                    4,
-                    "SELECT autoload FROM wp_options WHERE option_name = 'wp_user_roles' LIMIT 1"
-                  ],
-                  [
-                    5,
-                    "UPDATE `wp_options` SET `option_value` = 'a:2:{s:11:\\\"contributor\\\";a:2:{s:4:\\\"name\\\";s:11:\\\"Contributor\\\";s:12:\\\"capabilities\\\";a:5:{s:10:\\\"edit_posts\\\";b:1;s:4:\\\"read\\\";b:1;s:7:\\\"level_1\\\";b:1;s:7:\\\"level_0\\\";b:1;s:12:\\\"delete_posts\\\";b:1;}}s:10:\\\"subscriber\\\";a:2:{s:4:\\\"name\\\";s:10:\\\"Subscriber\\\";s:12:\\\"capabilities\\\";a:2:{s:4:\\\"read\\\";b:1;s:7:\\\"level_0\\\";b:1;}}}' WHERE `option_name` = 'wp_user_roles'"
-                  ],
-                  [
-                    6,
-                    "SELECT autoload FROM wp_options WHERE option_name = 'wp_user_roles' LIMIT 1"
-                  ],
-                  [
-                    7,
-                    "UPDATE `wp_options` SET `option_value` = 'a:1:{s:10:\\\"subscriber\\\";a:2:{s:4:\\\"name\\\";s:10:\\\"Subscriber\\\";s:12:\\\"capabilities\\\";a:2:{s:4:\\\"read\\\";b:1;s:7:\\\"level_0\\\";b:1;}}}' WHERE `option_name` = 'wp_user_roles'"
-                  ],
-                  [
-                    8,
-                    "SELECT autoload FROM wp_options WHERE option_name = 'wp_user_roles' LIMIT 1"
-                  ],
-                  [
-                    9,
-                    "UPDATE `wp_options` SET `option_value` = 'a:0:{}' WHERE `option_name` = 'wp_user_roles'"
-                  ]
-                ]
+                "array": []
               }
             ],
             [
@@ -111135,7 +109309,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"read\\\"{placeholder}' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"read\\\"%' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -111348,32 +109522,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -111646,7 +109794,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -111844,7 +109992,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -112046,7 +110194,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -112076,7 +110224,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -132204,32 +130352,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -132472,7 +130594,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -132670,7 +130792,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -132872,7 +130994,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -133761,32 +131883,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -134029,7 +132125,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -134227,7 +132323,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -134429,7 +132525,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -140522,32 +138618,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -140816,7 +138886,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -141036,7 +139106,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -141260,7 +139330,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -142229,32 +140299,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -142530,7 +140574,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -142757,7 +140801,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -142988,7 +141032,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -143897,32 +141941,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -144165,7 +142183,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -144363,7 +142381,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -159351,7 +157369,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -159564,32 +157582,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -159855,7 +157847,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -160053,7 +158045,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -160255,7 +158247,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -160285,7 +158277,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -160911,7 +158903,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' ) \n    AND \n    ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' ) \n    AND \n    ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '%\\\"author\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -161124,32 +159116,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -161434,7 +159400,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -161632,7 +159598,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -161834,7 +159800,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -162686,32 +160652,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -163003,7 +160943,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -163212,7 +161152,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -164053,32 +161993,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -164359,7 +162273,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -164557,7 +162471,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -165204,7 +163118,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"subscriber\\\"{placeholder}' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"subscriber\\\"%' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"author\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -165426,32 +163340,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -165745,7 +163633,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -165952,7 +163840,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -166163,7 +164051,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -166824,7 +164712,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '{placeholder}\\\"subscriber\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '%\\\"subscriber\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -167042,32 +164930,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -167338,7 +165200,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -167541,7 +165403,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -167748,7 +165610,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -168454,7 +166316,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )  INNER JOIN wp_usermeta AS mt2 ON ( wp_users.ID = mt2.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n  ) \n  AND \n  ( \n    ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' )\n  ) \n  AND \n  ( \n    ( mt2.meta_key = 'wp_capabilities' AND mt2.meta_value NOT LIKE '{placeholder}\\\"administrator\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )  INNER JOIN wp_usermeta AS mt2 ON ( wp_users.ID = mt2.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' )\n  ) \n  AND \n  ( \n    ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '%\\\"author\\\"%' )\n  ) \n  AND \n  ( \n    ( mt2.meta_key = 'wp_capabilities' AND mt2.meta_value NOT LIKE '%\\\"administrator\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -168677,32 +166539,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -169038,7 +166874,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -169246,7 +167082,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -169458,7 +167294,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -170174,7 +168010,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"edit\\\\_posts\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"administrator\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"contributor\\\"{placeholder}' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"edit\\\\_posts\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"administrator\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"author\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"contributor\\\"%' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -170387,32 +168223,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -170761,7 +168571,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -170959,7 +168769,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -171161,7 +168971,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -171892,7 +169702,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"edit\\\\_posts\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"administrator\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"contributor\\\"{placeholder}' )\n    ) \n    AND \n    ( \n      ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '{placeholder}\\\"publish\\\\_posts\\\"{placeholder}' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"edit\\\\_posts\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"administrator\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"author\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"contributor\\\"%' )\n    ) \n    AND \n    ( \n      ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '%\\\"publish\\\\_posts\\\"%' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -172105,32 +169915,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -172509,7 +170293,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -172707,7 +170491,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -172909,7 +170693,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -173540,7 +171324,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"manage\\\\_options\\\"{placeholder}' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"administrator\\\"{placeholder}' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"manage\\\\_options\\\"%' ) \n      OR \n      ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"administrator\\\"%' )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -173760,32 +171544,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -174084,7 +171842,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -174289,7 +172047,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -174498,7 +172256,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -175205,7 +172963,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"administrator\\\"{placeholder}' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"publish\\\\_posts\\\"{placeholder}' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"moderate\\\\_comments\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"administrator\\\"%' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"author\\\"%' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"publish\\\\_posts\\\"%' ) \n    OR \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"moderate\\\\_comments\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -175427,32 +173185,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -175803,7 +173535,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -176010,7 +173742,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -176221,7 +173953,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -176942,7 +174674,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '{placeholder}\\\"administrator\\\"{placeholder}' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '{placeholder}\\\"editor\\\"{placeholder}' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '{placeholder}\\\"author\\\"{placeholder}' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '{placeholder}\\\"contributor\\\"{placeholder}' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '{placeholder}\\\"edit\\\\_posts\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '%\\\"administrator\\\"%' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '%\\\"editor\\\"%' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '%\\\"author\\\"%' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '%\\\"contributor\\\"%' ) \n    AND \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value NOT LIKE '%\\\"edit\\\\_posts\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -177160,32 +174892,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -177532,7 +175238,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -177735,7 +175441,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -177942,7 +175648,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -178725,7 +176431,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( \n        ( \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"edit\\\\_posts\\\"{placeholder}' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"administrator\\\"{placeholder}' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"author\\\"{placeholder}' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"contributor\\\"{placeholder}' )\n        )\n      )\n    ) \n    AND \n    ( \n      ( \n        ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value NOT LIKE '{placeholder}\\\"author\\\"{placeholder}' )\n      )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( \n        ( \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"edit\\\\_posts\\\"%' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"administrator\\\"%' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"editor\\\"%' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"author\\\"%' ) \n          OR \n          ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"contributor\\\"%' )\n        )\n      )\n    ) \n    AND \n    ( \n      ( \n        ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value NOT LIKE '%\\\"author\\\"%' )\n      )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -178943,32 +176649,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -179381,7 +177061,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -179584,7 +177264,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -179791,7 +177471,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -180655,32 +178335,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -180927,7 +178581,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -181125,7 +178779,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -181327,7 +178981,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -182219,32 +179873,6 @@
                       "array": [
                         [
                           "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    3,
-                    {
-                      "array": [
-                        [
-                          "hook",
                           "get_meta_sql"
                         ],
                         [
@@ -182528,7 +180156,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -182726,7 +180354,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -182928,7 +180556,7 @@
                     }
                   ],
                   [
-                    6,
+                    5,
                     {
                       "array": [
                         [
@@ -187216,7 +184844,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'team' AND wp_usermeta.meta_value = 'blue' )\n    ) \n    AND \n    ( \n      ( \n        ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '{placeholder}\\\"editor\\\"{placeholder}' )\n      )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )  INNER JOIN wp_usermeta AS mt1 ON ( wp_users.ID = mt1.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( \n      ( wp_usermeta.meta_key = 'team' AND wp_usermeta.meta_value = 'blue' )\n    ) \n    AND \n    ( \n      ( \n        ( mt1.meta_key = 'wp_capabilities' AND mt1.meta_value LIKE '%\\\"editor\\\"%' )\n      )\n    )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -187429,32 +185057,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -187764,7 +185366,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -187962,7 +185564,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -188164,7 +185766,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -188766,7 +186368,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '{placeholder}\\\"nope\\\"{placeholder}' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users INNER JOIN wp_usermeta ON ( wp_users.ID = wp_usermeta.user_id )\n\t\t\t\t WHERE 1=1 AND ( \n  ( \n    ( wp_usermeta.meta_key = 'wp_capabilities' AND wp_usermeta.meta_value LIKE '%\\\"nope\\\"%' )\n  )\n)\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -188979,32 +186581,6 @@
                   ],
                   [
                     1,
-                    {
-                      "array": [
-                        [
-                          "hook",
-                          "sanitize_key"
-                        ],
-                        [
-                          "args",
-                          {
-                            "array": [
-                              [
-                                0,
-                                "user_id"
-                              ],
-                              [
-                                1,
-                                "user_id"
-                              ]
-                            ]
-                          }
-                        ]
-                      ]
-                    }
-                  ],
-                  [
-                    2,
                     {
                       "array": [
                         [
@@ -189270,7 +186846,7 @@
                     }
                   ],
                   [
-                    3,
+                    2,
                     {
                       "array": [
                         [
@@ -189468,7 +187044,7 @@
                     }
                   ],
                   [
-                    4,
+                    3,
                     {
                       "array": [
                         [
@@ -189670,7 +187246,7 @@
                     }
                   ],
                   [
-                    5,
+                    4,
                     {
                       "array": [
                         [
@@ -192064,7 +189640,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '{placeholder}ed' OR user_url LIKE '{placeholder}ed' OR user_email LIKE '{placeholder}ed' OR user_nicename LIKE '{placeholder}ed' OR display_name LIKE '{placeholder}ed')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '%ed' OR user_url LIKE '%ed' OR user_email LIKE '%ed' OR user_nicename LIKE '%ed' OR display_name LIKE '%ed')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -193481,7 +191057,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE 'ed{placeholder}' OR user_url LIKE 'ed{placeholder}' OR user_email LIKE 'ed{placeholder}' OR user_nicename LIKE 'ed{placeholder}' OR display_name LIKE 'ed{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE 'ed%' OR user_url LIKE 'ed%' OR user_email LIKE 'ed%' OR user_nicename LIKE 'ed%' OR display_name LIKE 'ed%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -194906,7 +192482,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '{placeholder}ed{placeholder}' OR user_url LIKE '{placeholder}ed{placeholder}' OR user_email LIKE '{placeholder}ed{placeholder}' OR user_nicename LIKE '{placeholder}ed{placeholder}' OR display_name LIKE '{placeholder}ed{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '%ed%' OR user_url LIKE '%ed%' OR user_email LIKE '%ed%' OR user_nicename LIKE '%ed%' OR display_name LIKE '%ed%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -196322,7 +193898,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR user_url LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR user_email LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR user_nicename LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}' OR display_name LIKE '{placeholder}50\\\\{placeholder}\\\\_off{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '%50\\\\%\\\\_off%' OR user_url LIKE '%50\\\\%\\\\_off%' OR user_email LIKE '%50\\\\%\\\\_off%' OR user_nicename LIKE '%50\\\\%\\\\_off%' OR display_name LIKE '%50\\\\%\\\\_off%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -199159,7 +196735,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_email LIKE '{placeholder}@example.org')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_email LIKE '%@example.org')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -203422,7 +200998,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_url LIKE 'https://{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_url LIKE 'https://%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -207707,7 +205283,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '{placeholder}{placeholder}' OR user_url LIKE '{placeholder}{placeholder}' OR user_email LIKE '{placeholder}{placeholder}' OR user_nicename LIKE '{placeholder}{placeholder}' OR display_name LIKE '{placeholder}{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '%%' OR user_url LIKE '%%' OR user_email LIKE '%%' OR user_nicename LIKE '%%' OR display_name LIKE '%%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,
@@ -209197,7 +206773,7 @@
                 "array": [
                   [
                     0,
-                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '{placeholder}e{placeholder}' OR display_name LIKE '{placeholder}e{placeholder}')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
+                    "SELECT SQL_CALC_FOUND_ROWS wp_users.ID\n\t\t\t\t FROM wp_users\n\t\t\t\t WHERE 1=1 AND (user_login LIKE '%e%' OR display_name LIKE '%e%')\n\t\t\t\t ORDER BY user_login ASC\n\t\t\t\t "
                   ],
                   [
                     1,

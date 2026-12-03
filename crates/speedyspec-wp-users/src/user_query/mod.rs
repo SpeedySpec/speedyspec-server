@@ -117,6 +117,11 @@ pub trait UserQuerySteps {
     fn users_pre_query(&self, state: &mut UserQueryState) -> Result<HookValue, UserError>;
     /// `$this->results = $results`: the object's results, which may hold live objects.
     fn set_results(&self, state: &mut UserQueryState, results: HookValue) -> Result<(), UserError>;
+    /// Before a filter that receives `$this` (`user_search_columns`, `get_meta_sql`, `found_users_query`): the
+    /// object is brought up to the state.
+    fn before_hook(&self, state: &UserQueryState) -> Result<(), UserError>;
+    /// After such a filter: the state is read back from the object.
+    fn after_hook(&self, state: &mut UserQueryState) -> Result<(), UserError>;
     /// `do_action_ref_array( 'pre_get_users', array( &$this ) )` (L277), with the object's state read back after.
     fn pre_get_users(&self, state: &mut UserQueryState) -> Result<(), UserError>;
     /// `do_action_ref_array( 'pre_user_query', array( &$this ) )` (L772), with the object's state read back after.

@@ -483,9 +483,12 @@ pub fn prepare_query(
     }
 
     if !is_empty(&ports.clauses.meta_queries(&meta)?) {
+        steps.before_hook(state)?;
         let sql = ports
             .clauses
-            .meta_get_sql(&meta, users.as_bytes(), steps_owner(steps))?;
+            .meta_get_sql(&meta, users.as_bytes(), steps_owner(steps));
+        steps.after_hook(state)?;
+        let sql = sql?;
         from.extend(text(var(&sql, "join")));
         where_.extend(text(var(&sql, "where")));
         state.query_from = str_value(from.clone());
@@ -611,6 +614,7 @@ pub fn prepare_query(
                 .map(|(i, c)| (PhpKey::Int(i as i64), str_value(c)))
                 .collect();
         }
+        steps.before_hook(state)?;
         let filtered = ports
             .hooks
             .apply_filters(
@@ -618,7 +622,9 @@ pub fn prepare_query(
                 hv(&PhpValue::Array(columns)),
                 vec![hs(&search), steps_owner(steps).clone()],
             )
-            .map_err(hook_error)?;
+            .map_err(hook_error);
+        steps.after_hook(state)?;
+        let filtered = filtered?;
         let columns = pv(&filtered).unwrap_or(PhpValue::Array(Vec::new()));
         let wild = wild.map_or(PhpValue::Bool(false), str_value);
         let sql = steps.get_search_sql(&str_value(search), &columns, &wild)?;

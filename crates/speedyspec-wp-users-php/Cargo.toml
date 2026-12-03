@@ -84,3 +84,7 @@ harness = false
 [[test]]
 name = "consumers"
 harness = false
+
+[[test]]
+name = "user_query"
+harness = false

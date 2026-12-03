@@ -70,6 +70,16 @@ pub const USER_FUNCTIONS: &[(&str, &[&str])] = &[
             "get_current_user_id",
             "setup_userdata",
             "_wp_get_current_user",
+            "count_user_posts",
+            "count_many_users_posts",
+            "get_users",
+            "count_users",
+            "get_user_count",
+            "wp_maybe_update_user_counts",
+            "wp_update_user_counts",
+            "wp_schedule_update_user_counts",
+            "wp_is_large_user_count",
+            "wp_get_users_with_no_role",
         ],
     ),
     (
@@ -107,6 +117,14 @@ pub const USER_CLASS_STUB: &str = "<?php\n\
 
 /// `capabilities.php`'s text without the ported functions, each with its docblock. A function is a line
 /// `function <name>(` at the start of a line through the next line that is `}` alone, as WordPress formats them.
+/// The release file that declares `WP_User_Query`.
+pub const USER_QUERY_FILE: &str = "wp-includes/class-wp-user-query.php";
+
+/// What the prepared release holds at [`USER_QUERY_FILE`].
+pub const USER_QUERY_STUB: &str = "<?php\n\
+// WP_User_Query is declared by SpeedySpec's native users area (speedyspec-wp-users-php's user-query.php) at the\n\
+// start of every request, so this file declares nothing.\n";
+
 pub fn strip_ported(source: &str) -> Result<String, String> {
     strip_functions(source, "capabilities.php", PORTED_FUNCTIONS)
 }
@@ -210,5 +228,6 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
         mirror.write(file, ROLE_CLASS_STUB)?;
     }
     mirror.write(USER_CLASS_FILE, USER_CLASS_STUB)?;
+    mirror.write(USER_QUERY_FILE, USER_QUERY_STUB)?;
     Ok(out.to_path_buf())
 }

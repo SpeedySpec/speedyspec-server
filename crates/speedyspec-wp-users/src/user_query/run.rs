@@ -100,6 +100,47 @@ pub(crate) fn get_var(ports: &UserQueryPorts, sql: &[u8]) -> Result<PhpValue, Us
         .map_or(PhpValue::Null, |(_, v)| cell(v)))
 }
 
+/// `$row->id = $row->ID` for each row, when the first row has an `ID` (L888-L892).
+fn with_id(rows: PhpValue) -> PhpValue {
+    let PhpValue::Array(items) = rows else {
+        return rows;
+    };
+    let id_key = PhpKey::Str(b"ID".to_vec());
+    let first_has_id = items
+        .iter()
+        .find(|(k, _)| *k == PhpKey::Int(0))
+        .is_some_and(|(_, row)| {
+            matches!(row, PhpValue::Object { properties, .. }
+            if properties.iter().any(|(k, v)| *k == id_key && !matches!(v, PhpValue::Null)))
+        });
+    if !first_has_id {
+        return PhpValue::Array(items);
+    }
+    PhpValue::Array(
+        items
+            .into_iter()
+            .map(|(k, row)| match row {
+                PhpValue::Object {
+                    class,
+                    mut properties,
+                } => {
+                    let id = properties
+                        .iter()
+                        .find(|(p, _)| *p == id_key)
+                        .map_or(PhpValue::Null, |(_, v)| v.clone());
+                    let slot = PhpKey::Str(b"id".to_vec());
+                    match properties.iter_mut().find(|(p, _)| *p == slot) {
+                        Some(existing) => existing.1 = id,
+                        None => properties.push((slot, id)),
+                    }
+                    (k, PhpValue::Object { class, properties })
+                }
+                other => (k, other),
+            })
+            .collect(),
+    )
+}
+
 /// `WP_User_Query::query()` (L782-L902): the `plugins_loaded` notice, `cache_results` false for more than three
 /// array fields, `users_pre_query`, the request with RC2's whitespace, the salted `user-queries` cache, the rows or
 /// ids, `found_users_query`, the salted write, then the `id` copy or `cache_users()` and `new WP_User` per id.
@@ -164,11 +205,14 @@ pub fn query(
         } else {
             let fields = var(&qv, "fields");
             let results = if matches!(fields, PhpValue::Array(_)) {
-                get_results(ports, &request)?
+                // The rows are objects in PHP, so the cached entry shares them and sees the `id` copy below
+                // (L888-L892); a Rust cache holds a copy, so the copy is made first.
+                with_id(get_results(ports, &request)?)
             } else {
                 get_col(ports, &request)?
             };
             if !is_empty(var(&qv, "count_total")) {
+                steps.before_hook(state)?;
                 let found_query = ports
                     .hooks
                     .apply_filters(
@@ -176,7 +220,9 @@ pub fn query(
                         hs(b"SELECT FOUND_ROWS()"),
                         vec![steps.owner().clone()],
                     )
-                    .map_err(hook_error)?;
+                    .map_err(hook_error);
+                steps.after_hook(state)?;
+                let found_query = found_query?;
                 let sql = pv(&found_query).map_or_else(Vec::new, |v| to_php_string(&v));
                 state.total_users = PhpValue::Int(to_php_int(&get_var(ports, &sql)?));
             }
