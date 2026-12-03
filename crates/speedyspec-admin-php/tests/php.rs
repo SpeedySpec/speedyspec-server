@@ -1670,18 +1670,22 @@ fn case_plugin_page_hook(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
     run(
         php,
-        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo'); add_submenu_page('acme', 'Sub', 'Sub', 'read', 'acme-sub', 'phpinfo'); });",
+        "add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'read', 'acme', 'phpinfo'); add_submenu_page('acme', 'Sub', 'Sub', 'read', 'acme-sub', 'phpinfo'); add_menu_page('Bare', 'Bare', 'read', 'bare'); });",
     )?;
     let admin = area.classic_admin();
+    // As admin.php: a page without a callback has no hook (admin.php would include a plugin file instead).
+    check(admin.plugin_page_hook("bare", "").is_none(), || {
+        "a hook for a page without a callback".into()
+    })?;
     check(
-        admin.plugin_page_hook("acme").as_deref() == Some("toplevel_page_acme"),
-        || format!("{:?}", admin.plugin_page_hook("acme")),
+        admin.plugin_page_hook("acme", "").as_deref() == Some("toplevel_page_acme"),
+        || format!("{:?}", admin.plugin_page_hook("acme", "")),
     )?;
     check(
-        admin.plugin_page_hook("acme-sub").as_deref() == Some("acme_page_acme-sub"),
-        || format!("{:?}", admin.plugin_page_hook("acme-sub")),
+        admin.plugin_page_hook("acme-sub", "").as_deref() == Some("acme_page_acme-sub"),
+        || format!("{:?}", admin.plugin_page_hook("acme-sub", "")),
     )?;
-    check(admin.plugin_page_hook("nope").is_none(), || {
+    check(admin.plugin_page_hook("nope", "").is_none(), || {
         "a hook for an unregistered page".into()
     })
 }

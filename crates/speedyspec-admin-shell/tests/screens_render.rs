@@ -134,13 +134,32 @@ impl FakeScope {
 }
 
 impl ScreenScope for FakeScope {
+    fn set_screen(&self) -> Result<(), AdminError> {
+        let classic = &self.world.classic;
+        assert!(!classic.ending.get(), "no PHP after an exit: set_screen");
+        log("fire current_screen");
+        if classic.screen_fails.get() {
+            return Err(AdminError::Handler {
+                code: "ss_admin_screen_failed".into(),
+                message: "A current_screen callback failed.".into(),
+                status: 500,
+            });
+        }
+        Ok(())
+    }
     fn do_action(&self, hook: &str, args: &[Value]) -> Result<String, Interrupted> {
         self.run(hook, args)
     }
-    fn capture_action(&self, hook: &str, args: &[Value], skip: &[&str]) -> Vec<CapturedOutput> {
+    fn capture_action(&self, _: &str, _: &[Value], _: &[&str]) -> Vec<CapturedOutput> {
+        unimplemented!("a plugin screen's notices stop at a die, a redirect or an exit")
+    }
+    fn capture_action_stopping(
+        &self,
+        hook: &str,
+        args: &[Value],
+    ) -> (Vec<CapturedOutput>, Option<Interrupted>) {
         let classic = &self.world.classic;
         assert!(!classic.ending.get(), "no PHP after an exit: {hook}");
-        assert!(skip.is_empty(), "admin-header.php skips no callback");
         log(format!("capture {hook} {args:?}"));
         let callbacks = classic
             .hooks
@@ -148,36 +167,52 @@ impl ScreenScope for FakeScope {
             .get(hook)
             .cloned()
             .unwrap_or_default();
-        let mut captured = Vec::new();
+        let mut captured: Vec<CapturedOutput> = Vec::new();
+        let joined = |captured: &[CapturedOutput]| -> String {
+            captured.iter().map(|c| c.html.as_str()).collect()
+        };
         for callback in callbacks {
-            let output = |html: &str, error: bool| CapturedOutput {
-                html: html.into(),
-                error,
-            };
             match callback {
-                Callback::Prints(text) => captured.push(output(text, false)),
+                Callback::Prints(text) => captured.push(CapturedOutput {
+                    html: text.into(),
+                    error: false,
+                }),
+                Callback::Queues(scripts, styles) => self.world.queue(scripts, styles),
                 Callback::Exits { printed, ending } => {
-                    captured.push(output("", true));
                     if ending {
                         classic.ending.set(true);
-                        let joined: String = captured.iter().map(|c| c.html.as_str()).collect();
                         classic
                             .parts
                             .borrow_mut()
-                            .push((hook.to_owned(), joined + printed));
-                        return captured;
+                            .push((hook.to_owned(), joined(&captured) + printed));
                     }
+                    return (captured, Some(Interrupted::Exited));
                 }
-                _ => captured.push(output("", true)),
+                Callback::Redirects(location, status) => {
+                    return (
+                        captured,
+                        Some(Interrupted::Redirect {
+                            location: location.into(),
+                            status,
+                        }),
+                    );
+                }
+                Callback::Dies(message, status) => {
+                    return (
+                        captured,
+                        Some(Interrupted::Died {
+                            message: message.into(),
+                            status,
+                        }),
+                    );
+                }
             }
         }
-        let joined: String = captured
-            .iter()
-            .filter(|c| !c.error)
-            .map(|c| c.html.as_str())
-            .collect();
-        classic.parts.borrow_mut().push((hook.to_owned(), joined));
-        captured
+        classic
+            .parts
+            .borrow_mut()
+            .push((hook.to_owned(), joined(&captured)));
+        (captured, None)
     }
     fn capture_assets(&self, run: &mut dyn FnMut()) -> CapturedAssets {
         let world = &self.world;
@@ -230,7 +265,7 @@ impl Drop for FakeScope {
 struct Environment(Rc<World>);
 
 impl ClassicEnvironment for Environment {
-    fn enter_screen(
+    fn enter(
         &self,
         entry: &ScreenEntry,
         post: Option<&FormPost>,
@@ -243,14 +278,6 @@ impl ClassicEnvironment for Environment {
             });
         }
         log(format!("enter {}", entry.screen_id));
-        log("fire current_screen");
-        if world.classic.screen_fails.get() {
-            return Err(AdminError::Handler {
-                code: "ss_admin_screen_failed".into(),
-                message: "A current_screen callback failed.".into(),
-                status: 500,
-            });
-        }
         world.classic.entered.borrow_mut().push(entry.clone());
         world.classic.open.set(true);
         Ok(Box::new(FakeScope {
@@ -263,12 +290,14 @@ impl ClassicEnvironment for Environment {
 /// (`settings_page_acme/settings`); user 7 may open those in `allowed`.
 struct FakeClassicAdmin {
     allowed: RefCell<Vec<String>>,
+    /// `get_admin_page_parent()`.
+    parent: RefCell<Option<String>>,
     title: RefCell<String>,
 }
 
 impl ClassicAdmin for FakeClassicAdmin {
-    fn plugin_page_hook(&self, page: &str) -> Option<String> {
-        log(format!("plugin_page_hook {page}"));
+    fn plugin_page_hook(&self, page: &str, typenow: &str) -> Option<String> {
+        log(format!("plugin_page_hook {page} typenow={typenow}"));
         match page {
             "acme" => Some(HOOK.into()),
             "acme/settings.php" => Some("settings_page_acme/settings".into()),
@@ -285,7 +314,7 @@ impl ClassicAdmin for FakeClassicAdmin {
     }
     fn page_parent(&self) -> Option<String> {
         log("page_parent");
-        None
+        self.parent.borrow().clone()
     }
     fn resolve_legacy(&self, _: &str, _: Option<u64>) -> Option<Value> {
         unimplemented!()
@@ -398,6 +427,8 @@ impl Dependencies for FakeRegistry {
 }
 
 struct FakeHelpers {
+    /// What `options-head.php` prints.
+    settings: RefCell<String>,
     /// Whether `admin_init` has not fired in the request yet.
     admin_init_owed: Cell<bool>,
     exit_answers: RefCell<Vec<Option<ScreenExitAnswer>>>,
@@ -606,6 +637,12 @@ impl ShellHelpers for FakeHelpers {
         log("defer admin_init");
         self.admin_init_owed.get()
     }
+    /// `settings_errors()` printing what `settings` holds.
+    fn options_head(&self) -> String {
+        self.php("options_head");
+        log("options_head");
+        self.settings.borrow().clone()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -717,11 +754,14 @@ impl World {
             classic_admin: Rc::new(FakeClassicAdmin {
                 allowed: RefCell::new(vec![
                     "admin.php?page=acme".into(),
+                    "admin.php?page=acme&post_type=page".into(),
                     "admin.php?page=acme%2Fsettings.php".into(),
                 ]),
+                parent: RefCell::new(None),
                 title: RefCell::new("Acme <span class=\"count\">3</span>".into()),
             }),
             helpers: Rc::new(FakeHelpers {
+                settings: RefCell::new(String::new()),
                 admin_init_owed: Cell::new(true),
                 exit_answers: RefCell::new(Vec::new()),
                 failure: RefCell::new(None),
@@ -918,6 +958,7 @@ fn every_hook(world: &World) {
         "admin_footer".to_owned(),
         format!("admin_print_footer_scripts-{HOOK}"),
         "admin_print_footer_scripts".to_owned(),
+        format!("admin_footer-{HOOK}"),
     ] {
         world.on(&hook, vec![Callback::Prints("")]);
     }
@@ -932,13 +973,12 @@ fn hook_order_matches_admin_php() {
     let reply = world.render(&[]);
     assert_eq!(reply.status, 200, "{:?}", reply.body);
     let log = take_log();
-    // As wp-admin/admin.php, admin-header.php and admin-footer.php fire them; current_screen comes with entering the
-    // screen, so before admin_init here (admin.php fires admin_init first).
+    // As wp-admin/admin.php, admin-header.php and admin-footer.php fire them: admin_init before the screen is set.
     assert_eq!(
         World::fired(&log),
         [
-            "current_screen",
             "admin_init",
+            "current_screen",
             "load-toplevel_page_acme",
             "admin_enqueue_scripts",
             "admin_print_styles-toplevel_page_acme",
@@ -953,6 +993,7 @@ fn hook_order_matches_admin_php() {
             "admin_footer",
             "admin_print_footer_scripts-toplevel_page_acme",
             "admin_print_footer_scripts",
+            "admin_footer-toplevel_page_acme",
         ]
     );
     let at = |what: &str| {
@@ -968,8 +1009,12 @@ fn hook_order_matches_admin_php() {
     assert!(at("exit answer set: true") < at("enter toplevel_page_acme"));
     assert!(at("fire load-toplevel_page_acme") < at("page_title"));
     assert!(at("page_title") < at("fire admin_enqueue_scripts"));
-    assert!(at("fire admin_head ") < at("page_parent"));
-    assert!(at("page_parent") < at("capture admin_notices"));
+    let last = |what: &str| log.iter().rposition(|l| l.starts_with(what)).unwrap();
+    // menu.php's access check sets `$parent_file` before admin_init; menu-header.php sets it again before the notices.
+    assert!(at("enter toplevel_page_acme") < at("page_parent"));
+    assert!(at("page_parent") < at("fire admin_init"));
+    assert!(at("fire admin_head ") < last("page_parent"));
+    assert!(last("page_parent") < at("capture admin_notices"));
     assert!(at("scope restored") < at("globals restored"));
     assert!(at("globals restored") < at("exit answer set: false"));
     // The actions' arguments, as the reference passes them.
@@ -985,7 +1030,7 @@ fn admin_init_fired_once_per_request() {
     world.render(&[]);
     let fired = World::fired(&take_log());
     assert!(!fired.contains(&"admin_init".to_owned()), "{fired:?}");
-    assert_eq!(fired[1], "load-toplevel_page_acme");
+    assert_eq!(fired[..2], ["current_screen", "load-toplevel_page_acme"]);
 }
 
 #[test]
@@ -1018,6 +1063,10 @@ fn parts_split() {
         "admin_print_footer_scripts",
         vec![Callback::Prints("<script>f</script>")],
     );
+    world.on(
+        &format!("admin_footer-{HOOK}"),
+        vec![Callback::Prints("<script>page</script>")],
+    );
     let reply = world.render(&[]);
     assert_eq!(reply.status, 200, "{:?}", reply.body);
     let body = &reply.body;
@@ -1032,7 +1081,10 @@ fn parts_split() {
         text(body, "head"),
         "<style>s</style><script>p</script><meta name=\"acme\">"
     );
-    assert_eq!(text(body, "footer"), "<div>foot</div><script>f</script>");
+    assert_eq!(
+        text(body, "footer"),
+        "<div>foot</div><script>f</script><script>page</script>"
+    );
     assert_eq!(
         body.get("notices"),
         Some(&Value::List(vec![notice("<div>notice</div>", false)]))
@@ -1051,7 +1103,6 @@ fn notices_captured() {
         vec![
             Callback::Prints("<div class=\"notice\">one</div>"),
             Callback::Prints(" \n\t"),
-            Callback::Dies("ignored", 500),
         ],
     );
     world.on(
@@ -1063,7 +1114,6 @@ fn notices_captured() {
         reply.body.get("notices"),
         Some(&Value::List(vec![
             notice("<div class=\"notice\">one</div>", false),
-            notice("", true),
             notice("<div>all</div>", false),
         ]))
     );
@@ -1135,7 +1185,9 @@ fn title_and_screen_id() {
     let entry = &entered[0];
     assert_eq!(entry.screen_id, "toplevel_page_acme");
     assert_eq!(entry.pagenow.as_deref(), Some("admin.php"));
-    assert_eq!(entry.plugin_page.as_deref(), Some("acme"));
+    // admin.php's `plugin_basename( $_GET['page'] )`, which the environment computes.
+    assert_eq!(entry.plugin_page, None);
+    assert_eq!(entry.page_hook.as_deref(), Some(HOOK));
     assert_eq!(entry.hook_suffix.as_deref(), Some(HOOK));
     // As a fresh admin.php request has them; get_admin_page_title() and get_admin_page_parent() set them.
     assert_eq!(entry.title.as_deref(), Some(""));
@@ -1164,6 +1216,16 @@ fn query_passes_as_get() {
     );
     assert_eq!(entered[0].typenow.as_deref(), Some("page"));
     drop(entered);
+    // The page's hook and its access check are found with the request's `$typenow`, as admin.php finds them.
+    let log = take_log();
+    assert!(
+        log.contains(&"plugin_page_hook acme typenow=page".to_owned()),
+        "{log:?}"
+    );
+    assert!(
+        log.contains(&"user_can_access admin.php?page=acme&post_type=page".to_owned()),
+        "{log:?}"
+    );
     // A post_type that is no post type: `$typenow` stays empty.
     let world = World::new();
     world.render(&[("post_type", "nope")]);
@@ -1180,7 +1242,7 @@ fn page_with_a_slash_is_decoded() {
     assert_eq!(reply.status, 200, "{:?}", reply.body);
     assert_eq!(text(&reply.body, "screen"), "settings_page_acme/settings");
     let log = take_log();
-    assert!(log.contains(&"plugin_page_hook acme/settings.php".to_owned()));
+    assert!(log.contains(&"plugin_page_hook acme/settings.php typenow=".to_owned()));
     assert!(log.contains(&"user_can_access admin.php?page=acme%2Fsettings.php".to_owned()));
     assert_eq!(
         world.classic.entered.borrow()[0]
@@ -1343,10 +1405,7 @@ fn exit_in_a_notice_ends_the_notices() {
     let (_, body) = world.exit_body();
     assert_eq!(
         body.get("notices"),
-        Some(&Value::List(vec![
-            notice("<div>first</div>", false),
-            notice("", true)
-        ]))
+        Some(&Value::List(vec![notice("<div>first</div>", false)]))
     );
     assert_eq!(text(&body, "body"), "");
 }
@@ -1432,7 +1491,7 @@ fn globals_clean_after() {
         let log = take_log();
         let at = |what: &str| log.iter().position(|l| l == what);
         assert!(
-            at("snapshot [\"wp_meta_boxes\", \"wp_dashboard_control_callbacks\"]").is_some(),
+            at("snapshot [\"wp_meta_boxes\", \"wp_dashboard_control_callbacks\", \"action\", \"wp_settings_errors\"]").is_some(),
             "{name}: {log:?}"
         );
         assert!(
@@ -1521,18 +1580,19 @@ fn route_and_operation() {
             "current_screen",
             "load-{hook}",
             "admin_enqueue_scripts",
-            "admin_print_styles",
             "admin_print_styles-{hook}",
-            "admin_print_scripts",
+            "admin_print_styles",
             "admin_print_scripts-{hook}",
-            "admin_head",
+            "admin_print_scripts",
             "admin_head-{hook}",
+            "admin_head",
             "admin_notices",
             "all_admin_notices",
             "{hook}",
             "admin_footer",
-            "admin_print_footer_scripts",
             "admin_print_footer_scripts-{hook}",
+            "admin_print_footer_scripts",
+            "admin_footer-{hook}",
         ]
     );
     let ports = world.clone();
@@ -1566,5 +1626,94 @@ fn screen_run_is_the_template() {
             location: "admin.php?page=acme".into(),
             status: 303
         }
+    );
+}
+
+#[test]
+fn die_in_a_notice_ends_the_run() {
+    let world = World::new();
+    every_hook(&world);
+    world.on(
+        "admin_notices",
+        vec![
+            Callback::Prints("<div>first</div>"),
+            Callback::Dies("<p>Stop.</p>", 403),
+        ],
+    );
+    let reply = world.render(&[]);
+    assert_eq!(reply.status, 403);
+    assert_eq!(text(&reply.body, "code"), "wp_die");
+    assert_eq!(text(&reply.body, "message"), "<p>Stop.</p>");
+    let fired = World::fired(&take_log());
+    assert_eq!(fired.last().unwrap(), "admin_notices", "{fired:?}");
+}
+
+#[test]
+fn redirect_in_a_notice_ends_the_run() {
+    let world = World::new();
+    every_hook(&world);
+    world.on(
+        "all_admin_notices",
+        vec![Callback::Redirects("admin.php?page=acme&welcome=1", 302)],
+    );
+    let reply = world.render(&[]);
+    assert_eq!(
+        reply.body,
+        Value::map([
+            ("redirect", Value::from("admin.php?page=acme&welcome=1")),
+            ("location", Value::Null),
+        ])
+    );
+    let fired = World::fired(&take_log());
+    assert_eq!(fired.last().unwrap(), "all_admin_notices", "{fired:?}");
+}
+
+#[test]
+fn settings_errors_under_settings() {
+    // A page under Settings: options-head.php's settings errors after the notices, as admin-header.php includes it.
+    let world = World::new();
+    world.on(
+        "all_admin_notices",
+        vec![Callback::Prints("<div>all</div>")],
+    );
+    *world.classic_admin.parent.borrow_mut() = Some("options-general.php".into());
+    *world.helpers.settings.borrow_mut() =
+        "<div class=\"notice\"><p>Settings saved.</p></div>".into();
+    let reply = world.render(&[("settings-updated", "true")]);
+    assert_eq!(
+        reply.body.get("notices"),
+        Some(&Value::List(vec![
+            notice("<div>all</div>", false),
+            notice("<div class=\"notice\"><p>Settings saved.</p></div>", false),
+        ]))
+    );
+    let log = take_log();
+    let at = |what: &str| log.iter().position(|l| l.starts_with(what)).unwrap();
+    assert!(at("capture all_admin_notices") < at("options_head"));
+    assert!(at("options_head") < at(&format!("fire {HOOK}")));
+    // The globals it sets are put back.
+    assert!(log.contains(
+        &"snapshot [\"wp_meta_boxes\", \"wp_dashboard_control_callbacks\", \"action\", \"wp_settings_errors\"]"
+            .to_owned()
+    ));
+
+    // Elsewhere it is not run.
+    let world = World::new();
+    *world.helpers.settings.borrow_mut() = "never".into();
+    let reply = world.render(&[]);
+    assert_eq!(reply.body.get("notices"), Some(&Value::List(vec![])));
+    assert!(!take_log().contains(&"options_head".to_owned()));
+}
+
+#[test]
+fn a_php_error_answers_the_generic_message() {
+    let world = World::new();
+    world.on(HOOK, vec![Callback::Dies("", 500)]);
+    let reply = world.render(&[]);
+    assert_eq!(reply.status, 500);
+    assert_eq!(text(&reply.body, "code"), "internal_server_error");
+    assert_eq!(
+        text(&reply.body, "message"),
+        "There has been a critical error on this website."
     );
 }

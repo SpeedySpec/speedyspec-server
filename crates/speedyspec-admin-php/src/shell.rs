@@ -529,6 +529,55 @@ impl ShellHelpers for PhpShellHelpers {
         }
     }
 
+    fn options_head(&self) -> String {
+        if crate::exit_answer::exiting() {
+            return String::new();
+        }
+        let exists = |name: &str| yes("function_exists", &[s(name)]);
+        let request_text = |global: &str, key: &str| -> Option<Php> {
+            match speedyspec_php::global(global) {
+                Some(Php::Array(items)) => crate::php_array::get(&items, &key_of_str(key)).cloned(),
+                _ => None,
+            }
+        };
+        // $action = ! empty( $_REQUEST['action'] ) ? sanitize_text_field( $_REQUEST['action'] ) : '';
+        let action = match request_text("_REQUEST", "action").filter(truthy) {
+            Some(action) => self.run("sanitize_text_field", &[action]).unwrap_or(s("")),
+            None => s(""),
+        };
+        let _ = speedyspec_php::set_global("action", &action);
+        if request_text("_GET", "updated").is_some()
+            && request_text("_GET", "page").is_some()
+            && exists("add_settings_error")
+        {
+            // For back-compat with plugins that don't use the Settings API and just set updated=1 in the redirect.
+            let saved = self.translate("Settings saved.");
+            self.run(
+                "add_settings_error",
+                &[s("general"), s("settings_updated"), s(&saved), s("success")],
+            );
+        }
+        if !exists("settings_errors") {
+            return String::new();
+        }
+        let Some(level) = crate::classic::capture::ob_level() else {
+            return String::new();
+        };
+        if call("ob_start", &[]).is_err() {
+            return String::new();
+        }
+        let printed = self.run("settings_errors", &[]).is_some();
+        let html = call("ob_get_clean", &[])
+            .map(|v| crate::wp::php_bytes(&v))
+            .unwrap_or_default();
+        crate::classic::capture::unwind_to(level);
+        if printed {
+            String::from_utf8_lossy(&html).into_owned()
+        } else {
+            String::new()
+        }
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

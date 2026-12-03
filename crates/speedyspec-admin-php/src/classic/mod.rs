@@ -327,7 +327,7 @@ fn form_array(form: &FormPost) -> Vec<(Key, Value)> {
 }
 
 impl ClassicEnvironment for PhpClassicEnvironment {
-    fn enter_screen(
+    fn enter(
         &self,
         entry: &ScreenEntry,
         post: Option<&FormPost>,
@@ -345,6 +345,9 @@ impl ClassicEnvironment for PhpClassicEnvironment {
         let snapshot = Snapshot::take();
         // From here on, dropping the scope puts everything back.
         let mut scope = PhpScreenScope {
+            screen_id: entry.screen_id.clone(),
+            query: BTreeMap::new(),
+            hook_suffix: String::new(),
             snapshot: Some(snapshot),
             die: None,
             level,
@@ -357,7 +360,7 @@ impl ClassicEnvironment for PhpClassicEnvironment {
                 .admin_origin
                 .clone()
                 .or_else(crate::hosting::request_admin_origin),
-            exit_answer: self.exit_answer.clone(),
+            exit_answer: RefCell::new(self.exit_answer.clone()),
             parts: RefCell::new(Vec::new()),
             exited: RefCell::new(None),
         };
@@ -422,6 +425,9 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             ("hook_suffix", Value::Str(hook_suffix.clone())),
             ("plugin_page", plugin_page),
         ];
+        if let Some(page_hook) = &entry.page_hook {
+            globals.push(("page_hook", Value::Str(page_hook.clone())));
+        }
         for (name, value) in [
             ("title", &entry.title),
             ("parent_file", &entry.parent_file),
@@ -447,54 +453,18 @@ impl ClassicEnvironment for PhpClassicEnvironment {
             ("PHP_SELF", Some(Value::Str(php_self))),
         ]);
 
-        // A current_screen callback that prints would corrupt the response.
-        if php("ob_start", &[]).is_err() {
-            return Err(screen_failed());
-        }
-        let entered = screens.set_current(&entry.screen_id, &classic, &hook_suffix);
-        capture::unwind_to(level);
-        match entered {
-            Ok(_) => Ok(Box::new(scope)),
-            Err(why) => {
-                if capture::exit_pending() {
-                    // A current_screen callback exited: the shutdown function answers with the failure.
-                    crate::exit_answer::note_exiting();
-                    *scope.exited.borrow_mut() = Some(None);
-                    scope.exit_answer = Rc::new(|_| {
-                        (
-                            500,
-                            Neutral::map([
-                                ("code", Neutral::String("ss_admin_screen_failed".into())),
-                                (
-                                    "message",
-                                    Neutral::String("A current_screen callback failed.".into()),
-                                ),
-                                ("data", Neutral::map([("status", Neutral::Int(500))])),
-                            ]),
-                        )
-                    });
-                }
-                drop(scope);
-                if crate::exit_answer::exiting() {
-                    return Err(screen_failed());
-                }
-                let mut label = b"A current_screen callback for ".to_vec();
-                label.extend_from_slice(entry.screen_id.as_bytes());
-                capture::log_failure(
-                    &label,
-                    &speedyspec_php::CallFailure {
-                        error: speedyspec_php::PhpError::Conversion(why),
-                        exception: None,
-                    },
-                );
-                Err(screen_failed())
-            }
-        }
+        scope.query = classic;
+        scope.hook_suffix = hook_suffix;
+        Ok(Box::new(scope))
     }
 }
 
 /// A classic screen being rendered; dropping it puts back what entering it changed.
 struct PhpScreenScope {
+    /// The screen [`ScreenScope::set_screen`] makes current, its query and hook suffix.
+    screen_id: String,
+    query: BTreeMap<String, String>,
+    hook_suffix: String,
     snapshot: Option<Snapshot>,
     die: Option<Interception>,
     /// `ob_get_level()` before the screen was entered.
@@ -504,7 +474,7 @@ struct PhpScreenScope {
     scripts: Option<Rc<dyn Dependencies>>,
     styles: Option<Rc<dyn Dependencies>>,
     admin_origin: Option<String>,
-    exit_answer: ExitAnswer,
+    exit_answer: RefCell<ExitAnswer>,
     /// What the hooks run so far printed, `(hook, html)` in order: the exit answer's parts.
     parts: RefCell<Vec<(String, String)>>,
     /// Set when a callback exited and the exit is on its way out of the script: the hook it interrupted, if any.
@@ -522,6 +492,76 @@ impl PhpScreenScope {
 }
 
 impl ScreenScope for PhpScreenScope {
+    fn set_screen(&self) -> Result<(), AdminError> {
+        if crate::exit_answer::exiting() {
+            return Err(screen_failed());
+        }
+        let level = capture::ob_level().ok_or_else(screen_failed)?;
+        // A current_screen callback that prints would corrupt the response.
+        if php("ob_start", &[]).is_err() {
+            return Err(screen_failed());
+        }
+        let entered = self
+            .screens
+            .set_current(&self.screen_id, &self.query, &self.hook_suffix);
+        capture::unwind_to(level);
+        let Err(why) = entered else {
+            return Ok(());
+        };
+        if capture::exit_pending() {
+            // A current_screen callback exited: the shutdown function answers with the failure.
+            crate::exit_answer::note_exiting();
+            *self.exited.borrow_mut() = Some(None);
+            *self.exit_answer.borrow_mut() = Rc::new(|_| {
+                (
+                    500,
+                    Neutral::map([
+                        ("code", Neutral::String("ss_admin_screen_failed".into())),
+                        (
+                            "message",
+                            Neutral::String("A current_screen callback failed.".into()),
+                        ),
+                        ("data", Neutral::map([("status", Neutral::Int(500))])),
+                    ]),
+                )
+            });
+            return Err(screen_failed());
+        }
+        let mut label = b"A current_screen callback for ".to_vec();
+        label.extend_from_slice(self.screen_id.as_bytes());
+        capture::log_failure(
+            &label,
+            &speedyspec_php::CallFailure {
+                error: speedyspec_php::PhpError::Conversion(why),
+                exception: None,
+            },
+        );
+        Err(screen_failed())
+    }
+
+    fn capture_action_stopping(
+        &self,
+        hook: &str,
+        args: &[Neutral],
+    ) -> (Vec<CapturedOutput>, Option<Interrupted>) {
+        if crate::exit_answer::exiting() {
+            return (Vec::new(), Some(Interrupted::Exited));
+        }
+        let args: Vec<Value> = args.iter().map(to_php).collect();
+        let captured = capture::capture_action(hook, &args, &[], true);
+        if captured.ending {
+            self.note_exit(hook);
+        }
+        let html: String = captured
+            .outputs
+            .iter()
+            .filter(|c| !c.error)
+            .map(|c| c.html.as_str())
+            .collect();
+        self.parts.borrow_mut().push((hook.to_owned(), html));
+        (captured.outputs, captured.stopped)
+    }
+
     fn do_action(&self, hook: &str, args: &[Neutral]) -> Result<String, Interrupted> {
         if crate::exit_answer::exiting() {
             return Err(Interrupted::Exited);
@@ -549,8 +589,9 @@ impl ScreenScope for PhpScreenScope {
             return Vec::new();
         }
         let args: Vec<Value> = args.iter().map(to_php).collect();
-        let (captured, exited) = capture::capture_action(hook, &args, skip);
-        if exited {
+        let capture = capture::capture_action(hook, &args, skip, false);
+        let captured = capture.outputs;
+        if capture.ending {
             self.note_exit(hook);
         }
         let html: String = captured
@@ -586,8 +627,8 @@ impl Drop for PhpScreenScope {
             // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
             // takes its globals with it.
             // The route's own answer, when the route running the screen set one.
-            let answer =
-                crate::exit_answer::screen_answer().unwrap_or_else(|| self.exit_answer.clone());
+            let answer = crate::exit_answer::screen_answer()
+                .unwrap_or_else(|| self.exit_answer.borrow().clone());
             crate::exit_answer::latch(Latched {
                 level: self.level,
                 hook,

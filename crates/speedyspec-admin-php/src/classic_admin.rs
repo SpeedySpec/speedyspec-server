@@ -490,23 +490,37 @@ impl PhpClassicAdmin {
         screen_access(file, plugin_page_of(&query)?, typenow_of(&query)?)
     }
 
-    fn plugin_page_hookname(&self, page: &str) -> Result<Option<String>, NativeError> {
+    /// `wp-admin/admin.php`'s `$page_hook` for `page` and `typenow`.
+    fn plugin_page_hookname(
+        &self,
+        page: &str,
+        typenow: &str,
+    ) -> Result<Option<String>, NativeError> {
         if !self.load() {
             return Ok(None);
         }
-        // get_admin_page_parent() may set $parent_file: the request's globals are put back.
-        let _request = RequestGlobals::keep();
-        let page = text_of(&call("plugin_basename", &[Value::Str(page.to_owned())])?);
-        let Some(parent) = get(&global_items("_parent_pages"), &key_of_str(&page)).cloned() else {
-            return Ok(None);
-        };
-        let parent = if truthy(&parent) {
-            text_of(&parent)
+        let plugin_page = call("plugin_basename", &[Value::Str(page.to_owned())])?;
+        // As admin.php has them when it looks the hook up (get_admin_page_parent() reads them, and may set
+        // $parent_file): the request's globals are put back.
+        let _request = RequestGlobals::enter(
+            Value::Str("admin.php".into()),
+            plugin_page.clone(),
+            Value::Str(typenow.to_owned()),
+            Value::Null,
+        );
+        let the_parent = if typenow.is_empty() {
+            "admin.php".to_owned()
         } else {
-            String::new()
+            format!("admin.php?post_type={typenow}")
         };
-        let hookname = get_plugin_page_hookname(&page, &parent)?;
-        Ok(isset(&global_items("_registered_pages"), &hookname).then_some(hookname))
+        let hook = |parent: Value| -> Result<Option<String>, NativeError> {
+            let hook = get_plugin_page_hook(&[plugin_page.clone(), parent])?;
+            Ok((!empty(&hook)).then(|| text_of(&hook)))
+        };
+        match hook(Value::Str(the_parent))? {
+            Some(found) => Ok(Some(found)),
+            None => hook(plugin_page.clone()),
+        }
     }
 
     fn legacy(&self, path: &str, user: Option<u64>) -> Result<Option<Neutral>, NativeError> {
@@ -648,6 +662,7 @@ fn page_screen(lookup: &str, context: AdminContext) -> Result<ScreenEntry, Nativ
         parent_file: None,
         submenu_file: None,
         typenow: None,
+        page_hook: None,
     };
     if let Some(page) = query_text(&query, "page").filter(|p| !text_of(p).is_empty()) {
         let plugin_page = text_of(&call("plugin_basename", &[page])?);
@@ -739,6 +754,7 @@ impl PhpClassicAdmin {
             parent_file: None,
             submenu_file: None,
             typenow: None,
+            page_hook: None,
         }
     }
 
@@ -769,9 +785,9 @@ impl PhpClassicAdmin {
 }
 
 impl ClassicAdmin for PhpClassicAdmin {
-    fn plugin_page_hook(&self, page: &str) -> Option<String> {
+    fn plugin_page_hook(&self, page: &str, typenow: &str) -> Option<String> {
         or_log(
-            self.plugin_page_hookname(page),
+            self.plugin_page_hookname(page, typenow),
             "a plugin page's hook",
             None,
         )

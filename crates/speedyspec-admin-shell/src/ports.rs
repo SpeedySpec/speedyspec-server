@@ -215,6 +215,10 @@ pub trait ShellHelpers: RedirectHelpers {
     /// it inside its screen, after `admin_menu`, as `wp-admin/admin.php` does. Whether `admin_init` is still to fire
     /// (false when it already fired in this request).
     fn defer_admin_init(&self) -> bool;
+    /// `wp-admin/options-head.php`, which `wp-admin/admin-header.php` runs for a page under Settings: `$action` from
+    /// `$_REQUEST['action']`, "Settings saved." for a request with `updated` and `page`, and what `settings_errors()`
+    /// prints. The screen must be entered.
+    fn options_head(&self) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

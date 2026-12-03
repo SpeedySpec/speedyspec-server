@@ -3,11 +3,13 @@
 //! runs it, with what each part prints kept on its own and nothing of the chrome around it.
 //!
 //! [`ScreenRun`] runs `admin.php`'s fixed steps for the page (the classic menu is already built and the user may use
-//! the admin): the page's hook, its access check, the classic screen entered with the globals `admin.php` sets, then
-//! `admin_init`, `load-{hook}`, `admin-header.php`'s actions (the head and the notices), the page's own action and
+//! the admin): the page's hook, its access check, the globals `admin.php` sets (`$page_hook` among them), then
+//! `admin_init`, the current screen (`current_screen`), `load-{hook}`, `admin-header.php`'s actions (the head, the
+//! notices, and `options-head.php`'s settings errors for a page under Settings), the page's own action and
 //! `admin-footer.php`'s, each in its own buffer, with the scripts and styles the page queued while it ran. A
 //! `wp_redirect()` or `wp_die()` in any step ends the run as its [`ScreenOutcome`]; an `exit` keeps the parts printed
-//! before it.
+//! before it. `in_admin_header` and `in_admin_footer` are left out on purpose: they print the chrome around
+//! `#wpbody-content`, which the detached admin draws itself.
 //!
 //! Patterns: Template Method ([`ScreenRun::render`]: the steps are fixed, the page and its form post vary); Ports and
 //! Adapters (the page's hook, access and title through `ClassicAdmin`, the screen through `ClassicEnvironment`);
@@ -65,12 +67,13 @@ fn head_hooks(hook_suffix: &str) -> [String; 6] {
     ]
 }
 
-/// The actions `wp-admin/admin-footer.php` fires, in its order (`admin_footer` is given `''`).
-fn footer_hooks(hook_suffix: &str) -> [String; 3] {
+/// The actions `wp-admin/admin-footer.php` fires after `in_admin_footer`, in its order (`admin_footer` is given `''`).
+fn footer_hooks(hook_suffix: &str) -> [String; 4] {
     [
         "admin_footer".to_owned(),
         format!("admin_print_footer_scripts-{hook_suffix}"),
         "admin_print_footer_scripts".to_owned(),
+        format!("admin_footer-{hook_suffix}"),
     ]
 }
 
@@ -145,19 +148,44 @@ impl Printed {
     }
 }
 
+/// Why the steps stopped before the footer.
+enum Stopped {
+    /// A die, redirect or exit in a step.
+    Interrupted(Interrupted),
+    /// The screen could not be set (a `current_screen` callback failed).
+    Failed(AdminError),
+}
+
+impl From<Interrupted> for Stopped {
+    fn from(why: Interrupted) -> Self {
+        Stopped::Interrupted(why)
+    }
+}
+
+/// The globals the steps may fill and the run puts back: the meta boxes, and `$action` and the settings errors
+/// `options-head.php` sets.
+const RUN_GLOBALS: [&str; 4] = [
+    META_BOX_GLOBALS[0],
+    META_BOX_GLOBALS[1],
+    "action",
+    "wp_settings_errors",
+];
+
 impl<'a> ScreenRun<'a> {
     /// The run of a plugin screen for `user`.
     pub fn new(ports: &'a ShellPorts, user: Option<u64>) -> Self {
         ScreenRun { ports, user }
     }
 
-    /// Runs plugin page `page` (`$plugin_page`), with `query` as its `$_GET` (`page` added) and, for a form post,
+    /// Runs plugin page `page` (`$_GET['page']`), with `query` as its `$_GET` (`page` added) and, for a form post,
     /// `post` as its `$_POST`.
     ///
-    /// 404 `rest_admin_page_not_found` for no classic plugin page (or one registered with `register_admin_page()`),
-    /// 403 `rest_forbidden` for a page the user may not open, `Unavailable { area: "screen" }` when no screen is bound
-    /// (nothing of the page runs), and the environment's 500 `ss_admin_screen_failed` when a `current_screen` callback
-    /// failed.
+    /// 404 `rest_admin_page_not_found` for no classic plugin page with a callback (or one registered with
+    /// `register_admin_page()`), 403 `rest_forbidden` for a page the user may not open, `Unavailable { area: "screen" }`
+    /// when no screen is bound (nothing of the page runs), and the environment's 500 `ss_admin_screen_failed` when a
+    /// `current_screen` callback failed. `admin_init` fires inside the page's screen, after these checks, so a page a
+    /// plugin registers with `register_admin_page()` on `admin_init` is not seen here (the router, which fires
+    /// `admin_init` with the menu, sends the client to that page instead).
     pub fn render(
         &self,
         page: &str,
@@ -167,20 +195,26 @@ impl<'a> ScreenRun<'a> {
         let ports = self.ports;
         // wp-admin/admin.php fires admin_init after the menu, inside the page's request.
         let admin_init = ports.helpers.defer_admin_init();
+        let typenow = self.typenow(&query, post.as_ref());
 
-        // 1. The page's hook (`get_plugin_page_hook()`; the classic menu is built first), for a page the detached
-        // admin does not render itself.
+        // 1. `$page_hook` as admin.php finds it (the classic menu is built first), for a page the detached admin does
+        // not render itself.
         let path = format!("admin.php?page={}", query_value(page));
         let page_hook = ports
             .classic_admin
-            .plugin_page_hook(page)
+            .plugin_page_hook(page, &typenow)
             .filter(|hook| !hook.is_empty() && ports.pages.find(&path).is_none())
             .ok_or_else(|| not_found(ports))?;
 
-        // 2. As the end of wp-admin/menu.php: `user_can_access_admin_page()`.
+        // 2. As the end of wp-admin/menu.php: `user_can_access_admin_page()`, with the request's `$typenow`.
+        let access = if typenow.is_empty() {
+            path
+        } else {
+            format!("{path}&post_type={}", query_value(&typenow))
+        };
         if !ports
             .classic_admin
-            .user_can_access(&AdminPath::new(&path)?, self.user)
+            .user_can_access(&AdminPath::new(&access)?, self.user)
         {
             return Err(forbidden(
                 ports,
@@ -188,20 +222,28 @@ impl<'a> ScreenRun<'a> {
             ));
         }
 
-        // 3. The globals admin.php sets, and the current screen.
+        // 3. The globals admin.php sets; the screen is set after admin_init.
         let screens = ports
             .screens
             .as_ref()
             .ok_or_else(|| AdminError::Unavailable {
                 area: "screen".into(),
             })?;
-        let entry = self.entry(
-            page,
-            &page_hook,
+        let mut query = query;
+        query.insert("page".into(), page.to_owned());
+        let entry = ScreenEntry {
+            screen_id: screens.id_for_hook(&page_hook),
             query,
-            post.as_ref(),
-            screens.id_for_hook(&page_hook),
-        );
+            pagenow: Some("admin.php".into()),
+            hook_suffix: Some(page_hook.clone()),
+            // As admin.php: `plugin_basename( $_GET['page'] )`.
+            plugin_page: None,
+            title: Some(String::new()),
+            parent_file: Some(String::new()),
+            submenu_file: Some(String::new()),
+            typenow: Some(typenow),
+            page_hook: Some(page_hook.clone()),
+        };
 
         // An exit ends the request: the client still gets the page's parts printed before it.
         let printed: Rc<RefCell<Printed>> = Rc::default();
@@ -219,8 +261,8 @@ impl<'a> ScreenRun<'a> {
                 unavailable,
             ),
         );
-        let scope = ports.classic.enter_screen(&entry, post.as_ref())?;
-        let restore_meta_boxes = ports.helpers.snapshot_globals(&META_BOX_GLOBALS);
+        let scope = ports.classic.enter(&entry, post.as_ref())?;
+        let restore_globals = ports.helpers.snapshot_globals(&RUN_GLOBALS);
 
         // 4. The steps, each in its own buffer, the scripts and styles they queue captured.
         let mut stopped = None;
@@ -238,16 +280,19 @@ impl<'a> ScreenRun<'a> {
             return Ok(ScreenOutcome::Rendered(render));
         }
         drop(scope);
-        restore_meta_boxes();
+        restore_globals();
 
         // 5. The answer.
         Ok(match stopped {
-            Some(Interrupted::Redirect { location, status }) => {
+            Some(Stopped::Failed(error)) => return Err(error),
+            Some(Stopped::Interrupted(Interrupted::Redirect { location, status })) => {
                 ScreenOutcome::Redirect { location, status }
             }
-            Some(Interrupted::Died { message, status }) => ScreenOutcome::Died { message, status },
+            Some(Stopped::Interrupted(Interrupted::Died { message, status })) => {
+                ScreenOutcome::Died { message, status }
+            }
             // A bare exit that came back (not under a native callback): the parts so far.
-            Some(Interrupted::Exited) | None => {
+            Some(Stopped::Interrupted(Interrupted::Exited)) | None => {
                 let (scripts, _) = with_baseline(ports, assets.scripts);
                 ScreenOutcome::Rendered(printed.borrow().render(
                     &entry.screen_id,
@@ -258,42 +303,19 @@ impl<'a> ScreenRun<'a> {
         })
     }
 
-    /// The screen `wp-admin/admin.php` runs the page as: `$pagenow`, `$plugin_page`, `$hook_suffix`, `$typenow` (the
-    /// request's `post_type` when it is a post type), and `$title`, `$parent_file` and `$submenu_file` empty, as a
-    /// fresh request has them (`get_admin_page_title()` and `get_admin_page_parent()` set them where admin-header.php
-    /// and menu-header.php call them).
-    fn entry(
-        &self,
-        page: &str,
-        page_hook: &str,
-        mut query: BTreeMap<String, String>,
-        post: Option<&FormPost>,
-        screen_id: String,
-    ) -> ScreenEntry {
-        query.insert("page".into(), page.to_owned());
-        // `$_REQUEST['post_type']`: the post's value over the query's.
-        let post_type = post
-            .and_then(|form| {
-                form.fields
-                    .iter()
-                    .rev()
-                    .find(|(name, _)| name == "post_type")
-                    .map(|(_, value)| value.clone())
-            })
-            .or_else(|| query.get("post_type").cloned())
-            .filter(|post_type| self.ports.helpers.post_types().contains(post_type))
-            .unwrap_or_default();
-        ScreenEntry {
-            screen_id,
-            query,
-            pagenow: Some("admin.php".into()),
-            hook_suffix: Some(page_hook.to_owned()),
-            plugin_page: Some(page.to_owned()),
-            title: Some(String::new()),
-            parent_file: Some(String::new()),
-            submenu_file: Some(String::new()),
-            typenow: Some(post_type),
-        }
+    /// `$typenow` as `wp-admin/admin.php` sets it: `$_REQUEST['post_type']` (the post's over the query's) when it is a
+    /// post type, else `""`.
+    fn typenow(&self, query: &BTreeMap<String, String>, post: Option<&FormPost>) -> String {
+        post.and_then(|form| {
+            form.fields
+                .iter()
+                .rev()
+                .find(|(name, _)| name == "post_type")
+                .map(|(_, value)| value.clone())
+        })
+        .or_else(|| query.get("post_type").cloned())
+        .filter(|post_type| self.ports.helpers.post_types().contains(post_type))
+        .unwrap_or_default()
     }
 
     /// `admin.php`'s steps for the page, from `admin_init` to `admin-footer.php`: what each printed goes to `printed`;
@@ -304,12 +326,15 @@ impl<'a> ScreenRun<'a> {
         hook_suffix: &str,
         admin_init: bool,
         printed: &RefCell<Printed>,
-    ) -> Result<(), Interrupted> {
+    ) -> Result<(), Stopped> {
         let ports = self.ports;
-        // wp-admin/admin.php (`current_screen` fired when the screen was entered).
+        // wp-admin/menu.php's access check sets `$parent_file` (`get_admin_page_parent()`).
+        let _ = ports.classic_admin.page_parent();
+        // wp-admin/admin.php.
         if admin_init {
             scope.do_action("admin_init", &[])?;
         }
+        scope.set_screen().map_err(Stopped::Failed)?;
         scope.do_action(&format!("load-{hook_suffix}"), &[])?;
 
         // wp-admin/admin-header.php.
@@ -321,16 +346,25 @@ impl<'a> ScreenRun<'a> {
             printed.borrow_mut().head.push_str(&html);
         }
         // wp-admin/menu-header.php sets `$parent_file` before the notices.
-        let _ = ports.classic_admin.page_parent();
+        let parent_file = ports.classic_admin.page_parent();
         for hook in NOTICE_HOOKS {
-            let captured = scope.capture_action(hook, &[], &[]);
+            let (captured, stopped) = scope.capture_action_stopping(hook, &[]);
             printed.borrow_mut().notices.extend(
                 captured
                     .into_iter()
                     .filter(|notice| notice.error || !php_trim(&notice.html).is_empty()),
             );
-            if scope.exited() {
-                return Err(Interrupted::Exited);
+            if let Some(why) = stopped {
+                return Err(why.into());
+            }
+        }
+        if parent_file.as_deref() == Some("options-general.php") {
+            let html = ports.helpers.options_head();
+            if !php_trim(&html).is_empty() {
+                printed
+                    .borrow_mut()
+                    .notices
+                    .push(CapturedOutput { html, error: false });
             }
         }
 
@@ -382,6 +416,7 @@ mod tests {
                 "admin_footer",
                 "admin_print_footer_scripts-toplevel_page_acme",
                 "admin_print_footer_scripts",
+                "admin_footer-toplevel_page_acme",
             ]
         );
     }

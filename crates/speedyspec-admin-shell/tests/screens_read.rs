@@ -289,6 +289,16 @@ struct FakeScope {
 }
 
 impl ScreenScope for FakeScope {
+    fn set_screen(&self) -> Result<(), AdminError> {
+        Ok(())
+    }
+    fn capture_action_stopping(
+        &self,
+        _: &str,
+        _: &[Value],
+    ) -> (Vec<CapturedOutput>, Option<Interrupted>) {
+        unimplemented!()
+    }
     fn do_action(&self, _: &str, _: &[Value]) -> Result<String, Interrupted> {
         unimplemented!()
     }
@@ -375,7 +385,7 @@ impl Drop for FakeScope {
 struct Environment(Rc<World>);
 
 impl ClassicEnvironment for Environment {
-    fn enter_screen(
+    fn enter(
         &self,
         entry: &ScreenEntry,
         post: Option<&FormPost>,
@@ -418,7 +428,7 @@ struct FakeClassicAdmin {
 }
 
 impl ClassicAdmin for FakeClassicAdmin {
-    fn plugin_page_hook(&self, _: &str) -> Option<String> {
+    fn plugin_page_hook(&self, _: &str, _: &str) -> Option<String> {
         unimplemented!()
     }
     fn user_can_access(&self, _: &AdminPath, _: Option<u64>) -> bool {
@@ -614,6 +624,7 @@ impl ShellHelpers for FakeHelpers {
             parent_file: None,
             submenu_file: None,
             typenow: Some("post".into()),
+            page_hook: None,
         }
     }
     fn menu_refuses_screen(&self, _: &str, _: AdminContext) -> bool {
@@ -687,6 +698,9 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn defer_admin_init(&self) -> bool {
+        unimplemented!()
+    }
+    fn options_head(&self) -> String {
         unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {

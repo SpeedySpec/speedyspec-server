@@ -10,8 +10,9 @@ use speedyspec_php::ext_php_rs::types::ZendStr;
 
 use crate::php_array::{items, remove, set};
 
-/// The globals a screen sets (`wp_admin_enter_screen()`'s list, with `submenu_file`, which the entry may set).
-pub(crate) const GLOBALS: [&str; 9] = [
+/// The globals a screen sets (`wp_admin_enter_screen()`'s list, with `submenu_file` and `page_hook`, which the entry
+/// may set).
+pub(crate) const GLOBALS: [&str; 10] = [
     "title",
     "parent_file",
     "submenu_file",
@@ -21,6 +22,7 @@ pub(crate) const GLOBALS: [&str; 9] = [
     "pagenow",
     "hook_suffix",
     "plugin_page",
+    "page_hook",
 ];
 
 /// The `$_SERVER` entries a screen sets.

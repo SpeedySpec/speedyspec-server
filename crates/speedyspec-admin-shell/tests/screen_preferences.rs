@@ -392,6 +392,7 @@ impl ShellHelpers for FakeHelpers {
             parent_file: None,
             submenu_file: None,
             typenow: None,
+            page_hook: None,
         }
     }
     fn menu_refuses_screen(&self, _: &str, _: AdminContext) -> bool {
@@ -449,6 +450,9 @@ impl ShellHelpers for FakeHelpers {
     fn defer_admin_init(&self) -> bool {
         unimplemented!()
     }
+    fn options_head(&self) -> String {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         None
     }
@@ -463,7 +467,7 @@ impl MenuSource for Unused {
 }
 
 impl ClassicEnvironment for Unused {
-    fn enter_screen(
+    fn enter(
         &self,
         _: &ScreenEntry,
         _: Option<&FormPost>,
@@ -473,7 +477,7 @@ impl ClassicEnvironment for Unused {
 }
 
 impl ClassicAdmin for Unused {
-    fn plugin_page_hook(&self, _: &str) -> Option<String> {
+    fn plugin_page_hook(&self, _: &str, _: &str) -> Option<String> {
         unimplemented!()
     }
     fn user_can_access(&self, _: &AdminPath, _: Option<u64>) -> bool {

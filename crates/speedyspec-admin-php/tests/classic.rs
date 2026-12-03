@@ -58,7 +58,7 @@ function wp_redirect($location, $status = 302) {
 /* Everything the environment sets and puts back, as one comparable string. */
 function test_state() {
     $globals = [];
-    foreach (['title', 'parent_file', 'submenu_file', 'current_screen', 'typenow', 'taxnow', 'pagenow', 'hook_suffix', 'plugin_page'] as $name) {
+    foreach (['title', 'parent_file', 'submenu_file', 'current_screen', 'typenow', 'taxnow', 'pagenow', 'hook_suffix', 'plugin_page', 'page_hook', 'action', 'wp_settings_errors'] as $name) {
         $globals[$name] = $GLOBALS[$name] ?? '#unset';
     }
     $server = [];
@@ -276,6 +276,7 @@ fn entry(screen_id: &str, query: &[(&str, &str)]) -> ScreenEntry {
         parent_file: None,
         submenu_file: None,
         typenow: None,
+        page_hook: None,
     }
 }
 
@@ -342,6 +343,7 @@ const CASES: &[(&str, Case)] = &[
     ("shell_helpers_assets_and_globals", case_shell_helpers),
     ("plugin_screen_as_admin_php", case_plugin_screen),
     ("plugin_screen_page_with_a_slash", case_plugin_screen_slash),
+    ("plugin_screen_under_settings", case_plugin_screen_settings),
     (
         "plugin_screen_die_redirect_throw_restore",
         case_plugin_screen_interrupted,
@@ -1558,17 +1560,21 @@ function get_post_types() { return ['post' => 'post', 'page' => 'page']; }
 function wp_validate_redirect($location, $fallback = '') { return 'x.test' === parse_url($location, PHP_URL_HOST) ? $location : $fallback; }
 function acme_render() {
     $GLOBALS['log'][] = 'toplevel_page_acme';
-    echo '<h1>Acme</h1>', implode('|', [$_GET['tab'] ?? '', $GLOBALS['pagenow'], $GLOBALS['plugin_page'], $GLOBALS['hook_suffix'], $GLOBALS['title'], $GLOBALS['parent_file'], $GLOBALS['typenow'], $_SERVER['REQUEST_URI']]);
+    echo '<h1>Acme</h1>', implode('|', [$_GET['tab'] ?? '', $GLOBALS['pagenow'], $GLOBALS['plugin_page'], $GLOBALS['hook_suffix'], $GLOBALS['page_hook'], $GLOBALS['title'], $GLOBALS['parent_file'], $GLOBALS['typenow'], $_SERVER['REQUEST_URI']]);
 }
 add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'manage_options', 'acme', 'acme_render'); });
 do_action('admin_menu', '');
 $GLOBALS['log'] = [];
-foreach (['current_screen', 'admin_init', 'load-toplevel_page_acme', 'admin_enqueue_scripts', 'admin_print_styles-toplevel_page_acme', 'admin_print_styles', 'admin_print_scripts-toplevel_page_acme', 'admin_print_scripts', 'admin_head-toplevel_page_acme', 'admin_head', 'admin_notices', 'all_admin_notices', 'admin_footer', 'admin_print_footer_scripts-toplevel_page_acme', 'admin_print_footer_scripts'] as $hook) {
+foreach (['current_screen', 'admin_init', 'load-toplevel_page_acme', 'admin_enqueue_scripts', 'admin_print_styles-toplevel_page_acme', 'admin_print_styles', 'admin_print_scripts-toplevel_page_acme', 'admin_print_scripts', 'admin_head-toplevel_page_acme', 'admin_head', 'admin_notices', 'all_admin_notices', 'admin_footer', 'admin_print_footer_scripts-toplevel_page_acme', 'admin_print_footer_scripts', 'admin_footer-toplevel_page_acme'] as $hook) {
     add_action($hook, function () use ($hook) { $GLOBALS['log'][] = $hook; });
 }
 add_action('admin_head', function () { echo '<style>.acme{}</style>'; });
 add_action('admin_notices', function () { echo '<div class="notice">Saved.</div>'; });
 add_action('admin_footer', function () { echo '<script>acme()</script>'; });
+add_action('admin_footer-toplevel_page_acme', function () { echo '<script>page()</script>'; });
+function sanitize_text_field($text) { return trim(strip_tags($text)); }
+function add_settings_error($setting, $code, $message, $type = 'error') { $GLOBALS['wp_settings_errors'][] = ['setting' => $setting, 'code' => $code, 'message' => $message, 'type' => $type]; }
+function settings_errors() { foreach ($GLOBALS['wp_settings_errors'] ?? [] as $error) { echo "<div id='setting-error-{$error['code']}' class='notice notice-{$error['type']}'><p>{$error['message']}</p></div>"; } }
 "#;
 
 /// The neutral value as JSON.
@@ -1600,8 +1606,8 @@ fn screen_route(php: &Php, segment: &str, query: &str) -> Result<serde_json::Val
     serde_json::from_str(&answer).map_err(|e| format!("{e}: {answer}"))
 }
 
-/// The plugin's page as `wp-admin/admin.php?page=acme` renders it: each hook in admin.php's order (`current_screen`
-/// as the screen is entered), each part on its own, the classic globals and `$_GET` as admin.php sets them inside the
+/// The plugin's page as `wp-admin/admin.php?page=acme` renders it: each hook in admin.php's order (`admin_init`, then
+/// `current_screen` as the screen is set), each part on its own, the classic globals and `$_GET` as admin.php sets them inside the
 /// page, and everything back as it was afterwards.
 fn case_plugin_screen(php: &Php, env: &Env) -> Result<(), String> {
     reset(php)?;
@@ -1619,9 +1625,9 @@ fn case_plugin_screen(php: &Php, env: &Env) -> Result<(), String> {
         "status": 200,
         "body": {
             "title": "Acme",
-            "body": "<h1>Acme</h1>2|admin.php|acme|toplevel_page_acme|Acme|acme||/wp-admin/admin.php?page=acme&tab=2",
+            "body": "<h1>Acme</h1>2|admin.php|acme|toplevel_page_acme|toplevel_page_acme|Acme|acme||/wp-admin/admin.php?page=acme&tab=2",
             "head": "<style>.acme{}</style>",
-            "footer": "<script>acme()</script>",
+            "footer": "<script>acme()</script><script>page()</script>",
             "notices": [{"html": "<div class=\"notice\">Saved.</div>", "error": false}],
             "scripts": [],
             "styles": [],
@@ -1634,8 +1640,8 @@ fn case_plugin_screen(php: &Php, env: &Env) -> Result<(), String> {
         "return implode(',', $GLOBALS['log']);",
         Value::Str(
             [
-                "current_screen",
                 "admin_init",
+                "current_screen",
                 "load-toplevel_page_acme",
                 "admin_enqueue_scripts",
                 "admin_print_styles-toplevel_page_acme",
@@ -1650,6 +1656,7 @@ fn case_plugin_screen(php: &Php, env: &Env) -> Result<(), String> {
                 "admin_footer",
                 "admin_print_footer_scripts-toplevel_page_acme",
                 "admin_print_footer_scripts",
+                "admin_footer-toplevel_page_acme",
             ]
             .join(","),
         ),
@@ -1685,7 +1692,15 @@ fn case_plugin_screen_interrupted(php: &Php, env: &Env) -> Result<(), String> {
         ),
         (
             "add_action('admin_head', function () { $_GET['changed'] = 1; $GLOBALS['title'] = 'Changed'; ob_start(); throw new RuntimeException('secret detail'); });",
-            serde_json::json!({"status": 500, "body": {"code": "wp_die", "message": ""}}),
+            serde_json::json!({"status": 500, "body": {"code": "internal_server_error", "message": "There has been a critical error on this website."}}),
+        ),
+        (
+            "add_action('admin_notices', function () { echo '<p>first</p>'; wp_die('Stop.', '', ['response' => 409]); });",
+            serde_json::json!({"status": 409, "body": {"code": "wp_die", "message": "Stop."}}),
+        ),
+        (
+            "add_action('all_admin_notices', function () { wp_redirect(admin_url('admin.php?page=acme&welcome=1')); exit; });",
+            serde_json::json!({"status": 200, "body": {"redirect": "admin.php?page=acme&welcome=1", "location": null}}),
         ),
     ];
     for (plugin, want) in cases {
@@ -1817,4 +1832,38 @@ fn case_plugin_screen_admin_origin(php: &Php, env: &Env) -> Result<(), String> {
     }
     env.scripts.queue.borrow_mut().clear();
     Ok(())
+}
+
+/// A page under Settings (`add_options_page()`): options-head.php's settings errors after the notices ("Settings
+/// saved." for a request with `updated`), and `$action` and the settings errors put back afterwards.
+fn case_plugin_screen_settings(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(
+        php,
+        "add_submenu_page('options-general.php', 'Acme Options', 'Acme Options', 'manage_options', 'acme-options', function () { echo 'options:', $GLOBALS['action']; });",
+    )?;
+    let before = state(php)?;
+    let got = screen_route(php, "acme-options", "updated=1&action=update")?;
+    let after = state(php)?;
+    check(before == after, || {
+        format!("state not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    check(
+        got["status"] == 200
+            && got["body"]["body"] == "options:update"
+            && got["body"]["notices"]
+                == serde_json::json!([
+                    {"html": "<div class=\"notice\">Saved.</div>", "error": false},
+                    {"html": "<div id='setting-error-settings_updated' class='notice notice-success'><p>Settings saved.</p></div>", "error": false},
+                ]),
+        || got.to_string(),
+    )?;
+    // Not for a page elsewhere.
+    let got = screen_route(php, "acme", "updated=1")?;
+    check(
+        got["body"]["notices"]
+            == serde_json::json!([{"html": "<div class=\"notice\">Saved.</div>", "error": false}]),
+        || got.to_string(),
+    )
 }

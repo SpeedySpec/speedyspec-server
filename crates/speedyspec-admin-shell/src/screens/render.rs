@@ -96,6 +96,16 @@ pub(crate) fn answer(
             );
             Ok(AdminReply::ok(target.to_value()))
         }
+        // A PHP error: WordPress's fatal error handler's words, not an empty die.
+        ScreenOutcome::Died { message, status } if message.is_empty() && status == 500 => {
+            Err(error(
+                "internal_server_error",
+                ports
+                    .helpers
+                    .translate("There has been a critical error on this website."),
+                500,
+            ))
+        }
         ScreenOutcome::Died { message, status } => {
             Err(error("wp_die", ports.helpers.kses_post(&message), status))
         }

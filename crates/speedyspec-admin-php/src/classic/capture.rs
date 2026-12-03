@@ -144,17 +144,37 @@ fn collect(level: i64) -> String {
 
 /// `wp_admin_capture_callback()`: one callback's output, or an error (its buffers closed) when it threw, died,
 /// redirected or exited; and whether the exit is ending the script.
-fn capture_callback(callback: &Value, args: &[Value], label: &[u8]) -> (CapturedOutput, bool) {
+fn capture_callback(callback: &Value, args: &[Value], label: &[u8]) -> Captured {
     match buffered(label, || speedyspec_php::call_catching(callback, args)) {
-        Ok(html) => (CapturedOutput { html, error: false }, false),
-        Err(why) => (
-            CapturedOutput {
+        Ok(html) => Captured {
+            output: CapturedOutput { html, error: false },
+            why: None,
+            ending: false,
+        },
+        Err(why) => Captured {
+            output: CapturedOutput {
                 html: String::new(),
                 error: true,
             },
-            why == Interrupted::Exited && exit_pending(),
-        ),
+            ending: why == Interrupted::Exited && exit_pending(),
+            why: Some(why),
+        },
     }
+}
+
+/// One callback's capture: its output, why it did not return, and whether its `exit` is ending the script.
+struct Captured {
+    output: CapturedOutput,
+    why: Option<Interrupted>,
+    ending: bool,
+}
+
+/// What [`capture_action`] captured: each callback's output in order, why the action stopped (when it stops at a
+/// callback's die, redirect or exit), and whether an `exit` is ending the script.
+pub(crate) struct ActionCapture {
+    pub(crate) outputs: Vec<CapturedOutput>,
+    pub(crate) stopped: Option<Interrupted>,
+    pub(crate) ending: bool,
 }
 
 /// `_wp_admin_callback_name()`: `function`, `Class::method` or `closure`, for the log.
@@ -244,26 +264,45 @@ fn priority_number(key: &Key) -> f64 {
 /// callback on its own, in the order they ran; the callbacks `skip` names (`_wp_admin_callback_name()`) do not run. The
 /// `all` listeners run first (their output discarded); the priorities are read again before each next one, and the
 /// callbacks of a priority run from a copy taken when it starts. True with them when a callback's `exit` is ending the
-/// script (nothing after it runs).
+/// script (nothing after it runs). With `stop`, a callback's die, redirect or exit ends the action there (as it ends the
+/// request in `wp-admin/admin.php`), its own output left out.
 pub(crate) fn capture_action(
     name: &str,
     args: &[Value],
     skip: &[&str],
-) -> (Vec<CapturedOutput>, bool) {
+    stop: bool,
+) -> ActionCapture {
     count_action(name);
     let pushed = speedyspec_php::global_push("wp_current_filter", &Value::Str(name.to_owned()))
         .unwrap_or(false);
-    let mut captured = Vec::new();
+    let pop = || {
+        if pushed {
+            let _ = speedyspec_php::global_pop("wp_current_filter");
+        }
+    };
+    let mut outputs = Vec::new();
     if hook_global_entry("wp_filter", "all").is_some() {
         let mut all = vec![Value::Str(name.to_owned())];
         all.extend_from_slice(args);
-        let (_, ending) = capture_callback(
+        let all = capture_callback(
             &Value::Str("_wp_call_all_hook".into()),
             &[list(all)],
             b"The all hook",
         );
-        if ending {
-            return (captured, true);
+        if all.ending {
+            return ActionCapture {
+                outputs,
+                stopped: all.why,
+                ending: true,
+            };
+        }
+        if stop && all.why.is_some() {
+            pop();
+            return ActionCapture {
+                outputs,
+                stopped: all.why,
+                ending: false,
+            };
         }
     }
     // As do_action() passes them: an action without argument gives its callbacks an empty string.
@@ -302,15 +341,31 @@ pub(crate) fn capture_action(
             }
             let mut label = b"Callback ".to_vec();
             label.extend_from_slice(&callback);
-            let (output, ending) = capture_callback(&function, &passed[..accepted], &label);
-            captured.push(output);
-            if ending {
-                return (captured, true);
+            let captured = capture_callback(&function, &passed[..accepted], &label);
+            if stop && captured.why.is_some() {
+                if !captured.ending {
+                    pop();
+                }
+                return ActionCapture {
+                    outputs,
+                    stopped: captured.why,
+                    ending: captured.ending,
+                };
+            }
+            outputs.push(captured.output);
+            if captured.ending {
+                return ActionCapture {
+                    outputs,
+                    stopped: captured.why,
+                    ending: true,
+                };
             }
         }
     }
-    if pushed {
-        let _ = speedyspec_php::global_pop("wp_current_filter");
+    pop();
+    ActionCapture {
+        outputs,
+        stopped: None,
+        ending: false,
     }
-    (captured, false)
 }
