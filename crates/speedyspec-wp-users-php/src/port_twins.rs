@@ -538,8 +538,8 @@ impl Sites for PhpBound {
         Ok(to_php_string(&self.call("base_prefix", Vec::new())?))
     }
 
-    fn switch_to_blog(&self, s: i64) -> Result<bool, UserError> {
-        self.yes("switch_to_blog", vec![Value::Int(s)])
+    fn switch_to_blog(&self, s: &PhpValue) -> Result<bool, UserError> {
+        self.yes("switch_to_blog", vec![php(s)?])
     }
 
     fn restore_current_blog(&self) -> Result<bool, UserError> {

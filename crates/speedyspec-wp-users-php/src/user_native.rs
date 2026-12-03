@@ -526,7 +526,7 @@ fn user_get_role_caps(args: &[Value]) -> R {
     if switch {
         shared
             .sites
-            .switch_to_blog(to_php_int(&state.site_id))
+            .switch_to_blog(&state.site_id)
             .map_err(port_error)?;
     }
     let roles = call_php("wp_roles", &[])?;
@@ -1198,10 +1198,7 @@ pub(crate) fn user_can_for_site(args: &[Value]) -> R {
     }
     let shared = shared()?;
     let switched = shared.sites.is_multisite().map_err(port_error)?
-        && shared
-            .sites
-            .switch_to_blog(int_of(&site))
-            .map_err(port_error)?;
+        && shared.sites.switch_to_blog(&site).map_err(port_error)?;
     let mut check = vec![prop(&user, "ID")?];
     check.extend(args.iter().skip(2).map(|v| v.read().into_owned()));
     let can = user_can(&check)?;
@@ -1248,7 +1245,7 @@ fn add_user_to_blog(args: &[Value]) -> R {
     let shared = shared()?;
     shared
         .sites
-        .switch_to_blog(int_of(&rust(&blog_id)?))
+        .switch_to_blog(&rust(&blog_id)?)
         .map_err(port_error)?;
     let user = out(&shared.by_id.get_userdata(&user_id).map_err(port_error)?)?;
     if !truthy(&user) {
@@ -1299,7 +1296,10 @@ fn remove_user_from_blog(args: &[Value]) -> R {
     let user_id = int_of(&rust(&a(args, 0))?);
     let blog_id = int_of(&rust(&a(args, 1))?);
     let shared = shared()?;
-    shared.sites.switch_to_blog(blog_id).map_err(port_error)?;
+    shared
+        .sites
+        .switch_to_blog(&PhpValue::Int(blog_id))
+        .map_err(port_error)?;
     do_action(
         "remove_user_from_blog",
         vec![Value::Int(user_id), Value::Int(blog_id), reassign.clone()],

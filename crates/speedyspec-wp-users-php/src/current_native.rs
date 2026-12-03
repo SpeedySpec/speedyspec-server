@@ -214,7 +214,8 @@ pub(crate) fn can_default(capability: &Value, args: &[Value]) -> Result<Value, U
 }
 
 /// `current_user_can_for_site( $site_id, $capability, ...$args )` (capabilities.php L939-L949): the switch takes
-/// the site id unvalidated (as an int, the `Sites` port's), and is undone only when it answered truthy.
+/// the site id unvalidated and as it is (`switch_to_blog()` compares it with `===`), and is undone only when it
+/// answered truthy.
 pub(crate) fn can_for_site_default(
     site: &Value,
     capability: &Value,
@@ -222,7 +223,7 @@ pub(crate) fn can_for_site_default(
 ) -> Result<Value, UserError> {
     let shared = shared()?;
     let switched =
-        shared.sites.is_multisite()? && shared.sites.switch_to_blog(int_of(&rust_value(site)?))?;
+        shared.sites.is_multisite()? && shared.sites.switch_to_blog(&rust_value(site)?)?;
     let can = can_default(capability, args)?;
     if switched {
         shared.sites.restore_current_blog()?;

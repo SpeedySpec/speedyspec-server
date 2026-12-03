@@ -436,12 +436,12 @@ impl Sites for PhpSites {
         )?)?))
     }
 
-    fn switch_to_blog(&self, site: i64) -> Result<bool, UserError> {
+    fn switch_to_blog(&self, site: &PhpValue) -> Result<bool, UserError> {
         not_parked()?;
         if !exists("switch_to_blog") {
             return Ok(false);
         }
-        Ok(truthy(&call_php("switch_to_blog", &[Value::Int(site)])?))
+        Ok(truthy(&call_php("switch_to_blog", &[php_value(site)?])?))
     }
 
     fn restore_current_blog(&self) -> Result<bool, UserError> {
@@ -1228,7 +1228,7 @@ impl Sites for Resolved<dyn Sites> {
         self.port().base_prefix()
     }
 
-    fn switch_to_blog(&self, site: i64) -> Result<bool, UserError> {
+    fn switch_to_blog(&self, site: &PhpValue) -> Result<bool, UserError> {
         self.port().switch_to_blog(site)
     }
 
