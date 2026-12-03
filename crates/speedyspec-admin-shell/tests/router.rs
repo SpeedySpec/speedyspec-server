@@ -2,6 +2,9 @@
 //! the classic screen's message), importer and classic screens (with `legacy.screen` for plugin pages, Ruling R1),
 //! the version and its fingerprint, and the import map's URLs (Ruling R5).
 
+#[path = "support/meta.rs"]
+mod meta_support;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -438,6 +441,18 @@ impl ShellHelpers for FakeHelpers {
     fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
         unimplemented!()
     }
+    fn sanitize_key(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn user_option_name(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn post_types(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn taxonomies(&self) -> Vec<String> {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         None
     }
@@ -544,6 +559,7 @@ impl World {
             routes: self.routes.clone(),
             menu: Rc::new(FakeMenu),
             options: self.options.clone(),
+            meta: Rc::new(meta_support::UnusedMeta),
             users: self.users.then(|| Rc::new(FakeUsers) as Rc<dyn Users>),
             capabilities: None,
             user_sites: None,

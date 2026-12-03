@@ -9,6 +9,7 @@ use speedyspec_admin_contracts::{
     RouteRegistry, ScreenEntry,
 };
 use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind, ScriptModules};
@@ -29,6 +30,9 @@ pub struct ShellPorts {
     pub menu: Rc<dyn MenuSource>,
     /// Always bound: the admin API app requires a database (P21).
     pub options: Rc<dyn Options>,
+    /// The metadata API (`update_user_meta()` and friends, as `Metadata` with the `user` type); always bound, as the
+    /// options are.
+    pub meta: Rc<dyn Metadata>,
     pub users: Option<Rc<dyn Users>>,
     pub capabilities: Option<Rc<dyn Capabilities>>,
     /// The users contracts' `Sites`: `current_blog_id`.
@@ -163,6 +167,17 @@ pub trait ShellHelpers: RedirectHelpers {
     /// classic environment's own answer): the route's answer, so the client still gets the route's shape. It is
     /// built when the exit happens.
     fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>);
+
+    // The screen preferences (Task 14).
+    /// `sanitize_key( $key )`, its `sanitize_key` filter included.
+    fn sanitize_key(&self, key: &str) -> String;
+    /// The user meta key `update_user_option( $user, $option, … )` writes for a site's own option:
+    /// `$wpdb->get_blog_prefix() . $option`.
+    fn user_option_name(&self, option: &str) -> String;
+    /// `get_post_types()`: the registered post types' names.
+    fn post_types(&self) -> Vec<String>;
+    /// `get_taxonomies()`: the registered taxonomies' names.
+    fn taxonomies(&self) -> Vec<String>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

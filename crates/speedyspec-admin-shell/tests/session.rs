@@ -2,6 +2,9 @@
 //! application password, with the reference's origin rule, JWT tokens and cookies only for same-site requests),
 //! signing out (`DELETE`), the components a user can open, and the administration email verification.
 
+#[path = "support/meta.rs"]
+mod meta_support;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -540,6 +543,18 @@ impl ShellHelpers for FakeHelpers {
     fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
         unimplemented!()
     }
+    fn sanitize_key(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn user_option_name(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn post_types(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn taxonomies(&self) -> Vec<String> {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -643,6 +658,7 @@ impl World {
             routes: Rc::new(speedyspec_admin::MemoryRouteRegistry::new()),
             menu: Rc::new(Unused),
             options: self.options.clone(),
+            meta: Rc::new(meta_support::UnusedMeta),
             users: self.users.then(|| Rc::new(FakeUsers) as Rc<dyn Users>),
             capabilities: Some(self.capabilities.clone()),
             user_sites: Some(self.sites.clone()),

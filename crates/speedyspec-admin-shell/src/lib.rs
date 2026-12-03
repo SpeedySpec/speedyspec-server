@@ -11,7 +11,9 @@
 //!   `session` `POST` (`ss-admin-api/session-create`) and `session/admin-email` (`ss-admin-api/session-admin-email`),
 //!   both operations because they fire hooks (`login_redirect`, the admin email intervals), and `notices`
 //!   (`ss-admin-api/notices`) and `screen-assets` (`ss-admin-api/screen-assets`), operations that run a native page's
-//!   classic screen hooks (`admin_notices` and the other notice actions, `admin_enqueue_scripts`).
+//!   classic screen hooks (`admin_notices` and the other notice actions, `admin_enqueue_scripts`), and
+//!   `screen-preferences/{screen}` `POST` (`ss-admin-api/screen-preferences`), an operation for its screen option
+//!   filters (`set-screen-option`, `set_screen_option_{option}`).
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - [`gate`] answers the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`,
 //!   `/healthz`, `/readyz`, `/versionz`), which are not REST routes.
@@ -36,6 +38,7 @@ mod ports;
 mod router;
 mod router_version;
 mod screen_assets;
+mod screen_preferences;
 mod session;
 mod sign_in;
 mod sign_on;
@@ -49,8 +52,8 @@ use speedyspec_rest_contracts::RestMethod;
 pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
-    NOTICES, ROUTER, SCREEN_ASSETS, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation,
-    shell_operations,
+    NOTICES, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SESSION_ADMIN_EMAIL, SESSION_CREATE,
+    ShellOperation, shell_operations,
 };
 pub use ports::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers,
@@ -130,7 +133,26 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
             capability: None,
             hooks: vec!["admin_enqueue_scripts".into()],
         };
-        for route in [router, session, create, admin_email, notices, screen_assets] {
+        let screen_preferences = AdminRoute {
+            name: route_name(SCREEN_PREFERENCES),
+            route: "/screen-preferences/(?P<screen>[^/]+)".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(SCREEN_PREFERENCES.into()),
+            capability: None,
+            hooks: vec![
+                "set-screen-option".into(),
+                "set_screen_option_{option}".into(),
+            ],
+        };
+        for route in [
+            router,
+            session,
+            create,
+            admin_email,
+            notices,
+            screen_assets,
+            screen_preferences,
+        ] {
             // The shell's own patterns always compile.
             let _ = routes.register(route);
         }

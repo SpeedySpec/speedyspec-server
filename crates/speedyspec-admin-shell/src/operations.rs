@@ -23,6 +23,7 @@ use crate::admin_email::AdminEmail;
 use crate::notices::Notices;
 use crate::router::Router;
 use crate::screen_assets::ScreenAssets;
+use crate::screen_preferences::ScreenPreferences;
 use crate::sign_on::SessionCreate;
 
 /// The router manifest (`GET router`).
@@ -35,6 +36,9 @@ pub const SESSION_ADMIN_EMAIL: &str = "ss-admin-api/session-admin-email";
 pub const NOTICES: &str = "ss-admin-api/notices";
 /// The scripts and styles a native page's classic screen queues (`GET screen-assets`).
 pub const SCREEN_ASSETS: &str = "ss-admin-api/screen-assets";
+
+/// Saving a screen's layout preferences (`POST screen-preferences/{screen}`).
+pub const SCREEN_PREFERENCES: &str = "ss-admin-api/screen-preferences";
 
 /// The transport the shell's operations are served on.
 const REST: &str = "rest";
@@ -90,7 +94,16 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
             Kind::Query,
             "Admin screen assets",
             "The scripts and styles a native page's classic screen queues on admin_enqueue_scripts.",
-            Rc::new(ScreenAssets { ports }),
+            Rc::new(ScreenAssets {
+                ports: ports.clone(),
+            }),
+        )),
+        screen_args(operation(
+            SCREEN_PREFERENCES,
+            Kind::Command,
+            "Save screen preferences",
+            "Saves a screen's layout preferences: its boxes, columns, items per page and list mode.",
+            Rc::new(ScreenPreferences { ports }),
         )),
     ]
 }
@@ -160,6 +173,37 @@ fn page_args(mut operation: ShellOperation) -> ShellOperation {
             (
                 "context".to_owned(),
                 argument("Admin context of the page: site, network or user (default site)."),
+            ),
+        ]),
+        additional_properties: true,
+    });
+    operation
+}
+
+/// Declares the screen preferences' route parameter, `screen` (the screen ID, as `sanitize_key()` leaves it; the route
+/// always has it), and `referer` (string, default `""`), on its input. Declared, not constrained (`Any`, not required):
+/// the handler checks every argument as `WP_REST_Request::has_valid_params()` does, so a refused one answers
+/// WordPress's own details.
+fn screen_args(mut operation: ShellOperation) -> ShellOperation {
+    let argument = |description: &str| Property {
+        schema: Schema {
+            description: Some(description.to_owned()),
+            ..Schema::of(SchemaKind::Any)
+        },
+        required: false,
+    };
+    operation.spec.input.schema = Schema::of(SchemaKind::Object {
+        properties: IndexMap::from([
+            (
+                "screen".to_owned(),
+                argument("Screen ID, as sanitize_key() leaves it."),
+            ),
+            (
+                "referer".to_owned(),
+                argument(concat!(
+                    "The list Screen Options were applied on: a path relative to the admin, or a URL. With it, ",
+                    "the answer says where the list goes next (a string; default \"\").",
+                )),
             ),
         ]),
         additional_properties: true,

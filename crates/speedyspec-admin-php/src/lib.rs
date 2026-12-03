@@ -26,6 +26,7 @@ mod gate_dispatch;
 mod hosting;
 mod keys;
 mod menu_functions;
+mod metadata;
 mod pages;
 mod php_array;
 mod redirect_class;
@@ -56,6 +57,7 @@ pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
+pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
     PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
@@ -220,12 +222,13 @@ impl AdminArea {
 
     /// The admin shell's ports for the current request: every area resolved from the container (`None` where
     /// nothing is bound), the classic adapters, and the PHP helpers, hooks and cookies. `identity` checks
-    /// capabilities for a user (the runtime's `user_can()`), `options` is the database's options API, `database`
-    /// tells whether the database answers.
+    /// capabilities for a user (the runtime's `user_can()`), `options` and `meta` are the database's options and
+    /// metadata APIs, `database` tells whether the database answers.
     pub fn shell_ports(
         &self,
         identity: Rc<dyn Identity>,
         options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
         database: Rc<dyn speedyspec_admin_shell::DatabaseHealth>,
         runtime_version: &'static str,
     ) -> speedyspec_admin_shell::ShellPorts {
@@ -253,6 +256,7 @@ impl AdminArea {
             routes: self.routes(),
             menu: Rc::new(self.classic_menu()),
             options,
+            meta,
             users: port!(dyn users::Users, users::USERS),
             capabilities: port!(dyn users::Capabilities, users::CAPABILITIES),
             user_sites: port!(dyn users::Sites, users::SITES),

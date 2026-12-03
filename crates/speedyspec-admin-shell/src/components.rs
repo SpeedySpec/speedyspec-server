@@ -143,7 +143,7 @@ fn allowed_components(ports: &ShellPorts, pages: &[AdminPage], user: UserId) -> 
 }
 
 /// `_wp_admin_page_capability()`: the capability, through the page's capability callback.
-fn page_capability(page: &AdminPage) -> String {
+pub(crate) fn page_capability(page: &AdminPage) -> String {
     match &page.capability_filter {
         Some(filter) => filter.capability(&page.capability),
         None => page.capability.clone(),

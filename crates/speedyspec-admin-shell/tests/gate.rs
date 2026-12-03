@@ -3,6 +3,9 @@
 //! only), the method rule, and the public probes `readyz` and `versionz`. The bodies are checked against the shapes
 //! speedyspec-server's `FastCgiGateCalls` accepts.
 
+#[path = "support/meta.rs"]
+mod meta_support;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -348,6 +351,18 @@ impl ShellHelpers for FakeHelpers {
     fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
         unimplemented!()
     }
+    fn sanitize_key(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn user_option_name(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn post_types(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn taxonomies(&self) -> Vec<String> {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -426,6 +441,7 @@ impl World {
             routes: Rc::new(speedyspec_admin::MemoryRouteRegistry::new()),
             menu: Rc::new(Unused),
             options: self.options.clone(),
+            meta: Rc::new(meta_support::UnusedMeta),
             users: None,
             capabilities: None,
             user_sites: None,

@@ -132,6 +132,14 @@ impl PhpShellHelpers {
     fn yes(&self, name: &str, args: &[Php]) -> bool {
         self.run(name, args).is_some_and(|v| truthy(&v))
     }
+
+    /// The keys of the array `name()` answers (`get_post_types()`, `get_taxonomies()`: names keyed by name).
+    fn names(&self, name: &str) -> Vec<String> {
+        match self.run(name, &[]).map(|v| v.read().into_owned()) {
+            Some(Php::Array(items)) => items.iter().map(|(k, _)| key_text(k)).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl RedirectHelpers for PhpShellHelpers {
@@ -399,6 +407,33 @@ impl ShellHelpers for PhpShellHelpers {
 
     fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>) {
         crate::exit_answer::set_screen_answer(answer);
+    }
+
+    fn sanitize_key(&self, key: &str) -> String {
+        self.text("sanitize_key", &[s(key)])
+    }
+
+    fn user_option_name(&self, option: &str) -> String {
+        const PREFIX: &str = "global $wpdb; return $wpdb->get_blog_prefix();";
+        match speedyspec_php::eval("speedyspec://admin/blog-prefix", PREFIX) {
+            Ok(prefix) => format!("{}{option}", text_of(&prefix)),
+            Err(err) => {
+                let detail = format!("reading the blog prefix failed: {err}");
+                crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+                self.failure
+                    .borrow_mut()
+                    .get_or_insert(ShellFailure::Thrown { detail });
+                String::new()
+            }
+        }
+    }
+
+    fn post_types(&self) -> Vec<String> {
+        self.names("get_post_types")
+    }
+
+    fn taxonomies(&self) -> Vec<String> {
+        self.names("get_taxonomies")
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

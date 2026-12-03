@@ -328,6 +328,14 @@ const CASES: &[(&str, Case)] = &[
         "shell_hooks_surface_throws_and_dies",
         shell::shell_hooks_surface_throws_and_dies,
     ),
+    (
+        "screen_preference_helpers",
+        shell::screen_preference_helpers,
+    ),
+    (
+        "php_metadata_through_wordpress",
+        shell::php_metadata_through_wordpress,
+    ),
     ("bearer_sets_user_on_rest", bearer::bearer_sets_user_on_rest),
     ("bearer_ignored_off_rest", bearer::bearer_ignored_off_rest),
     (

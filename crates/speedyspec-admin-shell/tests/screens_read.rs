@@ -2,6 +2,9 @@
 //! 404, 403, classic screens), the notice actions per context, each callback on its own, the baseline scripts, the
 //! excluded handles, the frame's stylesheets, the screen's globals, and unbound areas.
 
+#[path = "support/meta.rs"]
+mod meta_support;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -654,6 +657,18 @@ impl ShellHelpers for FakeHelpers {
         log(format!("exit answer set: {}", answer.is_some()));
         self.exit_answers.borrow_mut().push(answer);
     }
+    fn sanitize_key(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn user_option_name(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn post_types(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn taxonomies(&self) -> Vec<String> {
+        unimplemented!()
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -815,6 +830,7 @@ impl World {
             routes: Rc::new(MemoryRouteRegistry::new()),
             menu: Rc::new(FakeMenu),
             options: Rc::new(Unused),
+            meta: Rc::new(meta_support::UnusedMeta),
             users: None,
             capabilities: None,
             user_sites: None,

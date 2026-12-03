@@ -1082,6 +1082,7 @@ impl ScreenRoute {
             routes: Rc::new(speedyspec_admin::MemoryRouteRegistry::new()),
             menu: Rc::new(NoMenu),
             options: Rc::new(speedyspec_admin_php::PhpOptions),
+            meta: Rc::new(speedyspec_admin_php::PhpMetadata),
             users: None,
             capabilities: None,
             user_sites: None,

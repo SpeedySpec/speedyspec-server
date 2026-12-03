@@ -75,6 +75,7 @@ speedyspec-wp-shortcode-php = { path = "../speedyspec-wp-shortcode-php" }
 speedyspec-wp-theme-json-php = { path = "../speedyspec-wp-theme-json-php" }
 speedyspec-wp-rewrite = { path = "../speedyspec-wp-rewrite" }
 speedyspec-wp-rewrite-php = { path = "../speedyspec-wp-rewrite-php" }
+speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-options = { path = "../speedyspec-wp-options" }
 # The Secrets API (src/secrets.rs).

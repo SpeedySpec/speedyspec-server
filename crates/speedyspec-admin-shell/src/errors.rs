@@ -88,7 +88,30 @@ pub(crate) fn missing_params(ports: &ShellPorts, params: &[&str]) -> AdminReply 
 /// `rest_invalid_param`, 400: `Invalid parameter(s): a`, with `data.params` and `data.details` for each refused one,
 /// as `WP_REST_Request::has_valid_params()` answers.
 pub(crate) fn invalid_params(ports: &ShellPorts, invalid: &[(&str, &str, String)]) -> AdminReply {
-    let names: Vec<&str> = invalid.iter().map(|(name, _, _)| *name).collect();
+    let invalid: Vec<InvalidParam> = invalid
+        .iter()
+        .map(|(name, code, why)| InvalidParam {
+            name: (*name).to_owned(),
+            code: (*code).to_owned(),
+            message: why.clone(),
+            data: Value::map([("param", Value::from(*name))]),
+        })
+        .collect();
+    invalid_param_details(ports, &invalid)
+}
+
+/// One refused parameter: its name, and its error as `rest_convert_error_to_response()` gives it (`data` is the
+/// error's own data, `null` when it has none).
+pub(crate) struct InvalidParam {
+    pub name: String,
+    pub code: String,
+    pub message: String,
+    pub data: Value,
+}
+
+/// `rest_invalid_param`, 400, for `invalid`, each with its own error's code, message and data in `data.details`.
+pub(crate) fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]) -> AdminReply {
+    let names: Vec<&str> = invalid.iter().map(|p| p.name.as_str()).collect();
     let message = ports
         .helpers
         .translate("Invalid parameter(s): %s")
@@ -96,15 +119,15 @@ pub(crate) fn invalid_params(ports: &ShellPorts, invalid: &[(&str, &str, String)
     let params = Value::map(
         invalid
             .iter()
-            .map(|(name, _, why)| (*name, Value::from(why.as_str()))),
+            .map(|p| (p.name.as_str(), Value::from(p.message.as_str()))),
     );
-    let details = Value::map(invalid.iter().map(|(name, code, why)| {
+    let details = Value::map(invalid.iter().map(|p| {
         (
-            *name,
+            p.name.as_str(),
             Value::map([
-                ("code", Value::from(*code)),
-                ("message", Value::from(why.as_str())),
-                ("data", Value::map([("param", Value::from(*name))])),
+                ("code", Value::from(p.code.as_str())),
+                ("message", Value::from(p.message.as_str())),
+                ("data", p.data.clone()),
             ]),
         )
     }));

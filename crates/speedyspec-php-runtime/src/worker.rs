@@ -421,6 +421,11 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         Some(database) => database.options.clone(),
         None => Rc::new(speedyspec_admin_php::PhpOptions),
     };
+    // Its metadata API, for the user meta the shell writes; without one, WordPress's own meta functions.
+    let shell_meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata> = match &database {
+        Some(database) => database.meta.clone(),
+        None => Rc::new(speedyspec_admin_php::PhpMetadata),
+    };
     // Whether the database answers, for `/readyz`: a trivial query on the native database, else WordPress's own
     // `$wpdb` (its `get_option()` swallows database errors).
     let database_health: Rc<dyn speedyspec_admin_shell::DatabaseHealth> = match &database {
@@ -436,6 +441,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             admin.shell_ports(
                 identity.clone(),
                 shell_options.clone(),
+                shell_meta.clone(),
                 database_health.clone(),
                 RUNTIME_VERSION,
             )

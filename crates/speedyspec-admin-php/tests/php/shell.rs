@@ -205,3 +205,120 @@ pub fn shell_hooks_surface_throws_and_dies(php: &Php, _: &AdminArea) -> Result<(
         || format!("a throwing helper: {broken:?} {failure:?} {again:?}"),
     )
 }
+
+/// The screen preferences' helpers in PHP: `sanitize_key()` with its filter, the user option name from
+/// `$wpdb->get_blog_prefix()`, and the registered post types' and taxonomies' names.
+pub fn screen_preference_helpers(php: &Php, _: &AdminArea) -> Result<(), String> {
+    php.eval(
+        "shell-screen-preferences",
+        r#"
+        if ( ! function_exists( 'sanitize_key' ) ) {
+            function sanitize_key( $key ) {
+                $raw = $key;
+                $key = preg_replace( '/[^a-z0-9_\-]/', '', strtolower( $key ) );
+                return apply_filters( 'sanitize_key', $key, $raw );
+            }
+        }
+        $GLOBALS['wpdb'] = new class { public function get_blog_prefix() { return 'wp_3_'; } };
+        test_post_type( 'book' );
+        test_taxonomy( 'genre', array( 'book' ) );
+        "#,
+    )
+    .map_err(|e| e.to_string())?;
+    let helpers = PhpShellHelpers::new(AdminHosting::default());
+    let key = helpers.sanitize_key("Edit-Post_x y");
+    let option = helpers.user_option_name("meta_box_reordering");
+    let post_types = helpers.post_types();
+    let taxonomies = helpers.taxonomies();
+    let fine = helpers.take_failure();
+    php.eval("shell-failing", FAILING)
+        .map_err(|e| e.to_string())?;
+    php.eval(
+        "shell-screen-preferences-die",
+        "add_filter( 'sanitize_key', 'probe_die' );",
+    )
+    .map_err(|e| e.to_string())?;
+    let refused = helpers.sanitize_key("x");
+    let failure = helpers.take_failure();
+    reset(php)?;
+    check(key == "edit-post_xy", || format!("sanitize_key: {key}"))?;
+    check(option == "wp_3_meta_box_reordering", || {
+        format!("user option name: {option}")
+    })?;
+    check(post_types == ["book"] && taxonomies == ["genre"], || {
+        format!("{post_types:?} {taxonomies:?}")
+    })?;
+    check(fine.is_none(), || format!("{fine:?}"))?;
+    check(
+        refused.is_empty() && matches!(failure, Some(ShellFailure::Died { status: 403, .. })),
+        || format!("a dying sanitize_key filter: {refused:?} {failure:?}"),
+    )
+}
+
+/// [`PhpMetadata`] through WordPress's own meta functions (faked here): a write slashed for `update_metadata()`, read
+/// back unslashed, an array kept with its keys, and `get_metadata_raw()`'s `null` as none.
+pub fn php_metadata_through_wordpress(php: &Php, _: &AdminArea) -> Result<(), String> {
+    use speedyspec_admin_php::PhpMetadata;
+    use speedyspec_php_serialize::{PhpKey, PhpValue};
+    use speedyspec_wp_meta_contracts::{MetaKey, MetaType, Metadata, ObjectId, UpdateOutcome};
+
+    php.eval(
+        "shell-metadata",
+        r#"
+        if ( ! function_exists( 'update_metadata' ) ) {
+            function update_metadata( $type, $id, $key, $value, $prev = '' ) {
+                $GLOBALS['test_meta'][ $type ][ $id ][ $key ] = stripslashes_deep( $value );
+                return true;
+            }
+            function get_metadata( $type, $id, $key = '', $single = false ) {
+                $value = $GLOBALS['test_meta'][ $type ][ $id ][ $key ] ?? null;
+                return null === $value ? ( $single ? '' : array() ) : ( $single ? $value : array( $value ) );
+            }
+            function get_metadata_raw( $type, $id, $key = '', $single = false ) {
+                return $GLOBALS['test_meta'][ $type ][ $id ][ $key ] ?? null;
+            }
+            function metadata_exists( $type, $id, $key ) {
+                return isset( $GLOBALS['test_meta'][ $type ][ $id ][ $key ] );
+            }
+        }
+        if ( ! function_exists( 'stripslashes_deep' ) ) {
+            function stripslashes_deep( $value ) {
+                return is_array( $value ) ? array_map( 'stripslashes_deep', $value ) : ( is_string( $value ) ? stripslashes( $value ) : $value );
+            }
+        }
+        $GLOBALS['test_meta'] = array();
+        "#,
+    )
+    .map_err(|e| e.to_string())?;
+    let meta = PhpMetadata;
+    let user = MetaType::new("user").unwrap();
+    let key = MetaKey::from("closedpostboxes_dashboard");
+    let stored = PhpValue::Array(vec![
+        (PhpKey::Int(0), PhpValue::Str(b"it\\'s".to_vec())),
+        (PhpKey::Int(2), PhpValue::Str(b"b".to_vec())),
+    ]);
+    let updated = meta
+        .update(&user, ObjectId(7), &key, stored, None)
+        .map_err(|e| e.to_string())?;
+    let read = meta
+        .get(&user, ObjectId(7), Some(&key), true)
+        .map_err(|e| e.to_string())?;
+    let exists = meta
+        .exists(&user, ObjectId(7), &key)
+        .map_err(|e| e.to_string())?;
+    let missing = meta
+        .get_raw(&user, ObjectId(8), Some(&key), true)
+        .map_err(|e| e.to_string())?;
+    reset(php)?;
+    check(updated == UpdateOutcome::Updated, || format!("{updated:?}"))?;
+    check(
+        read == PhpValue::Array(vec![
+            (PhpKey::Int(0), PhpValue::Str(b"it's".to_vec())),
+            (PhpKey::Int(2), PhpValue::Str(b"b".to_vec())),
+        ]),
+        || format!("read back: {read:?}"),
+    )?;
+    check(exists && missing.is_none(), || {
+        format!("{exists} {missing:?}")
+    })
+}

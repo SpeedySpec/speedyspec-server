@@ -25,6 +25,8 @@ use crate::scheduling::CronScheduling;
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
+    /// The metadata API, for the admin shell's user meta.
+    pub meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
     pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
     pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
 }
@@ -130,6 +132,7 @@ pub fn boot_database(
     let database = WorkerDatabase {
         registry,
         options: options.api(),
+        meta: meta.api(),
         network_options: options.network_api(),
         sitemeta: options.sitemeta(),
     };
