@@ -462,7 +462,7 @@ impl ShellHelpers for FakeHelpers {
     fn snapshot_globals(&self, _: &[&str]) -> RestoreGlobals {
         unimplemented!()
     }
-    fn set_screen_exit_answer(&self, _: Option<DataExitAnswer>) {
+    fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::ScreenExitAnswer>) {
         unimplemented!()
     }
     fn sanitize_key(&self, _: &str) -> String {
@@ -508,6 +508,9 @@ impl ShellHelpers for FakeHelpers {
     }
     fn rest_url(&self) -> String {
         "https://site.test/wp-json/".into()
+    }
+    fn defer_admin_init(&self) -> bool {
+        unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()

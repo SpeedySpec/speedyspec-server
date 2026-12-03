@@ -458,6 +458,7 @@ impl NativeArea for AdminArea {
         self.state.routes.clear();
         self.state.menu_built.set(false);
         admin_init_guard::request_end();
+        classic_menu::request_end();
         classic::die::request_end();
         exit_answer::request_end();
         hosting::request_end();

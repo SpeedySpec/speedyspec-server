@@ -21,7 +21,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use speedyspec_admin_shell::DataExitAnswer;
+use speedyspec_admin_shell::{DataExitAnswer, ScreenExitAnswer};
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Value as Neutral;
 use speedyspec_php::native::NativeError;
@@ -33,8 +33,8 @@ use crate::wp::{php_bytes, text_of, truthy};
 pub(crate) const EXIT_HANDLER: &str = "_wp_admin_exit_handler";
 
 /// Builds a classic screen's answer from the parts captured so far (`(hook, html)` in the order they ran): the HTTP
-/// status and the JSON body.
-pub type ExitAnswer = Rc<dyn Fn(&[(String, String)]) -> (u16, Neutral)>;
+/// status and the JSON body (the shell's [`ScreenExitAnswer`]).
+pub type ExitAnswer = ScreenExitAnswer;
 
 /// The default [`ExitAnswer`]: `200 {"exited": true, "parts": [{"hook", "html"}, …]}`.
 pub fn default_exit_answer() -> ExitAnswer {
@@ -72,7 +72,7 @@ thread_local! {
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
     static LATCHED: RefCell<Option<Latched>> = const { RefCell::new(None) };
     static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
-    static SCREEN_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
+    static SCREEN_ANSWER: RefCell<Option<ScreenExitAnswer>> = const { RefCell::new(None) };
     static EXITING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -88,12 +88,12 @@ pub(crate) fn exiting() -> bool {
 
 /// Sets what builds the request's answer if a classic screen's hook exits while a shell route runs it (`None`: the
 /// classic environment's own answer).
-pub(crate) fn set_screen_answer(answer: Option<DataExitAnswer>) {
+pub(crate) fn set_screen_answer(answer: Option<ScreenExitAnswer>) {
     SCREEN_ANSWER.with(|a| *a.borrow_mut() = answer);
 }
 
 /// What the route running a classic screen set to build its answer, if anything.
-pub(crate) fn screen_answer() -> Option<DataExitAnswer> {
+pub(crate) fn screen_answer() -> Option<ScreenExitAnswer> {
     SCREEN_ANSWER.with(|a| a.borrow().clone())
 }
 

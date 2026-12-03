@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
-    DataExitAnswer, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers, ShellHooks,
+    ResponseCookies, RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
@@ -421,7 +421,7 @@ impl ShellHelpers for PhpShellHelpers {
         })
     }
 
-    fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>) {
+    fn set_screen_exit_answer(&self, answer: Option<ScreenExitAnswer>) {
         crate::exit_answer::set_screen_answer(answer);
     }
 
@@ -510,6 +510,23 @@ impl ShellHelpers for PhpShellHelpers {
             return String::new();
         }
         self.text("rest_url", &[])
+    }
+
+    fn defer_admin_init(&self) -> bool {
+        if crate::exit_answer::exiting() {
+            return false;
+        }
+        match crate::classic_menu::defer_admin_init() {
+            Ok(owed) => owed,
+            Err(err) => {
+                let detail = format!("did_action( 'admin_init' ) failed: {err:?}");
+                crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+                self.failure
+                    .borrow_mut()
+                    .get_or_insert(ShellFailure::Thrown { detail });
+                false
+            }
+        }
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

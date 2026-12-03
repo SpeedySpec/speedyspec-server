@@ -67,6 +67,11 @@ pub struct ShellPorts {
 /// the JSON body.
 pub type DataExitAnswer = Rc<dyn Fn() -> (u16, Value)>;
 
+/// Builds the answer of a request whose classic screen's hook exited, from what the screen's hooks printed so far
+/// (`(hook, html)` in the order they ran, the interrupted hook's partial output last): the HTTP status and the JSON
+/// body.
+pub type ScreenExitAnswer = Rc<dyn Fn(&[(String, String)]) -> (u16, Value)>;
+
 /// Puts back the globals a [`ShellHelpers::snapshot_globals`] call kept.
 pub type RestoreGlobals = Box<dyn FnOnce()>;
 
@@ -170,8 +175,8 @@ pub trait ShellHelpers: RedirectHelpers {
     fn snapshot_globals(&self, names: &[&str]) -> RestoreGlobals;
     /// What the request answers if plugin code exits while a route runs a classic screen's hooks (`None`: the
     /// classic environment's own answer): the route's answer, so the client still gets the route's shape. It is
-    /// built when the exit happens.
-    fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>);
+    /// built when the exit happens, from what the screen's hooks printed so far.
+    fn set_screen_exit_answer(&self, answer: Option<ScreenExitAnswer>);
 
     // The screen preferences (Task 14).
     /// `sanitize_key( $key )`, its `sanitize_key` filter included.
@@ -204,6 +209,12 @@ pub trait ShellHelpers: RedirectHelpers {
     ) -> Option<String>;
     /// `rest_url()`.
     fn rest_url(&self) -> String;
+
+    // The plugin screens (Task 16).
+    /// Leaves `admin_init` to the caller when the classic menu is built later in this request: a plugin screen fires
+    /// it inside its screen, after `admin_menu`, as `wp-admin/admin.php` does. Whether `admin_init` is still to fire
+    /// (false when it already fired in this request).
+    fn defer_admin_init(&self) -> bool;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

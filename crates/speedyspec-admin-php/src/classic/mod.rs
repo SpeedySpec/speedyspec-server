@@ -586,10 +586,8 @@ impl Drop for PhpScreenScope {
             // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
             // takes its globals with it.
             // The route's own answer, when the route running the screen set one.
-            let answer = match crate::exit_answer::screen_answer() {
-                Some(route) => Rc::new(move |_: &[(String, String)]| route()) as ExitAnswer,
-                None => self.exit_answer.clone(),
-            };
+            let answer =
+                crate::exit_answer::screen_answer().unwrap_or_else(|| self.exit_answer.clone());
             crate::exit_answer::latch(Latched {
                 level: self.level,
                 hook,

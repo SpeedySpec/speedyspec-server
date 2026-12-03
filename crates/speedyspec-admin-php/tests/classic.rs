@@ -13,9 +13,12 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminPath, CapturedOutput, ClassicEnvironment, FormPost, Interrupted,
     PageData, PageRegistry, RouteName, ScreenEntry,
 };
-use speedyspec_admin_php::{AdminArea, AdminHosting, PhpClassicEnvironment, PhpShellHelpers};
+use speedyspec_admin_php::{
+    AdminArea, AdminHosting, PhpClassicAdmin, PhpClassicEnvironment, PhpShellHelpers,
+};
 use speedyspec_admin_shell::{
-    DataExitAnswer, NOTICES, SCREEN_ASSETS, ShellHelpers, ShellPorts, shell_operations,
+    NOTICES, SCREEN_ASSETS, SCREENS_RENDER, ScreenExitAnswer, ShellHelpers, ShellPorts,
+    shell_operations,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -337,6 +340,16 @@ const CASES: &[(&str, Case)] = &[
         case_screen_hook_captured,
     ),
     ("shell_helpers_assets_and_globals", case_shell_helpers),
+    ("plugin_screen_as_admin_php", case_plugin_screen),
+    ("plugin_screen_page_with_a_slash", case_plugin_screen_slash),
+    (
+        "plugin_screen_die_redirect_throw_restore",
+        case_plugin_screen_interrupted,
+    ),
+    (
+        "plugin_screen_forbidden_and_registered",
+        case_plugin_screen_refused,
+    ),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "exit_under_native_callback_answers_json",
@@ -366,6 +379,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "real_routes_current_screen_exit_answer_their_shape",
         case_real_routes_current_screen_exit,
+    ),
+    (
+        "plugin_screen_exit_answers_its_parts",
+        case_plugin_screen_exit,
+    ),
+    (
+        "plugin_screen_assets_root_relative_on_the_site_origin",
+        case_plugin_screen_admin_origin,
     ),
 ];
 
@@ -1006,6 +1027,7 @@ impl speedyspec_php::WebRequest for Collected {
 /// Runs the admin's PHP-facing work from native functions, as the admin API's REST callback does.
 struct ScreenRoute {
     classic: PhpClassicEnvironment,
+    classic_admin: PhpClassicAdmin,
     pages: Rc<dyn PageRegistry>,
     helpers: Rc<PhpShellHelpers>,
     screens: Rc<FakeScreens>,
@@ -1041,31 +1063,6 @@ impl speedyspec_admin_contracts::MenuSource for NoMenu {
 
 /// What the routes never reach here.
 struct Unreached;
-
-impl speedyspec_admin_contracts::ClassicAdmin for Unreached {
-    fn plugin_page_hook(&self, _: &str) -> Option<String> {
-        unreachable!()
-    }
-    fn user_can_access(&self, _: &AdminPath, _: Option<u64>) -> bool {
-        unreachable!()
-    }
-    fn page_title(&self) -> String {
-        unreachable!()
-    }
-    fn page_parent(&self) -> Option<String> {
-        unreachable!()
-    }
-    fn resolve_legacy(
-        &self,
-        _: &str,
-        _: Option<u64>,
-    ) -> Option<speedyspec_operation_contracts::Value> {
-        None
-    }
-    fn importer_screen(&self, _: &str) -> Option<speedyspec_operation_contracts::Value> {
-        unreachable!()
-    }
-}
 
 impl speedyspec_admin_shell::DatabaseHealth for Unreached {
     fn answers(&self) -> bool {
@@ -1110,7 +1107,7 @@ impl ScreenRoute {
             styles: Some(self.styles.clone()),
             modules: None,
             classic: Rc::new(self.classic.clone()),
-            classic_admin: Rc::new(Unreached),
+            classic_admin: Rc::new(self.classic_admin.clone()),
             cookies: Rc::new(speedyspec_admin_php::PhpResponseCookies),
             helpers: self.helpers.clone(),
             hooks: Rc::new(speedyspec_admin_php::PhpShellHooks),
@@ -1122,8 +1119,8 @@ impl ScreenRoute {
 }
 
 /// The answer a shell route sets before it runs a screen's hooks.
-fn route_answer() -> DataExitAnswer {
-    Rc::new(|| {
+fn route_answer() -> ScreenExitAnswer {
+    Rc::new(|_| {
         (
             200,
             speedyspec_operation_contracts::Value::map([(
@@ -1205,6 +1202,7 @@ impl NativeArea for ScreenRoute {
         });
         let route = Rc::new(ScreenRoute {
             classic: self.classic.clone(),
+            classic_admin: self.classic_admin.clone(),
             pages: self.pages.clone(),
             helpers: self.helpers.clone(),
             screens: self.screens.clone(),
@@ -1240,12 +1238,96 @@ impl NativeArea for ScreenRoute {
             let reply = operation.handler.handle(&call).map_err(native_error)?;
             Ok(Value::Str(format!("{reply:?}")))
         });
-        vec![render, notices, data, screen_hook, route_notices, real]
+        let route = Rc::new(ScreenRoute {
+            classic: self.classic.clone(),
+            classic_admin: self.classic_admin.clone(),
+            pages: self.pages.clone(),
+            helpers: self.helpers.clone(),
+            screens: self.screens.clone(),
+            scripts: self.scripts.clone(),
+            styles: self.styles.clone(),
+        });
+        let screen_route = speedyspec_php::native::function("test_screen_route", move |args| {
+            let text = |at: usize| {
+                args.get(at)
+                    .map(|v| match v {
+                        Value::Str(s) => s.clone(),
+                        _ => String::new(),
+                    })
+                    .unwrap_or_default()
+            };
+            let ports = route.clone();
+            let operation = shell_operations(Rc::new(move || ports.ports()))
+                .into_iter()
+                .find(|o| o.spec.name.as_str() == SCREENS_RENDER)
+                .ok_or_else(|| native_error("no such operation"))?;
+            let query = text(1)
+                .split('&')
+                .filter(|pair| !pair.is_empty())
+                .map(|pair| {
+                    let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+                    (k.to_owned(), speedyspec_operation_contracts::Value::from(v))
+                })
+                .collect();
+            let call = AdminCall {
+                route: RouteName::new(SCREENS_RENDER).map_err(native_error)?,
+                method: speedyspec_rest_contracts::RestMethod::Get,
+                path_params: BTreeMap::from([(
+                    "page".to_owned(),
+                    speedyspec_operation_contracts::Value::from(text(0)),
+                )]),
+                query,
+                body: speedyspec_operation_contracts::Value::Null,
+                user: Some(7),
+                headers: Default::default(),
+                raw_body: Vec::new(),
+            };
+            let answer = match operation.handler.handle(&call) {
+                Ok(reply) => {
+                    serde_json::json!({ "status": reply.status, "body": to_json(&reply.body) })
+                }
+                Err(AdminError::Handler {
+                    code,
+                    message,
+                    status,
+                }) => {
+                    serde_json::json!({ "status": status, "body": { "code": code, "message": message } })
+                }
+                Err(other) => serde_json::json!({ "status": 0, "body": other.to_string() }),
+            };
+            Ok(Value::Str(answer.to_string()))
+        });
+        let scripts = self.scripts.clone();
+        let enqueue = speedyspec_php::native::function("test_enqueue", move |args| {
+            if let Some(Value::Str(handle)) = args.first() {
+                scripts.queue.borrow_mut().push(handle.clone());
+            }
+            Ok(Value::Null)
+        });
+        vec![
+            render,
+            notices,
+            data,
+            screen_hook,
+            route_notices,
+            real,
+            screen_route,
+            enqueue,
+        ]
     }
 }
 
 /// Serves `code` (after the stand-ins) as a web request: the status, the headers and the body.
 fn serve(php: &Php, code: &str) -> Result<(u16, Vec<String>, String), String> {
+    serve_with(php, code, &[])
+}
+
+/// [`serve`] with more request parameters (`HTTP_*` headers).
+fn serve_with(
+    php: &Php,
+    code: &str,
+    extra: &[(&str, &str)],
+) -> Result<(u16, Vec<String>, String), String> {
     let dir = std::env::temp_dir().join(format!("ss-admin-classic-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let script = dir.join("index.php");
@@ -1262,7 +1344,14 @@ fn serve(php: &Php, code: &str) -> Result<(u16, Vec<String>, String), String> {
                 "REQUEST_URI".into(),
                 "/wp-json/ss-admin-api/v1/router".into(),
             ),
-        ],
+        ]
+        .into_iter()
+        .chain(
+            extra
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        )
+        .collect(),
         ..Collected::default()
     };
     let served = php.serve(&mut request, &script);
@@ -1389,6 +1478,16 @@ fn main() -> ExitCode {
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
     let classic = PhpClassicEnvironment::from_container(&container);
     let pages = admin.pages();
+    let classic_admin = admin.classic_admin();
+    // The admin may be served from the site's own origin or from another (Ruling R5 cases).
+    admin.set_hosting(
+        AdminHosting::from_env(&[(
+            "SPEEDYSPEC_ADMIN_ORIGINS".to_owned(),
+            "http://x.test, https://admin.test".to_owned(),
+        )])
+        .expect("the allow list")
+        .with_admin_base(),
+    );
     let helpers = Rc::new(
         PhpShellHelpers::new(AdminHosting::from_env(&[]).expect("no allow list"))
             .with_dependencies(Some(scripts.clone()), Some(styles.clone())),
@@ -1398,6 +1497,7 @@ fn main() -> ExitCode {
         Rc::new(admin),
         Rc::new(ScreenRoute {
             classic: classic.clone(),
+            classic_admin,
             pages: pages.clone(),
             helpers: helpers.clone(),
             screens: screens.clone(),
@@ -1440,4 +1540,281 @@ fn main() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+// ---- Plugin screens -------------------------------------------------------------------------------------------------
+
+/// A plugin with a classic page (`add_menu_page()` on `admin_menu`, the menu then built), a signed-in user 7 who may
+/// `manage_options`, the WordPress functions the screen run calls, and a callback on every hook `admin.php` fires that
+/// notes it in `$GLOBALS['log']`.
+const ACME_PLUGIN: &str = r#"
+$GLOBALS['caps'] = ['read', 'manage_options'];
+function current_user_can($cap) { return in_array($cap, $GLOBALS['caps'], true); }
+function get_current_user_id() { return 7; }
+function is_user_logged_in() { return true; }
+function sanitize_title($title) { return strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', strip_tags($title))); }
+function wp_kses_post($html) { return preg_replace('#<script\b.*?</script>#s', '', $html); }
+function get_post_types() { return ['post' => 'post', 'page' => 'page']; }
+function wp_validate_redirect($location, $fallback = '') { return 'x.test' === parse_url($location, PHP_URL_HOST) ? $location : $fallback; }
+function acme_render() {
+    $GLOBALS['log'][] = 'toplevel_page_acme';
+    echo '<h1>Acme</h1>', implode('|', [$_GET['tab'] ?? '', $GLOBALS['pagenow'], $GLOBALS['plugin_page'], $GLOBALS['hook_suffix'], $GLOBALS['title'], $GLOBALS['parent_file'], $GLOBALS['typenow'], $_SERVER['REQUEST_URI']]);
+}
+add_action('admin_menu', function () { add_menu_page('Acme', 'Acme', 'manage_options', 'acme', 'acme_render'); });
+do_action('admin_menu', '');
+$GLOBALS['log'] = [];
+foreach (['current_screen', 'admin_init', 'load-toplevel_page_acme', 'admin_enqueue_scripts', 'admin_print_styles-toplevel_page_acme', 'admin_print_styles', 'admin_print_scripts-toplevel_page_acme', 'admin_print_scripts', 'admin_head-toplevel_page_acme', 'admin_head', 'admin_notices', 'all_admin_notices', 'admin_footer', 'admin_print_footer_scripts-toplevel_page_acme', 'admin_print_footer_scripts'] as $hook) {
+    add_action($hook, function () use ($hook) { $GLOBALS['log'][] = $hook; });
+}
+add_action('admin_head', function () { echo '<style>.acme{}</style>'; });
+add_action('admin_notices', function () { echo '<div class="notice">Saved.</div>'; });
+add_action('admin_footer', function () { echo '<script>acme()</script>'; });
+"#;
+
+/// The neutral value as JSON.
+fn to_json(value: &speedyspec_operation_contracts::Value) -> serde_json::Value {
+    use speedyspec_operation_contracts::Value as V;
+    match value {
+        V::Null => serde_json::Value::Null,
+        V::Bool(b) => serde_json::json!(b),
+        V::Int(i) => serde_json::json!(i),
+        V::Float(f) => serde_json::json!(f),
+        V::String(s) => serde_json::json!(s),
+        V::List(items) => serde_json::Value::Array(items.iter().map(to_json).collect()),
+        V::Map(map) => {
+            serde_json::Value::Object(map.iter().map(|(k, v)| (k.clone(), to_json(v))).collect())
+        }
+        other => serde_json::json!(format!("{other:?}")),
+    }
+}
+
+/// `test_screen_route( $segment, $query )` in the request: `{status, body}`.
+fn screen_route(php: &Php, segment: &str, query: &str) -> Result<serde_json::Value, String> {
+    let Value::Str(answer) = run(
+        php,
+        &format!("return test_screen_route('{segment}', '{query}');"),
+    )?
+    else {
+        return Err("no answer".into());
+    };
+    serde_json::from_str(&answer).map_err(|e| format!("{e}: {answer}"))
+}
+
+/// The plugin's page as `wp-admin/admin.php?page=acme` renders it: each hook in admin.php's order (`current_screen`
+/// as the screen is entered), each part on its own, the classic globals and `$_GET` as admin.php sets them inside the
+/// page, and everything back as it was afterwards.
+fn case_plugin_screen(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    let before = state(php)?;
+    let got = screen_route(php, "acme", "tab=2")?;
+    let after = state(php)?;
+    check(before == after, || {
+        format!("state not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    check(env.screens.current.borrow().is_none(), || {
+        "previous screen not restored".into()
+    })?;
+    let want = serde_json::json!({
+        "status": 200,
+        "body": {
+            "title": "Acme",
+            "body": "<h1>Acme</h1>2|admin.php|acme|toplevel_page_acme|Acme|acme||/wp-admin/admin.php?page=acme&tab=2",
+            "head": "<style>.acme{}</style>",
+            "footer": "<script>acme()</script>",
+            "notices": [{"html": "<div class=\"notice\">Saved.</div>", "error": false}],
+            "scripts": [],
+            "styles": [],
+            "screen": "toplevel_page_acme",
+        },
+    });
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    expect_php(
+        php,
+        "return implode(',', $GLOBALS['log']);",
+        Value::Str(
+            [
+                "current_screen",
+                "admin_init",
+                "load-toplevel_page_acme",
+                "admin_enqueue_scripts",
+                "admin_print_styles-toplevel_page_acme",
+                "admin_print_styles",
+                "admin_print_scripts-toplevel_page_acme",
+                "admin_print_scripts",
+                "admin_head-toplevel_page_acme",
+                "admin_head",
+                "admin_notices",
+                "all_admin_notices",
+                "toplevel_page_acme",
+                "admin_footer",
+                "admin_print_footer_scripts-toplevel_page_acme",
+                "admin_print_footer_scripts",
+            ]
+            .join(","),
+        ),
+    )
+}
+
+/// A page whose slug has a `/` comes as one path segment, `%2F` for the slash.
+fn case_plugin_screen_slash(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(
+        php,
+        "add_menu_page('Acme Tools', 'Acme Tools', 'manage_options', 'acme/tools.php', function () { echo 'tools:', $GLOBALS['plugin_page']; });",
+    )?;
+    let got = screen_route(php, "acme%2Ftools.php", "")?;
+    check(
+        got["status"] == 200 && got["body"]["body"] == "tools:acme/tools.php",
+        || got.to_string(),
+    )
+}
+
+/// A page that dies, redirects or throws: the die's error (its message through `wp_kses_post()`), the redirect's
+/// target, the generic error; and the request's globals, superglobals, buffers and filters as they were.
+fn case_plugin_screen_interrupted(php: &Php, env: &Env) -> Result<(), String> {
+    let cases = [
+        (
+            "add_action('toplevel_page_acme', function () { echo 'half'; wp_die('<p>No.</p><script>steal()</script>', '', ['response' => 403]); }, 5);",
+            serde_json::json!({"status": 403, "body": {"code": "wp_die", "message": "<p>No.</p>"}}),
+        ),
+        (
+            "add_action('load-toplevel_page_acme', function () { wp_redirect(admin_url('admin.php?page=acme&updated=1')); exit; });",
+            serde_json::json!({"status": 200, "body": {"redirect": "admin.php?page=acme&updated=1", "location": null}}),
+        ),
+        (
+            "add_action('admin_head', function () { $_GET['changed'] = 1; $GLOBALS['title'] = 'Changed'; ob_start(); throw new RuntimeException('secret detail'); });",
+            serde_json::json!({"status": 500, "body": {"code": "wp_die", "message": ""}}),
+        ),
+    ];
+    for (plugin, want) in cases {
+        reset(php)?;
+        run(php, ACME_PLUGIN)?;
+        run(php, plugin)?;
+        let before = state(php)?;
+        let got = screen_route(php, "acme", "")?;
+        let after = state(php)?;
+        check(got == want, || {
+            format!("{plugin}\n  got  {got}\n  want {want}")
+        })?;
+        check(before == after, || {
+            format!("{plugin}: state not restored\n  before {before:?}\n  after  {after:?}")
+        })?;
+        check(env.screens.current.borrow().is_none(), || {
+            format!("{plugin}: previous screen not restored")
+        })?;
+        // Nothing after the step that stopped.
+        expect_php(
+            php,
+            "return in_array('admin_footer', $GLOBALS['log'], true);",
+            Value::Bool(false),
+        )?;
+    }
+    Ok(())
+}
+
+/// A user without the page's capability gets 403 and nothing of the page runs; a page the detached admin renders
+/// itself (`register_admin_page()`) is no plugin screen.
+fn case_plugin_screen_refused(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, "$GLOBALS['caps'] = ['read'];")?;
+    let got = screen_route(php, "acme", "")?;
+    check(
+        got["status"] == 403 && got["body"]["code"] == "rest_forbidden",
+        || got.to_string(),
+    )?;
+    expect_php(php, "return count($GLOBALS['log']);", Value::Int(0))?;
+
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(
+        php,
+        "register_admin_page('admin.php?page=acme', ['title' => 'Acme', 'capability' => 'read', 'component' => 'acme/main', 'module' => 'm.js']);",
+    )?;
+    let got = screen_route(php, "acme", "")?;
+    check(
+        got["status"] == 404 && got["body"]["code"] == "rest_admin_page_not_found",
+        || got.to_string(),
+    )?;
+    let got = screen_route(php, "nope", "")?;
+    check(got["status"] == 404, || got.to_string())?;
+    expect_php(php, "return count($GLOBALS['log']);", Value::Int(0))
+}
+
+/// The JSON answer of a served request.
+fn served_json(served: (u16, Vec<String>, String)) -> Result<serde_json::Value, String> {
+    let (status, headers, body) = served;
+    check(
+        status == 200
+            && headers
+                .iter()
+                .any(|h| h.starts_with("Content-Type: application/json")),
+        || format!("{status} {headers:?}\n{body}"),
+    )?;
+    serde_json::from_str(&body).map_err(|e| format!("{e}: {body}"))
+}
+
+/// The page's callback exits under the native callback, as under the REST server: the shutdown function answers with
+/// the parts printed before the exit (the page's partial output included), not the page's HTML.
+fn case_plugin_screen_exit(php: &Php, _env: &Env) -> Result<(), String> {
+    READS_AFTER_EXIT.with(|r| r.set(0));
+    let got = served_json(serve(
+        php,
+        &format!(
+            "{ACME_PLUGIN}
+             add_action('toplevel_page_acme', function () {{ echo '<p>half'; exit; }}, 5);
+             test_screen_route('acme', '');
+             echo 'unreached';"
+        ),
+    )?)?;
+    let want = serde_json::json!({
+        "title": "Acme",
+        "body": "<p>half",
+        "head": "<style>.acme{}</style>",
+        "footer": "",
+        "notices": [{"html": "<div class=\"notice\">Saved.</div>", "error": false}],
+        "scripts": [],
+        "styles": [],
+        "screen": "toplevel_page_acme",
+    });
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    let reads = READS_AFTER_EXIT.with(Cell::get);
+    check(reads == 0, || {
+        format!("{reads} registry reads after the exit")
+    })
+}
+
+/// Ruling R5 through a served request's `X-SS-Admin-Base`: the page's assets on the site's origin are root-relative
+/// when the admin is served from the site's origin, absolute when it is served from another.
+fn case_plugin_screen_admin_origin(php: &Php, env: &Env) -> Result<(), String> {
+    let plugin = format!(
+        "{ACME_PLUGIN}
+         add_action('admin_enqueue_scripts', function () {{ test_enqueue('inside'); }});
+         echo test_screen_route('acme', '');"
+    );
+    for (base, dep) in [
+        ("http://x.test/wp-admin/", "/wp-includes/dep.js?ver=1"),
+        (
+            "https://admin.test/",
+            "http://x.test/wp-includes/dep.js?ver=1",
+        ),
+    ] {
+        env.scripts.queue.borrow_mut().clear();
+        let (status, _, body) = serve_with(php, &plugin, &[("HTTP_X_SS_ADMIN_BASE", base)])?;
+        let got: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| format!("{base}: {e}: {body}"))?;
+        let scripts = &got["body"]["scripts"];
+        check(
+            status == 200
+                && scripts[0]["handle"] == "dep"
+                && scripts[0]["src"] == dep
+                && scripts[1]["handle"] == "inside"
+                && scripts[1]["src"] == "https://cdn.test/inside.js?ver=1",
+            || format!("{base}: {got}"),
+        )?;
+    }
+    env.scripts.queue.borrow_mut().clear();
+    Ok(())
 }

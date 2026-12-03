@@ -412,7 +412,7 @@ impl ShellHelpers for FakeHelpers {
     fn snapshot_globals(&self, _: &[&str]) -> RestoreGlobals {
         unimplemented!()
     }
-    fn set_screen_exit_answer(&self, _: Option<DataExitAnswer>) {
+    fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::ScreenExitAnswer>) {
         unimplemented!()
     }
     /// `sanitize_key()`: lower-case, then only `[a-z0-9_-]`.
@@ -444,6 +444,9 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn rest_url(&self) -> String {
+        unimplemented!()
+    }
+    fn defer_admin_init(&self) -> bool {
         unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {

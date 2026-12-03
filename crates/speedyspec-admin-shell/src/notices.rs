@@ -55,7 +55,7 @@ fn notice_hooks(context: AdminContext) -> [&'static str; 2] {
 }
 
 /// PHP's `trim()`: spaces, tabs, line ends, NUL and vertical tabs only.
-fn php_trim(text: &str) -> &str {
+pub(crate) fn php_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
 }
 

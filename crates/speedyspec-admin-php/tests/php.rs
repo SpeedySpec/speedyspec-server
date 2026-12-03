@@ -8,7 +8,8 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminPath, MenuSource, PageData};
-use speedyspec_admin_php::AdminArea;
+use speedyspec_admin_php::{AdminArea, AdminHosting, PhpShellHelpers};
+use speedyspec_admin_shell::ShellHelpers;
 use speedyspec_container::Container;
 use speedyspec_hooks::{Key, Value};
 use speedyspec_hooks_memory::MemoryHooks;
@@ -228,6 +229,10 @@ const CASES: &[(&str, Case)] = &[
         case_importer_on_admin_init,
     ),
     ("admin_init_fired_once_after_menu", case_admin_init_once),
+    (
+        "admin_init_left_to_a_plugin_screen",
+        case_admin_init_deferred,
+    ),
     (
         "served_menu_order_filter_with_native_pages",
         case_served_menu_order,
@@ -2383,4 +2388,32 @@ fn main() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// A plugin screen fires `admin_init` itself, inside its screen: the menu built after it says so does not; it is owed
+/// only while it has not fired; and the next request fires it with the menu again.
+fn case_admin_init_deferred(php: &Php, area: &AdminArea) -> Result<(), String> {
+    let helpers = PhpShellHelpers::new(AdminHosting::from_env(&[]).map_err(|e| e.to_string())?);
+    let count_inits =
+        "$GLOBALS['inits'] = 0; add_action('admin_init', function () { $GLOBALS['inits']++; });";
+    reset(php)?;
+    run(php, count_inits)?;
+    check(helpers.defer_admin_init(), || "admin_init is owed".into())?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['inits'];", Value::Int(0))?;
+    // Already fired in this request: not owed.
+    reset(php)?;
+    run(php, "do_action('admin_init');")?;
+    check(!helpers.defer_admin_init(), || {
+        "admin_init already fired".into()
+    })?;
+    // The next request's menu fires it again.
+    reset(php)?;
+    run(php, count_inits)?;
+    area.classic_menu()
+        .entries(Some(1))
+        .map_err(|e| e.to_string())?;
+    expect_php(php, "return $GLOBALS['inits'];", Value::Int(1))
 }

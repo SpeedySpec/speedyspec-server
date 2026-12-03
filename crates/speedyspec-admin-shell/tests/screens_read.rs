@@ -469,7 +469,7 @@ impl ScreenCallback for FakeScreenHook {
 
 #[derive(Default)]
 struct FakeHelpers {
-    exit_answers: RefCell<Vec<Option<DataExitAnswer>>>,
+    exit_answers: RefCell<Vec<Option<speedyspec_admin_shell::ScreenExitAnswer>>>,
     /// The shutdown function is building the exit answer: PHP runs again.
     at_shutdown: Cell<bool>,
     failure: RefCell<Option<ShellFailure>>,
@@ -655,7 +655,7 @@ impl ShellHelpers for FakeHelpers {
         log(format!("snapshot {names:?}"));
         Box::new(|| log("globals restored"))
     }
-    fn set_screen_exit_answer(&self, answer: Option<DataExitAnswer>) {
+    fn set_screen_exit_answer(&self, answer: Option<speedyspec_admin_shell::ScreenExitAnswer>) {
         log(format!("exit answer set: {}", answer.is_some()));
         self.exit_answers.borrow_mut().push(answer);
     }
@@ -684,6 +684,9 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn rest_url(&self) -> String {
+        unimplemented!()
+    }
+    fn defer_admin_init(&self) -> bool {
         unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {
@@ -1625,12 +1628,12 @@ fn exit_answer_is_the_routes_shape() {
     world.assets(&[]);
     let answers = world.helpers.exit_answers.borrow();
     assert_eq!(answers.len(), 4, "set then unset, per route");
-    let (status, body) = answers[0].as_ref().expect("set")();
+    let (status, body) = answers[0].as_ref().expect("set")(&[]);
     assert_eq!(status, 200);
     assert_eq!(keys(&body), ["notices", "assets"]);
     assert_eq!(handles(get(&body, &["assets", "scripts"])), baseline());
     assert!(answers[1].is_none());
-    let (_, body) = answers[2].as_ref().expect("set")();
+    let (_, body) = answers[2].as_ref().expect("set")(&[]);
     assert_eq!(
         keys(&body),
         [
@@ -1693,7 +1696,7 @@ fn exit_body(world: &World) -> (u16, Value) {
         .cloned()
         .expect("an exit answer was set");
     world.helpers.at_shutdown.set(true);
-    answer()
+    answer(&[])
 }
 
 #[test]

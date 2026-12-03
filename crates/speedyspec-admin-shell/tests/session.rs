@@ -542,7 +542,7 @@ impl ShellHelpers for FakeHelpers {
     fn snapshot_globals(&self, _: &[&str]) -> speedyspec_admin_shell::RestoreGlobals {
         unimplemented!()
     }
-    fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::DataExitAnswer>) {
+    fn set_screen_exit_answer(&self, _: Option<speedyspec_admin_shell::ScreenExitAnswer>) {
         unimplemented!()
     }
     fn sanitize_key(&self, _: &str) -> String {
@@ -570,6 +570,9 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn rest_url(&self) -> String {
+        unimplemented!()
+    }
+    fn defer_admin_init(&self) -> bool {
         unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {

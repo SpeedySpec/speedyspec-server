@@ -16,6 +16,11 @@ The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
   own, and the scripts and styles they queue after the classic admin's baseline scripts.
 - `GET screen-assets` (`ss-admin-api/screen-assets`): the scripts and styles a native page's classic screen queues on
   `admin_enqueue_scripts`, its screen globals, and whether a plugin's script is among them.
+- `GET screens/{page}` (`ss-admin-api/screens-render`): a classic plugin page (`add_menu_page()`,
+  `add_submenu_page()`, not registered with `register_admin_page()`) run as `wp-admin/admin.php?page={page}` runs it,
+  each part kept on its own: `{title, body, head, footer, notices, scripts, styles, screen}`. A redirect answers its
+  `wp_admin_redirect_target()`, a `wp_die()` its error, an `exit` the parts printed before it. `{page}` is one path
+  segment (`/` as `%2F`); the other query arguments are the page's `$_GET`.
 - `GET translations`: a text domain's Jed locale data from the language files WordPress loads (core's `default`, a
   plugin's or a theme's through the i18n contracts' `TextDomainDirectories`), with the requested page's script
   translations merged in, an `ETag` and `If-None-Match` 304s. `wp-admin-site` needs no sign-in.

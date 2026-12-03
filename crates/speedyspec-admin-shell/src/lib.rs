@@ -13,7 +13,9 @@
 //!   (`ss-admin-api/notices`) and `screen-assets` (`ss-admin-api/screen-assets`), operations that run a native page's
 //!   classic screen hooks (`admin_notices` and the other notice actions, `admin_enqueue_scripts`), and
 //!   `screen-preferences/{screen}` `POST` (`ss-admin-api/screen-preferences`), an operation for its screen option
-//!   filters (`set-screen-option`, `set_screen_option_{option}`), and the plain `translations` (`GET`: a text domain's
+//!   filters (`set-screen-option`, `set_screen_option_{option}`), `screens/{page}` `GET`
+//!   (`ss-admin-api/screens-render`), an operation that runs a classic plugin page as `wp-admin/admin.php` does
+//!   ([`ScreenRun`]), and the plain `translations` (`GET`: a text domain's
 //!   Jed locale data, core's, a plugin's or a theme's, with the page's script translations) and `sites` (`GET`: the
 //!   user's sites).
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
@@ -24,7 +26,7 @@
 //!
 //! Patterns: Ports and Adapters (every dependency is a port; PHP adapters live in `speedyspec-admin-php`); Service
 //! Locator, optional (the ports are resolved per request by the factory the registrar is given); Strategy (the
-//! session tokens behind `SessionTokens`).
+//! session tokens behind `SessionTokens`); Template Method ([`ScreenRun`]: `admin.php`'s steps for a plugin page).
 
 mod admin_email;
 mod components;
@@ -41,6 +43,7 @@ mod router;
 mod router_version;
 mod screen_assets;
 mod screen_preferences;
+mod screens;
 mod session;
 mod sign_in;
 mod sign_on;
@@ -56,13 +59,14 @@ use speedyspec_rest_contracts::RestMethod;
 pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
-    NOTICES, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SESSION_ADMIN_EMAIL, SESSION_CREATE,
-    ShellOperation, shell_operations,
+    NOTICES, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SCREENS_RENDER, SESSION_ADMIN_EMAIL,
+    SESSION_CREATE, ShellOperation, shell_operations,
 };
 pub use ports::{
-    DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers,
-    ShellHooks, ShellPorts,
+    DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
 };
+pub use screens::{ScreenOutcome, ScreenRun};
 pub use session::carrier_cookie_name;
 pub use sign_in::{admin_email_due, sign_in_destination};
 
@@ -154,6 +158,33 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
                 "set_screen_option_{option}".into(),
             ],
         };
+        let screens_render = AdminRoute {
+            name: route_name(SCREENS_RENDER),
+            route: "/screens/(?P<page>[^/]+)".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Operation(SCREENS_RENDER.into()),
+            capability: None,
+            hooks: [
+                "admin_init",
+                "current_screen",
+                "load-{hook}",
+                "admin_enqueue_scripts",
+                "admin_print_styles",
+                "admin_print_styles-{hook}",
+                "admin_print_scripts",
+                "admin_print_scripts-{hook}",
+                "admin_head",
+                "admin_head-{hook}",
+                "admin_notices",
+                "all_admin_notices",
+                "{hook}",
+                "admin_footer",
+                "admin_print_footer_scripts",
+                "admin_print_footer_scripts-{hook}",
+            ]
+            .map(String::from)
+            .to_vec(),
+        };
         let translations = AdminRoute {
             name: route_name(TRANSLATIONS),
             route: "/translations".into(),
@@ -182,6 +213,7 @@ pub fn shell_registrar(ports: PortsFactory) -> Registrar {
             notices,
             screen_assets,
             screen_preferences,
+            screens_render,
             translations,
             sites,
         ] {

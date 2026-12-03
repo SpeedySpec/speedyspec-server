@@ -91,6 +91,23 @@ impl Drop for RequestGlobals {
     }
 }
 
+thread_local! {
+    /// Whether the request's caller fires `admin_init` itself (a plugin screen, inside its screen).
+    static ADMIN_INIT_DEFERRED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Leaves `admin_init` to the caller when the classic menu is built later in this request (a plugin screen fires it
+/// inside its screen, after `admin_menu`, as `wp-admin/admin.php` does). Whether it is still to fire.
+pub(crate) fn defer_admin_init() -> Result<bool, NativeError> {
+    ADMIN_INIT_DEFERRED.with(|d| d.set(true));
+    Ok(!did_action("admin_init")?)
+}
+
+/// The request ended: the next one fires `admin_init` with the menu again.
+pub(crate) fn request_end() {
+    ADMIN_INIT_DEFERRED.with(|d| d.set(false));
+}
+
 /// The classic menu of the request, built once (`wp_admin_load_classic_menu()` for the site admin).
 #[derive(Clone)]
 pub(crate) struct ClassicMenu {
@@ -105,7 +122,8 @@ impl ClassicMenu {
 
     /// Builds the menu, unless it was built in this request: by this area, or by whatever fired `admin_menu` first
     /// (the menu is then used as it is). Then fires `admin_init`, once per request, when the user may use the admin
-    /// (the dashboard's access check passes), as `wp_admin_load_classic_menu()` does: importers register there.
+    /// (the dashboard's access check passes), as `wp_admin_load_classic_menu()` does: importers register there. Not
+    /// when the caller fires it itself ([`defer_admin_init`]).
     pub(crate) fn load(&self) -> Result<(), AdminError> {
         if self.built.replace(true) || did_action("admin_menu").map_err(failed)? {
             return Ok(());
@@ -121,7 +139,8 @@ impl ClassicMenu {
             build(self.pages.as_ref()).map_err(failed)?;
             access_check().map_err(failed)?
         };
-        if can_access && !did_action("admin_init").map_err(failed)? {
+        let deferred = ADMIN_INIT_DEFERRED.with(Cell::get);
+        if can_access && !deferred && !did_action("admin_init").map_err(failed)? {
             guarded_admin_init().map_err(failed)?;
         }
         Ok(())

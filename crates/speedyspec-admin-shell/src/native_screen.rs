@@ -18,7 +18,7 @@ use speedyspec_wp_scripts_contracts::DependencyKind;
 use crate::errors::{error_reply, failed, forbidden};
 use crate::legacy::resolve_legacy;
 use crate::router::{area_exists, area_path, not_found, page_capability};
-use crate::{DataExitAnswer, ShellPorts};
+use crate::{DataExitAnswer, ScreenExitAnswer, ShellPorts};
 
 /// The globals a page's screen hooks may fill and the routes put back (`wp_admin_get_page_notices()`'s and
 /// `wp_admin_get_screen_assets()`'s snapshot).
@@ -211,7 +211,13 @@ pub(crate) struct ExitAnswerGuard<'a> {
 }
 
 impl<'a> ExitAnswerGuard<'a> {
+    /// `answer`, which does not need what the screen printed.
     pub(crate) fn set(ports: &'a ShellPorts, answer: DataExitAnswer) -> Self {
+        Self::with_parts(ports, Rc::new(move |_: &[(String, String)]| answer()))
+    }
+
+    /// `answer`, built from what the screen's hooks printed before the exit.
+    pub(crate) fn with_parts(ports: &'a ShellPorts, answer: ScreenExitAnswer) -> Self {
         ports.helpers.set_screen_exit_answer(Some(answer));
         ExitAnswerGuard { ports }
     }

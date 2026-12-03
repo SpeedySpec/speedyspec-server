@@ -1282,3 +1282,73 @@ async fn router_data_callback_exit_answers_the_router_shape() {
     assert_eq!(got["page"]["component"], "acme/dashboard", "{got}");
     assert_eq!(got["page"]["data"], serde_json::json!({}), "{got}");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn plugin_screens_through_worker() {
+    let got = dispatch(&admin_role(), "/ss-admin-api/v1/screens/acme").await;
+    assert_eq!(got["status"], 401, "{got}");
+    assert_eq!(got["data"]["code"], "rest_not_logged_in", "{got}");
+    let got = dispatch(&[], "/ss-admin-api/v1/screens/acme").await;
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
+}
+
+/// A signed-in user 7 who may `read`, and a plugin's classic pages: `acme`, and `acme/tools.php` (a `/` in its slug),
+/// whose callbacks and `admin_init` would print if they ran.
+const CLASSIC_PLUGIN: &str = r#"
+function get_current_user_id() { return 7; }
+function is_user_logged_in() { return true; }
+if ( ! function_exists( '__' ) ) { function __( $text, $domain = 'default' ) { return $text; } }
+if ( ! function_exists( 'current_user_can' ) ) { function current_user_can( $cap ) { return 'read' === $cap; } }
+if ( ! function_exists( 'plugin_basename' ) ) { function plugin_basename( $file ) { return trim( $file, '/' ); } }
+if ( ! function_exists( 'sanitize_title' ) ) { function sanitize_title( $title ) { return strtolower( preg_replace( '/[^A-Za-z0-9]+/', '-', strip_tags( $title ) ) ); } }
+add_action( 'admin_menu', function () {
+    add_menu_page( 'Acme', 'Acme', 'read', 'acme', function () { echo 'PAGE RAN'; } );
+    add_menu_page( 'Tools', 'Tools', 'read', 'acme/tools.php', function () { echo 'PAGE RAN'; } );
+} );
+add_action( 'admin_init', function () { echo 'ADMIN_INIT RAN'; } );
+do_action( 'admin_menu', '' );
+"#;
+
+/// A classic plugin page on the admin-api worker, signed in: no screen or script registry is bound in this worker, so
+/// nothing of the page runs and the answer names what was unavailable; a page whose slug has a `/` comes as one
+/// path segment (`%2F`); a page that is no classic plugin page is 404.
+#[tokio::test(flavor = "current_thread")]
+async fn plugin_screens_signed_in_without_a_screen() {
+    for (segment, status) in [("acme", 200), ("acme%2Ftools.php", 200), ("nope", 404)] {
+        let dir = tempfile::tempdir().unwrap();
+        let script = probe(
+            &format!("/ss-admin-api/v1/screens/{segment}"),
+            CLASSIC_PLUGIN,
+        );
+        let app = support::release(dir.path(), "app", &script);
+        let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+        worker.ready().await;
+        let answer = worker.get(&app.join("index.php"), "/").await;
+        assert!(
+            !answer.body().contains("RAN"),
+            "{segment}: {}",
+            answer.body()
+        );
+        let got: serde_json::Value = serde_json::from_str(answer.body())
+            .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+        assert_eq!(
+            got["status"],
+            status,
+            "{segment}: {got}\n{}",
+            worker.stderr_text()
+        );
+        if status == 404 {
+            assert_eq!(got["data"]["code"], "rest_admin_page_not_found", "{got}");
+            continue;
+        }
+        let data = &got["data"];
+        assert_eq!(
+            data["unavailable"],
+            serde_json::json!(["screen", "scripts"]),
+            "{segment}: {got}"
+        );
+        assert_eq!(data["body"], "", "{segment}: {got}");
+        assert_eq!(data["notices"], serde_json::json!([]), "{segment}: {got}");
+    }
+}

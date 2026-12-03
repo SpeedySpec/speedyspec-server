@@ -24,6 +24,7 @@ use crate::notices::Notices;
 use crate::router::Router;
 use crate::screen_assets::ScreenAssets;
 use crate::screen_preferences::ScreenPreferences;
+use crate::screens::render::ScreensRender;
 use crate::sign_on::SessionCreate;
 
 /// The router manifest (`GET router`).
@@ -39,6 +40,9 @@ pub const SCREEN_ASSETS: &str = "ss-admin-api/screen-assets";
 
 /// Saving a screen's layout preferences (`POST screen-preferences/{screen}`).
 pub const SCREEN_PREFERENCES: &str = "ss-admin-api/screen-preferences";
+
+/// A classic plugin page, rendered as `wp-admin/admin.php?page={page}` renders it (`GET screens/{page}`).
+pub const SCREENS_RENDER: &str = "ss-admin-api/screens-render";
 
 /// The transport the shell's operations are served on.
 const REST: &str = "rest";
@@ -103,7 +107,16 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Save screen preferences",
             "Saves a screen's layout preferences: its boxes, columns, items per page and list mode.",
-            Rc::new(ScreenPreferences { ports }),
+            Rc::new(ScreenPreferences {
+                ports: ports.clone(),
+            }),
+        )),
+        plugin_page_args(operation(
+            SCREENS_RENDER,
+            Kind::Query,
+            "Plugin screen",
+            "A classic plugin page as admin.php renders it: its title, head, notices, body and footer, and the scripts and styles it queues.",
+            Rc::new(ScreensRender { ports }),
         )),
     ]
 }
@@ -206,6 +219,29 @@ fn screen_args(mut operation: ShellOperation) -> ShellOperation {
                 )),
             ),
         ]),
+        additional_properties: true,
+    });
+    operation
+}
+
+/// Declares the plugin screens' route parameter, `page` (the plugin page's slug, `$plugin_page`, as one path segment,
+/// percent-encoded; the route always has it), on its input; the other query arguments are the page's `$_GET`.
+/// Declared, not constrained (`Any`, not required): the handler reads it.
+fn plugin_page_args(mut operation: ShellOperation) -> ShellOperation {
+    operation.spec.input.schema = Schema::of(SchemaKind::Object {
+        properties: IndexMap::from([(
+            "page".to_owned(),
+            Property {
+                schema: Schema {
+                    description: Some(
+                        "The plugin page's slug, as one path segment (a / in it percent-encoded as %2F)."
+                            .to_owned(),
+                    ),
+                    ..Schema::of(SchemaKind::Any)
+                },
+                required: false,
+            },
+        )]),
         additional_properties: true,
     });
     operation

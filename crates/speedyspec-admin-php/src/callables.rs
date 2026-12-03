@@ -250,11 +250,8 @@ impl ScreenCallback for PhpScreenCallback {
             Err(why) => {
                 if why == Interrupted::Exited && exit_pending() {
                     crate::exit_answer::note_exiting();
-                    let answer = match crate::exit_answer::screen_answer() {
-                        Some(route) => Rc::new(move |_: &[(String, String)]| route())
-                            as crate::exit_answer::ExitAnswer,
-                        None => crate::exit_answer::default_exit_answer(),
-                    };
+                    let answer = crate::exit_answer::screen_answer()
+                        .unwrap_or_else(crate::exit_answer::default_exit_answer);
                     crate::exit_answer::latch(crate::exit_answer::Latched {
                         level,
                         hook: None,
