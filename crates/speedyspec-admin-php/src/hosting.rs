@@ -276,6 +276,15 @@ pub(crate) fn allowed_redirect_hosts(
     Ok(unique(items))
 }
 
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        BASE.with(|b| *b.borrow_mut() = Some("https://admin.example.com/app/".into()));
+    }
+    request_admin_origin().is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{admin_base, rebase};

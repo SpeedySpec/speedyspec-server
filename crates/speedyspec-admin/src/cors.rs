@@ -1,5 +1,5 @@
 //! The admin origin allow list (`SPEEDYSPEC_ADMIN_ORIGINS`) and the CORS answers it gives: an allowed origin gets
-//! its own origin back with credentials, anything else gets no CORS header at all. Never `*`.
+//! its own origin back with credentials, anything else gets no CORS header at all (only `Vary: Origin`). Never `*`.
 //!
 //! Pure Rust: the worker answers preflights with it before PHP runs, and the REST adapter takes a closure over
 //! [`CorsPolicy::response_headers`] (no dependency on this crate).
@@ -65,10 +65,11 @@ impl CorsPolicy {
 
     /// The CORS headers of a response to a request from `origin` (its `Origin` header): for an allowed origin,
     /// `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Credentials: true`, `Vary: Origin` and
-    /// `Access-Control-Expose-Headers`; for any other, or none, nothing.
+    /// `Access-Control-Expose-Headers`; for any other, or none, only `Vary: Origin` (not a CORS header: the answer
+    /// differs by `Origin`, so a shared cache must not serve one origin's answer to another).
     pub fn response_headers(&self, origin: Option<&str>) -> Vec<(String, String)> {
         let Some(origin) = self.allowed(origin) else {
-            return Vec::new();
+            return vec![pair("Vary", "Origin")];
         };
         vec![
             pair("Access-Control-Allow-Origin", origin),
@@ -81,7 +82,7 @@ impl CorsPolicy {
     /// The answer to an `OPTIONS` request from `origin` asking for `method` (`Access-Control-Request-Method`) and
     /// `headers` (`Access-Control-Request-Headers`): `None` when `method` is empty (not a preflight); otherwise `204`,
     /// with [`CorsPolicy::response_headers`] plus the allowed methods, headers and max age when the origin is allowed
-    /// and `method` is one of [`ALLOWED_METHODS`], and with no header at all otherwise. `headers` is reserved and not
+    /// and `method` is one of [`ALLOWED_METHODS`], and with only `Vary: Origin` otherwise. `headers` is reserved and not
     /// checked: the browser compares the requested headers with `Access-Control-Allow-Headers` itself.
     pub fn preflight(
         &self,
@@ -95,10 +96,10 @@ impl CorsPolicy {
             return None;
         }
         if !ALLOWED_METHODS.split(", ").any(|allowed| allowed == method) {
-            return Some((204, Vec::new()));
+            return Some((204, vec![pair("Vary", "Origin")]));
         }
         let mut answer = self.response_headers(origin);
-        if !answer.is_empty() {
+        if self.allowed(origin).is_some() {
             answer.extend([
                 pair("Access-Control-Allow-Methods", ALLOWED_METHODS),
                 pair("Access-Control-Allow-Headers", ALLOWED_HEADERS),

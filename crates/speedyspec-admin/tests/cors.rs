@@ -26,10 +26,9 @@ fn from_env_unset_allows_nothing() {
         policy(" , "),
     ] {
         assert!(!policy.origins.allows("https://admin.example.com"));
-        assert!(
-            policy
-                .response_headers(Some("https://admin.example.com"))
-                .is_empty()
+        assert_eq!(
+            policy.response_headers(Some("https://admin.example.com")),
+            vec![("Vary".to_owned(), "Origin".to_owned())]
         );
     }
 }
@@ -103,7 +102,11 @@ fn response_headers_none_for_others() {
         Some("https://admin.example.com/"),
         Some("https://admin.example.com\r\nX-Evil: 1"),
     ] {
-        assert!(policy.response_headers(origin).is_empty(), "{origin:?}");
+        assert_eq!(
+            policy.response_headers(origin),
+            vec![("Vary".to_owned(), "Origin".to_owned())],
+            "{origin:?}"
+        );
     }
 }
 
@@ -149,7 +152,7 @@ fn preflight_disallowed_gets_nothing() {
     ] {
         assert_eq!(
             policy.preflight(origin, method, ""),
-            Some((204, vec![])),
+            Some((204, vec![("Vary".to_owned(), "Origin".to_owned())])),
             "{origin:?} {method}"
         );
     }

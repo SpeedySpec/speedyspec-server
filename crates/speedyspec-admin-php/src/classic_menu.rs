@@ -762,3 +762,12 @@ fn children(
     }
     Ok(children)
 }
+
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        ADMIN_INIT_DEFERRED.with(|d| d.set(true));
+    }
+    !ADMIN_INIT_DEFERRED.with(Cell::get)
+}

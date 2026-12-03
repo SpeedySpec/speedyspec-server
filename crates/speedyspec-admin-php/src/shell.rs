@@ -39,6 +39,11 @@ thread_local! {
     static FORCED_LOCALE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
+/// The request ended: no locale is forced.
+pub(crate) fn request_end() {
+    FORCED_LOCALE.with(|forced| *forced.borrow_mut() = None);
+}
+
 /// `_ss_admin_forced_locale( $locale )`: the locale being read for, else the value passed on.
 pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
     Ok(FORCED_LOCALE.with(|forced| match &*forced.borrow() {
@@ -880,4 +885,13 @@ pub(crate) fn request_start() {
             Php::Int(1),
         ],
     );
+}
+
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        FORCED_LOCALE.with(|forced| *forced.borrow_mut() = Some("de_DE".into()));
+    }
+    FORCED_LOCALE.with(|forced| forced.borrow().is_none())
 }

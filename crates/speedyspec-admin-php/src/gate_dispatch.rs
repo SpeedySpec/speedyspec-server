@@ -207,6 +207,25 @@ fn send(reply: &AdminReply, head: bool, cors: &[(String, String)]) {
     let _ = call("printf", &[Value::Str("%s".into()), json]);
 }
 
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        CAPTURED.with(|c| {
+            *c.borrow_mut() = Some(Captured {
+                uri: "/_speedyspec/session".into(),
+                method: "GET".into(),
+                remote_addr: None,
+                cookie: None,
+                origin: None,
+                since: None,
+                mount: None,
+            })
+        });
+    }
+    CAPTURED.with(|c| c.borrow().is_none())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{app_path, candidate, url_path};

@@ -16,11 +16,18 @@
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
 //!
+//! An exit during `dispatch()` never reaches `rest_pre_serve_request`, where the admin API's CORS answer is sent
+//! (`speedyspec-rest-php`'s decorator), so for a `ss-admin-api/v1` request this path sends it itself: the allow list's
+//! headers for an allowed `Origin`, none for any other, after taking back the `Access-Control-*` headers WordPress's
+//! `serve_request()` sends to every origin; and `Vary: Origin` always.
+//!
 //! Pattern: Strategy (the answer a screen run latches is the environment's [`ExitAnswer`]).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use speedyspec_admin::cors::CorsPolicy;
+use speedyspec_admin_contracts::NAMESPACE;
 use speedyspec_admin_shell::{DataExitAnswer, ScreenExitAnswer};
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Value as Neutral;
@@ -196,9 +203,65 @@ fn try_call(name: &str, args: &[Value]) -> Option<Value> {
     php(name, args).ok()
 }
 
+/// Every `Access-Control-*` header an admin API answer may carry: none is left for an origin that is not allowed.
+const CORS_HEADERS: [&str; 6] = [
+    "Access-Control-Allow-Origin",
+    "Access-Control-Allow-Credentials",
+    "Access-Control-Allow-Headers",
+    "Access-Control-Allow-Methods",
+    "Access-Control-Expose-Headers",
+    "Access-Control-Max-Age",
+];
+
+/// Whether `route` (leading slash optional) is in the admin API's namespace; routes match case-insensitively, as in
+/// WordPress.
+fn in_admin_namespace(route: &str) -> bool {
+    let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
+    route
+        .strip_prefix(&format!("/{NAMESPACE}"))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The REST route the request serves, as `rest_api_loaded()` reads it: the `rest_route` query var, else
+/// `$_GET['rest_route']`.
+fn served_route() -> Option<String> {
+    let code = "if ( isset( $GLOBALS['wp'] ) && is_object( $GLOBALS['wp'] ) && ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) { return (string) $GLOBALS['wp']->query_vars['rest_route']; } return isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ? $_GET['rest_route'] : null;";
+    match speedyspec_php::eval("speedyspec://admin/exit-route", code) {
+        Ok(Value::Str(route)) => Some(route),
+        _ => None,
+    }
+}
+
+/// The request's `Origin` header, read through the compiler so the JIT `$_SERVER` is filled.
+fn origin() -> Option<String> {
+    match speedyspec_php::eval(
+        "speedyspec://admin/exit-origin",
+        "return $_SERVER['HTTP_ORIGIN'] ?? null;",
+    ) {
+        Ok(Value::Str(origin)) => Some(origin),
+        _ => None,
+    }
+}
+
+/// The admin API's CORS answer for the request's `Origin`, in place of whatever `Access-Control-*` was sent.
+fn send_cors(cors: &CorsPolicy) {
+    for name in CORS_HEADERS {
+        try_call("header_remove", &[Value::Str(name.into())]);
+    }
+    for (name, value) in cors.response_headers(origin().as_deref()) {
+        // `Vary` is appended to, as WordPress does; the others replace.
+        let replace = !name.eq_ignore_ascii_case("Vary");
+        try_call(
+            "header",
+            &[Value::Str(format!("{name}: {value}")), Value::Bool(replace)],
+        );
+    }
+}
+
 /// `_wp_admin_exit_handler()`: answers a request that ended where an answer is owed with its JSON, discarding what
-/// was buffered; nothing when no answer is owed, or when the response has already started.
-pub(crate) fn exit_handler() -> Result<Value, NativeError> {
+/// was buffered, with the admin API's CORS answer (`cors`) for a `ss-admin-api/v1` request; nothing when no answer is
+/// owed, or when the response has already started.
+pub(crate) fn exit_handler(cors: &CorsPolicy) -> Result<Value, NativeError> {
     // PHP runs normally again here: the answer may call into it.
     EXITING.with(|e| e.set(false));
     let Some((status, body)) = answer()? else {
@@ -211,6 +274,9 @@ pub(crate) fn exit_handler() -> Result<Value, NativeError> {
         return Ok(Value::Null);
     }
     try_call("header_remove", &[Value::Str("Location".into())]);
+    if served_route().as_deref().is_some_and(in_admin_namespace) {
+        send_cors(cors);
+    }
     if try_call("status_header", &[Value::Int(i64::from(status))]).is_none() {
         try_call("http_response_code", &[Value::Int(i64::from(status))]);
     }
@@ -230,4 +296,26 @@ pub(crate) fn exit_handler() -> Result<Value, NativeError> {
         .unwrap_or(Value::Str("null".into()));
     try_call("printf", &[Value::Str("%s".into()), json]);
     Ok(Value::Null)
+}
+
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        REGISTERED.with(|r| r.set(true));
+        latch(Latched {
+            level: 1,
+            hook: None,
+            parts: Vec::new(),
+            answer: default_exit_answer(),
+        });
+        set_data_answer(Some(Rc::new(|| (200, Neutral::Null))));
+        set_screen_answer(Some(default_exit_answer()));
+        note_exiting();
+    }
+    !REGISTERED.with(Cell::get)
+        && LATCHED.with(|l| l.borrow().is_none())
+        && DATA_ANSWER.with(|a| a.borrow().is_none())
+        && screen_answer().is_none()
+        && !exiting()
 }

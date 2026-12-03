@@ -98,3 +98,12 @@ pub(crate) fn exit_response() -> Result<Value, NativeError> {
         ),
     ]))
 }
+
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        HOLDING.with(|h| h.set(true));
+    }
+    !HOLDING.with(Cell::get)
+}

@@ -311,3 +311,19 @@ pub(crate) fn redirect_filter(args: &[Value]) -> Result<Value, NativeError> {
         "A plugin redirected while the admin rendered a classic screen.",
     ))
 }
+
+/// Test only: see `crate::auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        SLOTS.with(|s| {
+            s.borrow_mut().push(Slot {
+                id: 0,
+                redirects: true,
+                seen: None,
+            })
+        });
+        REDIRECT_USERS.with(|u| u.set(1));
+    }
+    SLOTS.with(|s| s.borrow().is_empty()) && REDIRECT_USERS.with(Cell::get) == 0
+}

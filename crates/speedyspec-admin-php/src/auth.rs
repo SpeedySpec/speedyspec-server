@@ -196,6 +196,15 @@ pub(crate) fn authentication_errors(args: &[Value]) -> Result<Value, NativeError
     }
 }
 
+/// Test only: leaves the state a request would, as if its `request_end` never ran; then whether it is clean.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        STATUS.with(|s| s.set(Status::Authenticated));
+    }
+    STATUS.with(Cell::get) == Status::None
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Bearer, bearer};

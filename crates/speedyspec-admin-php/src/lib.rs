@@ -330,8 +330,9 @@ impl AdminArea {
             (admin_init_guard::EXIT_RESPONSE, |_, _| {
                 admin_init_guard::exit_response()
             }),
-            (exit_answer::EXIT_HANDLER, |_, _| {
-                exit_answer::exit_handler()
+            (exit_answer::EXIT_HANDLER, |s, _| {
+                let cors = s.hosting.borrow().cors();
+                exit_answer::exit_handler(&cors)
             }),
             (classic::die::DIE_HANDLER_FILTER, |_, a| {
                 classic::die::die_handler_filter(a)
@@ -443,6 +444,10 @@ impl NativeArea for AdminArea {
     }
 
     fn request_start(&self) {
+        // Nothing a previous request left carries over: its `request_end` may not have run (a panic in teardown), and
+        // a stale admin base, latched exit answer or interception would otherwise answer for this one (as `auth`
+        // resets its status on both ends).
+        self.forget_request();
         hosting::request_start(&self.state.hosting.borrow());
         auth::request_start();
         shell::request_start();
@@ -455,15 +460,62 @@ impl NativeArea for AdminArea {
     }
 
     fn request_end(&self) {
+        self.forget_request();
+    }
+}
+
+impl AdminArea {
+    /// Forgets everything one request keeps (its registrations and every per-request thread-local), without calling
+    /// into PHP: run as a request ends and again as the next starts.
+    fn forget_request(&self) {
         self.state.pages.clear();
         self.state.routes.clear();
         self.state.menu_built.set(false);
-        admin_init_guard::request_end();
-        classic_menu::request_end();
-        classic::die::request_end();
-        exit_answer::request_end();
-        hosting::request_end();
-        auth::request_end();
-        gate_dispatch::request_end();
+        forget_request_locals();
+    }
+}
+
+/// Every per-request thread-local of the area, reset.
+fn forget_request_locals() {
+    admin_init_guard::request_end();
+    classic_menu::request_end();
+    classic::die::request_end();
+    exit_answer::request_end();
+    hosting::request_end();
+    auth::request_end();
+    gate_dispatch::request_end();
+    shell::request_end();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every area's state, soiled (`true`) or checked clean (`false`).
+    fn soil(dirty: bool) -> Vec<(&'static str, bool)> {
+        vec![
+            ("auth", auth::soil(dirty)),
+            ("hosting", hosting::soil(dirty)),
+            ("exit_answer", exit_answer::soil(dirty)),
+            ("admin_init_guard", admin_init_guard::soil(dirty)),
+            ("classic_menu", classic_menu::soil(dirty)),
+            ("die", classic::die::soil(dirty)),
+            ("gate_dispatch", gate_dispatch::soil(dirty)),
+            ("shell", shell::soil(dirty)),
+        ]
+    }
+
+    /// A request whose `request_end` never ran (a panic in teardown) leaves nothing for the next: the next
+    /// `request_start` forgets it first, before reading its own request.
+    #[test]
+    fn a_skipped_request_end_leaks_nothing_into_the_next_request() {
+        let soiled = soil(true);
+        assert!(
+            soiled.iter().all(|(_, clean)| !clean),
+            "every area was soiled: {soiled:?}"
+        );
+        forget_request_locals();
+        let after = soil(false);
+        assert!(after.iter().all(|(_, clean)| *clean), "{after:?}");
     }
 }

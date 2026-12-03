@@ -278,8 +278,10 @@ async fn preflight_disallowed() {
         let (answer, ran) = preflight(&env, "/wp-json/ss-admin-api/v1/menu", origin).await;
         assert!(!ran, "{origin}: PHP served the preflight");
         assert_eq!(answer.status(), 204, "{origin}: {}", answer.stdout);
-        assert!(
-            cors_headers(&answer).is_empty(),
+        // No CORS header at all; the answer still varies by `Origin`.
+        assert_eq!(
+            cors_headers(&answer),
+            ["Vary: Origin"],
             "{origin}: {}",
             answer.stdout
         );
@@ -587,7 +589,7 @@ async fn gate_site_at_root_200() {
     )
     .await;
     assert_eq!(answer.status(), 200);
-    assert!(cors_headers(&answer).is_empty(), "{}", answer.stdout);
+    assert_eq!(cors_headers(&answer), ["Vary: Origin"], "{}", answer.stdout);
     // Nothing binds Authentication yet: the session check fails closed.
     let (answer, _) = root_request(
         &env,
@@ -1281,6 +1283,125 @@ async fn router_data_callback_exit_answers_the_router_shape() {
     assert_eq!(got["apiVersion"], 1, "{got}");
     assert_eq!(got["page"]["component"], "acme/dashboard", "{got}");
     assert_eq!(got["page"]["data"], serde_json::json!({}), "{got}");
+}
+
+/// What `WP_REST_Server::serve_request()` sends to every origin before it dispatches.
+const SERVED_ANYWAY: &str = "header( 'Access-Control-Allow-Headers: Authorization, X-WP-Nonce' );\nheader( 'Access-Control-Expose-Headers: X-WP-Total' );\n";
+
+/// Serves `script` on an admin-api worker with the allow list, as a REST request for `route` (`?rest_route=`) from
+/// `origin` (none for `None`), and gives the answer.
+async fn served_exit(script: &str, route: &str, origin: Option<&str>) -> support::Answer {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", script);
+    let env = [admin_role().remove(0), allow_list()];
+    let mut worker = support::spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let query = format!("rest_route={route}");
+    let mut extra = vec![("QUERY_STRING", query.as_str())];
+    if let Some(origin) = origin {
+        extra.push(("HTTP_ORIGIN", origin));
+    }
+    let uri = format!("/?{query}");
+    worker.get_with(&app.join("index.php"), &uri, &extra).await
+}
+
+/// An exit answer's CORS: an allowed origin gets the allow list's headers; another, or none, gets no
+/// `Access-Control-*` at all (not even what `serve_request()` sent to every origin); every answer varies by `Origin`.
+fn check_exit_cors(answer: &support::Answer, origin: Option<&str>) {
+    let cors = cors_headers(answer);
+    let vary = answer
+        .headers()
+        .into_iter()
+        .any(|h| h.eq_ignore_ascii_case("Vary: Origin"));
+    assert!(vary, "{origin:?}: {}", answer.stdout);
+    if origin == Some(ADMIN_ORIGIN) {
+        assert_eq!(
+            header_value(answer, "Access-Control-Allow-Origin"),
+            Some(ADMIN_ORIGIN),
+            "{}",
+            answer.stdout
+        );
+        assert_eq!(
+            header_value(answer, "Access-Control-Allow-Credentials"),
+            Some("true")
+        );
+        assert_eq!(
+            header_value(answer, "Access-Control-Expose-Headers"),
+            Some("X-WP-Total, X-WP-TotalPages, Link, ETag, X-SS-Admin-Unavailable")
+        );
+        assert!(
+            header_value(answer, "Access-Control-Allow-Headers").is_none(),
+            "{cors:?}"
+        );
+    } else {
+        assert!(
+            cors.iter().all(|h| h.starts_with("Vary")),
+            "{origin:?}: {cors:?}\n{}",
+            answer.stdout
+        );
+    }
+}
+
+/// A `data_callback` that exits answers through the shared exit path, which a cross-origin admin must be able to read:
+/// it carries the admin API's CORS answer, as `rest_pre_serve_request` would have sent it.
+#[tokio::test(flavor = "current_thread")]
+async fn data_callback_exit_answers_with_the_admin_cors() {
+    let prelude = format!(
+        "{SERVED_ANYWAY}{}",
+        SIGNED_IN_ROUTER.replace(
+            "function probe_page_data( $request ) {",
+            "function probe_page_data( $request ) {\n    echo 'plugin output';\n    exit;",
+        )
+    );
+    let script = probe_query(
+        "/ss-admin-api/v1/router",
+        r#"{"path":"admin.php?page=acme"}"#,
+        &prelude,
+    );
+    for origin in [Some(ADMIN_ORIGIN), Some("https://evil.example"), None] {
+        let answer = served_exit(&script, "/ss-admin-api/v1/router", origin).await;
+        assert_eq!(answer.status(), 200, "{}", answer.stdout);
+        let got: serde_json::Value =
+            serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+        assert_eq!(got["page"]["component"], "acme/dashboard", "{got}");
+        check_exit_cors(&answer, origin);
+    }
+}
+
+/// A plugin that redirects and exits on `admin_init` while the admin builds its menu: the 409 `admin_init_redirect`
+/// answer carries the admin API's CORS answer too. The stand-in release has no WordPress files for the classic menu,
+/// so the guard's state is set as `_wp_admin_guard_admin_init( true )` leaves it (the guard global, the exit handler
+/// registered, the `wp_redirect` filter remembering the location; its message given, as the stand-in has no
+/// translations), then the plugin redirects and exits.
+#[tokio::test(flavor = "current_thread")]
+async fn admin_init_exit_answers_with_the_admin_cors() {
+    let prelude = format!(
+        "{SERVED_ANYWAY}{SIGNED_IN_ROUTER}
+$GLOBALS['_wp_admin_init_guard'] = [ 'location' => null, 'message' => 'A plugin redirected the admin while it started.' ];
+register_shutdown_function( '_wp_admin_exit_handler' );
+_wp_admin_remember_admin_init_redirect( 'https://site.test/wp-admin/welcome.php' );
+header( 'Location: https://site.test/wp-admin/welcome.php', true, 302 );
+exit;
+"
+    );
+    let script = probe_query(
+        "/ss-admin-api/v1/router",
+        r#"{"path":"admin.php?page=acme"}"#,
+        &prelude,
+    );
+    for origin in [Some(ADMIN_ORIGIN), Some("https://evil.example"), None] {
+        let answer = served_exit(&script, "/ss-admin-api/v1/router", origin).await;
+        assert_eq!(answer.status(), 409, "{}", answer.stdout);
+        let got: serde_json::Value =
+            serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+        assert_eq!(got["code"], "admin_init_redirect", "{got}");
+        assert!(
+            header_value(&answer, "Location").is_none(),
+            "{}",
+            answer.stdout
+        );
+        check_exit_cors(&answer, origin);
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
