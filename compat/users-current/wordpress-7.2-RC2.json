@@ -16408,6 +16408,692 @@
         }
       }
     ],
+    "set_current_user_unset": [
+      {
+        "returned": {
+          "array": [
+            [
+              "result",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_User"
+                  ],
+                  [
+                    "ID",
+                    1
+                  ],
+                  [
+                    "login",
+                    "admin"
+                  ],
+                  [
+                    "roles",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "administrator"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "site_id",
+                    0
+                  ]
+                ]
+              }
+            ],
+            [
+              "threw",
+              null
+            ],
+            [
+              "current",
+              {
+                "array": [
+                  [
+                    "unset",
+                    true
+                  ]
+                ]
+              }
+            ],
+            [
+              "globals",
+              {
+                "array": [
+                  [
+                    "user_login",
+                    "admin"
+                  ],
+                  [
+                    "userdata",
+                    {
+                      "array": [
+                        [
+                          "class",
+                          "WP_User"
+                        ],
+                        [
+                          "ID",
+                          1
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "user_level",
+                    10
+                  ],
+                  [
+                    "user_ID",
+                    1
+                  ],
+                  [
+                    "user_email",
+                    "admin@example.org"
+                  ],
+                  [
+                    "user_url",
+                    "https://admin.example.org"
+                  ],
+                  [
+                    "user_identity",
+                    "Admin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "hooks",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "set_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_on_set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "blog",
+              0
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "result",
+              {
+                "array": [
+                  [
+                    "class",
+                    "WP_User"
+                  ],
+                  [
+                    "ID",
+                    1
+                  ],
+                  [
+                    "login",
+                    "admin"
+                  ],
+                  [
+                    "roles",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "administrator"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "site_id",
+                    0
+                  ]
+                ]
+              }
+            ],
+            [
+              "threw",
+              null
+            ],
+            [
+              "current",
+              {
+                "array": [
+                  [
+                    "unset",
+                    true
+                  ]
+                ]
+              }
+            ],
+            [
+              "globals",
+              {
+                "array": [
+                  [
+                    "user_login",
+                    "admin"
+                  ],
+                  [
+                    "userdata",
+                    {
+                      "array": [
+                        [
+                          "class",
+                          "WP_User"
+                        ],
+                        [
+                          "ID",
+                          1
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "user_level",
+                    10
+                  ],
+                  [
+                    "user_ID",
+                    1
+                  ],
+                  [
+                    "user_email",
+                    "admin@example.org"
+                  ],
+                  [
+                    "user_url",
+                    "https://admin.example.org"
+                  ],
+                  [
+                    "user_identity",
+                    "Admin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "hooks",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "determine_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_determine"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "set_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_on_set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "blog",
+              0
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "result",
+              true
+            ],
+            [
+              "threw",
+              null
+            ],
+            [
+              "current",
+              {
+                "array": [
+                  [
+                    "unset",
+                    true
+                  ]
+                ]
+              }
+            ],
+            [
+              "globals",
+              {
+                "array": [
+                  [
+                    "user_login",
+                    "admin"
+                  ],
+                  [
+                    "userdata",
+                    {
+                      "array": [
+                        [
+                          "class",
+                          "WP_User"
+                        ],
+                        [
+                          "ID",
+                          1
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "user_level",
+                    10
+                  ],
+                  [
+                    "user_ID",
+                    1
+                  ],
+                  [
+                    "user_email",
+                    "admin@example.org"
+                  ],
+                  [
+                    "user_url",
+                    "https://admin.example.org"
+                  ],
+                  [
+                    "user_identity",
+                    "Admin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "hooks",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "determine_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_determine"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "set_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_on_set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "blog",
+              0
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "result",
+              2
+            ],
+            [
+              "threw",
+              null
+            ],
+            [
+              "current",
+              {
+                "array": [
+                  [
+                    "unset",
+                    true
+                  ]
+                ]
+              }
+            ],
+            [
+              "globals",
+              {
+                "array": [
+                  [
+                    "user_login",
+                    "ed"
+                  ],
+                  [
+                    "userdata",
+                    {
+                      "array": [
+                        [
+                          "class",
+                          "WP_User"
+                        ],
+                        [
+                          "ID",
+                          2
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "user_level",
+                    7
+                  ],
+                  [
+                    "user_ID",
+                    2
+                  ],
+                  [
+                    "user_email",
+                    "ed@example.org"
+                  ],
+                  [
+                    "user_url",
+                    "https://ed.example.org"
+                  ],
+                  [
+                    "user_identity",
+                    "Ed"
+                  ]
+                ]
+              }
+            ],
+            [
+              "hooks",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "determine_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_determine"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "hook",
+                          "set_current_user"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "ran",
+                          "speedyspec_compat_current_on_set"
+                        ],
+                        [
+                          "args",
+                          {
+                            "array": []
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "blog",
+              0
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "xmlrpc": [
       {
         "returned": {

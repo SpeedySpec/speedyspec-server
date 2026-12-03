@@ -286,12 +286,18 @@ function speedyspec_compat_current_determine($user_id)
 }
 
 /**
- * Replaces the current user (`set_current_user`): with `null`, or a new `WP_User` of the scenario's id.
+ * Replaces the current user (`set_current_user`): with `null`, or a new `WP_User` of the scenario's id; `'unset'`
+ *  unsets the global instead.
  */
 function speedyspec_compat_current_on_set(): void
 {
     speedyspec_compat_current_ran(__FUNCTION__, []);
     $id = $GLOBALS['speedyspec_compat_current_on_set'];
+    if ('unset' === $id)
+    {
+        unset($GLOBALS['current_user']);
+        return;
+    }
     $GLOBALS['current_user'] = null === $id ? null : new WP_User($id);
 }
 
@@ -435,14 +441,26 @@ function speedyspec_compat_current_userdata(): array
  *
  *  Context: `current` (the global's shape, as `speedyspec_compat_current_set_global()` takes it), `determine` (a
  *  `determine_current_user` callback answering that value, labels resolved), `on_set` (a `set_current_user` listener
- *  setting the global to `null` or that user), `on_switch` (a `switch_blog` listener nulling the global) and `xmlrpc`
- *  (defines `XMLRPC_REQUEST` as `true`; the scenario that uses it comes last). Each callback is removed after its
- *  step.
+ *  setting the global to `null` or that user, or unsetting it for `'unset'`), `on_switch` (a `switch_blog` listener
+ *  nulling the global), `switch_roles` (default-filters.php's `wp_switch_roles_and_user` on `switch_blog`, with init
+ *  counted as fired), `site` (the step runs switched to that site, before the global is set, and restored after its
+ *  report) and `xmlrpc` (defines `XMLRPC_REQUEST` as `true`; the scenario that uses it comes last). Each callback is
+ *  removed after its step.
  *
  * @return array<string, mixed>
  */
 function compat_current_user(string $op, array $args = [], array $context = []): array
 {
+    if (!empty($context['switch_roles']))
+    {
+        // It switches nothing until init has fired.
+        $GLOBALS['wp_actions']['init'] = 1;
+        add_action('switch_blog', 'wp_switch_roles_and_user', 1, 2);
+    }
+    if (array_key_exists('site', $context))
+    {
+        switch_to_blog(speedyspec_compat_current_id($context['site']));
+    }
     if (array_key_exists('current', $context))
     {
         speedyspec_compat_current_set_global($context['current']);
@@ -509,7 +527,7 @@ function compat_current_user(string $op, array $args = [], array $context = []):
     }
     $log = $GLOBALS['speedyspec_compat_current_log'];
     $GLOBALS['speedyspec_compat_current_log'] = [];
-    return [
+    $report = [
         'result' => speedyspec_compat_current_user_summary($result),
         'threw' => $threw,
         'current' => speedyspec_compat_current_global($result),
@@ -517,6 +535,16 @@ function compat_current_user(string $op, array $args = [], array $context = []):
         'hooks' => $log,
         'blog' => get_current_blog_id(),
     ];
+    if (array_key_exists('site', $context))
+    {
+        restore_current_blog();
+    }
+    if (!empty($context['switch_roles']))
+    {
+        remove_action('switch_blog', 'wp_switch_roles_and_user', 1);
+        unset($GLOBALS['wp_actions']['init']);
+    }
+    return $report;
 }
 
 if (!SPEEDYSPEC_COMPAT_PORT)
