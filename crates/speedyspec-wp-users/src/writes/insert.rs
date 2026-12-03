@@ -11,7 +11,7 @@ use super::{
     isset_field, key, mb_len, mb_prefix, now, option, text, username_exists, wp_error, wp_slash,
     wp_unslash,
 };
-use crate::php::{hv, pv, truthy};
+use crate::php::{hv, pv, sprintf, truthy};
 
 /// `E_USER_WARNING`.
 const E_USER_WARNING: i64 = 512;
@@ -317,10 +317,10 @@ pub fn insert_user(
                 "%1$s %2$s",
                 Some("Display name based on first name and last name"),
             )?;
-            let mut out = format.into_bytes();
-            out = replace(&out, b"%1$s", &bytes(&first_name));
-            out = replace(&out, b"%2$s", &bytes(&last_name));
-            text(&out)
+            text(&sprintf(
+                format.as_bytes(),
+                &[&bytes(&first_name), &bytes(&last_name)],
+            )?)
         } else if !is_empty(&first_name) {
             first_name.clone()
         } else if !is_empty(&last_name) {

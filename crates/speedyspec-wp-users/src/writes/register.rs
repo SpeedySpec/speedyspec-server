@@ -6,12 +6,11 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_meta_contracts::{MetaKey, MetaType, ObjectId};
 use speedyspec_wp_users_contracts::UserError;
 
-use super::insert::replace;
 use super::{
     UserWriteSteps, UserWritingPorts, action, create_user, email_exists, filter, option, text,
     username_exists, validate_username,
 };
-use crate::php::{hv, pv, truthy};
+use crate::php::{hv, pv, sprintf, truthy};
 
 /// `$errors->add( $code, __( $message ) )`.
 fn add(
@@ -153,12 +152,7 @@ pub fn register_new_user(
             "<strong>Error:</strong> This email address is already registered. <a href=\"%s\">Log in</a> with this address or choose another one.",
         )?;
         let url = to_php_string(&read.formatting.esc_url(&ports.urls.login_url()?)?);
-        add(
-            ports,
-            &errors,
-            "email_exists",
-            &replace(&format, b"%s", &url),
-        )?;
+        add(ports, &errors, "email_exists", &sprintf(&format, &[&url])?)?;
     }
 
     action(
@@ -190,7 +184,7 @@ pub fn register_new_user(
                 ports,
                 &errors,
                 "registerfail",
-                &replace(&format, b"%s", &admin),
+                &sprintf(&format, &[&admin])?,
             )?;
             return Ok(errors);
         }

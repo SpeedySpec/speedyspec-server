@@ -11,7 +11,7 @@ use super::{
     UserWriteSteps, UserWritingPorts, action, add_magic_quotes, empty_field, field, filter,
     insert_user, isset_field, key, now, option, text, wp_error,
 };
-use crate::php::{hv, pv, truthy};
+use crate::php::{hv, pv, sprintf, truthy};
 
 /// `2 * DAY_IN_SECONDS`, `auth_cookie_expiration`'s default.
 const DEFAULT_COOKIE_LIFE: i64 = 172_800;
@@ -67,9 +67,9 @@ fn entry(mail: &PhpValue, name: &str) -> PhpValue {
     field(mail, name).cloned().unwrap_or(PhpValue::Null)
 }
 
-/// `sprintf( $subject, $blog_name )` for the subjects' one `%s`.
-fn subject(format: &PhpValue, blog_name: &[u8]) -> PhpValue {
-    text(&replace(&to_php_string(format), b"%s", blog_name))
+/// `sprintf( $subject, $blog_name )`.
+fn subject(format: &PhpValue, blog_name: &[u8]) -> Result<PhpValue, UserError> {
+    Ok(text(&sprintf(&to_php_string(format), &[blog_name])?))
 }
 
 /// One change mail: the text translated, the filter, the placeholders replaced, then `wp_mail()`.
@@ -117,7 +117,7 @@ fn change_mail(
     message = replace(&message, b"###SITEURL###", &home);
     ports.mailer.mail(
         &entry(&mail, "to"),
-        &subject(&entry(&mail, "subject"), blog_name),
+        &subject(&entry(&mail, "subject"), blog_name)?,
         &text(&message),
         &entry(&mail, "headers"),
     )?;

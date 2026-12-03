@@ -12,7 +12,7 @@ use super::{
     UserWriteSteps, UserWritingPorts, addslashes, email_exists, field, filter, key, now, option,
     text,
 };
-use crate::php::{hv, pv, truthy};
+use crate::php::{hv, pv, sprintf, truthy};
 use crate::user_query::md5_hex;
 
 /// The confirmation mail (user.php L3962-L3978).
@@ -146,7 +146,7 @@ pub fn send_confirmation_on_profile_email(
     let subject = read
         .translator
         .translate("[%s] Email Change Request", None)?;
-    let subject = replace(subject.as_bytes(), b"%s", &sitename);
+    let subject = sprintf(subject.as_bytes(), &[&sitename])?;
     ports
         .mailer
         .mail(&posted, &text(&subject), &text(&content), &text(b""))?;
@@ -184,7 +184,7 @@ pub fn new_user_email_admin_notice(ports: &UserWritingPorts) -> Result<(), UserE
     let mut code = b"<code>".to_vec();
     code.extend_from_slice(&to_php_string(&read.formatting.esc_html(&newemail)?));
     code.extend_from_slice(b"</code>");
-    let mut message = replace(format.as_bytes(), b"%s", &code);
+    let mut message = sprintf(format.as_bytes(), &[&code])?;
     let dismiss = format!("profile.php?dismiss={id}_new_email");
     let url = ports.urls.nonce_url(
         &ports.urls.self_admin_url(dismiss.as_bytes())?,

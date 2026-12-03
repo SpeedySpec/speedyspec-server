@@ -22,8 +22,8 @@ use speedyspec_wp_users::{
     additional_user_keys, create_user, delete_user, editable_roles, email_exists, insert_user,
     mb_len, mb_prefix, new_user_email_admin_notice, register_new_user,
     register_persisted_preferences_meta, send_confirmation_on_profile_email,
-    send_new_user_notifications, set_password, update_user, username_exists, validate_username,
-    wp_slash, wp_unslash,
+    send_new_user_notifications, set_password, sprintf, update_user, username_exists,
+    validate_username, wp_slash, wp_unslash,
 };
 use speedyspec_wp_users_contracts::conformance::sample_user;
 use speedyspec_wp_users_contracts::{
@@ -328,10 +328,17 @@ impl Formatting for Fmt {
     }
 }
 
-struct Plain;
-impl Translator for Plain {
+/// A site's translations: the text a string translates to, or the string itself.
+#[derive(Default)]
+struct Translations(RefCell<Vec<(String, String)>>);
+impl Translator for Translations {
     fn translate(&self, text: &str, _: Option<&str>) -> Result<String, UserError> {
-        Ok(text.to_string())
+        Ok(self
+            .0
+            .borrow()
+            .iter()
+            .find(|(from, _)| from == text)
+            .map_or_else(|| text.to_string(), |(_, to)| to.clone()))
     }
 }
 
@@ -957,6 +964,7 @@ struct World {
     wpdb: ScriptWpdb,
     steps: Steps,
     lookup: Lookup,
+    translations: Translations,
     log: Log,
 }
 
@@ -1014,6 +1022,7 @@ fn world() -> World {
             overrides: RefCell::default(),
         },
         lookup: Lookup(users),
+        translations: Translations::default(),
         log,
     };
     for hook in [
@@ -1077,7 +1086,7 @@ impl World {
                 users: self.users.as_ref(),
                 formatting: &Fmt,
                 notices: &self.notices,
-                translator: &Plain,
+                translator: &self.translations,
                 clock: &Clock,
                 sites: &self.sites,
             },
@@ -2019,4 +2028,79 @@ fn persisted_preferences_args() {
             arr(vec![("name", s("Subscriber"))])
         )]))
     );
+}
+
+#[test]
+fn sprintf_formats_like_php() {
+    let f = |format: &str, args: &[&str]| {
+        let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
+        sprintf(format.as_bytes(), &args).map(|out| String::from_utf8(out).unwrap())
+    };
+    assert_eq!(f("[%s] Changed", &["Site"]).unwrap(), "[Site] Changed");
+    assert_eq!(f("%s and %s", &["a", "b"]).unwrap(), "a and b");
+    assert_eq!(f("[%1$s] Changed", &["Site"]).unwrap(), "[Site] Changed");
+    assert_eq!(f("%2$s, %1$s", &["Ann", "Lee"]).unwrap(), "Lee, Ann");
+    assert_eq!(f("%1$s %1$s", &["x"]).unwrap(), "x x");
+    assert_eq!(f("100%% of %s", &["it"]).unwrap(), "100% of it");
+    assert_eq!(
+        f("no placeholders", &["unused"]).unwrap(),
+        "no placeholders"
+    );
+    assert_eq!(
+        f("%s says %s", &["%s", "%1$s"]).unwrap(),
+        "%s says %1$s",
+        "arguments aren't re-read"
+    );
+    let thrown = |format: &str, args: &[&str]| match f(format, args) {
+        Err(UserError::Thrown { class, message }) => format!("{class}: {message}"),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        thrown("%s and %s", &["a"]),
+        "ArgumentCountError: 3 arguments are required, 2 given"
+    );
+    assert_eq!(
+        thrown("[%2$s]", &["a"]),
+        "ArgumentCountError: 3 arguments are required, 2 given"
+    );
+    assert_eq!(
+        thrown("%s", &[]),
+        "ArgumentCountError: 2 arguments are required, 1 given"
+    );
+}
+
+#[test]
+fn translated_formats() {
+    let w = world();
+    w.translations.0.borrow_mut().extend([
+        (
+            "[%s] Password Changed".to_string(),
+            "[%1$s] Passwort ge\u{e4}ndert (100%%)".to_string(),
+        ),
+        ("%1$s %2$s".to_string(), "%2$s, %1$s".to_string()),
+    ]);
+    update_user(
+        &data(vec![("ID", PhpValue::Int(2)), ("user_pass", s("new"))]),
+        &w.steps,
+        &w.ports(),
+    )
+    .unwrap()
+    .unwrap();
+    let log = w.logged();
+    let mail = log.iter().find(|l| l.starts_with("mail")).unwrap();
+    assert!(
+        mail.starts_with(
+            "mail to=ed@example.org subject=[Site & Co] Passwort ge\u{e4}ndert (100%) message="
+        ),
+        "{mail}"
+    );
+    let id = w
+        .insert(data(vec![
+            ("user_login", s("ann")),
+            ("user_pass", s("pw")),
+            ("first_name", s("Ann")),
+            ("last_name", s("Lee")),
+        ]))
+        .unwrap();
+    assert_eq!(w.row(id).display_name, b"Lee, Ann");
 }

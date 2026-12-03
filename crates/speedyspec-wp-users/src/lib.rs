@@ -76,6 +76,7 @@ pub use map_meta_cap::{MapMetaCap, Reenter};
 pub use membership::{
     capability_site_ids, is_spammy, member_key, new_primary, single_site_blogs, site_entries,
 };
+pub use php::sprintf;
 pub use ports::CapabilityPorts;
 pub use reassign::reassign_author;
 pub use role_store::{OptionRoleStore, RoleReader};
