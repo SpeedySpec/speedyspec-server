@@ -17,7 +17,7 @@
 //! Environment: `SPEEDYSPEC_BENCH_STOCK_URL=http://localhost:8996` (unset: only the SpeedySpec side runs) and, for the
 //! cold stock case, `SPEEDYSPEC_BENCH_STOCK_PHP=<php-fpm container name>` (restarted before each cold sample; use
 //! only your own project's container). Criterion times warm requests (`<case>/<side>`); the cold cases are measured
-//! once per fresh process or restart (`SPEEDYSPEC_BENCH_COLD`, default 10 samples) and printed.
+//! once per fresh process or restart (`SPEEDYSPEC_BENCH_COLD=<samples>`, set it to run them; unset, they are skipped) and printed.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -324,5 +324,7 @@ fn main() {
     }
     c.final_summary();
     drop(worker);
-    cold(stock.as_ref());
+    if std::env::var_os("SPEEDYSPEC_BENCH_COLD").is_some() {
+        cold(stock.as_ref());
+    }
 }
