@@ -7,7 +7,9 @@ use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHa
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::HookValue;
 
-use crate::errors::{error, forbidden, internal, invalid_params, missing_params, not_logged_in};
+use crate::errors::{
+    checked, error, failed, forbidden, internal, invalid_params, missing_params, not_logged_in,
+};
 use crate::session::{caller, param};
 use crate::sign_in::{DAY_IN_SECONDS, MONTH_IN_SECONDS};
 use crate::value::php_int;
@@ -54,8 +56,8 @@ impl PlainRouteHandler for AdminEmail {
         let Some(user) = caller(call) else {
             return Err(not_logged_in(&ports));
         };
-        let target = confirm_admin_email(&ports, user.0, &action, &redirect_to)?;
-        Ok(AdminReply::ok(target))
+        let target = confirm_admin_email(&ports, user.0, &action, &redirect_to);
+        checked(&ports, target.map(AdminReply::ok))
     }
 }
 
@@ -89,7 +91,8 @@ pub fn confirm_admin_email(
                 .replacen("%s", "confirm, remind", 1);
             return Err(error("rest_invalid_param", message, 400));
         }
-    };
+    }
+    .map_err(|f| failed(ports, f))?;
     let admin_url = ports.helpers.admin_url();
     let redirect_to = if redirect_to.is_empty() {
         admin_url.clone()

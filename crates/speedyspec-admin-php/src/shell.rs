@@ -5,13 +5,17 @@
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::NAMESPACE;
-use speedyspec_admin_shell::{ResponseCookies, ShellHelpers, ShellHooks};
+use std::cell::RefCell;
+
+use speedyspec_admin_contracts::Interrupted;
+use speedyspec_admin_shell::{ResponseCookies, ShellFailure, ShellHelpers, ShellHooks};
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php::native::NativeError;
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_users_contracts::UserId;
 
+use crate::classic::die::Interception;
 use crate::convert::{from_php, to_php};
 use crate::hosting::AdminHosting;
 use crate::php_array::{key_of_str, key_text};
@@ -20,12 +24,26 @@ use crate::wp::{call, constant, text_of, truthy};
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
 
-/// `name( args… )` as text; empty when it fails.
-fn text(name: &str, args: &[Php]) -> String {
-    call(name, args).map(|v| text_of(&v)).unwrap_or_default()
+/// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
+/// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
+fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
+    let die = Interception::begin(false).ok();
+    let result = call(name, args);
+    let died = die.as_ref().and_then(Interception::take);
+    drop(die);
+    let failure = match (result, died) {
+        (Ok(value), None) => return Ok(value),
+        (_, Some(Interrupted::Died { message, status })) => {
+            return Err(ShellFailure::Died { message, status });
+        }
+        (_, Some(other)) => format!("{name}() was interrupted: {other:?}"),
+        (Err(err), None) => format!("{name}() failed: {err:?}"),
+    };
+    crate::wp::error_log(&format!("speedyspec admin shell: {failure}"));
+    Err(ShellFailure::Thrown { detail: failure })
 }
 
-/// `name( args… )` is truthy; false when it fails.
+/// `name( args… )` with no plugin code in it (PHP built-ins and existence checks): truthy, false when it fails.
 fn yes(name: &str, args: &[Php]) -> bool {
     call(name, args).is_ok_and(|v| truthy(&v))
 }
@@ -34,25 +52,50 @@ fn s(text: &str) -> Php {
     Php::Str(text.to_owned())
 }
 
-/// The WordPress helpers the shell calls, in PHP.
+/// The WordPress helpers the shell calls, in PHP. A helper whose filters throw or die answers empty (or false) and
+/// keeps the first failure for [`ShellHelpers::take_failure`].
 pub struct PhpShellHelpers {
     hosting: AdminHosting,
+    failure: RefCell<Option<ShellFailure>>,
 }
 
 impl PhpShellHelpers {
     /// Helpers telling the admin's origins apart by `hosting`'s allow list.
     pub fn new(hosting: AdminHosting) -> Self {
-        PhpShellHelpers { hosting }
+        PhpShellHelpers {
+            hosting,
+            failure: RefCell::new(None),
+        }
+    }
+
+    fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
+        match guarded(name, args) {
+            Ok(value) => Some(value),
+            Err(failure) => {
+                self.failure.borrow_mut().get_or_insert(failure);
+                None
+            }
+        }
+    }
+
+    fn text(&self, name: &str, args: &[Php]) -> String {
+        self.run(name, args)
+            .map(|v| text_of(&v))
+            .unwrap_or_default()
+    }
+
+    fn yes(&self, name: &str, args: &[Php]) -> bool {
+        self.run(name, args).is_some_and(|v| truthy(&v))
     }
 }
 
 impl RedirectHelpers for PhpShellHelpers {
     fn admin_url(&self) -> String {
-        text("admin_url", &[])
+        self.text("admin_url", &[])
     }
 
     fn validate_redirect(&self, url: &str) -> String {
-        text("wp_validate_redirect", &[s(url), s("")])
+        self.text("wp_validate_redirect", &[s(url), s("")])
     }
 }
 
@@ -62,32 +105,32 @@ impl ShellHelpers for PhpShellHelpers {
     }
 
     fn strip_tags(&self, html: &str) -> String {
-        text("wp_strip_all_tags", &[s(html)])
+        self.text("wp_strip_all_tags", &[s(html)])
     }
 
     fn home_url(&self, path: &str) -> String {
-        text("home_url", &[s(path)])
+        self.text("home_url", &[s(path)])
     }
 
     fn is_rtl(&self) -> bool {
-        yes("is_rtl", &[])
+        self.yes("is_rtl", &[])
     }
 
     fn timezone_string(&self) -> String {
-        text("wp_timezone_string", &[])
+        self.text("wp_timezone_string", &[])
     }
 
     fn add_query_arg(&self, key: &str, value: &str, url: &str) -> String {
-        text("add_query_arg", &[s(key), s(value), s(url)])
+        self.text("add_query_arg", &[s(key), s(value), s(url)])
     }
 
     fn remove_query_args(&self, keys: &[&str], url: &str) -> String {
         let keys = crate::php_array::list(keys.iter().map(|k| s(k)).collect());
-        text("remove_query_arg", &[keys, s(url)])
+        self.text("remove_query_arg", &[keys, s(url)])
     }
 
     fn kses_post(&self, html: &str) -> String {
-        text("wp_kses_post", &[s(html)])
+        self.text("wp_kses_post", &[s(html)])
     }
 
     fn kses(&self, html: &str, allowed: &[(&str, &[&str])]) -> String {
@@ -103,7 +146,7 @@ impl ShellHelpers for PhpShellHelpers {
                 })
                 .collect(),
         );
-        text("wp_kses", &[s(html), allowed])
+        self.text("wp_kses", &[s(html), allowed])
     }
 
     fn cookie_hash(&self) -> String {
@@ -115,7 +158,7 @@ impl ShellHelpers for PhpShellHelpers {
     }
 
     fn is_ssl(&self) -> bool {
-        yes("is_ssl", &[])
+        self.yes("is_ssl", &[])
     }
 
     fn post_type_meta_caps(&self) -> Vec<String> {
@@ -130,27 +173,27 @@ impl ShellHelpers for PhpShellHelpers {
 
     fn html_entity_decode(&self, html: &str) -> String {
         // ENT_QUOTES, as the reference decodes a failure's message.
-        text("html_entity_decode", &[s(html), Php::Int(3), s("UTF-8")])
+        self.text("html_entity_decode", &[s(html), Php::Int(3), s("UTF-8")])
     }
 
     fn admin_url_to(&self, path: &str) -> String {
-        text("admin_url", &[s(path)])
+        self.text("admin_url", &[s(path)])
     }
 
     fn user_admin_url(&self) -> String {
-        text("user_admin_url", &[])
+        self.text("user_admin_url", &[])
     }
 
     fn dashboard_url(&self, user: UserId) -> String {
-        text("get_dashboard_url", &[Php::Int(user.0)])
+        self.text("get_dashboard_url", &[Php::Int(user.0)])
     }
 
     fn has_active_blog(&self, user: UserId) -> bool {
-        yes("get_active_blog_for_user", &[Php::Int(user.0)])
+        self.yes("get_active_blog_for_user", &[Php::Int(user.0)])
     }
 
     fn is_allowed_http_origin(&self, origin: &str) -> bool {
-        yes("is_allowed_http_origin", &[s(origin)])
+        self.yes("is_allowed_http_origin", &[s(origin)])
     }
 
     fn is_admin_origin(&self, origin: &str) -> bool {
@@ -173,7 +216,7 @@ impl ShellHelpers for PhpShellHelpers {
     }
 
     fn set_current_user(&self, user: UserId) {
-        let _ = call("wp_set_current_user", &[Php::Int(user.0)]);
+        self.run("wp_set_current_user", &[Php::Int(user.0)]);
     }
 
     fn authenticated_app_password(&self) -> Option<String> {
@@ -183,8 +226,8 @@ impl ShellHelpers for PhpShellHelpers {
         ) {
             return None;
         }
-        match call("rest_get_authenticated_app_password", &[])
-            .ok()?
+        match self
+            .run("rest_get_authenticated_app_password", &[])?
             .read()
             .into_owned()
         {
@@ -197,13 +240,16 @@ impl ShellHelpers for PhpShellHelpers {
         if !yes("function_exists", &[s("wp_admin_admin_email_verification")]) {
             return Value::Null;
         }
-        call("wp_admin_admin_email_verification", &[s(redirect_to)])
-            .map(|v| from_php(&v))
-            .unwrap_or(Value::Null)
+        self.run("wp_admin_admin_email_verification", &[s(redirect_to)])
+            .map_or(Value::Null, |v| from_php(&v))
     }
 
     fn now(&self) -> i64 {
         crate::wp::php_int(&call("time", &[]).unwrap_or(Php::Int(0)))
+    }
+
+    fn take_failure(&self) -> Option<ShellFailure> {
+        self.failure.borrow_mut().take()
     }
 }
 
@@ -211,27 +257,34 @@ impl ShellHelpers for PhpShellHelpers {
 pub struct PhpShellHooks;
 
 impl PhpShellHooks {
-    fn fire(function: &str, hook: &str, args: &[Value], extra: Option<Php>) -> Value {
+    fn fire(
+        function: &str,
+        hook: &str,
+        args: &[Value],
+        extra: Option<Php>,
+    ) -> Result<Value, ShellFailure> {
         let mut all = vec![s(hook)];
         all.extend(args.iter().map(to_php));
         all.extend(extra);
-        match call(function, &all) {
-            Ok(value) => from_php(&value),
-            Err(_) => args.first().cloned().unwrap_or(Value::Null),
-        }
+        guarded(function, &all).map(|value| from_php(&value))
     }
 }
 
 impl ShellHooks for PhpShellHooks {
-    fn apply_filters(&self, hook: &str, args: &[Value]) -> Value {
+    fn apply_filters(&self, hook: &str, args: &[Value]) -> Result<Value, ShellFailure> {
         Self::fire("apply_filters", hook, args, None)
     }
 
-    fn do_action(&self, hook: &str, args: &[Value]) {
-        Self::fire("do_action", hook, args, None);
+    fn do_action(&self, hook: &str, args: &[Value]) -> Result<(), ShellFailure> {
+        Self::fire("do_action", hook, args, None).map(drop)
     }
 
-    fn apply_filters_with_user(&self, hook: &str, args: &[Value], user: UserId) -> Value {
+    fn apply_filters_with_user(
+        &self,
+        hook: &str,
+        args: &[Value],
+        user: UserId,
+    ) -> Result<Value, ShellFailure> {
         let user = call("get_userdata", &[Php::Int(user.0)]).unwrap_or(Php::Bool(false));
         Self::fire("apply_filters", hook, args, Some(user))
     }

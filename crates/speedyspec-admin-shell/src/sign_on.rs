@@ -12,7 +12,7 @@ use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHa
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::{AuthFailure, Credentials, SessionMethod, SignedIn};
 
-use crate::errors::{error, forbidden, internal, invalid_params, missing_params};
+use crate::errors::{checked, error, forbidden, internal, invalid_params, missing_params};
 use crate::session::{caller, carrier_cookie, param, same_origin, same_site, session_body};
 use crate::sign_in::sign_in_destination;
 use crate::value::{rest_boolean, rest_integer};
@@ -25,7 +25,9 @@ pub(crate) struct SessionCreate {
 
 impl PlainRouteHandler for SessionCreate {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
-        sign_on(&(self.ports)(), call)
+        let ports = (self.ports)();
+        let answer = sign_on(&ports, call);
+        checked(&ports, answer)
     }
 }
 
@@ -45,7 +47,7 @@ enum Way {
 
 fn sign_on(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
     let app_password = ports.helpers.authenticated_app_password();
-    let args = match check_args(ports, call, app_password.is_some()) {
+    let mut args = match check_args(ports, call, app_password.is_some()) {
         Ok(args) => args,
         Err(reply) => return Ok(reply),
     };
@@ -61,7 +63,7 @@ fn sign_on(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErro
         });
     };
     let same_site = same_site(ports, call);
-    let way = match (args.password, app_password, caller(call)) {
+    let way = match (args.password.take(), app_password, caller(call)) {
         (Some((login, password)), _, _) => Way::Password { login, password },
         (None, Some(uuid), Some(_)) => Way::ApplicationPassword { uuid },
         // An application password with no user is not a sign-in.
@@ -96,32 +98,54 @@ fn sign_on(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErro
         }
     };
     ports.helpers.set_current_user(signed_in.user);
+    match answer(ports, &signed_in, &token, &args) {
+        Ok(body) => {
+            if same_site {
+                send_cookies(ports, &signed_in, &token, args.remember);
+            }
+            Ok(AdminReply::ok(body))
+        }
+        Err(error) => {
+            // Nobody stays signed in when the answer fails: no orphaned session, no cookie.
+            let _ = auth.end_session(signed_in.user, &signed_in.session.verifier);
+            Err(error)
+        }
+    }
+}
+
+/// The signed-in answer: the session body, `next`, `token` and `expires`; a helper's failure fails it.
+fn answer(
+    ports: &ShellPorts,
+    signed_in: &SignedIn,
+    token: &str,
+    args: &Args,
+) -> Result<Value, AdminError> {
     let Value::Map(mut body) = session_body(ports, signed_in.user)? else {
         return Err(internal(ports));
     };
     body.insert(
         "next".to_owned(),
-        sign_in_destination(ports, signed_in.user, &args.redirect_to, args.site),
+        sign_in_destination(ports, signed_in.user, &args.redirect_to, args.site)?,
     );
-    body.insert("token".to_owned(), Value::from(token.as_str()));
+    body.insert("token".to_owned(), Value::from(token));
     body.insert(
         "expires".to_owned(),
         Value::Int(signed_in.session.expiration),
     );
-    if same_site {
-        send_cookies(ports, &signed_in, &token);
-    }
-    Ok(AdminReply::ok(Value::Map(body)))
+    checked(ports, Ok(Value::Map(body)))
 }
 
-/// WordPress's cookies, then the carrier cookie, all through PHP.
-fn send_cookies(ports: &ShellPorts, signed_in: &SignedIn, token: &str) {
+/// WordPress's cookies, then the carrier cookie (lasting as long as the session only when remembered, as WordPress's
+/// own), all through PHP.
+fn send_cookies(ports: &ShellPorts, signed_in: &SignedIn, token: &str, remember: bool) {
     for line in &signed_in.set_cookies {
         ports.cookies.set_cookie(line);
     }
-    ports
-        .cookies
-        .set_cookie(&carrier_cookie(ports, token, signed_in.session.expiration));
+    ports.cookies.set_cookie(&carrier_cookie(
+        ports,
+        token,
+        remember.then_some(signed_in.session.expiration),
+    ));
 }
 
 /// A failed sign-in: 401 with the failure's code and its message as text.

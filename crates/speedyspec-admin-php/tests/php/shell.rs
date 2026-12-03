@@ -3,9 +3,13 @@
 
 use std::cell::RefCell;
 
-use speedyspec_admin_php::{AdminArea, PhpResponseCookies};
-use speedyspec_admin_shell::ResponseCookies;
+use speedyspec_admin_php::{
+    AdminArea, AdminHosting, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
+};
+use speedyspec_admin_shell::{ResponseCookies, ShellFailure, ShellHelpers, ShellHooks};
+use speedyspec_operation_contracts::Value;
 use speedyspec_php::{NativeArea, Php};
+use speedyspec_wp_users_contracts::UserId;
 
 use super::{admin_root, check, reset};
 
@@ -132,5 +136,72 @@ echo json_encode( apply_filters( 'rest_endpoints', [
         got["/wp/v2/posts"]["allow_batch"]["v1"] == true
             && got["/wp/v2/posts"]["0"]["allow_batch"]["v1"] == true,
         || format!("another namespace lost allow_batch: {got}"),
+    )
+}
+
+/// Filters that throw, die and pass, and a `home_url()` whose filter a case makes throw.
+const FAILING: &str = r#"
+if ( ! function_exists( '_default_wp_die_handler' ) ) { function _default_wp_die_handler( $m, $t = '', $a = array() ) { echo 'died'; } }
+if ( ! function_exists( 'wp_die' ) ) {
+    function wp_die( $message = '', $title = '', $args = array() ) {
+        $handler = apply_filters( 'wp_die_handler', '_default_wp_die_handler' );
+        call_user_func( $handler, $message, $title, $args );
+        die();
+    }
+}
+if ( ! function_exists( 'get_userdata' ) ) { function get_userdata( $id ) { return (object) array( 'ID' => $id ); } }
+if ( ! function_exists( 'home_url' ) ) { function home_url( $path = '' ) { return apply_filters( 'home_url', 'http://x.test/' . $path ); } }
+function probe_throw( $v ) { throw new RuntimeException( 'boom' ); }
+function probe_die( $v ) { wp_die( 'Not <b>today</b>.', '', array( 'response' => 403 ) ); }
+function probe_user( $v, $requested, $user ) { return $v . '|' . $requested . '|' . ( is_object( $user ) ? $user->ID : 'none' ); }
+add_filter( 'probe_throw', 'probe_throw' );
+add_filter( 'probe_die', 'probe_die' );
+add_filter( 'probe_user', 'probe_user', 10, 3 );
+"#;
+
+pub fn shell_hooks_surface_throws_and_dies(php: &Php, _: &AdminArea) -> Result<(), String> {
+    php.eval("shell-failing", FAILING)
+        .map_err(|e| e.to_string())?;
+    let hooks = PhpShellHooks;
+    let thrown = hooks.apply_filters("probe_throw", &[Value::from("x")]);
+    let died = hooks.apply_filters("probe_die", &[Value::Int(5)]);
+    let passed = hooks.apply_filters_with_user(
+        "probe_user",
+        &[Value::from("a"), Value::from("b")],
+        UserId(7),
+    );
+    let helpers = PhpShellHelpers::new(AdminHosting::default());
+    let home = helpers.home_url("x");
+    let fine = helpers.take_failure();
+    php.eval(
+        "shell-failing-home",
+        "add_filter( 'home_url', 'probe_throw' );",
+    )
+    .map_err(|e| e.to_string())?;
+    let broken = helpers.home_url("x");
+    let failure = helpers.take_failure();
+    let again = helpers.take_failure();
+    reset(php)?;
+    check(matches!(thrown, Err(ShellFailure::Thrown { .. })), || {
+        format!("a throwing filter: {thrown:?}")
+    })?;
+    check(
+        died == Err(ShellFailure::Died {
+            message: "Not <b>today</b>.".into(),
+            status: 403,
+        }),
+        || format!("a dying filter: {died:?}"),
+    )?;
+    check(passed == Ok(Value::from("a|b|7")), || {
+        format!("the user given: {passed:?}")
+    })?;
+    check(home == "http://x.test/x" && fine.is_none(), || {
+        format!("{home} {fine:?}")
+    })?;
+    check(
+        broken.is_empty()
+            && matches!(failure, Some(ShellFailure::Thrown { .. }))
+            && again.is_none(),
+        || format!("a throwing helper: {broken:?} {failure:?} {again:?}"),
     )
 }

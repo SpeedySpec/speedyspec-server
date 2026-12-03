@@ -3,7 +3,7 @@
 use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_operation_contracts::Value;
 
-use crate::ShellPorts;
+use crate::{ShellFailure, ShellPorts};
 
 /// `{code, message, data: {status}}`.
 pub(crate) fn error(code: &str, message: String, status: u16) -> AdminError {
@@ -37,6 +37,32 @@ pub(crate) fn internal(ports: &ShellPorts) -> AdminError {
             .translate("The request could not be processed."),
         500,
     )
+}
+
+/// What plugin code's failure answers: a `wp_die()` as WordPress's JSON die handler answers it (`wp_die`, its
+/// message and status), an exception as WordPress's fatal error handler does (500 `internal_server_error`).
+pub(crate) fn failed(ports: &ShellPorts, failure: ShellFailure) -> AdminError {
+    match failure {
+        ShellFailure::Died { message, status } => error("wp_die", message, status),
+        ShellFailure::Thrown { .. } => error(
+            "internal_server_error",
+            ports
+                .helpers
+                .translate("There has been a critical error on this website."),
+            500,
+        ),
+    }
+}
+
+/// `result`, unless a helper failed while it was computed.
+pub(crate) fn checked<T>(
+    ports: &ShellPorts,
+    result: Result<T, AdminError>,
+) -> Result<T, AdminError> {
+    match ports.helpers.take_failure() {
+        Some(failure) => Err(failed(ports, failure)),
+        None => result,
+    }
 }
 
 /// `rest_missing_callback_param`, 400: `Missing parameter(s): a, b`, with `data.params`.

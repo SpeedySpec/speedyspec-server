@@ -15,7 +15,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_users_contracts::UserId;
 
-use crate::errors::{internal, not_logged_in};
+use crate::errors::{checked, internal, not_logged_in};
 use crate::{PortsFactory, ShellPorts, page_components};
 
 /// The carrier cookie's name: `ss_admin_session_{COOKIEHASH}`.
@@ -23,14 +23,18 @@ pub fn carrier_cookie_name(ports: &ShellPorts) -> String {
     format!("ss_admin_session_{}", ports.helpers.cookie_hash())
 }
 
-/// The carrier cookie for `token`, expiring at `expires` (a Unix timestamp).
-pub(crate) fn carrier_cookie(ports: &ShellPorts, token: &str, expires: i64) -> String {
+/// The carrier cookie for `token`. As WordPress's auth cookies: with `expires` (a remembered sign-in, a Unix
+/// timestamp) it lasts until then; without, it is a session cookie.
+pub(crate) fn carrier_cookie(ports: &ShellPorts, token: &str, expires: Option<i64>) -> String {
     let mut line = format!(
-        "{}={token}; Path={}; Expires={}; HttpOnly",
+        "{}={token}; Path={}",
         carrier_cookie_name(ports),
         ports.helpers.cookie_path(),
-        http_date(expires),
     );
+    if let Some(expires) = expires {
+        line.push_str(&format!("; Expires={}", http_date(expires)));
+    }
+    line.push_str("; HttpOnly");
     if ports.helpers.is_ssl() {
         line.push_str("; Secure");
     }
@@ -221,10 +225,11 @@ pub(crate) struct SessionRoute {
 impl PlainRouteHandler for SessionRoute {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let ports = (self.ports)();
-        match call.method {
+        let answer = match call.method {
             RestMethod::Delete => sign_out(&ports, call),
             _ => current(&ports, call),
-        }
+        };
+        checked(&ports, answer)
     }
 }
 
@@ -248,7 +253,8 @@ fn current(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErro
 }
 
 /// `DELETE`: ends every session the request carries — the bearer's, the carrier cookie's (same-origin only), and
-/// the WordPress cookie session of a cookie-authenticated caller (`wp_logout()`) — and expires their cookies. 204.
+/// the WordPress cookie session (`wp_logout()`) of a cookie-authenticated caller or of a bearer caller whose request
+/// also carries WordPress's cookie — and expires their cookies. 204.
 fn sign_out(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
     let Some(auth) = &ports.auth else {
         return Err(AdminError::Unavailable {
@@ -271,7 +277,17 @@ fn sign_out(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErr
     }
     let user = caller(call);
     let by_bearer = bearer.as_ref().is_some_and(|c| Some(c.user) == user);
-    if let Some(user) = user.filter(|_| !by_bearer) {
+    let cookie_user = if by_bearer {
+        // The bearer vouches for the request; the cookie's own session ends with it.
+        ports
+            .helpers
+            .request_cookie(&auth.logged_in_cookie_name())
+            .and_then(|cookie| auth.validate_logged_in(&cookie))
+            .filter(|u| u.0 > 0)
+    } else {
+        user
+    };
+    if let Some(user) = cookie_user {
         cookies.extend(auth.log_out(user).map_err(|_| internal(ports))?);
     } else if ended.is_empty() {
         return Err(not_logged_in(ports));

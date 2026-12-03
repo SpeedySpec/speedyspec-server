@@ -320,6 +320,10 @@ const CASES: &[(&str, Case)] = &[
         "admin_routes_never_batchable",
         shell::admin_routes_never_batchable,
     ),
+    (
+        "shell_hooks_surface_throws_and_dies",
+        shell::shell_hooks_surface_throws_and_dies,
+    ),
     ("bearer_sets_user_on_rest", bearer::bearer_sets_user_on_rest),
     ("bearer_ignored_off_rest", bearer::bearer_ignored_off_rest),
     (

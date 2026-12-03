@@ -98,6 +98,18 @@ pub trait ShellHelpers: RedirectHelpers {
     fn admin_email_verification(&self, redirect_to: &str) -> Value;
     /// `time()`.
     fn now(&self) -> i64;
+    /// The first failure a helper met since the last call (its own answer was then empty or false): the route
+    /// answers it instead of what it computed.
+    fn take_failure(&self) -> Option<ShellFailure>;
+}
+
+/// Why plugin code a shell route ran (a hook callback, or a helper's filters) did not return.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellFailure {
+    /// `wp_die()`: its message (markup kept) and status.
+    Died { message: String, status: u16 },
+    /// A PHP exception or error; `detail` is for the log, never the client.
+    Thrown { detail: String },
 }
 
 /// Sends `Set-Cookie` through PHP (`setcookie()`/`header( …, false )`); never through `AdminReply.headers`, which keep
@@ -108,12 +120,18 @@ pub trait ResponseCookies {
 }
 
 /// WordPress's hooks, as a shell route fires them.
+/// A callback that throws or dies fails the call: the route answers that, never the unfiltered value.
 pub trait ShellHooks {
     /// `apply_filters( $hook, ...$args )`.
-    fn apply_filters(&self, hook: &str, args: &[Value]) -> Value;
+    fn apply_filters(&self, hook: &str, args: &[Value]) -> Result<Value, ShellFailure>;
     /// `do_action( $hook, ...$args )`.
-    fn do_action(&self, hook: &str, args: &[Value]);
+    fn do_action(&self, hook: &str, args: &[Value]) -> Result<(), ShellFailure>;
     /// `apply_filters( $hook, ...$args, $user )` with `$user` the `WP_User` of `user`, as filters such as
     /// `login_redirect` are given it.
-    fn apply_filters_with_user(&self, hook: &str, args: &[Value], user: UserId) -> Value;
+    fn apply_filters_with_user(
+        &self,
+        hook: &str,
+        args: &[Value],
+        user: UserId,
+    ) -> Result<Value, ShellFailure>;
 }

@@ -35,7 +35,7 @@ use speedyspec_rest_contracts::RestMethod;
 pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations};
-pub use ports::{ResponseCookies, ShellHelpers, ShellHooks, ShellPorts};
+pub use ports::{ResponseCookies, ShellFailure, ShellHelpers, ShellHooks, ShellPorts};
 pub use session::carrier_cookie_name;
 pub use sign_in::{admin_email_due, sign_in_destination};
 

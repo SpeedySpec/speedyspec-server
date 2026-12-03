@@ -3,32 +3,40 @@
 //! the admin itself, through `wp_admin_redirect_target()`.
 
 use speedyspec_admin::{redirect_target, safe_admin_path};
+use speedyspec_admin_contracts::AdminError;
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_users_contracts::UserId;
 
-use crate::ShellPorts;
+use crate::errors::failed;
 use crate::value::php_int;
+use crate::{ShellFailure, ShellPorts};
 
 /// `DAY_IN_SECONDS`.
 pub const DAY_IN_SECONDS: i64 = 86_400;
 /// `MONTH_IN_SECONDS`.
 pub const MONTH_IN_SECONDS: i64 = 30 * DAY_IN_SECONDS;
 
-/// `wp_admin_sign_in_destination( $user, $requested, $site_id )`: `{redirect, location, verifyAdminEmail}`.
-pub fn sign_in_destination(ports: &ShellPorts, user: UserId, requested: &str, site: i64) -> Value {
+/// `wp_admin_sign_in_destination( $user, $requested, $site_id )`: `{redirect, location, verifyAdminEmail}`. A
+/// `login_redirect` or `admin_email_check_interval` callback that throws or dies fails it.
+pub fn sign_in_destination(
+    ports: &ShellPorts,
+    user: UserId,
+    requested: &str,
+    site: i64,
+) -> Result<Value, AdminError> {
     let site = sign_in_site(ports, site);
     if let (Some(site), Some(sites)) = (site, &ports.sites) {
         sites.switch_to(site);
     }
-    let next = decide(ports, user, requested);
+    let next = decide(ports, user, requested).map_err(|f| failed(ports, f));
     if let (Some(_), Some(sites)) = (site, &ports.sites) {
         sites.restore();
     }
     next
 }
 
-fn decide(ports: &ShellPorts, user: UserId, requested: &str) -> Value {
+fn decide(ports: &ShellPorts, user: UserId, requested: &str) -> Result<Value, ShellFailure> {
     let helpers = &ports.helpers;
     let redirect_to = match safe_admin_path(requested) {
         Some(path) => helpers.admin_url_to(&path),
@@ -38,13 +46,13 @@ fn decide(ports: &ShellPorts, user: UserId, requested: &str) -> Value {
         "login_redirect",
         &[Value::from(redirect_to), Value::from(requested)],
         user,
-    );
+    )?;
     // A callback that gives no address gives the admin, as wp_safe_redirect() would fall back to it.
     let mut redirect_to = match filtered {
         Value::String(s) => s,
         _ => String::new(),
     };
-    let verification = if admin_email_due(ports, user) {
+    let verification = if admin_email_due(ports, user)? {
         helpers.admin_email_verification(&redirect_to)
     } else {
         Value::Null
@@ -57,7 +65,7 @@ fn decide(ports: &ShellPorts, user: UserId, requested: &str) -> Value {
         unreachable!("a redirect target is a map");
     };
     next.insert("verifyAdminEmail".to_owned(), verification);
-    Value::Map(next)
+    Ok(Value::Map(next))
 }
 
 /// `_wp_admin_sign_in_site()`: the network site to decide on, when it is not the current one.
@@ -112,9 +120,9 @@ fn can(ports: &ShellPorts, user: UserId, cap: &str) -> bool {
 
 /// `wp_admin_admin_email_due( $user )`: the user may manage options, `admin_email_check_interval` is above zero, and
 /// `admin_email_lifespan` has passed.
-pub fn admin_email_due(ports: &ShellPorts, user: UserId) -> bool {
+pub fn admin_email_due(ports: &ShellPorts, user: UserId) -> Result<bool, ShellFailure> {
     if !can(ports, user, "manage_options") {
-        return false;
+        return Ok(false);
     }
     let lifespan = ports
         .options
@@ -124,6 +132,6 @@ pub fn admin_email_due(ports: &ShellPorts, user: UserId) -> bool {
     let interval = php_int(&ports.hooks.apply_filters(
         "admin_email_check_interval",
         &[Value::Int(6 * MONTH_IN_SECONDS)],
-    ));
-    interval > 0 && ports.helpers.now() > lifespan
+    )?);
+    Ok(interval > 0 && ports.helpers.now() > lifespan)
 }

@@ -13,8 +13,8 @@ use speedyspec_admin_contracts::{
     PageRegistry, RouteHandler, RouteName, RouteRegistry, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_shell::{
-    ResponseCookies, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellHelpers, ShellHooks, ShellPorts,
-    page_components, shell_operations, shell_registrar,
+    ResponseCookies, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellFailure, ShellHelpers, ShellHooks,
+    ShellPorts, page_components, shell_operations, shell_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
@@ -376,6 +376,7 @@ struct FakeHelpers {
     current_user: Cell<i64>,
     app_password: RefCell<Option<String>>,
     meta_caps: Vec<String>,
+    failure: RefCell<Option<ShellFailure>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -478,6 +479,9 @@ impl ShellHelpers for FakeHelpers {
     fn now(&self) -> i64 {
         NOW
     }
+    fn take_failure(&self) -> Option<ShellFailure> {
+        self.failure.borrow_mut().take()
+    }
 }
 
 /// A hook fired: its name, its arguments and the user given with them.
@@ -486,34 +490,41 @@ type Fired = (String, Vec<Value>, Option<i64>);
 #[derive(Default)]
 struct FakeHooks {
     filters: RefCell<HashMap<String, Value>>,
+    failures: RefCell<HashMap<String, ShellFailure>>,
     fired: RefCell<Vec<Fired>>,
 }
 
+impl FakeHooks {
+    fn run(&self, hook: &str, args: &[Value], user: Option<i64>) -> Result<Value, ShellFailure> {
+        self.fired
+            .borrow_mut()
+            .push((hook.to_owned(), args.to_vec(), user));
+        if let Some(failure) = self.failures.borrow().get(hook) {
+            return Err(failure.clone());
+        }
+        Ok(self
+            .filters
+            .borrow()
+            .get(hook)
+            .cloned()
+            .unwrap_or_else(|| args.first().cloned().unwrap_or(Value::Null)))
+    }
+}
+
 impl ShellHooks for FakeHooks {
-    fn apply_filters(&self, hook: &str, args: &[Value]) -> Value {
-        self.fired
-            .borrow_mut()
-            .push((hook.to_owned(), args.to_vec(), None));
-        self.filters
-            .borrow()
-            .get(hook)
-            .cloned()
-            .unwrap_or_else(|| args.first().cloned().unwrap_or(Value::Null))
+    fn apply_filters(&self, hook: &str, args: &[Value]) -> Result<Value, ShellFailure> {
+        self.run(hook, args, None)
     }
-    fn do_action(&self, hook: &str, args: &[Value]) {
-        self.fired
-            .borrow_mut()
-            .push((hook.to_owned(), args.to_vec(), None));
+    fn do_action(&self, hook: &str, args: &[Value]) -> Result<(), ShellFailure> {
+        self.run(hook, args, None).map(drop)
     }
-    fn apply_filters_with_user(&self, hook: &str, args: &[Value], user: UserId) -> Value {
-        self.fired
-            .borrow_mut()
-            .push((hook.to_owned(), args.to_vec(), Some(user.0)));
-        self.filters
-            .borrow()
-            .get(hook)
-            .cloned()
-            .unwrap_or_else(|| args.first().cloned().unwrap_or(Value::Null))
+    fn apply_filters_with_user(
+        &self,
+        hook: &str,
+        args: &[Value],
+        user: UserId,
+    ) -> Result<Value, ShellFailure> {
+        self.run(hook, args, Some(user.0))
     }
 }
 
@@ -1203,7 +1214,7 @@ fn same_site_gets_cookies_token_and_carrier_cookie() {
         [
             "wordpress_sec_hash=auth-7; path=/wp-admin; secure; HttpOnly".to_owned(),
             format!("{LOGGED_IN}=logged-7; path=/; secure; HttpOnly"),
-            "ss_admin_session_hash=jwt.7.verifier-7; Path=/; Expires=Sun, 17 Jan 2027 08:00:00 GMT; HttpOnly; Secure; SameSite=Lax"
+            "ss_admin_session_hash=jwt.7.verifier-7; Path=/; HttpOnly; Secure; SameSite=Lax"
                 .to_owned(),
         ]
     );
@@ -1446,4 +1457,115 @@ fn admin_email_needs_manage_options() {
         "action is not one of confirm and remind."
     );
     assert!(world.options.writes.borrow().is_empty());
+}
+
+// ---- Review round 1 ----------------------------------------------------------------------------------------------
+
+#[test]
+fn remembered_sign_in_carrier_cookie_expires_with_the_session() {
+    let world = Rc::new(World::new());
+    let mut body = sign_in_body();
+    body.push(("remember", Value::Bool(true)));
+    world
+        .call(with_header(post(&body), "origin", SITE))
+        .unwrap();
+    assert_eq!(
+        world.cookies().last().unwrap(),
+        "ss_admin_session_hash=jwt.7.verifier-7; Path=/; Expires=Sun, 17 Jan 2027 08:00:00 GMT; HttpOnly; Secure; SameSite=Lax"
+    );
+}
+
+#[test]
+fn throwing_login_redirect_fails_the_sign_in() {
+    let world = Rc::new(World::new());
+    world.hooks.failures.borrow_mut().insert(
+        "login_redirect".into(),
+        ShellFailure::Thrown {
+            detail: "RuntimeException: boom".into(),
+        },
+    );
+    assert_eq!(
+        error_of(world.call(with_header(post(&sign_in_body()), "origin", SITE))),
+        (
+            "internal_server_error".into(),
+            "There has been a critical error on this website.".into(),
+            500
+        )
+    );
+    // Nobody stays signed in: the session ends and no cookie is sent.
+    assert_eq!(
+        *world.auth().ended.borrow(),
+        [(UserId(7), "verifier-7".to_owned())]
+    );
+    assert!(world.cookies().is_empty());
+}
+
+#[test]
+fn dying_login_redirect_answers_the_die() {
+    let world = Rc::new(World::new());
+    world.hooks.failures.borrow_mut().insert(
+        "login_redirect".into(),
+        ShellFailure::Died {
+            message: "Not today.".into(),
+            status: 403,
+        },
+    );
+    assert_eq!(
+        error_of(world.call(post(&sign_in_body()))),
+        ("wp_die".into(), "Not today.".into(), 403)
+    );
+    assert_eq!(world.auth().ended.borrow().len(), 1);
+}
+
+#[test]
+fn helper_failure_after_issue_ends_the_session() {
+    let world = Rc::new(World::new());
+    *world.helpers.failure.borrow_mut() = Some(ShellFailure::Thrown {
+        detail: "admin_url filter threw".into(),
+    });
+    assert_eq!(
+        error_of(world.call(with_header(post(&sign_in_body()), "origin", SITE))).2,
+        500
+    );
+    assert_eq!(
+        *world.auth().ended.borrow(),
+        [(UserId(7), "verifier-7".to_owned())]
+    );
+    assert!(world.cookies().is_empty());
+}
+
+#[test]
+fn dying_interval_filter_answers_the_die() {
+    let world = Rc::new(World::new());
+    world.hooks.failures.borrow_mut().insert(
+        "admin_email_check_interval".into(),
+        ShellFailure::Died {
+            message: "Interval refused.".into(),
+            status: 500,
+        },
+    );
+    assert_eq!(
+        error_of(world.call(admin_email("confirm", "", Some(7)))),
+        ("wp_die".into(), "Interval refused.".into(), 500)
+    );
+    assert!(world.options.writes.borrow().is_empty());
+}
+
+#[test]
+fn delete_bearer_with_wordpress_cookie_also_logs_out() {
+    let world = Rc::new(World::new());
+    world
+        .helpers
+        .cookies
+        .borrow_mut()
+        .insert(LOGGED_IN.into(), "logged-7".into());
+    let mut call = with_header(delete(), "authorization", "Bearer jwt.7.verifier-7");
+    call.user = Some(7);
+    assert_eq!(world.call(call).unwrap().status, 204);
+    assert_eq!(
+        *world.auth().ended.borrow(),
+        [(UserId(7), "verifier-7".to_owned())]
+    );
+    assert_eq!(*world.auth().logged_out.borrow(), [UserId(7)]);
+    assert_eq!(world.cookies().len(), 2, "wp_logout()'s cookies");
 }
