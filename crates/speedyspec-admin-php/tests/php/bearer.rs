@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use speedyspec_admin_php::AdminArea;
 use speedyspec_container::{Container, Lifetime};
-use speedyspec_php::Php;
+use speedyspec_php::{NativeArea, Php};
 use speedyspec_wp_users_contracts::{
     SESSION_TOKENS, SessionClaims, SessionMethod, SessionTokens, SignedIn, TokenRejected, UserId,
 };
@@ -230,4 +230,61 @@ pub fn bearer_with_tokens_unbound_401(php: &Php, _: &AdminArea) -> Result<(), St
     })?;
     let got = probe(php, true, false, &authorization(&format!("Bearer {GOOD}")))?;
     check(invalid_session(&got), || format!("{got}"))
+}
+
+pub fn bearer_from_redirect_header(php: &Php, _: &AdminArea) -> Result<(), String> {
+    // CGI behind a rewrite passes the header as REDIRECT_HTTP_AUTHORIZATION, as WordPress reads it too.
+    let got = probe(
+        php,
+        true,
+        true,
+        &[("REDIRECT_HTTP_AUTHORIZATION", &format!("Bearer {GOOD}"))],
+    )?;
+    check(got["user"] == USER && got["errors"] == true, || {
+        format!("{got}")
+    })?;
+    let got = probe(
+        php,
+        true,
+        true,
+        &[("REDIRECT_HTTP_AUTHORIZATION", "Bearer forged")],
+    )?;
+    check(invalid_session(&got), || format!("{got}"))
+}
+
+/// A request whose `request_end` never ran (a panic in teardown) leaves nothing behind: the next request, with no
+/// bearer, does not answer `true` and so still meets the cookie nonce check.
+pub fn bearer_status_never_carries_over(php: &Php, admin: &AdminArea) -> Result<(), String> {
+    let container = container();
+    {
+        let _request = container.registering(Lifetime::Request);
+        container.bind_port::<dyn SessionTokens>(SESSION_TOKENS, |_, _| Ok(Rc::new(FakeTokens)));
+    }
+    let authenticated = php
+        .eval(
+            "bearer-carry",
+            &format!(
+                "$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer {GOOD}'; define( 'REST_REQUEST', true ); \
+                 return apply_filters( 'determine_current_user', false );"
+            ),
+        )
+        .map_err(|e| e.to_string());
+    container.end_request();
+    let authenticated = authenticated?;
+    // The next request starts without the last one ending.
+    admin.request_start();
+    let next = php
+        .eval(
+            "bearer-carry",
+            "unset( $_SERVER['HTTP_AUTHORIZATION'] ); return apply_filters( 'rest_authentication_errors', null );",
+        )
+        .map_err(|e| e.to_string());
+    super::reset(php)?;
+    check(authenticated == speedyspec_hooks::Value::Int(USER), || {
+        format!("the first request did not authenticate: {authenticated:?}")
+    })?;
+    let next = next?;
+    check(next == speedyspec_hooks::Value::Null, || {
+        format!("the bearer status carried over: {next:?}")
+    })
 }

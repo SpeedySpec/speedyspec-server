@@ -91,8 +91,10 @@ fn add_filter(hook: &str, callback: &str, priority: i64) {
     );
 }
 
-/// The request started: the callbacks go on their filters.
+/// The request started: nothing a previous request recorded carries over (its `request_end` may not have run, after
+/// a panic in teardown), and the callbacks go on their filters.
 pub(crate) fn request_start() {
+    STATUS.with(|s| s.set(Status::None));
     let exists = call("function_exists", &[Value::Str("add_filter".into())]);
     if !exists.is_ok_and(|v| truthy(&v)) {
         return;
@@ -106,11 +108,13 @@ pub(crate) fn request_end() {
     STATUS.with(|s| s.set(Status::None));
 }
 
-/// The request's `Authorization` header, read through the compiler so the JIT `$_SERVER` is filled.
+/// The request's `Authorization` header, read through the compiler so the JIT `$_SERVER` is filled: as
+/// `wp_populate_basic_auth_from_authorization_header()` reads it, `HTTP_AUTHORIZATION`, else (CGI behind a rewrite)
+/// `REDIRECT_HTTP_AUTHORIZATION`.
 fn authorization() -> Option<String> {
     match speedyspec_php::eval(
         "speedyspec://admin/auth",
-        "return $_SERVER['HTTP_AUTHORIZATION'] ?? null;",
+        "return $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;",
     ) {
         Ok(Value::Str(value)) => Some(value),
         _ => None,

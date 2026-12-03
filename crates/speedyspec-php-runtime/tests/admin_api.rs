@@ -356,9 +356,7 @@ async fn admin_routes_are_never_batchable() {
     }
 }
 
-/// The container keys the users contracts bind the sign-in and session-token ports under.
-const AUTHENTICATION: &str = "SpeedySpec\\WpUsers\\Authentication";
-const SESSION_TOKENS: &str = "SpeedySpec\\WpUsers\\SessionTokens";
+use speedyspec_wp_users_contracts::{AUTHENTICATION, SESSION_TOKENS};
 
 #[tokio::test(flavor = "current_thread")]
 async fn tokens_unbound_without_authentication() {

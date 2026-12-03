@@ -53,15 +53,37 @@ impl JwtSessionTokens {
     }
 }
 
-/// A token id: 16 random bytes, base64url.
-fn token_id() -> String {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).expect("the operating system's random source");
-    URL_SAFE_NO_PAD.encode(bytes)
+/// Why a token could not be issued.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IssueError {
+    /// The operating system's random source failed, so no token id could be drawn.
+    Random(String),
 }
 
-impl SessionTokens for JwtSessionTokens {
-    fn issue(&self, signed_in: &SignedIn, method: SessionMethod) -> String {
+impl std::fmt::Display for IssueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IssueError::Random(why) => write!(f, "the random source failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for IssueError {}
+
+/// A token id: 16 random bytes, base64url.
+fn token_id() -> Result<String, IssueError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| IssueError::Random(e.to_string()))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+impl JwtSessionTokens {
+    /// A compact JWS for the signed-in user's session, or why none could be issued. Never panics.
+    pub fn try_issue(
+        &self,
+        signed_in: &SignedIn,
+        method: SessionMethod,
+    ) -> Result<String, IssueError> {
         let now = (self.clock)();
         let claims = Claims {
             issuer: self.issuer.clone(),
@@ -72,9 +94,18 @@ impl SessionTokens for JwtSessionTokens {
             issued: now,
             not_before: now,
             expires: signed_in.session.expiration,
-            id: token_id(),
+            id: token_id()?,
         };
-        jws::sign(&self.key, &claims.to_json())
+        Ok(jws::sign(&self.key, &claims.to_json()))
+    }
+}
+
+impl SessionTokens for JwtSessionTokens {
+    /// [`JwtSessionTokens::try_issue`]. The port answers a `String`, so a failure (the random source) is the empty
+    /// string, which never verifies ([`TokenRejected::Malformed`]): the caller must treat an empty token as a failure
+    /// to sign in, never panic or hand it out.
+    fn issue(&self, signed_in: &SignedIn, method: SessionMethod) -> String {
+        self.try_issue(signed_in, method).unwrap_or_default()
     }
 
     fn verify(&self, token: &str) -> Result<SessionClaims, TokenRejected> {

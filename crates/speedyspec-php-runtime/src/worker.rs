@@ -393,9 +393,6 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     admin.add_registrar(Rc::new(|_pages, routes| {
         let _ = routes.register(speedyspec_admin_rest::backend_route());
     }));
-    // The admin's session tokens, only when the users area binds `Authentication` (it binds nothing yet, so a bearer
-    // is refused everywhere until then).
-    crate::ports::session_tokens(&container, crate::ports::TokenSources::wordpress());
     let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
     // The admin's origin allow list (Ruling R4): a bad pattern refuses to boot rather than allow nothing silently.
     let (cors, hosting) =
@@ -427,6 +424,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         serves_admin,
         cors,
     ));
+    // The admin's session tokens, bound per request only while something binds `Authentication` (nothing does yet,
+    // so a bearer is refused everywhere until the users area implements it).
+    areas.push(Rc::new(crate::ports::SessionTokensArea::new(
+        container.clone(),
+        crate::ports::TokenSources::wordpress(),
+    )));
     areas.push(Rc::new(admin));
     areas.push(Rc::new(crypto));
     areas.push(Rc::new(password));

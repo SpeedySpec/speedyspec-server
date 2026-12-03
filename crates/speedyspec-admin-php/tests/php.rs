@@ -320,6 +320,14 @@ const CASES: &[(&str, Case)] = &[
         "bearer_with_tokens_unbound_401",
         bearer::bearer_with_tokens_unbound_401,
     ),
+    (
+        "bearer_from_redirect_header",
+        bearer::bearer_from_redirect_header,
+    ),
+    (
+        "bearer_status_never_carries_over",
+        bearer::bearer_status_never_carries_over,
+    ),
     ("admin_url_uses_base", hosting::admin_url_uses_base),
     (
         "admin_url_ignores_disallowed_base",

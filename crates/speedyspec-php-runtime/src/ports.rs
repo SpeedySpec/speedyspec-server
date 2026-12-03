@@ -11,7 +11,8 @@
 //!   the worker ([`MemoryBindingStore`]).
 //! - [`rewrite_area`]: the rewrite API, over the options contracts in a worker with a database, and over PHP's
 //!   `get_option()` without one.
-//! - [`session_tokens`]: the admin's session tokens ([`JwtSessionTokens`]) at `SESSION_TOKENS`, only when an
+//! - [`SessionTokensArea`] / [`session_tokens`]: the admin's session tokens ([`JwtSessionTokens`]) at
+//!   `SESSION_TOKENS`, bound as each request starts and only for that request, only when an
 //!   `Authentication` is bound (none is until the users area implements it), keyed by `wp_salt( 'auth' )` and issued
 //!   as `home_url( '/' )`.
 
@@ -22,7 +23,7 @@ use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::RouteRegistry;
 use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
-use speedyspec_container::{Container, ContainerError};
+use speedyspec_container::{Container, ContainerError, Lifetime};
 use speedyspec_operation_contracts::Identity;
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
 use speedyspec_php::NativeArea;
@@ -182,15 +183,19 @@ fn php_text(function: &str, argument: &str) -> Option<String> {
     }
 }
 
-/// Binds [`JwtSessionTokens`] at `SESSION_TOKENS` when `Authentication` is bound; otherwise binds nothing, so the
-/// bearer authenticator refuses every bearer and the session routes answer as if signing in were unavailable.
+/// Binds [`JwtSessionTokens`] at `SESSION_TOKENS` for the current request when `Authentication` is bound (and
+/// `SESSION_TOKENS` is not already); otherwise binds nothing, so the bearer authenticator refuses every bearer and the
+/// session routes answer as if signing in were unavailable. The binding has [`Lifetime::Request`]: the container
+/// drops it as the request ends, so whatever binds `Authentication` (now or later, at boot or per request) is
+/// honoured from the next request on.
 ///
-/// Built each time it is resolved (once per request), from the `Authentication` bound then and `sources`. An empty
-/// or unreadable secret or issuer is an error, never a weak key.
+/// Built each time it is resolved, from the `Authentication` bound then and `sources`. An empty or unreadable secret
+/// or issuer, or an `Authentication` gone by then, is an error, never a weak key.
 pub fn session_tokens(container: &Container, sources: TokenSources) {
-    if !container.has(AUTHENTICATION) {
+    if !container.has(AUTHENTICATION) || container.has(SESSION_TOKENS) {
         return;
     }
+    let _request = container.registering(Lifetime::Request);
     container.bind_port::<dyn SessionTokens>(SESSION_TOKENS, move |c, _| {
         let refuse =
             |why: &str| ContainerError::Unresolvable(SESSION_TOKENS.to_owned(), why.to_owned());
@@ -209,6 +214,24 @@ pub fn session_tokens(container: &Container, sources: TokenSources) {
             sources.clock.clone(),
         )))
     });
+}
+
+/// Binds the session tokens as each request starts ([`session_tokens`]).
+pub struct SessionTokensArea {
+    container: Rc<Container>,
+    sources: TokenSources,
+}
+
+impl SessionTokensArea {
+    pub fn new(container: Rc<Container>, sources: TokenSources) -> Self {
+        SessionTokensArea { container, sources }
+    }
+}
+
+impl NativeArea for SessionTokensArea {
+    fn request_start(&self) {
+        session_tokens(&self.container, self.sources.clone());
+    }
 }
 
 #[cfg(test)]
@@ -305,6 +328,28 @@ mod tests {
         assert!(again.verify(&token).is_ok());
         auth.end_session(UserId(3), "verifier").unwrap();
         assert_eq!(again.verify(&token), Err(TokenRejected::SessionEnded));
+    }
+
+    #[test]
+    fn tokens_follow_authentication_per_request() {
+        let container = Container::new();
+        session_tokens(&container, sources("salt", "https://site.example/"));
+        assert!(!container.has(SESSION_TOKENS));
+        container.end_request();
+        // Bound after boot: the next request has tokens.
+        let auth: Rc<dyn Authentication> = Rc::new(TestAuthentication::default());
+        container.bind_port::<dyn Authentication>(AUTHENTICATION, move |_, _| Ok(auth.clone()));
+        session_tokens(&container, sources("salt", "https://site.example/"));
+        assert!(
+            container
+                .make_port::<dyn SessionTokens>(SESSION_TOKENS)
+                .is_ok()
+        );
+        // Only for that request.
+        container.end_request();
+        assert!(!container.has(SESSION_TOKENS));
+        session_tokens(&container, sources("salt", "https://site.example/"));
+        assert!(container.has(SESSION_TOKENS));
     }
 
     #[test]

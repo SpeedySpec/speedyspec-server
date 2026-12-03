@@ -176,6 +176,18 @@ fn issued_claims() -> serde_json::Value {
 }
 
 #[test]
+fn try_issue_matches_issue_and_empty_never_verifies() {
+    let f = fixture();
+    let token = f
+        .tokens
+        .try_issue(&signed_in(), SessionMethod::Password)
+        .expect("issued");
+    assert!(f.tokens.verify(&token).is_ok());
+    // What `issue` answers when the random source fails.
+    assert_eq!(f.tokens.verify(""), Err(TokenRejected::Malformed));
+}
+
+#[test]
 fn hand_signed_token_verifies() {
     // The test's own signer matches the crate's, so the rejections below differ from it only where they say.
     let f = fixture();
@@ -377,25 +389,33 @@ fn malformed_tokens() {
     let f = fixture();
     let good = f.tokens.issue(&signed_in(), SessionMethod::Password);
     let parts: Vec<&str> = good.split('.').collect();
-    for bad in [
-        String::new(),
-        "abc".to_owned(),
-        format!("{}.{}", parts[0], parts[1]),
-        format!("{good}.x"),
-        format!("{}..{}", parts[0], parts[2]),
-        format!("{}.{}.", parts[0], parts[1]),
-        format!("{}=.{}.{}", parts[0], parts[1], parts[2]),
-        format!("{}.{}.+{}", parts[0], parts[1], &parts[2][1..]),
-        format!("{}.{}.{} ", parts[0], parts[1], parts[2]),
+    use TokenRejected::{Malformed, Signature};
+    for (bad, expected) in [
+        (String::new(), Malformed),
+        ("abc".to_owned(), Malformed),
+        (format!("{}.{}", parts[0], parts[1]), Malformed),
+        (format!("{good}.x"), Malformed),
+        (format!("{}..{}", parts[0], parts[2]), Malformed),
+        // An empty signature is three parts whose signature never matches.
+        (format!("{}.{}.", parts[0], parts[1]), Signature),
+        (
+            format!("{}=.{}.{}", parts[0], parts[1], parts[2]),
+            Malformed,
+        ),
+        (
+            format!("{}.{}=.{}", parts[0], parts[1], parts[2]),
+            Malformed,
+        ),
+        (
+            format!("{}.{}.+{}", parts[0], parts[1], &parts[2][1..]),
+            Malformed,
+        ),
+        (
+            format!("{}.{}.{} ", parts[0], parts[1], parts[2]),
+            Malformed,
+        ),
     ] {
-        let got = f.tokens.verify(&bad);
-        assert!(
-            matches!(
-                got,
-                Err(TokenRejected::Malformed) | Err(TokenRejected::Signature)
-            ),
-            "{bad:?}: {got:?}"
-        );
+        assert_eq!(f.tokens.verify(&bad), Err(expected), "{bad:?}");
     }
     // Claims of the wrong shape, correctly signed, are still refused.
     for (name, value) in [
