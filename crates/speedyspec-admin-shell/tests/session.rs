@@ -808,6 +808,7 @@ fn page(
         component: ComponentId::new(component).unwrap(),
         module: None,
         menu: None,
+        menu_current: None,
         text_domains: vec![],
         script_translations: vec![],
         parts: parts.iter().map(|p| ContractId::new(p).unwrap()).collect(),

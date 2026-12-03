@@ -584,6 +584,7 @@ impl World {
                 component: ComponentId::new("acme/page").unwrap(),
                 module: Some("acme".into()),
                 menu: None,
+                menu_current: None,
                 text_domains: vec!["acme".into()],
                 script_translations: scripts.iter().map(|s| (*s).to_owned()).collect(),
                 parts: vec![],

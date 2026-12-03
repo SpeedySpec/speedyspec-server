@@ -411,10 +411,12 @@ fn native_page_value(
         |list: &[String]| Value::List(list.iter().map(|s| Value::from(s.as_str())).collect());
     let menu_current = match data.get("menuCurrent") {
         Some(Value::String(current)) if !current.is_empty() => Value::from(current.as_str()),
+        // Else the registration's `menu_current`, with or without a menu placement (the reference's
+        // `get_menu_current()`), else the page's own item.
         _ => native
-            .menu
+            .menu_current
             .as_ref()
-            .and_then(|menu| menu.current.as_ref())
+            .or_else(|| native.menu.as_ref().and_then(|menu| menu.current.as_ref()))
             .map_or(Value::Null, |current| Value::from(current.as_str())),
     };
     let component = native.component.as_str();

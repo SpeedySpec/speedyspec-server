@@ -121,6 +121,10 @@ const CASES: &[(&str, Case)] = &[
     ("register_admin_page_round_trip", case_register_round_trip),
     ("register_admin_page_invalid", case_register_invalid),
     (
+        "register_admin_page_menu_current_without_menu",
+        case_register_menu_current_without_menu,
+    ),
+    (
         "register_admin_page_needs_module_outside_core",
         case_register_needs_module,
     ),
@@ -509,6 +513,46 @@ fn case_register_round_trip(php: &Php, area: &AdminArea) -> Result<(), String> {
                 ("item".to_string(), None),
             ],
         || format!("{:?}", page.legacy_queries),
+    )
+}
+
+/// `menu_current` with no `menu` (core's comment edit screen): kept on the page, and no menu placement is made (that
+/// would add a menu item).
+fn case_register_menu_current_without_menu(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('comment.php?action=editcomment', ['title' => 'Edit Comment', 'capability' => 'edit_posts', 'component' => 'core/comment-edit', 'menu_current' => 'edit-comments.php']);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("comment.php?action=editcomment").unwrap())
+        .ok_or("not registered")?;
+    check(
+        page.menu.is_none()
+            && page.menu_current.as_ref().map(AdminPath::as_str) == Some("edit-comments.php"),
+        || format!("{page:?}"),
+    )?;
+    // With a menu, both the placement and the page keep it.
+    expect_php(
+        php,
+        "return register_admin_page('upload.php', ['title' => 'Media', 'capability' => 'upload_files', 'component' => 'core/upload', 'menu' => ['label' => 'Media'], 'menu_current' => 'upload.php']);",
+        Value::Bool(true),
+    )?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("upload.php").unwrap())
+        .ok_or("not registered")?;
+    check(
+        page.menu_current.as_ref().map(AdminPath::as_str) == Some("upload.php")
+            && page
+                .menu
+                .as_ref()
+                .and_then(|menu| menu.current.as_ref())
+                .map(AdminPath::as_str)
+                == Some("upload.php"),
+        || format!("{page:?}"),
     )
 }
 

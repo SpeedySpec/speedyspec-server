@@ -736,6 +736,7 @@ fn page(path: &str, capability: &str, component: &str) -> AdminPage {
         component: ComponentId::new(component).unwrap(),
         module: None,
         menu: None,
+        menu_current: None,
         text_domains: vec!["default".into()],
         script_translations: vec![],
         parts: vec![],
@@ -993,6 +994,31 @@ fn registered_page_with_data() {
         &Value::from("tools.php")
     );
     assert!(answers[1].is_none());
+}
+
+/// A page registered with `menu_current` and no menu placement (core's comment edit screen marks
+/// `edit-comments.php`): the router answers it as `menuCurrent` when the data names none (the reference's
+/// `get_menu_current()`), and with no `menu_current` at all, `null`.
+#[test]
+fn menu_current_without_a_menu_placement() {
+    let world = World::new();
+    let mut edit = page(
+        "comment.php?action=editcomment",
+        "read",
+        "core/comment-edit",
+    );
+    edit.menu_current = Some(AdminPath::new("edit-comments.php").unwrap());
+    world.register(edit);
+    world.register(page("tools.php", "read", "core/tools"));
+    let reply = world.get(Some(7), &[("path", "comment.php?action=editcomment&c=1")]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    assert_eq!(
+        get(&reply.body, &["page", "menuCurrent"]),
+        &Value::from("edit-comments.php")
+    );
+    let reply = world.get(Some(7), &[("path", "tools.php")]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    assert_eq!(get(&reply.body, &["page", "menuCurrent"]), &Value::Null);
 }
 
 #[test]

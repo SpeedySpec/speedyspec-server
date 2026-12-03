@@ -19,6 +19,7 @@ fn page(p: &str, title: &str) -> AdminPage {
         component: ComponentId::new("core/upload").unwrap(),
         module: None,
         menu: None,
+        menu_current: None,
         text_domains: vec![],
         script_translations: vec![],
         parts: vec![],

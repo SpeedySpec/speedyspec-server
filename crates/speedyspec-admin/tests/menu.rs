@@ -37,6 +37,7 @@ fn page(p: &str, cap: &str, parent: Option<&str>, position: Option<f64>) -> Admi
             position,
             current: None,
         }),
+        menu_current: None,
         text_domains: vec![],
         script_translations: vec![],
         parts: vec![],

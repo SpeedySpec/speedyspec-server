@@ -1452,6 +1452,7 @@ fn registered_page_is_not_a_screen() {
             component: ComponentId::new("acme/page").unwrap(),
             module: Some("acme".into()),
             menu: None,
+            menu_current: None,
             text_domains: vec![],
             script_translations: vec![],
             parts: vec![],

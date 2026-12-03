@@ -511,6 +511,7 @@ fn page(path: &str, capability: &str, component: &str) -> AdminPage {
         component: ComponentId::new(component).unwrap(),
         module: None,
         menu: None,
+        menu_current: None,
         text_domains: vec![],
         script_translations: vec![],
         parts: vec![],

@@ -286,7 +286,7 @@ pub(crate) fn register_admin_page(
                 Some(Value::Int(position)) => Some(*position as f64),
                 _ => None,
             },
-            current: menu_current,
+            current: menu_current.clone(),
         }),
         _ => None,
     };
@@ -298,6 +298,7 @@ pub(crate) fn register_admin_page(
         component: component_id,
         module,
         menu,
+        menu_current,
         text_domains,
         script_translations,
         parts,
