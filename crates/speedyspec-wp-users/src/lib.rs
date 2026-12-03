@@ -56,6 +56,7 @@ mod user_caps;
 mod user_data;
 mod user_query;
 mod values;
+mod writes;
 
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,
@@ -94,4 +95,9 @@ pub use user_query::{
     NativeUserQueries, RustSteps, UserQueryPorts, UserQueryRoles, UserQuerySteps,
     default_search_columns, esc_like, fill_query_vars, get_salted, get_search_sql, last_changed,
     parse_id_list, parse_order, prepare_query, query, sanitize_key, search_wild, set_salted,
+};
+pub use writes::{
+    UserWriteSteps, UserWritingPorts, add_magic_quotes, additional_user_keys, addslashes,
+    create_user, email_exists, insert_user, mb_len, mb_prefix, set_password, stripslashes,
+    update_user, username_exists, validate_username, wp_slash, wp_unslash,
 };

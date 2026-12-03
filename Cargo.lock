@@ -7540,6 +7540,7 @@ dependencies = [
  "speedyspec-wp-object-cache-contracts",
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-memory",
 ]
 
 [[package]]
