@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-sodium"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The Secrets API's cipher over libsodium: XChaCha20-Poly1305 IETF, the key derivation and the keyed hash."
 edition.workspace = true
