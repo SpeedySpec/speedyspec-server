@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::exchange::{Side, build_request, observe, take_trace};
-use crate::scenario::{Mismatch, Scenario, ScenarioFile, compare};
+use crate::scenario::{Mismatch, Scenario, ScenarioFile, compare_masked};
 use crate::transport::Target;
 
 /// What replaying one scenario gave.
@@ -70,18 +70,25 @@ impl std::fmt::Display for ReplayReport {
     }
 }
 
-/// Replays one scenario against `target`: its mismatches, empty when the answers match.
+/// Replays one scenario against `target`: its mismatches, empty when the answers match. A scenario signed in as a
+/// user is refused: nothing gives replay a session yet, and signed out it would prove nothing.
 pub fn replay_one(
     target: &dyn Target,
     scenario: &Scenario,
     id: &str,
     trace_dir: Option<&Path>,
 ) -> Result<Vec<Mismatch>, String> {
+    if let Some(user) = &scenario.user {
+        return Err(format!(
+            "{}: no session source for {user}: replay signs no one in yet",
+            scenario.name
+        ));
+    }
     let request = build_request(scenario, Side::Admin, id, None)?;
     let response = target.send(&request)?;
     let trace = take_trace(trace_dir, id);
     let actual = observe(scenario, Side::Admin, &response, &trace);
-    Ok(compare(&scenario.expect, &actual, &scenario.ignore))
+    compare_masked(&scenario.expect, &actual, &scenario.ignore, &scenario.mask)
 }
 
 /// Replays every scenario in `files` against `target`.
@@ -97,6 +104,11 @@ pub fn replay(
             let scenario = &file.scenario;
             let outcome = if !scenario.enabled {
                 Outcome::Skipped(scenario.note.clone().unwrap_or_else(|| "disabled".into()))
+            } else if let Some(user) = &scenario.user {
+                // Replaying it signed out would compare a signed-out answer with a signed-in one.
+                Outcome::Skipped(format!(
+                    "no session source for {user}: replay signs no one in yet"
+                ))
             } else {
                 let id = format!("replay-{n}-{}", std::process::id());
                 match replay_one(target, scenario, &id, trace_dir) {

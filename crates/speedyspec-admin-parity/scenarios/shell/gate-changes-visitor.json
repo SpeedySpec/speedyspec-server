@@ -11,12 +11,15 @@
     ]
   ],
   "user": null,
-  "ignore": [
-    "/body"
-  ],
   "expect": {
     "status": 404,
-    "body": null,
+    "body": {
+      "code": "rest_no_route",
+      "message": "No route was found matching the URL and request method.",
+      "data": {
+        "status": 404
+      }
+    },
     "headers": [],
     "hooks": [],
     "db_changes": []

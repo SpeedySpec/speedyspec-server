@@ -24,6 +24,20 @@
   },
   "form": true,
   "user": "administrator",
+  "setup": [
+    [
+      "acme_greeting",
+      "Howdy"
+    ],
+    [
+      "_transient_settings_errors",
+      null
+    ],
+    [
+      "_transient_timeout_settings_errors",
+      null
+    ]
+  ],
   "plugins": [
     "acme-screen"
   ],
@@ -52,8 +66,12 @@
     "hooks": [
       "admin_init",
       "allowed_options",
-      "pre_update_option_acme_greeting"
+      "pre_update_option_acme_greeting",
+      "update_option_acme_greeting"
     ],
-    "db_changes": []
+    "db_changes": [
+      "option acme_greeting = \"Good morning\"",
+      "option _transient_settings_errors = [{\"setting\":\"general\",\"code\":\"settings_updated\",\"message\":\"Settings saved.\",\"type\":\"success\"}]"
+    ]
   }
 }

@@ -528,7 +528,7 @@
               "published": [
                 {
                   "ariaLabel": "Edit “Hello world!”",
-                  "date": "Today, 3:58 pm",
+                  "date": "Today, 4:31 pm",
                   "id": 1,
                   "title": "Hello world!",
                   "url": "post.php?post=1&action=edit"
@@ -564,7 +564,7 @@
                         "route": "wp-admin/v1/comments/1/status"
                       },
                       "separator": false,
-                      "url": "comment.php?action=approvecomment&p=1&c=1&_wpnonce=7b3bac740f"
+                      "url": "comment.php?action=approvecomment&p=1&c=1&_wpnonce=d6c29967dc"
                     },
                     {
                       "action": "unapprove",
@@ -578,7 +578,7 @@
                         "route": "wp-admin/v1/comments/1/status"
                       },
                       "separator": false,
-                      "url": "comment.php?action=unapprovecomment&p=1&c=1&_wpnonce=7b3bac740f"
+                      "url": "comment.php?action=unapprovecomment&p=1&c=1&_wpnonce=d6c29967dc"
                     },
                     {
                       "action": "reply",
@@ -613,7 +613,7 @@
                         "route": "wp-admin/v1/comments/1/status"
                       },
                       "separator": true,
-                      "url": "comment.php?action=spamcomment&p=1&c=1&_wpnonce=ca32447c6b"
+                      "url": "comment.php?action=spamcomment&p=1&c=1&_wpnonce=c0d8493947"
                     },
                     {
                       "action": "trash",
@@ -627,7 +627,7 @@
                         "route": "wp-admin/v1/comments/1/status"
                       },
                       "separator": true,
-                      "url": "comment.php?action=trashcomment&p=1&c=1&_wpnonce=ca32447c6b"
+                      "url": "comment.php?action=trashcomment&p=1&c=1&_wpnonce=c0d8493947"
                     },
                     {
                       "action": "view",
@@ -812,7 +812,7 @@
         "id": 1,
         "name": "admin"
       },
-      "version": "665f50"
+      "version": "fc5cf4"
     },
     "headers": [],
     "hooks": [],

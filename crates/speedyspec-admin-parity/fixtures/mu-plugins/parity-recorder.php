@@ -190,7 +190,30 @@ function parity_recorder_nonce() {
 }
 add_action( 'init', 'parity_recorder_nonce' );
 
+/**
+ * Puts the scenario's options in their starting state (`X-Parity-Setup`: a JSON list of `[name, value]` pairs, a
+ * null value deleting the option), before anything is watched.
+ */
+function parity_recorder_setup() {
+	// Read as mu-plugins load, before wp_magic_quotes() slashes $_SERVER.
+	$setup = json_decode( $_SERVER['HTTP_X_PARITY_SETUP'] ?? '', true );
+	if ( ! is_array( $setup ) ) {
+		return;
+	}
+	foreach ( $setup as $pair ) {
+		if ( ! is_array( $pair ) || 2 !== count( $pair ) || ! is_string( $pair[0] ) ) {
+			continue;
+		}
+		if ( null === $pair[1] ) {
+			delete_option( $pair[0] );
+		} else {
+			update_option( $pair[0], $pair[1] );
+		}
+	}
+}
+
 if ( null !== parity_recorder_trace() ) {
+	parity_recorder_setup();
 	add_action( 'all', 'parity_recorder_all' );
 	add_action( 'added_option', 'parity_recorder_option_set' );
 	add_action( 'updated_option', 'parity_recorder_option_set' );

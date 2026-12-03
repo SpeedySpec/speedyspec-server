@@ -13,8 +13,11 @@
     ]
   ],
   "user": "administrator",
-  "ignore": [
-    "/body/assets/scripts/3/data"
+  "mask": [
+    {
+      "pattern": "\"time\":\"[0-9]+\"",
+      "replace": "\"time\":\"{time}\""
+    }
   ],
   "expect": {
     "status": 200,
@@ -62,7 +65,7 @@
           {
             "after": "",
             "before": "",
-            "data": "var userSettings = {\"url\":\"/\",\"uid\":\"1\",\"time\":\"1796314681\",\"secure\":\"\"};",
+            "data": "var userSettings = {\"url\":\"/\",\"uid\":\"1\",\"time\":\"1796315504\",\"secure\":\"\"};",
             "handle": "utils",
             "sameOrigin": true,
             "src": "/wp-includes/js/utils.js?ver=7.2-RC1-65559-src",

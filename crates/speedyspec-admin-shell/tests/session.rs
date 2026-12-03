@@ -1497,6 +1497,31 @@ fn delete_signed_out_401_and_unbound_501() {
     );
 }
 
+/// As WordPress's permission check: a request that carries no session at all is 401 before anything needs the auth
+/// area, so a signed-out `DELETE` answers the same whether Authentication is bound or not.
+#[test]
+fn delete_signed_out_401_while_auth_unbound() {
+    let mut world = World::new();
+    world.auth = None;
+    let world = Rc::new(world);
+    let (code, _, status) = error_of(world.call(delete()));
+    assert_eq!((code.as_str(), status), ("rest_not_logged_in", 401));
+    // A bearer or a carrier cookie may name a session to end: those still need the area.
+    assert_eq!(
+        error_of(world.call(with_header(delete(), "authorization", "Bearer a.b.c"))),
+        ("unavailable".into(), "auth".into(), 501)
+    );
+    world
+        .helpers
+        .cookies
+        .borrow_mut()
+        .insert("ss_admin_session_hash".into(), "jwt.7.verifier-7".into());
+    assert_eq!(
+        error_of(world.call(delete())),
+        ("unavailable".into(), "auth".into(), 501)
+    );
+}
+
 // ---- Admin email -------------------------------------------------------------------------------------------------
 
 fn admin_email(action: &str, redirect_to: &str, user: Option<u64>) -> AdminCall {

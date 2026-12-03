@@ -16,6 +16,12 @@
   },
   "form": true,
   "user": "administrator",
+  "setup": [
+    [
+      "acme_note",
+      ""
+    ]
+  ],
   "plugins": [
     "acme-screen"
   ],
@@ -50,6 +56,8 @@
       "current_screen",
       "load-toplevel_page_acme"
     ],
-    "db_changes": []
+    "db_changes": [
+      "option acme_note = \"A note\""
+    ]
   }
 }

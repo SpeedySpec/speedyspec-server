@@ -139,6 +139,12 @@ pub fn build_request(
             headers.push((name.into(), list.join(",")));
         }
     }
+    if !scenario.setup.is_empty() {
+        headers.push((
+            "X-Parity-Setup".into(),
+            serde_json::to_string(&scenario.setup).map_err(|e| e.to_string())?,
+        ));
+    }
     if let Some(session) = session {
         if let Some(cookie) = session.cookie_header() {
             headers.push(("Cookie".into(), cookie));

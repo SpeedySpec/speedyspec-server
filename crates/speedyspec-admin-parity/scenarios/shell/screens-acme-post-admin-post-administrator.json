@@ -23,6 +23,12 @@
   },
   "form": true,
   "user": "administrator",
+  "setup": [
+    [
+      "acme_count",
+      0
+    ]
+  ],
   "plugins": [
     "acme-screen"
   ],
@@ -49,6 +55,8 @@
       "admin_init",
       "admin_post_acme_count"
     ],
-    "db_changes": []
+    "db_changes": [
+      "option acme_count = 7"
+    ]
   }
 }

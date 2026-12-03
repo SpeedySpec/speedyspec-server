@@ -53,6 +53,10 @@ pub struct Scenario {
     pub form: bool,
     /// `None` signed out; else the role of the user signed in (`administrator`).
     pub user: Option<String>,
+    /// Options set before the request, so the request starts from a known state (`null` deletes the option). The
+    /// recorder applies them before it starts watching.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<(String, Value)>,
     /// Fixture plugins loaded for the request (`fixtures/plugins/<name>/<name>.php`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<String>,
@@ -63,6 +67,10 @@ pub struct Scenario {
     /// matches any key or index. Pointers are into the answer: `/status`, `/body/...`, `/headers/<Name>`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore: Vec<String>,
+    /// Parts of string values that change between runs (a timestamp inside a value), replaced in both answers before
+    /// they are compared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mask: Vec<Mask>,
     /// The request stock WordPress is sent instead, when its counterpart is not a `wp-admin/v1` route (a classic
     /// screen: `admin.php?page=acme`, `options.php`, `admin-post.php`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,7 +134,7 @@ pub enum Projection {
     /// A rendered plugin screen: `{body, scripts, styles}`, the page callback's HTML and the enqueued handles, nonces
     /// in the HTML masked.
     Screen,
-    /// A redirect: `{location}`, the target relative to the admin.
+    /// A redirect: `{redirect}`, the target relative to the admin.
     Redirect,
 }
 
@@ -134,6 +142,41 @@ impl Projection {
     fn is_none(&self) -> bool {
         *self == Projection::None
     }
+}
+
+/// A regular expression and its replacement (`$1` names a group), applied to every string in an answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mask {
+    pub pattern: String,
+    pub replace: String,
+}
+
+/// `value` with `masks` applied to every string in it.
+pub fn apply_masks(value: &mut Value, masks: &[Mask]) -> Result<(), String> {
+    let compiled = masks
+        .iter()
+        .map(|m| {
+            Regex::new(&m.pattern)
+                .map(|re| (re, m.replace.as_str()))
+                .map_err(|e| format!("mask {}: {e}", m.pattern))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    fn walk(value: &mut Value, masks: &[(Regex, &str)]) {
+        match value {
+            Value::String(text) => {
+                for (re, replace) in masks {
+                    *text = re.replace_all(text, *replace).into_owned();
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|v| walk(v, masks)),
+            Value::Object(fields) => fields.values_mut().for_each(|v| walk(v, masks)),
+            _ => {}
+        }
+    }
+    if !compiled.is_empty() {
+        walk(value, &compiled);
+    }
+    Ok(())
 }
 
 /// The hooks, options and headers a scenario records besides status and body.
@@ -212,12 +255,30 @@ impl Recorded {
 
 /// Every difference between `expected` and `actual`, skipping the values at `ignore`.
 pub fn compare(expected: &Recorded, actual: &Recorded, ignore: &[String]) -> Vec<Mismatch> {
+    compare_documents(expected.to_document(), actual.to_document(), ignore)
+}
+
+/// [`compare`] after `masks` are applied to both answers.
+pub fn compare_masked(
+    expected: &Recorded,
+    actual: &Recorded,
+    ignore: &[String],
+    masks: &[Mask],
+) -> Result<Vec<Mismatch>, String> {
+    let mut expected = expected.to_document();
+    let mut actual = actual.to_document();
+    apply_masks(&mut expected, masks)?;
+    apply_masks(&mut actual, masks)?;
+    Ok(compare_documents(expected, actual, ignore))
+}
+
+fn compare_documents(expected: Value, actual: Value, ignore: &[String]) -> Vec<Mismatch> {
     let ignore: Vec<Vec<&str>> = ignore.iter().map(|p| split_pointer(p)).collect();
     let mut out = Vec::new();
     diff(
         &mut Vec::new(),
-        Some(&expected.to_document()),
-        Some(&actual.to_document()),
+        Some(&expected),
+        Some(&actual),
         &ignore,
         &mut out,
     );

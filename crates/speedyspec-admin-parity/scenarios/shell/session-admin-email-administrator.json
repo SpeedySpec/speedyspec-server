@@ -15,8 +15,11 @@
       "admin_email_lifespan"
     ]
   },
-  "ignore": [
-    "/db_changes/0"
+  "mask": [
+    {
+      "pattern": "^option admin_email_lifespan = [0-9]+$",
+      "replace": "option admin_email_lifespan = {time}"
+    }
   ],
   "expect": {
     "status": 200,
@@ -27,7 +30,7 @@
     "headers": [],
     "hooks": [],
     "db_changes": [
-      "option admin_email_lifespan = 1796573890"
+      "option admin_email_lifespan = 1796574705"
     ]
   }
 }

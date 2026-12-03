@@ -10,12 +10,15 @@
       "Allow"
     ]
   },
-  "ignore": [
-    "/body"
-  ],
   "expect": {
     "status": 405,
-    "body": null,
+    "body": {
+      "code": "ss_admin_method_not_allowed",
+      "message": "Method not allowed.",
+      "data": {
+        "status": 405
+      }
+    },
     "headers": [
       [
         "Allow",

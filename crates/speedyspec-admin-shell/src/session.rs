@@ -256,6 +256,17 @@ fn current(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErro
 /// the WordPress cookie session (`wp_logout()`) of a cookie-authenticated caller or of a bearer caller whose request
 /// also carries WordPress's cookie — and expires their cookies. 204.
 fn sign_out(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
+    // WordPress's permission check comes first: a request with no session of any kind is signed out, whether or not
+    // the auth area is bound.
+    if caller(call).is_none()
+        && bearer(call).is_none()
+        && ports
+            .helpers
+            .request_cookie(&carrier_cookie_name(ports))
+            .is_none()
+    {
+        return Err(not_logged_in(ports));
+    }
     let Some(auth) = &ports.auth else {
         return Err(AdminError::Unavailable {
             area: "auth".into(),

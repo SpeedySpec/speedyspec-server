@@ -10,6 +10,20 @@
     "page": "acme"
   },
   "user": "administrator",
+  "setup": [
+    [
+      "acme_greeting",
+      "Howdy"
+    ],
+    [
+      "acme_count",
+      0
+    ],
+    [
+      "acme_note",
+      ""
+    ]
+  ],
   "plugins": [
     "acme-screen"
   ],
@@ -23,6 +37,12 @@
       "toplevel_page_acme"
     ]
   },
+  "mask": [
+    {
+      "pattern": "http://localhost(:[0-9]+)?/",
+      "replace": "{site}/"
+    }
+  ],
   "reference": {
     "path": "/wp-admin/admin.php",
     "query": [
@@ -36,7 +56,7 @@
   "expect": {
     "status": 200,
     "body": {
-      "body": "<div class=\"wrap\"><h1>Acme</h1><p class=\"acme-greeting\">Good morning</p><form method=\"post\" action=\"http://localhost:8995/wp-admin/options.php\"><input type='hidden' name='option_page' value='acme' /><input type=\"hidden\" name=\"action\" value=\"update\" /><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"text\" name=\"acme_greeting\" value=\"Good morning\" /></form><form method=\"post\" action=\"http://localhost:8995/wp-admin/admin-post.php\"><input type=\"hidden\" name=\"action\" value=\"acme_count\" /><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"number\" name=\"acme_count\" value=\"7\" /></form><form method=\"post\" action=\"\"><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"text\" name=\"acme_note\" value=\"A note\" /></form></div>",
+      "body": "<div class=\"wrap\"><h1>Acme</h1><p class=\"acme-greeting\">Howdy</p><form method=\"post\" action=\"http://localhost:8995/wp-admin/options.php\"><input type='hidden' name='option_page' value='acme' /><input type=\"hidden\" name=\"action\" value=\"update\" /><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"text\" name=\"acme_greeting\" value=\"Howdy\" /></form><form method=\"post\" action=\"http://localhost:8995/wp-admin/admin-post.php\"><input type=\"hidden\" name=\"action\" value=\"acme_count\" /><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"number\" name=\"acme_count\" value=\"0\" /></form><form method=\"post\" action=\"\"><input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"/wp-admin/admin.php?page=acme\" /><input type=\"text\" name=\"acme_note\" value=\"\" /></form></div>",
       "scripts": [
         "common",
         "admin-bar",

@@ -1,7 +1,6 @@
 {
   "name": "session-delete-signed-out",
-  "enabled": false,
-  "note": "Authentication is not bound: signing out needs it, so the admin API answers 501 (auth) before it can tell no one is signed in (C2).",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/session",
