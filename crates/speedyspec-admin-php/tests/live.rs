@@ -103,7 +103,11 @@ fn bound(world: &Rc<RefCell<World>>) -> Rc<Container> {
 fn world() -> Rc<RefCell<World>> {
     Rc::new(RefCell::new(World {
         sessions: vec![(7, "sid-7".into()), (8, "sid-8".into())],
-        cookies: vec![("seven|abc".into(), 7), ("eight|abc".into(), 8)],
+        cookies: vec![
+            ("John Smith|abc".into(), 9),
+            ("seven|abc".into(), 7),
+            ("eight|abc".into(), 8),
+        ],
     }))
 }
 
@@ -294,4 +298,12 @@ fn nothing_php_visible_is_added() {
     ))
     .unwrap();
     assert!(!stubs.to_ascii_lowercase().contains("live"));
+}
+
+#[test]
+fn a_cookie_for_a_login_with_a_space_is_decoded_as_php_does() {
+    let guard = SessionLiveGuard::new(bound(&world()));
+    // `setcookie()` writes the space as `+`, the `|` as `%7C`.
+    let cookie = LiveCredential::Cookie(format!("{COOKIE_NAME}=John+Smith%7Cabc"));
+    assert_eq!(guard.recheck(&cookie, Some(9)), Ok(()));
 }

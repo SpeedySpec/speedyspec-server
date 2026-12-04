@@ -87,6 +87,8 @@ impl SessionLiveGuard {
             // presented application password still names the user without sign-in side effects. WordPress
             // authenticates every frame's own request by that password (`wp_validate_application_password()`), and a
             // password that no longer works leaves the frame without a user: the frame's user is the check.
+            // Within one batch a revoked application password is therefore caught only at the next frame, not
+            // between its calls.
             LiveCredential::Basic(_) => Some(true),
             // A frame with a user and no credential has nothing that names it.
             LiveCredential::None => Some(false),
@@ -112,7 +114,7 @@ impl LiveGuard for SessionLiveGuard {
     }
 }
 
-/// The value of cookie `name` in a `Cookie` header, percent-decoded as PHP fills `$_COOKIE`.
+/// The value of cookie `name` in a `Cookie` header, percent-decoded, and `+` read as a space, as PHP fills `$_COOKIE`.
 fn cookie_value(header: &str, name: &str) -> Option<String> {
     header.split(';').find_map(|pair| {
         let (key, value) = pair.split_once('=')?;
@@ -135,8 +137,9 @@ fn percent_decode(text: &str) -> String {
                 out.push((hex(a).unwrap_or(0) * 16 + hex(b).unwrap_or(0)) as u8);
                 i += 3;
             }
+            // PHP's `php_url_decode()` reads `+` as a space (`setcookie()` writes a space as `+`).
             (b'+', ..) => {
-                out.push(b'+');
+                out.push(b' ');
                 i += 1;
             }
             (byte, ..) => {
