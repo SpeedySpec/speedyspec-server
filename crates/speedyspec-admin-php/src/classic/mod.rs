@@ -15,7 +15,7 @@
 pub(crate) mod assets;
 pub(crate) mod capture;
 pub(crate) mod die;
-mod snapshot;
+pub(crate) mod snapshot;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -187,7 +187,11 @@ fn build_query(query: &BTreeMap<String, String>) -> String {
 }
 
 /// `_wp_admin_screen_request_uri()`: the path of the screen's file in its admin area, with its query.
-fn screen_request_uri(screen_id: &str, pagenow: &str, query: &BTreeMap<String, String>) -> String {
+pub(crate) fn screen_request_uri(
+    screen_id: &str,
+    pagenow: &str,
+    query: &BTreeMap<String, String>,
+) -> String {
     let area = if screen_id.ends_with("-network") {
         "network_admin_url"
     } else if screen_id.ends_with("-user") {
@@ -215,7 +219,7 @@ fn php_true(name: &str, argument: &str) -> bool {
 }
 
 /// `_wp_admin_screen_globals()`: the `$pagenow` and `$hook_suffix` of a screen ID's classic screen.
-fn screen_globals(screen_id: &str) -> (String, String) {
+pub(crate) fn screen_globals(screen_id: &str) -> (String, String) {
     let id = screen_id
         .strip_suffix("-network")
         .or_else(|| screen_id.strip_suffix("-user"))

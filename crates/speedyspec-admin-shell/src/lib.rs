@@ -23,6 +23,7 @@
 //! - [`shell_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - [`gate`] answers the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`,
 //!   `/healthz`, `/readyz`, `/versionz`), which are not REST routes.
+//! - [`errors`] gives WordPress's REST errors as the shell's routes answer them, for the area crates' routes too.
 //! - [`page_components`] is `get_page_components()`; [`sign_in_destination`] is `wp_admin_sign_in_destination()`;
 //!   [`confirm_admin_email`] is `wp_admin_confirm_admin_email()`.
 //!
@@ -33,7 +34,7 @@
 
 mod admin_email;
 mod components;
-mod errors;
+pub mod errors;
 pub mod gate;
 mod importer;
 mod imports;
