@@ -9,12 +9,15 @@
 //!
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
-//! port; PHP callables behind the contracts' ports); Registry (the page and route registries in the container);
-//! Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic
-//! menu sets and puts back, and everything entering a classic screen changes).
+//! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports, and
+//! [`PhpShellHelpers`] behind `TextHelpers`; PHP callables behind the contracts' ports); Registry (the page and route
+//! registries in the container); Factory Method (the runtime's request-object builder for data callbacks); Memento
+//! (the screen globals the classic menu sets and puts back, everything entering a classic screen changes, and the
+//! posted body a write withholds).
 
 mod admin_init_guard;
 mod auth;
+mod bulk_actions;
 mod callables;
 mod classic;
 mod classic_admin;
@@ -29,12 +32,14 @@ mod menu_functions;
 mod metadata;
 mod pages;
 mod php_array;
+mod privacy_step;
 mod redirect_class;
 mod release;
 mod shell;
 mod stubs;
 mod wordpress_files;
 mod wp;
+mod write_scope;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -49,6 +54,7 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
@@ -58,10 +64,12 @@ pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
+pub use privacy_step::PhpPrivacyStep;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
     PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
 };
+pub use write_scope::PhpWriteScope;
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -485,6 +493,7 @@ fn forget_request_locals() {
     auth::request_end();
     gate_dispatch::request_end();
     shell::request_end();
+    write_scope::request_end();
 }
 
 #[cfg(test)]
@@ -502,6 +511,7 @@ mod tests {
             ("die", classic::die::soil(dirty)),
             ("gate_dispatch", gate_dispatch::soil(dirty)),
             ("shell", shell::soil(dirty)),
+            ("write_scope", write_scope::soil(dirty)),
         ]
     }
 
