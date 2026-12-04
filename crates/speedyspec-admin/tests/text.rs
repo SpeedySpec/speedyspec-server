@@ -3,7 +3,8 @@
 //! examples.
 
 use speedyspec_admin::text::{
-    TextHelpers, inline_markup, list_table_text, rest_referer, rest_text_error,
+    TextHelpers, WRITE_FAILED_MESSAGE, inline_markup, list_table_text, rest_referer,
+    rest_text_error, write_failed,
 };
 use speedyspec_admin_contracts::AdminError;
 
@@ -153,4 +154,24 @@ fn rest_text_error_is_text_with_400_by_default() {
 fn text_helpers_are_object_safe() {
     let helpers: &dyn TextHelpers = &Fake;
     assert_eq!(helpers.strip_all_tags("<p>x</p>"), "x");
+}
+
+#[test]
+fn write_failed_is_500_with_the_prefix() {
+    assert_eq!(
+        write_failed("user", WRITE_FAILED_MESSAGE),
+        AdminError::Handler {
+            code: "user_write_failed".into(),
+            message: "An error has occurred. Please reload the page and try again.".into(),
+            status: 500,
+        }
+    );
+    assert_eq!(
+        write_failed("privacy", "Translated."),
+        AdminError::Handler {
+            code: "privacy_write_failed".into(),
+            message: "Translated.".into(),
+            status: 500,
+        }
+    );
 }

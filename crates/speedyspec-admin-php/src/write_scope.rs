@@ -6,11 +6,17 @@
 //! scope's [`Interception`]; a die or an exception in plugin code the route fires through admin-php's guarded calls
 //! (the shell's hooks and helpers, which catch it themselves) is reported to the innermost [`Watch`].
 //!
+//! A PHP exception inside another crate's PHP-backed port is caught by that port and comes back as its own error,
+//! which this scope passes through unchanged. So the rule for area handlers: inside `WriteScope::run`, map every port
+//! infrastructure `Err` (any `UserError`, a privacy `PortError`, a `ContainerError`) through
+//! `speedyspec_admin::text::write_failed`, as the reference's `catch ( Throwable )` answers them.
+//!
 //! Patterns: Adapter ([`PhpWriteScope`] behind the `WriteScope` port); Template Method (the fixed bracket around every
 //! write); Memento ([`PostedBody`], restored in `Drop`).
 
 use std::cell::RefCell;
 
+use speedyspec_admin::text::{WRITE_FAILED_MESSAGE, write_failed};
 use speedyspec_admin_contracts::{AdminError, Interrupted, WriteScope};
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_hooks::Value;
@@ -20,9 +26,6 @@ use crate::classic::capture::{ob_level, php, unwind_to};
 use crate::classic::die::Interception;
 use crate::classic::snapshot::create_auto_globals;
 use crate::wp::{call, text_of};
-
-/// What a failed write answers.
-const WRITE_FAILED: &str = "An error has occurred. Please reload the page and try again.";
 
 thread_local! {
     /// The watches in place, innermost last: the first failure reported while each was innermost.
@@ -181,15 +184,12 @@ fn died(prefix: &str, message: &str, status: u16) -> AdminError {
 /// `{prefix}_write_failed`, 500.
 fn failed(prefix: &str) -> AdminError {
     let message = if crate::exit_answer::exiting() {
-        WRITE_FAILED.to_owned()
+        WRITE_FAILED_MESSAGE.to_owned()
     } else {
-        crate::wp::translate(WRITE_FAILED).unwrap_or_else(|_| WRITE_FAILED.to_owned())
+        crate::wp::translate(WRITE_FAILED_MESSAGE)
+            .unwrap_or_else(|_| WRITE_FAILED_MESSAGE.to_owned())
     };
-    AdminError::Handler {
-        code: format!("{prefix}_write_failed"),
-        message,
-        status: 500,
-    }
+    write_failed(prefix, &message)
 }
 
 impl WriteScope for PhpWriteScope {

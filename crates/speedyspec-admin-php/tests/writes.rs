@@ -264,6 +264,27 @@ fn case_write_scope_exception_is_write_failed(php: &Php, _env: &Env) -> Result<(
     )?;
     run(php, "remove_all_actions('acme_write');")?;
     restored(php, &before)?;
+    // A `throw` the write's own PHP call reaches is caught by that call: the scope sees only the error the write
+    // returns, and passes it through unchanged. Area handlers map such port errors through `text::write_failed`.
+    let got = PhpWriteScope.run("user", &mut || {
+        run(php, "throw new RuntimeException('direct');").map_err(|_| php_failed("direct"))?;
+        Ok(Neutral::Int(3))
+    });
+    check(got == Err(php_failed("direct")), || format!("{got:?}"))?;
+    let got = PhpWriteScope.run("user", &mut || {
+        run(php, "throw new RuntimeException('direct');")
+            .map_err(|_| speedyspec_admin::text::write_failed("user", "mapped"))?;
+        Ok(Neutral::Int(3))
+    });
+    check(
+        got == Err(AdminError::Handler {
+            code: "user_write_failed".into(),
+            message: "mapped".into(),
+            status: 500,
+        }),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)?;
     // A failure outside any scope is no one's: the next write is clean.
     let got = PhpWriteScope.run("user", &mut || Ok(Neutral::Int(2)));
     check(got == Ok(Neutral::Int(2)), || format!("{got:?}"))
@@ -341,17 +362,41 @@ fn case_bulk_actions_result_without_redirect(php: &Php, env: &Env) -> Result<(),
     };
     check(got == want, || format!("{got:?}"))?;
     restored(php, &before)?;
-    // A screen whose current_screen callback fails is not entered.
+    // A current_screen callback that fails is logged and its output discarded; the hook still runs (as the
+    // reference's `_wp_admin_capture_value()`), in the screen's request, and everything is put back after.
     run(
         php,
-        "add_action('current_screen', function () { throw new RuntimeException('no'); });",
+        "add_action('current_screen', function () { echo 'noise'; throw new RuntimeException('no'); });
+         add_filter('handle_bulk_actions-edit-post', function ($url) {
+             $GLOBALS['ran_in'] = [$_SERVER['REQUEST_URI'], (bool) has_filter('wp_redirect')];
+             wp_redirect('http://x.test/wp-admin/edit.php?handled=1');
+             exit;
+         });",
     )?;
-    let got = env.bulk.run("edit-post", &post_query(), &bulk_args());
-    check(
-        matches!(&got, Err(AdminError::Handler { code, .. }) if code == "ss_admin_screen_failed"),
-        || format!("{got:?}"),
+    let got = env
+        .bulk
+        .run("edit-post", &post_query(), &bulk_args())
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkOutcome {
+        result: Neutral::String("http://x.test/wp-admin/edit.php?paged=1".into()),
+        redirect: Some("http://x.test/wp-admin/edit.php?handled=1".into()),
+    };
+    check(got == want, || format!("{got:?}"))?;
+    let ran_in = run(
+        php,
+        "$r = $GLOBALS['ran_in']; unset($GLOBALS['ran_in']); return serialize($r);",
     )?;
-    run(php, "remove_all_actions('current_screen');")?;
+    let want_ran_in = r#"a:2:{i:0;s:33:"/wp-admin/edit.php?post_type=post";i:1;b:1;}"#;
+    check(ran_in == Value::Str(want_ran_in.into()), || {
+        format!("{ran_in:?}")
+    })?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    run(
+        php,
+        "remove_all_actions('current_screen'); remove_all_filters('handle_bulk_actions-edit-post');",
+    )?;
     restored(php, &before)
 }
 

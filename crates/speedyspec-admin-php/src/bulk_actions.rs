@@ -1,8 +1,8 @@
 //! A list's bulk action in its classic screen (`wp_admin_bulk_in_screen()`): the screen entered as its GET, then
 //! `handle_bulk_actions-{screen}` applied with each callback isolated. While a callback runs, `REQUEST_URI` is the
 //! classic screen's and `wp_die()` and `wp_redirect()` throw: one that fails passes the value on unchanged, what it
-//! prints is discarded, and the first location one redirects to is kept. Everything is put back when the screen's
-//! scope drops.
+//! prints is discarded, and the first location one redirects to is kept. A `current_screen` callback that fails is
+//! logged and the hook still runs, as in the reference. Everything is put back when the screen's scope drops.
 //!
 //! Patterns: Adapter ([`PhpBulkActions`] behind the `BulkActions` port, over the `ClassicEnvironment` port and the
 //! `wp_redirect` guard of [`crate::classic::die`]); Decorator (each callback run inside the guard, as the reference's
@@ -80,7 +80,16 @@ impl BulkActions for PhpBulkActions {
             typenow: None,
             page_hook: None,
         };
-        let scope = self.classic.enter_screen(&entry, None)?;
+        let scope = self.classic.enter(&entry, None)?;
+        // As `_wp_admin_capture_value()` sets it in the reference: a `current_screen` callback that fails is logged
+        // (`set_screen` logs it, with `WP_DEBUG`) and its output discarded, and the hook still runs. Only a missing
+        // screen area, or an `exit` that is ending the script, stops the action.
+        match scope.set_screen() {
+            Ok(()) => {}
+            Err(unavailable @ AdminError::Unavailable { .. }) => return Err(unavailable),
+            Err(failed) if scope.exited() => return Err(failed),
+            Err(_) => {}
+        }
         // As the classic screen's request: handlers that build their location on it land on the list.
         let request_uri = screen_request_uri(screen_id, &screen_globals(screen_id).0, query);
         let hook = format!("handle_bulk_actions-{screen_id}");
