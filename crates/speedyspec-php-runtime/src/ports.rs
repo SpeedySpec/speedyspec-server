@@ -77,13 +77,15 @@ fn rest_base_url() -> String {
 
 /// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) and
 /// the admin's own operations, `admin_operations`, when `serves_admin`: only the admin API app does. Its responses'
-/// CORS headers come from `cors` in every app.
+/// CORS headers come from `cors` in every app. The REST service is put in `live` once built, for the live
+/// transports' dispatch.
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
     admin_operations: Vec<OperationSpec>,
     serves_admin: bool,
     cors: CorsPolicy,
+    live: &crate::live::RestSlot,
 ) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> =
         Rc::new(IdentityProxy::new(container, Rc::new(PhpIdentity::new())));
@@ -126,6 +128,8 @@ pub fn transport_areas(
         // A worker that is not the admin API serves nothing under its namespace, whatever binds there.
         rest = rest.with_hidden_namespace(speedyspec_admin_contracts::NAMESPACE);
     }
+    let rest = Rc::new(rest);
+    let _ = live.set(rest.clone());
     let xmlrpc = XmlRpcService::new(
         container.clone(),
         operations.clone(),
@@ -135,7 +139,7 @@ pub fn transport_areas(
     vec![
         operations,
         Rc::new(AbilitiesArea::new(bindings.clone()).with_service(Rc::new(abilities))),
-        Rc::new(RestArea::new(bindings.clone()).with_service(Rc::new(rest))),
+        Rc::new(RestArea::new(bindings.clone()).with_service(rest)),
         Rc::new(XmlRpcArea::new(bindings).with_service(Rc::new(xmlrpc))),
     ]
 }
