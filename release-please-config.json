@@ -444,6 +444,21 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-wp-users": {
+      "component": "speedyspec-wp-users",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-users-php": {
+      "component": "speedyspec-wp-users-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-users-sql": {
+      "component": "speedyspec-wp-users-sql",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-abilities": {
       "component": "speedyspec-abilities",
       "skip-github-release": true,

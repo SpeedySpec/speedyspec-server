@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-rest"
-version = "0.2.0"
+version = "0.3.0"
 publish = false
 description = "The admin API over REST: ss-admin-api/v1's plain routes as native REST routes, its operation routes as REST bindings."
 edition.workspace = true

@@ -1,0 +1,309 @@
+//! Boots PHP as a worker has it for the users area: the Hook API, `wpdb`, the object cache, and the meta, options,
+//! posts, taxonomy and users areas, over a MySQL database of the test's own and the release their preparations make
+//! in one copy, as the runtime runs them.
+//!
+//! Each test binary gets its own database (`<database>_<suffix>`, made when missing): compat/users-capabilities'
+//! setup.php drops and makes its tables on every request.
+
+#![allow(dead_code)]
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use speedyspec_container::Container;
+use speedyspec_container_php::ContainerArea;
+use speedyspec_data::EngineConfig;
+use speedyspec_data_mysql::MySqlEngineFactory;
+use speedyspec_data_query::{EngineRegistry, parse_one};
+use speedyspec_hooks_memory::MemoryHooks;
+use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_php_ext::{Value, twins_area};
+use speedyspec_wp_db::WpDbConfig;
+use speedyspec_wp_db_php::WpDbArea;
+use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_meta_php::MetaArea;
+use speedyspec_wp_object_cache_php::ObjectCacheArea;
+use speedyspec_wp_options_php::OptionsArea;
+use speedyspec_wp_posts_php::PostsArea;
+use speedyspec_wp_taxonomy_php::TaxonomyArea;
+use speedyspec_wp_users_php::UsersArea;
+
+/// `url` with its database replaced by `<database>_<suffix>`, which is made when missing.
+fn own_database(url: &str, suffix: &str) -> String {
+    let (base, name) = url.rsplit_once('/').expect("the URL names a database");
+    let registry = EngineRegistry::new();
+    registry.register_factory(Rc::new(MySqlEngineFactory));
+    registry
+        .configure(EngineConfig {
+            name: "default".into(),
+            url: url.to_owned(),
+            options: BTreeMap::new(),
+        })
+        .expect("MySQL is reachable");
+    let statement = parse_one(&format!("CREATE DATABASE IF NOT EXISTS {name}_{suffix}")).unwrap();
+    registry
+        .sql("default")
+        .and_then(|sql| sql.execute(&statement))
+        .expect("the test database is made");
+    format!("{base}/{name}_{suffix}")
+}
+
+/// The MySQL URL of the test's own database, `None` (and a skip notice) without `SPEEDYSPEC_TEST_MYSQL_URL`.
+pub fn mysql(suffix: &str) -> Option<String> {
+    let Ok(url) = std::env::var("SPEEDYSPEC_TEST_MYSQL_URL") else {
+        println!("skipped: needs MySQL: set SPEEDYSPEC_TEST_MYSQL_URL");
+        return None;
+    };
+    let own = own_database(&url, suffix);
+    // The compat setup files connect through this variable.
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::set_var("SPEEDYSPEC_TEST_MYSQL_URL", &own) };
+    Some(own)
+}
+
+/// The pinned release, prepared by the meta, options, posts, taxonomy and users areas in one copy.
+pub fn prepared() -> PathBuf {
+    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress(
+        "users-capabilities",
+    ))
+    .expect("the pinned release");
+    let out = release.with_file_name("wordpress-users-port");
+    speedyspec_wp_meta_php::prepare_release(&release, &out).expect("meta.php prepares");
+    speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
+    speedyspec_wp_posts_php::prepare_release(&release, &out).expect("post.php prepares");
+    speedyspec_wp_taxonomy_php::prepare_release(&release, &out)
+        .expect("the taxonomy registry prepares");
+    speedyspec_wp_users_php::prepare_release(&release, &out).expect("capabilities.php prepares")
+}
+
+pub struct Booted {
+    pub php: Php,
+    pub container: Rc<Container>,
+}
+
+/// Boots PHP with the twins, the container, the Hook API (with its testing class when `testing`), `wpdb`, the object
+/// cache, and the meta, options, posts, taxonomy and users areas, over `url`.
+pub fn boot_with(url: &str, testing: bool) -> Booted {
+    boot_areas(url, testing, false)
+}
+
+/// The pinned release, prepared as [`prepared`] and by the query area last (its preparation must run after posts'),
+/// in its own copy, for [`boot_with_query`].
+pub fn prepared_with_query() -> PathBuf {
+    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress(
+        "users-capabilities",
+    ))
+    .expect("the pinned release");
+    let out = release.with_file_name("wordpress-users-query-port");
+    speedyspec_wp_meta_php::prepare_release(&release, &out).expect("meta.php prepares");
+    speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
+    speedyspec_wp_posts_php::prepare_release(&release, &out).expect("post.php prepares");
+    speedyspec_wp_taxonomy_php::prepare_release(&release, &out)
+        .expect("the taxonomy registry prepares");
+    speedyspec_wp_users_php::prepare_release(&release, &out).expect("capabilities.php prepares");
+    let root = speedyspec_wp_query_php::prepare_release(&release, &out)
+        .expect("the query classes prepare");
+    speedyspec_wp_query_php::check_prepared_release(&root).expect("the copy is prepared in order");
+    root
+}
+
+/// As [`boot`], with the query area too, in the runtime's order (posts, query, options, taxonomy, users), and the
+/// posts area's `WP_Query` port bound to the query area's, as the runtime binds it. Run it over
+/// [`prepared_with_query`].
+pub fn boot_with_query(url: &str) -> Booted {
+    boot_areas(url, false, true)
+}
+
+fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
+    let container = Rc::new(Container::new());
+    let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    let hooks = if testing { hooks.with_testing() } else { hooks };
+    let registry = Rc::new(EngineRegistry::new());
+    registry.register_factory(Rc::new(MySqlEngineFactory));
+    registry
+        .configure(EngineConfig {
+            name: "default".into(),
+            url: url.to_owned(),
+            options: BTreeMap::new(),
+        })
+        .unwrap();
+    let rest = url.trim_start_matches("mysql://");
+    let (auth, host_db) = rest.split_once('@').expect("user@host");
+    let (user, password) = auth.split_once(':').unwrap_or((auth, ""));
+    let (host, name) = host_db.split_once('/').expect("host/database");
+    let config = WpDbConfig {
+        user: user.into(),
+        password: password.into(),
+        name: name.into(),
+        host: host.into(),
+        charset: Some("utf8mb4".into()),
+        collate: Some(String::new()),
+        table_prefix: "wp_".into(),
+    };
+    let wpdb = WpDbArea::new(container.clone(), hooks.api(), registry, config);
+    let cache = ObjectCacheArea::new(container.clone(), None);
+    let meta = MetaArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
+    let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
+    let posts = PostsArea::new(
+        container.clone(),
+        hooks.api(),
+        cache.api(),
+        wpdb.api(),
+        meta.api(),
+        options.api(),
+        Rc::new(speedyspec_wp_posts_php::PhpScheduling),
+    );
+    let query = with_query.then(|| {
+        let query = speedyspec_wp_query_php::QueryArea::new(
+            container.clone(),
+            hooks.api(),
+            wpdb.api(),
+            options.api(),
+        );
+        let post_query = query.post_query();
+        container.bind_port::<dyn speedyspec_wp_posts_contracts::PostQuery>(
+            speedyspec_wp_posts_php::POST_QUERY,
+            move |_, _| Ok(post_query.clone()),
+        );
+        query
+    });
+    let taxonomy = TaxonomyArea::new(container.clone(), hooks.api(), options.api());
+    let users = UsersArea::new(
+        container.clone(),
+        hooks.api(),
+        options.api(),
+        options.network_api(),
+        cache.api(),
+        wpdb.api(),
+        meta.api(),
+    );
+    let base = PostsArea::ports(MetaArea::ports(ContainerArea::new(
+        "tests",
+        container.clone(),
+    )));
+    let base = if with_query {
+        speedyspec_wp_query_php::QueryArea::ports(base)
+    } else {
+        base
+    };
+    let ports = UsersArea::ports(TaxonomyArea::ports(base));
+    let mut areas: Vec<Rc<dyn NativeArea>> = vec![
+        twins_area(),
+        Rc::new(ports),
+        Rc::new(hooks),
+        Rc::new(wpdb),
+        Rc::new(cache),
+        Rc::new(meta),
+        Rc::new(posts),
+    ];
+    if let Some(query) = query {
+        areas.push(Rc::new(query));
+    }
+    areas.extend([
+        Rc::new(options) as Rc<dyn NativeArea>,
+        Rc::new(taxonomy),
+        Rc::new(users),
+    ]);
+    let php = Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    })
+    .expect("PHP boots");
+    Booted { php, container }
+}
+
+/// [`boot_with`], without the Hook API's testing class.
+pub fn boot(url: &str) -> Booted {
+    boot_with(url, false)
+}
+
+pub fn literal(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// The code that loads `compat/users-capabilities/setup.php` over `root`, single site or multisite.
+pub fn setup_code(root: &std::path::Path, multisite: bool) -> String {
+    area_setup_code("users-capabilities", root, multisite)
+}
+
+/// The code that loads `compat/<area>/setup.php` over `root`, single site or multisite.
+pub fn area_setup_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
+    format!(
+        "define('SPEEDYSPEC_COMPAT_WP_ROOT', {}); define('SPEEDYSPEC_COMPAT_PORT', true); \
+         define('SPEEDYSPEC_COMPAT_MULTISITE', {multisite}); require {};",
+        literal(&format!("{}/", root.display())),
+        literal(
+            &speedyspec_compat::compat_dir()
+                .join(area)
+                .join("setup.php")
+                .display()
+                .to_string()
+        )
+    )
+}
+
+/// What a case needs beside the setup: the driver's static class the setup sets (the cases run without the driver),
+/// then the setup and its fixture.
+pub fn fixture_code(root: &std::path::Path, multisite: bool) -> String {
+    area_fixture_code("users-capabilities", root, multisite)
+}
+
+/// [`fixture_code`] for `compat/<area>`: `users-read`'s fixture has the users the user read tests name
+/// (`$GLOBALS['speedyspec_compat_users_ids']['user:ed']` and the rest).
+pub fn area_fixture_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
+    format!(
+        "if (!class_exists('SpeedySpecCompat')) {{ final class SpeedySpecCompat {{ public static $report_globals = true; \
+         public static $exact_bytes = false; public static array $labels = array(); }} }} {} \
+         speedyspec_compat_area_setup();",
+        area_setup_code(area, root, multisite)
+    )
+}
+
+/// A runner of the scenarios through the native classes, single site while `multisite` holds false, with the setup
+/// of the area `area` names (`users-capabilities` or `users-read`).
+pub fn runner(
+    php: Php,
+    root: PathBuf,
+    multisite: Rc<Cell<bool>>,
+    area: Rc<Cell<&'static str>>,
+) -> speedyspec_compat::PhpRunner {
+    speedyspec_compat::PhpRunner::new(php, move |php| {
+        let code = area_setup_code(area.get(), &root, multisite.get());
+        php.eval("speedyspec://compat/users-setup", &code)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Reports one check; the test fails at the end when any did.
+pub fn check(failures: &mut usize, name: &str, ok: bool, detail: impl std::fmt::Debug) {
+    if ok {
+        println!("ok: {name}");
+    } else {
+        eprintln!("FAIL: {name}: {detail:?}");
+        *failures += 1;
+    }
+}
+
+/// Runs `code` in a fresh request with `setup` loaded; passes when it returns `true`.
+pub fn yes(php: &Php, setup: &str, failures: &mut usize, name: &str, code: &str) {
+    php.restart_request().unwrap();
+    if let Err(e) = php.eval("speedyspec://users/setup", setup) {
+        check(failures, name, false, e);
+        return;
+    }
+    let r = php.eval("speedyspec://users/case", code);
+    check(failures, name, matches!(r, Ok(Value::Bool(true))), r);
+}
+
+/// Ends the test: exits non-zero when any check failed.
+pub fn finish(failures: usize) {
+    if failures > 0 {
+        eprintln!("{failures} checks failed");
+        std::process::exit(1);
+    }
+}

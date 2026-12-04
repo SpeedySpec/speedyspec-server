@@ -1,0 +1,18 @@
+[package]
+name = "speedyspec-wp-users-memory"
+version = "0.1.0"
+publish = false
+description = "An in-memory user repository, for tests and for callers with no database."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "identity"
+role = "adapter"
+
+[dependencies]
+speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-wp-users-contracts = { workspace = true, features = ["conformance"] }

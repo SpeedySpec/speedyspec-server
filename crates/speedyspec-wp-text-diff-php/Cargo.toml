@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-text-diff-php"
-version = "0.4.0"
+version = "0.4.1"
 publish = false
 description = "WordPress's wp_text_diff() as a native PHP function over the Rust text diff."
 edition.workspace = true
@@ -22,7 +22,7 @@ speedyspec-wp-text-diff-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 
 [dev-dependencies]
-base64 = "0.22"
+base64 = "0.23"
 criterion = { version = "0.8", default-features = false }
 speedyspec-compat.workspace = true
 speedyspec-hooks-memory.workspace = true

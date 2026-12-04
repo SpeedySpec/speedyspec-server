@@ -1,0 +1,338 @@
+//! A PHP implementation bound at a users port's key (the contracts' keys) is the port the natives reach, for its
+//! request: the role store, the post facts `map_meta_cap()` reads, the capabilities surface, `get_user_by()` (which
+//! `get_userdata()` and `user_can()` reach), the user repository, and the formatting `get_data_by()` sanitizes the
+//! login with, and the current user's pluggables (`CurrentUserGetter`, `CurrentUserSetter`).
+//!
+//! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
+
+mod support;
+
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_users_contracts::{CAPABILITIES, Capabilities};
+
+const PORTS: &str = r#"
+final class Guide_Role_Store implements SpeedySpec\WpUsers\RoleStore {
+    public static $saved = array();
+    public function load($site, $key) { return array('only' => array('name' => 'Only', 'capabilities' => array('read' => true))); }
+    public function save($site, $key, $roles, $autoload) { self::$saved[] = array($key, array_keys($roles), $autoload); }
+}
+final class Guide_Posts implements SpeedySpec\WpUsers\CapabilityPosts {
+    public function post($post) { return array('ID' => 99, 'post_type' => 'post', 'post_author' => '7', 'post_status' => 'draft', 'post_parent' => 0); }
+    public function post_status($id) { return 'draft'; }
+    public function status_object($name) { return array('public' => false, 'private' => false); }
+    public function post_type($name) { return array('map_meta_cap' => true, 'cap' => (array) get_post_type_object('post')->cap); }
+    public function trash_meta_status($id) { return ''; }
+    public function edit_post_cap_for_block_binding($post_type) { return 'edit_post'; }
+    public function block_editor_context($context) { return array(); }
+    public function meta_cap_alias($cap) { return null; }
+}
+final class Guide_Capabilities implements SpeedySpec\WpUsers\Capabilities {
+    public function map_meta_cap($cap, $user_id, $args) { return array('bound'); }
+    public function is_super_admin($user) { return true; }
+    public function user_can($user, $capability, $args) { return false; }
+    public function author_can($post, $capability, $args) { return false; }
+    public function user_can_for_site($user, $site, $capability, $args) { return false; }
+}
+"#;
+
+const USER_PORTS: &str = r#"
+final class Guide_By_Field implements SpeedySpec\WpUsers\UserByField {
+    public static $seen = array();
+    public function get_user_by($field, $value) {
+        self::$seen[] = array($field, $value);
+        $user = new WP_User();
+        $user->init((object) array('ID' => 5, 'user_login' => 'bound'));
+        $user->allcaps = array('read' => true);
+        return $user;
+    }
+}
+final class Guide_Repository implements SpeedySpec\WpUsers\UserRepository {
+    public static $seen = array();
+    public function engine() { return 'php'; }
+    public function find_by($field, $value) {
+        self::$seen[] = array($field, $value);
+        return array('ID' => '77', 'user_login' => 'ghost', 'user_pass' => '', 'user_nicename' => 'ghost',
+            'user_email' => 'ghost@example.org', 'user_url' => '', 'user_registered' => '2026-01-01 00:00:00',
+            'user_activation_key' => '', 'user_status' => '0', 'display_name' => 'ghost');
+    }
+    public function find_many($ids) { return array(); }
+}
+final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
+    public static $seen = array();
+    public function sanitize_user($name, $strict) { self::$seen[] = $name; return 'ed'; }
+    public function esc_html($text) { return $text; }
+    public function esc_attr($text) { return $text; }
+    public function esc_url($url) { return $url; }
+    public function esc_js($text) { return $text; }
+    public function parse_args($args) { return wp_parse_args($args); }
+}
+"#;
+
+/// The current user's pluggables, bound in PHP.
+const CURRENT_PORTS: &str = r#"
+final class Guide_Getter implements SpeedySpec\WpUsers\CurrentUserGetter {
+    public static $user = null;
+    public static $calls = 0;
+    public function wp_get_current_user() { self::$calls++; return self::$user; }
+}
+final class Guide_Setter implements SpeedySpec\WpUsers\CurrentUserSetter {
+    public static $seen = array();
+    public function wp_set_current_user($id, $name) {
+        self::$seen[] = array($id, $name);
+        $user = new WP_User($id, $name);
+        $user->guide = 'bound';
+        $GLOBALS['current_user'] = $user;
+        return $user;
+    }
+}
+"#;
+
+/// The user query's posts port and the query surface, bound in PHP.
+const QUERY_PORTS: &str = r#"
+final class Guide_Query_Posts implements SpeedySpec\WpUsers\UserQueryPosts {
+    public static $seen = array();
+    public function posts_by_author_sql($post_type, $full, $author, $public_only) { self::$seen[] = is_array($post_type) ? implode(',', $post_type) : $post_type; return 'WHERE 7 = 7'; }
+    public function public_post_types() { self::$seen[] = 'public_post_types'; return array('guide_type' => 'guide_type'); }
+}
+final class Guide_Queries implements SpeedySpec\WpUsers\UserQueries {
+    public function fill_query_vars($args) { return $args; }
+    public function prepare_query($state, $owner, $query) { return $state; }
+    public function query($state, $owner) { return $state; }
+    public function get_search_sql($search, $columns, $wild) { return ''; }
+    public function parse_orderby($state, $orderby) { return array('', $state); }
+    public function get_users($args) { return array('bound'); }
+}
+"#;
+
+/// A `Sites` over the request's own, whose `sites()` and `base_prefix()` are its own answers.
+const SITES_PORT: &str = r#"
+final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
+    public static $seen = array();
+    public static $base = null;
+    public function is_multisite() { return is_multisite(); }
+    public function current_blog_id() { return get_current_blog_id(); }
+    public function blog_prefix($site) { return $GLOBALS['wpdb']->get_blog_prefix($site); }
+    public function blog_option($site, $name, $default) { return get_blog_option($site, $name, $default); }
+    public function update_blog_option($site, $name, $value) { return update_blog_option($site, $name, $value); }
+    public function base_prefix() { return self::$base ?? $GLOBALS['wpdb']->base_prefix; }
+    public function switch_to_blog($site) { return switch_to_blog($site); }
+    public function restore_current_blog() { return restore_current_blog(); }
+    public static $large = 0;
+    public function is_main_site() { return is_main_site(); }
+    public function is_large_network_users() { self::$large++; return true; }
+    public function site($id) {
+        return array('id' => $id, 'domain' => 'bound.example', 'path' => '/', 'network_id' => 1, 'archived' => '0',
+            'mature' => '0', 'spam' => '0', 'deleted' => '0');
+    }
+    public function sites($ids, $all) {
+        self::$seen[] = array($ids, $all);
+        return array(array('id' => 42, 'domain' => 'bound.example', 'path' => '/bound/', 'network_id' => 1,
+            'blogname' => 'Bound', 'siteurl' => 'http://bound.example/bound', 'archived' => '0', 'mature' => '0',
+            'spam' => '0', 'deleted' => '0'));
+    }
+}
+"#;
+
+fn main() {
+    let Some(url) = support::mysql("users_replacement") else {
+        return;
+    };
+    let booted = support::boot(&url);
+    let php = &booted.php;
+    let setup = format!(
+        "{} {PORTS}",
+        support::fixture_code(&support::prepared(), false)
+    );
+    let mut failures = 0;
+    {
+        let mut yes = |name: &str, code: &str| support::yes(php, &setup, &mut failures, name, code);
+        yes(
+            "bound_role_store_gets_the_write",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\RoleStore', fn () => new Guide_Role_Store(), true); \
+             $GLOBALS['wp_roles'] = new WP_Roles(); add_role('temp', 'Temp', array('read')); \
+             return array('only' => 'Only', 'temp' => 'Temp') === wp_roles()->get_names() \
+                 && array(array('wp_user_roles', array('only', 'temp'), true)) === Guide_Role_Store::$saved;",
+        );
+        yes(
+            "bound_post_facts_answer_edit_post",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\CapabilityPosts', fn () => new Guide_Posts(), true); \
+             return array('edit_posts') === map_meta_cap('edit_post', 7, 12345) \
+                 && array('edit_others_posts') === map_meta_cap('edit_post', 8, 12345);",
+        );
+    }
+    // The user ports, over compat/users-read's fixture.
+    let read = format!(
+        "{} {USER_PORTS}",
+        support::area_fixture_code("users-read", &support::prepared(), false)
+    );
+    let ed = "$GLOBALS['speedyspec_compat_users_ids']['user:ed']";
+    for (name, code) in [
+        (
+            "bound_user_by_field_is_what_get_userdata_and_user_can_reach",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserByField', fn () => new Guide_By_Field(), true); \
+                 $found = get_userdata({ed}); $can = user_can(5, 'read'); \
+                 return 'bound' === $found->user_login && 5 === $found->ID && $can \
+                     && array(array('id', {ed}), array('id', 5)) === Guide_By_Field::$seen;"
+            ),
+        ),
+        (
+            "bound_repository_answers_a_cache_miss",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserRepository', fn () => new Guide_Repository(), true); \
+             $ghost = get_user_by('login', 'ghost'); \
+             return $ghost instanceof WP_User && 77 === $ghost->ID && 'ghost' === $ghost->user_login \
+                 && '77' === $ghost->data->ID && array(array('login', 'ghost')) === Guide_Repository::$seen \
+                 && 77 === wp_cache_get('ghost', 'userlogins') - 0;"
+                .to_owned(),
+        ),
+        (
+            "bound_formatting_changes_the_sanitized_login",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Formatting', fn () => new Guide_Formatting(), true); \
+             $found = get_user_by('login', 'anything at all'); \
+             return $found instanceof WP_User && 'ed' === $found->user_login && array('anything at all') === Guide_Formatting::$seen;"
+                .to_owned(),
+        ),
+    ] {
+        support::yes(php, &read, &mut failures, name, &code);
+    }
+
+    // A PHP `Sites` bound at its key is what the multisite membership functions reach: its `sites()` and its
+    // `base_prefix()`, not the contract's defaults.
+    let network = format!(
+        "{} {SITES_PORT}",
+        support::area_fixture_code("users-read", &support::prepared(), true)
+    );
+    for (name, code) in [
+        (
+            "bound_sites_answer_get_blogs_of_user",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+                 $blogs = get_blogs_of_user({ed}, true); \
+                 return array(42) === array_keys($blogs) && 'bound.example' === $blogs[42]->domain \
+                     && 'Bound' === $blogs[42]->blogname && array(array(array(1, 2), true)) === Guide_Sites::$seen;"
+            ),
+        ),
+        (
+            "bound_sites_base_prefix_keys_is_user_member_of_blog",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+                 $before = is_user_member_of_blog({ed}, 1); Guide_Sites::$base = 'bound_'; \
+                 return true === $before && false === is_user_member_of_blog({ed}, 1);"
+            ),
+        ),
+    ] {
+        support::yes(php, &network, &mut failures, name, &code);
+    }
+
+    // The current user's pluggables, over compat/users-current's fixture: a PHP CurrentUserGetter is the user every
+    // current-user function sees, and a PHP CurrentUserSetter is what _wp_get_current_user() calls after
+    // determine_current_user.
+    let current = format!(
+        "{} {CURRENT_PORTS}",
+        support::area_fixture_code("users-current", &support::prepared(), false)
+    );
+    let user = |label: &str| format!("$GLOBALS['speedyspec_compat_users_ids']['user:{label}']");
+    for (name, code) in [
+        (
+            "bound_getter_is_the_current_user_everywhere",
+            format!(
+                "Guide_Getter::$user = new WP_User({ed}); wp_set_current_user(0); \
+                 SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\CurrentUserGetter', fn () => new Guide_Getter(), true); \
+                 setup_userdata(); \
+                 return {ed} === get_current_user_id() && is_user_logged_in() && current_user_can('edit_others_posts') \
+                     && !current_user_can('manage_options') && {ed} === $GLOBALS['user_ID'] && 'ed' === $GLOBALS['user_login'] \
+                     && 0 === $GLOBALS['current_user']->ID && Guide_Getter::$calls >= 4;",
+                ed = user("ed")
+            ),
+        ),
+        (
+            "bound_setter_is_what_determine_reaches",
+            format!(
+                "function guide_determine($id) {{ return {sub}; }} add_filter('determine_current_user', 'guide_determine'); \
+                 SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\CurrentUserSetter', fn () => new Guide_Setter(), true); \
+                 $GLOBALS['current_user'] = null; $found = wp_get_current_user(); \
+                 return array(array({sub}, '')) === Guide_Setter::$seen && $found instanceof WP_User && 'bound' === $found->guide;",
+                sub = user("sub")
+            ),
+        ),
+        (
+            "bound_logged_in_check_is_what_is_user_logged_in_reaches",
+            "final class Guide_Logged_In implements SpeedySpec\\WpUsers\\LoggedInCheck { \
+                 public function is_user_logged_in() { return true; } } \
+             wp_set_current_user(0); $before = is_user_logged_in(); \
+             SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\LoggedInCheck', fn () => new Guide_Logged_In(), true); \
+             return false === $before && true === is_user_logged_in() && 0 === get_current_user_id();"
+                .to_owned(),
+        ),
+    ] {
+        support::yes(php, &current, &mut failures, name, &code);
+    }
+
+    // The user query's and counts' ports, over compat/users-query's fixture.
+    let query = format!(
+        "{} {SITES_PORT} {QUERY_PORTS}",
+        support::area_fixture_code("users-query", &support::prepared(), false)
+    );
+    let multi_query = format!(
+        "{} {SITES_PORT} {QUERY_PORTS}",
+        support::area_fixture_code("users-query", &support::prepared(), true)
+    );
+    for (name, code, network) in [
+        (
+            "bound_query_posts_is_what_has_published_posts_and_post_count_reach",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserQueryPosts', fn () => new Guide_Query_Posts(), true); \
+             $a = new WP_User_Query(array('fields' => 'ID', 'has_published_posts' => true)); \
+             $b = new WP_User_Query(array('fields' => 'ID', 'orderby' => 'post_count')); \
+             return str_contains($a->query_where, \"post_type IN ( 'guide_type' )\") && str_contains($b->query_from, 'WHERE 7 = 7') \
+                 && array('public_post_types', 'post') === Guide_Query_Posts::$seen;",
+            false,
+        ),
+        (
+            "bound_user_queries_is_what_get_users_calls",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserQueries', fn () => new Guide_Queries(), true); \
+             return array('bound') === get_users(array('role' => 'editor'));",
+            false,
+        ),
+        (
+            "bound_sites_answer_the_large_network_check",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Sites', fn () => new Guide_Sites(), true); \
+             $q = new WP_User_Query(array('fields' => 'ID', 'search' => 'http://ed.example.org')); \
+             return 1 === Guide_Sites::$large && str_contains($q->query_where, 'user_login LIKE');",
+            true,
+        ),
+    ] {
+        support::yes(
+            php,
+            if network { &multi_query } else { &query },
+            &mut failures,
+            name,
+            code,
+        );
+    }
+
+    // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.
+    php.restart_request().unwrap();
+    php.eval("speedyspec://users/setup", &setup).unwrap();
+    php.eval(
+        "speedyspec://users/bind",
+        "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Capabilities', fn () => new Guide_Capabilities(), true); return true;",
+    )
+    .unwrap();
+    let capabilities = booted
+        .container
+        .make_port::<dyn Capabilities>(CAPABILITIES)
+        .expect("bound");
+    let answer = capabilities.map_meta_cap(
+        &PhpValue::Str(b"edit_posts".to_vec()),
+        &PhpValue::Int(1),
+        &[],
+    );
+    support::check(
+        &mut failures,
+        "bound_capabilities_reached",
+        matches!(&answer, Ok(v) if speedyspec_php_serialize::from_hook_value(v).ok()
+            == Some(PhpValue::Array(vec![(speedyspec_php_serialize::PhpKey::Int(0), PhpValue::Str(b"bound".to_vec()))]))),
+        &answer,
+    );
+    support::finish(failures);
+}

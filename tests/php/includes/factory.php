@@ -80,6 +80,15 @@ final class WP_UnitTest_Factory
     }
 
     /**
+     * Whether users are made through `wp_insert_user()` with WordPress's factory defaults, as WordPress's own factory
+     *  makes them (`SPEEDYSPEC_FACTORY_USERS_INSERT`, the user tests' bootstrap).
+     */
+    public static function inserts_users(): bool
+    {
+        return defined('SPEEDYSPEC_FACTORY_USERS_INSERT') && SPEEDYSPEC_FACTORY_USERS_INSERT;
+    }
+
+    /**
      * Inserts one row and returns its id.
      *
      * @param string $table
@@ -119,6 +128,22 @@ final class WP_UnitTest_Factory_For_User
      */
     public function create($args = array())
     {
+        if (WP_UnitTest_Factory::inserts_users())
+        {
+            // WordPress's factory: a login and email from a sequence and the password `password` unless given, and an
+            // exception when wp_insert_user() fails (class-wp-unittest-factory-for-user.php).
+            $n = self::$next++;
+            $id = wp_insert_user($args + array(
+                'user_login' => "User $n",
+                'user_pass' => 'password',
+                'user_email' => "user_$n@example.org",
+            ));
+            if (is_wp_error($id) || !$id)
+            {
+                throw new RuntimeException('Unable to create the user' . (is_wp_error($id) ? ': ' . $id->get_error_message() : ''));
+            }
+            return (int) $id;
+        }
         if (!WP_UnitTest_Factory::stores_rows())
         {
             return (int) wp_insert_user($args);
@@ -830,6 +855,10 @@ final class WP_UnitTest_Factory_For_Term
 /**
  * Makes sites as `wp_blogs` rows on the current network, for the meta tests on multisite. WordPress's
  *  `wp_insert_site()` (which also makes the site's tables) is not run.
+ *
+ * With `SPEEDYSPEC_FACTORY_SITE_TABLES` defined (the roles tests' bootstrap), the site also gets what
+ *  `wp_initialize_site()` gives it that the tests read: its tables (`wp_get_db_schema( 'blog', $id )`), WordPress's
+ *  default roles (`populate_roles()`), and the `user_id` given as its administrator.
  */
 final class WP_UnitTest_Factory_For_Blog
 {
@@ -848,12 +877,63 @@ final class WP_UnitTest_Factory_For_Blog
     {
         global $wpdb;
         $n = self::$next++;
-        return WP_UnitTest_Factory::insert($wpdb->blogs, array(
+        $id = WP_UnitTest_Factory::insert($wpdb->blogs, array(
             'site_id' => get_current_network_id(),
             'domain' => $args['domain'] ?? 'example.org',
             'path' => $args['path'] ?? "/testpath$n/",
             'registered' => '2026-01-01 00:00:00',
             'last_updated' => '2026-01-01 00:00:00',
-        ));
+        ) + array_intersect_key($args, array_flip(array('public', 'archived', 'mature', 'spam', 'deleted'))));
+        if (defined('SPEEDYSPEC_FACTORY_SITE_TABLES') && SPEEDYSPEC_FACTORY_SITE_TABLES)
+        {
+            self::initialize($id, $args['user_id'] ?? 0);
+        }
+        return $id;
+    }
+
+    /**
+     * Creates `$count` sites, as WordPress's factory does.
+     *
+     * @param int $count
+     *   How many.
+     * @param array $args
+     *   As for {@see create()}.
+     *
+     * @return int[]
+     *   The new sites' ids.
+     */
+    public function create_many($count, $args = array())
+    {
+        $ids = array();
+        for ($i = 0; $i < $count; $i++)
+        {
+            $ids[] = $this->create($args);
+        }
+        return $ids;
+    }
+
+    /**
+     * What `wp_initialize_site()` gives a new site that the tests read: its tables, the default roles, and its
+     *  administrator.
+     */
+    private static function initialize(int $id, $user_id): void
+    {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/schema.php';
+        foreach (preg_split('/;\s*\n/', wp_get_db_schema('blog', $id)) as $statement)
+        {
+            $statement = trim($statement);
+            if ('' !== $statement)
+            {
+                $wpdb->query(preg_replace('/^CREATE TABLE /', 'CREATE TABLE IF NOT EXISTS ', $statement));
+            }
+        }
+        switch_to_blog($id);
+        populate_roles();
+        if ($user_id)
+        {
+            (new WP_User($user_id))->set_role('administrator');
+        }
+        restore_current_blog();
     }
 }

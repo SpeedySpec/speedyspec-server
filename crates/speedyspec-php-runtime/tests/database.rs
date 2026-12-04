@@ -216,6 +216,117 @@ async fn taxonomy_registry_declared() {
     );
 }
 
+/// The users area: every worker declares `WP_Roles`, `WP_Role` and `map_meta_cap()`, stores roles in the role option,
+/// and adds default-filters.php's `user_has_cap` filters at the start of each request.
+#[tokio::test(flavor = "current_thread")]
+async fn users_roles_declared() {
+    let Some(env) = mysql_env("usersworker_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "declared": true,
+            "role_cap": true,
+            "stored": ["guide_admin"],
+            "customize": ["edit_theme_options"],
+            "grants": 1,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
+/// The users area reads users natively in every worker: `get_userdata()`, `get_user_by()` and `user_can()` are the
+/// area's, over the worker's wpdb, object cache and user meta.
+#[tokio::test(flavor = "current_thread")]
+async fn users_read_declared() {
+    let Some(env) = mysql_env("usersread_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-read-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({ "reads": true }),
+        "{}",
+        answer.stdout
+    );
+}
+
+/// The current user is native in every worker: `get_current_user_id()` and `current_user_can()` reach the user a
+/// `determine_current_user` callback names, and the operation API's `Caller::can()` checks through the runtime's
+/// `IdentityProxy`: the users area's `NativeIdentity`, or a PHP `Identity` bound at its key.
+#[tokio::test(flavor = "current_thread")]
+async fn users_current_declared() {
+    let Some(env) = mysql_env("userscurrent_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-current-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "id": true,
+            "can": true,
+            "identity": true,
+            "anonymous": true,
+            "rebound": true,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
+/// User queries in a worker are native: `WP_User_Query` and `get_users()` are declared by the users area
+/// (`speedyspec://wp-users-query`), `get_users()` with a role and a meta query finds the one subscriber, a limited query
+/// counts every user, and `count_users()` counts with both strategies.
+#[tokio::test(flavor = "current_thread")]
+async fn users_query_declared() {
+    let Some(env) = mysql_env("usersquery_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-query-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "native": true,
+            "query": true,
+            "total": true,
+            "counts": true,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
 /// The query area in a worker: `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` are declared, and
 /// `get_meta_sql()` answers what WordPress 7.2-RC2 recorded for the same call (`compat/meta-query`, scenario
 /// `get-meta-sql`, step 0). The prefix is `wp_`, the one the recording used.

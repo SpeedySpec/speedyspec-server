@@ -1,0 +1,90 @@
+[package]
+name = "speedyspec-wp-users-php"
+version = "0.2.0"
+publish = false
+description = "WordPress's WP_Roles, WP_Role, WP_User, the capability functions and the user read functions in PHP, native over the Rust users rules."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "identity"
+role = "php"
+
+[dependencies]
+speedyspec-compat.workspace = true
+speedyspec-container.workspace = true
+speedyspec-container-php.workspace = true
+speedyspec-operation-contracts.workspace = true
+speedyspec-php.workspace = true
+speedyspec-php-ext.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-wp-db-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-query-contracts.workspace = true
+speedyspec-wp-users = { path = "../speedyspec-wp-users" }
+speedyspec-wp-users-contracts.workspace = true
+speedyspec-wp-users-sql = { path = "../speedyspec-wp-users-sql" }
+
+[dev-dependencies]
+speedyspec-data.workspace = true
+speedyspec-data-mysql = { path = "../speedyspec-data-mysql" }
+speedyspec-data-query = { path = "../speedyspec-data-query" }
+speedyspec-hooks-memory.workspace = true
+speedyspec-wp-db = { path = "../speedyspec-wp-db" }
+speedyspec-wp-db-php = { path = "../speedyspec-wp-db-php" }
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-hooks-php.workspace = true
+speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
+speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
+speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
+speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
+speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
+serde_json = "1"
+sha2 = "0.11"
+ureq = "3"
+
+[[test]]
+name = "roles"
+harness = false
+
+[[test]]
+name = "user"
+harness = false
+
+[[test]]
+name = "current_user"
+harness = false
+
+[[test]]
+name = "compat"
+harness = false
+
+[[test]]
+name = "errors"
+harness = false
+
+[[test]]
+name = "release"
+harness = false
+
+[[test]]
+name = "replacement"
+harness = false
+
+[[test]]
+name = "wordpress"
+harness = false
+
+[[test]]
+name = "consumers"
+harness = false
+
+[[test]]
+name = "user_query"
+harness = false
