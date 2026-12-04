@@ -1,0 +1,13 @@
+{
+  "breaks": [],
+  "wordpress_tests": [
+    {
+      "test": "Tests_User_Query_Cache::test_query_cache",
+      "why": "The test compares the two queries' rows with assertSame, which for stdClass rows means the same object instances. WordPress's WP_Object_Cache hands back the very row objects the first query stored (it clones only a top-level object), so the second query's rows are the first's. The native object cache keeps a copy of what it stores, as a persistent cache does, so the second query's rows are equal copies: the same IDs, columns and values, sent no statement (the test's other assertions pass). Nothing in the users port is involved."
+    },
+    {
+      "test": "Tests_User_Query_Cache::test_query_cache_who",
+      "why": "As test_query_cache: assertSame on stdClass rows the object cache hands back as equal copies rather than the stored instances."
+    }
+  ]
+}

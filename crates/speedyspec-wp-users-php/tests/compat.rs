@@ -1,5 +1,6 @@
 //! WordPress's roles and capabilities (`compat/users-capabilities`), its user reads (`compat/users-read`) and its
-//! current user (`compat/users-current`, whose `xmlrpc` scenario, which defines `XMLRPC_REQUEST`, comes last),
+//! current user (`compat/users-current`, whose `xmlrpc` scenario, which defines `XMLRPC_REQUEST`, comes last), its
+//! user queries and counts (`compat/users-query`, whose `plugins_loaded` and installing scenarios come last),
 //! recorded from 7.2-RC2 single site and multisite, replayed through the native `WP_Roles`, `WP_Role`, `WP_User`,
 //! user and current-user functions. Every recorded step must be equal: the answer, the objects' properties, the stored roles and user
 //! meta, the statements `$wpdb` ran, the user cache entries, and every hook and notice in order with its arguments.
@@ -48,6 +49,8 @@ fn main() {
         ("users-read", true),
         ("users-current", false),
         ("users-current", true),
+        ("users-query", false),
+        ("users-query", true),
     ] {
         if only_area.as_ref().is_some_and(|a| a != name) {
             continue;

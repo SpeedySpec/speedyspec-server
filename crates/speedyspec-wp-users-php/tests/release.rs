@@ -157,6 +157,65 @@ fn main() {
             }
         }
     }
+    // WP_User_Query's file is a stub, and none of the eleven query and count functions is left in user.php, in this
+    // copy or one an earlier preparation stripped of phase 3's list only.
+    let query_file = std::fs::read_to_string(root.join(speedyspec_wp_users_php::USER_QUERY_FILE))
+        .expect("the class file");
+    if query_file != speedyspec_wp_users_php::USER_QUERY_STUB {
+        eprintln!("FAIL: class-wp-user-query.php is not the stub");
+        failures += 1;
+    }
+    let query_functions = [
+        "get_users",
+        "count_users",
+        "get_user_count",
+        "wp_maybe_update_user_counts",
+        "wp_update_user_counts",
+        "wp_schedule_update_user_counts",
+        "wp_is_large_user_count",
+        "wp_get_users_with_no_role",
+        "count_user_posts",
+        "count_many_users_posts",
+    ];
+    let user_file = std::fs::read_to_string(root.join("wp-includes/user.php")).expect("user.php");
+    for name in query_functions {
+        if user_file.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is still in the prepared user.php");
+            failures += 1;
+        }
+    }
+    // Prepared first, so user.php is the copy's own file and the write below never reaches the release through a link.
+    let older = release.with_file_name("wordpress-users-release-test-phase-3");
+    let _ = std::fs::remove_dir_all(&older);
+    prepare_release(&release, &older).expect("prepares");
+    let original = std::fs::read_to_string(release.join("wp-includes/user.php"))
+        .expect("the release's user.php");
+    let phase3: Vec<&str> = speedyspec_wp_users_php::USER_FUNCTIONS[0]
+        .1
+        .iter()
+        .copied()
+        .filter(|n| !query_functions.contains(n))
+        .collect();
+    let stripped =
+        speedyspec_wp_users_php::strip_functions(&original, "user.php", &phase3).expect("strips");
+    let target = older.join("wp-includes/user.php");
+    assert!(
+        !target
+            .symlink_metadata()
+            .expect("user.php")
+            .file_type()
+            .is_symlink(),
+        "user.php is the copy's own"
+    );
+    std::fs::write(&target, stripped).expect("writes the older copy");
+    let again = prepare_release(&release, &older).expect("prepares the older copy");
+    let user_file = std::fs::read_to_string(again.join("wp-includes/user.php")).expect("user.php");
+    for name in query_functions {
+        if user_file.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is left in an older preparation's user.php");
+            failures += 1;
+        }
+    }
     if failures > 0 {
         std::process::exit(1);
     }

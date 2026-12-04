@@ -35,6 +35,13 @@ define('SPEEDYSPEC_FACTORY_SITE_TABLES', true);
 define('WP_DEBUG', true);
 define('WP_LANG_DIR', __DIR__ . '/data/languages');
 define('WP_TESTS_DOMAIN', 'example.org');
+// tests/phpunit/includes/bootstrap.php's $_SERVER['HTTP_HOST'], and the site URL wp_guess_url() answers: WordPress's test
+// case resets $_SERVER before each test (tests_reset__SERVER()), so it answers the install's URL throughout; this
+// harness's test case doesn't, so the URL is pinned to the one the install used.
+$_SERVER['HTTP_HOST'] = WP_TESTS_DOMAIN;
+if (!defined('WP_SITEURL')) {
+    define('WP_SITEURL', 'http://' . WP_TESTS_DOMAIN);
+}
 define('WP_TESTS_EMAIL', 'admin@example.org');
 define('WP_TESTS_TITLE', 'Test Blog');
 // Users are made through wp_insert_user(), as WordPress's factory makes them: user.php's tests read the meta it writes.
@@ -161,7 +168,8 @@ function speedyspec_users_load_functions(string $file, array $names): void
     }
 }
 
-// What wp-settings.php loads and user.php's tests reach, WordPress's own: WP_User_Query, the session tokens,
+// What wp-settings.php loads and user.php's tests reach: class-wp-user-query.php (the prepared release's stub, since
+// the native area declares WP_User_Query), and WordPress's own session tokens,
 // l10n.php's locale switching (with no switcher, as l10n.php's own functions answer without one), wp_parse_url(),
 // and wp-admin's new admin email confirmation.
 require_once ABSPATH . WPINC . '/class-wp-user-query.php';
@@ -182,13 +190,14 @@ $GLOBALS['wp_actions']['plugins_loaded'] = 1;
 
 // The install WordPress's tests run on (tests/phpunit/includes/install.php, wp_install()): the site's URLs, title and
 // admin email from the test configuration, and user 1 is `admin` with that email (wp_install()'s
-// wp_create_user( 'admin', …, WP_TESTS_EMAIL )); the fixture's user 1 keeps its id and role.
+// wp_create_user( 'admin', …, WP_TESTS_EMAIL ) and wp_install()'s $user->user_url = wp_guess_url() (upgrade.php
+// L95-L133)); the fixture's user 1 keeps its id and role.
 update_option('home', 'http://' . WP_TESTS_DOMAIN);
 update_option('siteurl', 'http://' . WP_TESTS_DOMAIN);
 update_option('blogname', WP_TESTS_TITLE);
 update_option('admin_email', WP_TESTS_EMAIL);
 $GLOBALS['wpdb']->update($GLOBALS['wpdb']->users, array('user_login' => 'admin', 'user_nicename' => 'admin',
-    'user_email' => WP_TESTS_EMAIL, 'display_name' => 'admin'), array('ID' => 1));
+    'user_email' => WP_TESTS_EMAIL, 'display_name' => 'admin', 'user_url' => wp_guess_url()), array('ID' => 1));
 clean_user_cache(1);
 
 // wp-settings.php's translation machinery (L122-L127, L174-L177, L496-L497 and L751-L763), which the locale switch of

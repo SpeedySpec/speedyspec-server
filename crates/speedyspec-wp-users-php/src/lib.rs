@@ -52,10 +52,14 @@
 mod adapters;
 mod codec;
 mod consumers;
+mod counts_native;
 mod current_adapters;
 mod current_native;
 mod native;
 pub mod port_twins;
+mod query_adapters;
+mod query_native;
+mod query_steps;
 mod release;
 mod user_adapters;
 mod user_native;
@@ -76,14 +80,16 @@ use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
 use speedyspec_wp_users::UserReadPorts;
 use speedyspec_wp_users_contracts::{
-    CACHE_CLEANERS, CAPABILITIES, CAPABILITY_POSTS, CAPABILITY_TERMS, COMMENTS, CONSTANTS,
-    CURRENT_USER, CURRENT_USER_GETTER, CURRENT_USER_SETTER, CacheCleaners, Capabilities,
-    CapabilityPosts, CapabilityTerms, Comments, Constants, CurrentUser, CurrentUserGetter,
-    CurrentUserSetter, FILE_MODS, FORMATTING, FileMods, Formatting, IDENTITY, LOGGED_IN_CHECK,
-    LoggedInCheck, MICROTIME, Microtime, NOTICES, Notices, OBJECT_META, ObjectMeta, ROLE_STORE,
-    ROLES, RoleStore, Roles, SITES, Sites, TRANSLATOR, Translator, USER_BY_FIELD, USER_BY_ID,
-    USER_CACHE_WARMER, USER_LOOKUP, USER_REPOSITORY, USERS, UserByField, UserById, UserCacheWarmer,
-    UserLookup, UserRepository, Users,
+    ACTION_COUNTS, ActionCounts, CACHE_CLEANERS, CAPABILITIES, CAPABILITY_POSTS, CAPABILITY_TERMS,
+    COMMENTS, CONSTANTS, COUNT_SCHEDULE, CURRENT_USER, CURRENT_USER_GETTER, CURRENT_USER_SETTER,
+    CacheCleaners, Capabilities, CapabilityPosts, CapabilityTerms, Comments, Constants,
+    CountSchedule, CurrentUser, CurrentUserGetter, CurrentUserSetter, FILE_MODS, FORMATTING,
+    FileMods, Formatting, IDENTITY, LOGGED_IN_CHECK, LoggedInCheck, MICROTIME, Microtime, NOTICES,
+    Notices, OBJECT_META, ObjectMeta, ROLE_STORE, ROLES, RoleStore, Roles, SITES, SQL_TEXT, Sites,
+    SqlText, TRANSLATOR, Translator, USER_BY_FIELD, USER_BY_ID, USER_CACHE_WARMER, USER_COUNTS,
+    USER_LOOKUP, USER_QUERIES, USER_QUERY_CLAUSES, USER_QUERY_POSTS, USER_REPOSITORY, USERS,
+    UserByField, UserById, UserCacheWarmer, UserCounts, UserLookup, UserQueries, UserQueryClauses,
+    UserQueryPosts, UserRepository, Users,
 };
 use speedyspec_wp_users_sql::SqlUserRepository;
 
@@ -98,10 +104,15 @@ pub use current_adapters::{
     NativeCurrentUser, NativeCurrentUserGetter, NativeCurrentUserSetter, NativeLoggedInCheck,
 };
 pub use native::NATIVE;
+pub use query_adapters::{
+    PhpActionCounts, PhpCountSchedule, PhpSqlText, PhpUserQueryClauses, PhpUserQueryPosts,
+    PhpUserQueryRoles,
+};
+pub use query_native::{NativeUserCounts, NativeUserQueries};
 pub use release::{
     CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
-    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, native_bodies,
-    prepare_release, strip_functions, strip_ported,
+    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, USER_QUERY_FILE,
+    USER_QUERY_STUB, native_bodies, prepare_release, strip_functions, strip_ported,
 };
 pub use user_adapters::{
     NativeUserByField, NativeUserById, NativeUserCacheWarmer, NativeUserLookup, NativeUsers,
@@ -111,6 +122,11 @@ pub use user_adapters::{
 const SHIM: &str = include_str!("roles.php");
 const USER_SHIM: &str = include_str!("user.php");
 const CURRENT_SHIM: &str = include_str!("current.php");
+const QUERY_SHIM: &str = include_str!("user-query.php");
+
+/// The `ms_loaded` listener that removes the count's schedule actions on multisite, as ms-default-filters.php L91-L92
+/// does: named, so a plugin may remove it.
+pub const COUNT_SCHEDULE_REMOVER: &str = "SpeedySpec\\WpUsers\\Php\\remove_count_schedule";
 
 /// The actions default-filters.php hooks `wp_cache_set_users_last_changed` on (L130-L135).
 const LAST_CHANGED_ACTIONS: [&str; 6] = [
@@ -154,6 +170,13 @@ pub(crate) struct Shared {
     pub(crate) getter: Rc<dyn CurrentUserGetter>,
     pub(crate) logged_in: Rc<dyn LoggedInCheck>,
     pub(crate) capabilities: Rc<dyn Capabilities>,
+    pub(crate) queries: Rc<dyn UserQueries>,
+    pub(crate) counts: Rc<dyn UserCounts>,
+    pub(crate) clauses: Rc<dyn UserQueryClauses>,
+    pub(crate) query_posts: Rc<dyn UserQueryPosts>,
+    pub(crate) sql: Rc<dyn SqlText>,
+    pub(crate) actions: Rc<dyn ActionCounts>,
+    pub(crate) schedule: Rc<dyn CountSchedule>,
 }
 
 impl Shared {
@@ -337,6 +360,41 @@ impl UsersArea {
                 Rc::new(NativeLoggedInCheck),
             )),
             capabilities,
+            queries: Rc::new(Resolved::<dyn UserQueries>::bind(
+                &container,
+                USER_QUERIES,
+                Rc::new(NativeUserQueries),
+            )),
+            counts: Rc::new(Resolved::<dyn UserCounts>::bind(
+                &container,
+                USER_COUNTS,
+                Rc::new(NativeUserCounts),
+            )),
+            clauses: Rc::new(Resolved::<dyn UserQueryClauses>::bind(
+                &container,
+                USER_QUERY_CLAUSES,
+                Rc::new(PhpUserQueryClauses),
+            )),
+            query_posts: Rc::new(Resolved::<dyn UserQueryPosts>::bind(
+                &container,
+                USER_QUERY_POSTS,
+                Rc::new(PhpUserQueryPosts),
+            )),
+            sql: Rc::new(Resolved::<dyn SqlText>::bind(
+                &container,
+                SQL_TEXT,
+                Rc::new(PhpSqlText),
+            )),
+            actions: Rc::new(Resolved::<dyn ActionCounts>::bind(
+                &container,
+                ACTION_COUNTS,
+                Rc::new(PhpActionCounts),
+            )),
+            schedule: Rc::new(Resolved::<dyn CountSchedule>::bind(
+                &container,
+                COUNT_SCHEDULE,
+                Rc::new(PhpCountSchedule),
+            )),
         });
         let _users: Rc<dyn Users> = Rc::new(Resolved::<dyn Users>::bind(
             &container,
@@ -391,6 +449,13 @@ impl UsersArea {
             .port::<dyn CurrentUserGetter>(CURRENT_USER_GETTER, port_twins::current_user_getter)
             .port::<dyn LoggedInCheck>(LOGGED_IN_CHECK, port_twins::logged_in_check)
             .port::<dyn speedyspec_operation_contracts::Identity>(IDENTITY, port_twins::identity)
+            .port::<dyn UserQueries>(USER_QUERIES, port_twins::user_queries)
+            .port::<dyn UserCounts>(USER_COUNTS, port_twins::user_counts)
+            .port::<dyn UserQueryClauses>(USER_QUERY_CLAUSES, port_twins::user_query_clauses)
+            .port::<dyn UserQueryPosts>(USER_QUERY_POSTS, port_twins::user_query_posts)
+            .port::<dyn SqlText>(SQL_TEXT, port_twins::sql_text)
+            .port::<dyn ActionCounts>(ACTION_COUNTS, port_twins::action_counts)
+            .port::<dyn CountSchedule>(COUNT_SCHEDULE, port_twins::count_schedule)
     }
 
     /// `add_filter( 'user_has_cap', $callback, 1, $accepted )`, through PHP's own `add_filter()`.
@@ -403,6 +468,19 @@ impl UsersArea {
         ];
         if speedyspec_php::call_catching(&Value::Str("add_filter".into()), &args).is_err() {
             eprintln!("speedyspec_wordpress: adding {callback}() on user_has_cap failed");
+        }
+    }
+
+    /// `add_action( $hook, $callback, $priority, $accepted )`, through PHP's own `add_action()`.
+    fn action(&self, hook: &str, callback: &str, priority: i64, accepted: i64) {
+        let args = [
+            Value::Str(hook.into()),
+            Value::Str(callback.into()),
+            Value::Int(priority),
+            Value::Int(accepted),
+        ];
+        if speedyspec_php::call_catching(&Value::Str("add_action".into()), &args).is_err() {
+            eprintln!("speedyspec_wordpress: adding {callback}() on {hook} failed");
         }
     }
 
@@ -445,6 +523,12 @@ impl NativeArea for UsersArea {
             eprintln!("speedyspec_wordpress: installing the current-user functions failed: {err}");
             return;
         }
+        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-query", QUERY_SHIM) {
+            eprintln!(
+                "speedyspec_wordpress: installing WP_User_Query and the user counts failed: {err}"
+            );
+            return;
+        }
         // default-filters.php L790-L792.
         self.grant_filter("wp_maybe_grant_install_languages_cap", 1);
         self.grant_filter("wp_maybe_grant_resume_extensions_caps", 1);
@@ -453,6 +537,20 @@ impl NativeArea for UsersArea {
         for hook in LAST_CHANGED_ACTIONS {
             self.last_changed_action(hook);
         }
+        // default-filters.php L117-L122: the count's schedule and its refresh. On multisite, ms-default-filters.php
+        // L91-L92 removes the two schedule actions, which a worker (loading no ms-default-filters.php) does on
+        // `ms_loaded`.
+        self.action("admin_init", "wp_schedule_update_user_counts", 10, 1);
+        self.action(
+            "wp_update_user_counts",
+            "wp_schedule_update_user_counts",
+            10,
+            0,
+        );
+        for hook in ["user_register", "deleted_user"] {
+            self.action(hook, "wp_maybe_update_user_counts", 10, 0);
+        }
+        self.action("ms_loaded", COUNT_SCHEDULE_REMOVER, 10, 0);
     }
 
     fn request_end(&self) {

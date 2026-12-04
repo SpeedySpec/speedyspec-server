@@ -6,6 +6,8 @@
 //! WordPress runs it for an existing user: `get_data_by( 'id', $id )`, then `get_user_meta( $id, 'wp_capabilities',
 //! true )` through `for_site()`. The named callbacks the scenarios add are Rust callbacks that do what theirs do.
 
+#[path = "read/query.rs"]
+mod query;
 mod support;
 
 use serde_json::{Value as Json, json};

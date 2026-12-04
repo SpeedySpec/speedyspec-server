@@ -298,6 +298,35 @@ async fn users_current_declared() {
     );
 }
 
+/// User queries in a worker are native: `WP_User_Query` and `get_users()` are declared by the users area
+/// (`speedyspec://wp-users-query`), `get_users()` with a role and a meta query finds the one subscriber, a limited query
+/// counts every user, and `count_users()` counts with both strategies.
+#[tokio::test(flavor = "current_thread")]
+async fn users_query_declared() {
+    let Some(env) = mysql_env("usersquery_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-query-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "native": true,
+            "query": true,
+            "total": true,
+            "counts": true,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
 /// The query area in a worker: `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` are declared, and
 /// `get_meta_sql()` answers what WordPress 7.2-RC2 recorded for the same call (`compat/meta-query`, scenario
 /// `get-meta-sql`, step 0). The prefix is `wp_`, the one the recording used.

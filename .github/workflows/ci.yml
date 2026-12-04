@@ -96,6 +96,14 @@ jobs:
       # Which container platform scripts/linux-php.sh runs (Linux rows only).
       SPEEDYSPEC_LINUX_PLATFORM: ${{ matrix.platform }}
     steps:
+      # The Linux rows build every PHP crate's tests and the runtime, and ran out of the runner's free disk ("No space
+      # left on device" linking the runtime). The preinstalled SDKs the job never uses give back about 25 GB.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         if: matrix.run == ''
@@ -202,7 +210,7 @@ jobs:
           scripts/linux-php.sh cargo test -p speedyspec-wp-taxonomy-php --test compat --test registry --test errors --test release --test replacement --test consumers --test wordpress
           # <db>_users_read for the roles, capability and user read replays, <db>_users_roles, <db>_users_user,
           # <db>_users_errors and <db>_users_replacement for the PHP tests, <db>_users_wordpress for WordPress's own.
-          scripts/linux-php.sh cargo test -p speedyspec-wp-users-php --test compat --test roles --test user --test current_user --test keys --test consumers --test errors --test release --test replacement --test wordpress
+          scripts/linux-php.sh cargo test -p speedyspec-wp-users-php --test compat --test roles --test user --test current_user --test user_query --test keys --test consumers --test errors --test release --test replacement --test wordpress
           # <db>_posts_read, as compat/posts-read/setup.php seeds it (the registry and the replay), <db>_posts_write
           # for the post-writing replay, <db>_posts_read_php for the errors and replacement tests (the read and write
           # seeds in turn), <db>_posts_wordpress for WordPress's own, and <db>_posts_native_write and
