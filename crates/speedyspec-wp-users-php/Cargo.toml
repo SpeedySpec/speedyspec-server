@@ -88,3 +88,7 @@ harness = false
 [[test]]
 name = "user_query"
 harness = false
+
+[[test]]
+name = "user_write"
+harness = false

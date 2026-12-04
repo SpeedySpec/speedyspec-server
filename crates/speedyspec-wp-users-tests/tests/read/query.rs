@@ -284,6 +284,18 @@ impl Translator for Same {
 /// `wp_parse_args()` of a query string (`a=b&c=d`).
 struct Parse;
 impl Formatting for Parse {
+    fn sanitize_title(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
+    fn is_email(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
+    fn specialchars_decode(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
+    fn sanitize_text_field(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
     fn sanitize_user(&self, n: &PhpValue, _: bool) -> Result<PhpValue, UserError> {
         Ok(n.clone())
     }

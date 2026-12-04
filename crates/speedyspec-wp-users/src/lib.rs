@@ -56,6 +56,7 @@ mod user_caps;
 mod user_data;
 mod user_query;
 mod values;
+mod writes;
 
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,
@@ -75,6 +76,7 @@ pub use map_meta_cap::{MapMetaCap, Reenter};
 pub use membership::{
     capability_site_ids, is_spammy, member_key, new_primary, single_site_blogs, site_entries,
 };
+pub use php::sprintf;
 pub use ports::CapabilityPorts;
 pub use reassign::reassign_author;
 pub use role_store::{OptionRoleStore, RoleReader};
@@ -94,4 +96,11 @@ pub use user_query::{
     NativeUserQueries, RustSteps, UserQueryPorts, UserQueryRoles, UserQuerySteps,
     default_search_columns, esc_like, fill_query_vars, get_salted, get_search_sql, last_changed,
     parse_id_list, parse_order, prepare_query, query, sanitize_key, search_wild, set_salted,
+};
+pub use writes::{
+    UserWriteSteps, UserWritingPorts, add_magic_quotes, additional_user_keys, addslashes,
+    create_user, delete_user, editable_roles, email_exists, insert_user, mb_len, mb_prefix,
+    new_user_email_admin_notice, register_new_user, register_persisted_preferences_meta,
+    send_confirmation_on_profile_email, send_new_user_notifications, set_password, stripslashes,
+    update_user, username_exists, validate_username, wp_slash, wp_unslash,
 };

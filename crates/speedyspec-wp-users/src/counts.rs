@@ -7,7 +7,7 @@ use speedyspec_wp_db_contracts::WpValue;
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 use speedyspec_wp_users_contracts::{UserCounts, UserError};
 
-use crate::php::{hook_error, hs, hv, is_numeric, pv, sprintf, truthy};
+use crate::php::{hook_error, hs, hv, is_numeric, pv, sprintf_str, truthy};
 use crate::user_query::{
     UserQueryPorts, esc_like, get_col, get_results_n, get_salted, get_var, last_changed, md5_hex,
     set_salted,
@@ -45,7 +45,7 @@ impl<'a> NativeUserCounts<'a> {
                 .translate("Unable to pass %s if not using multisite.", None)?;
             self.ports.notices.doing_it_wrong(
                 function,
-                &sprintf(&format, &["<code>$network_id</code>"]),
+                &sprintf_str(&format, &["<code>$network_id</code>"])?,
                 "6.0.0",
             )?;
         }
