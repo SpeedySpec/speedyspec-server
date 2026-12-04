@@ -1,0 +1,20 @@
+[package]
+name = "speedyspec-wp-settings"
+version = "0.1.0"
+publish = false
+description = "WordPress's settings API in Rust: the allowed options, settings errors, sections and fields, over a repository of the settings globals."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "options"
+role = "implementation"
+
+[dependencies]
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-settings-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-memory.workspace = true

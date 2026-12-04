@@ -499,6 +499,11 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     areas.push(Rc::new(password));
     areas.push(Rc::new(text_diff));
     areas.push(Rc::new(media));
+    // The settings API (`add_settings_section()` and the rest), its ports bound for the admin API's settings routes.
+    let settings =
+        speedyspec_wp_settings_php::SettingsArea::new(hook_api.clone(), container.clone());
+    settings.bind_defaults();
+    areas.push(Rc::new(settings));
     let preload = preload(&spec);
     let php = match Php::boot(BootOptions {
         hooks: legacy,

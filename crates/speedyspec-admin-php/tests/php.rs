@@ -162,6 +162,10 @@ const CASES: &[(&str, Case)] = &[
         "prepared_release_keeps_the_native_redirect_class",
         case_prepared_release_redirect_class,
     ),
+    (
+        "cannot_redeclare_after_release_prep",
+        case_cannot_redeclare_after_release_prep,
+    ),
     ("capability_callback_filters", case_capability_callback),
     ("unregister_admin_page", case_unregister),
     ("redirect_target_from_php", case_redirect_target),
@@ -894,6 +898,83 @@ fn case_prepared_release_redirect_class(php: &Php, _: &AdminArea) -> Result<(), 
         ),
         s("edit.php"),
     )?;
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+/// A release whose `template.php`, `plugin.php` and `options.php` declare the settings API (in `wp-admin/includes/`,
+/// and in `wp-includes/admin/` where newer WordPress moved them) prepares without those declarations: requiring every
+/// file beside the natively declared functions is no redeclaration, and the files keep everything else.
+fn case_cannot_redeclare_after_release_prep(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let base = admin_root().join("settings-release-prep");
+    let _ = std::fs::remove_dir_all(&base);
+    let release = base.join("release");
+    let out = base.join("out");
+    let function = |name: &str| {
+        format!(
+            "/**\n * {name}.\n */\nfunction {name}( $a = null ) {{\n\tif ( $a ) {{\n\t\treturn 1;\n\t}}\n}}\n\n"
+        )
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    for dir in ["wp-admin/includes", "wp-includes/admin"] {
+        for (file, names) in speedyspec_admin_php::SETTINGS_FUNCTIONS {
+            let mut text = format!(
+                "<?php\n{}",
+                function(&format!(
+                    "kept_{}_{}",
+                    dir.replace('/', "_").replace('-', "_"),
+                    file.trim_end_matches(".php")
+                ))
+            );
+            if dir == "wp-admin/includes" && *file == "plugin.php" {
+                for name in speedyspec_admin_php::PORTED_FUNCTIONS {
+                    text.push_str(&function(name));
+                }
+            }
+            // The older layout has no wp_get_allowed_options() in options.php.
+            for name in names
+                .iter()
+                .filter(|n| !(dir == "wp-admin/includes" && **n == "wp_get_allowed_options"))
+            {
+                text.push_str(&function(name));
+            }
+            let path = release.join(dir).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+            files.push((format!("{dir}/{file}"), text.clone()));
+            std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    speedyspec_admin_php::prepare_release(&release, &out)?;
+    reset(php)?;
+    // The settings area declares these natively; here they stand in for it.
+    let mut declared = String::new();
+    for (_, names) in speedyspec_admin_php::SETTINGS_FUNCTIONS {
+        for name in *names {
+            declared.push_str(&format!("function {name}() {{}}\n"));
+        }
+    }
+    run(php, &declared)?;
+    for (file, _) in &files {
+        run(
+            php,
+            &format!("require_once {:?};", out.join(file).display().to_string()),
+        )?;
+        let kept = format!(
+            "kept_{}_{}",
+            file.rsplit_once('/')
+                .unwrap()
+                .0
+                .replace('/', "_")
+                .replace('-', "_"),
+            file.rsplit_once('/').unwrap().1.trim_end_matches(".php")
+        );
+        expect_php(
+            php,
+            &format!("return function_exists('{kept}');"),
+            Value::Bool(true),
+        )?;
+    }
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }

@@ -61,6 +61,7 @@ speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
 speedyspec-wp-users-php = { path = "../speedyspec-wp-users-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-settings-php = { path = "../speedyspec-wp-settings-php" }
 speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }
 speedyspec-wp-cron-contracts.workspace = true
