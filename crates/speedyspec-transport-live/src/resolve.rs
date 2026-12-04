@@ -103,6 +103,10 @@ fn fill_path<'a>(
                 return Err(invalid("path"));
             }
             out.push_str(value);
+        } else if chars[i] == '\\' && chars.get(i + 1).is_some_and(|c| !c.is_alphanumeric()) {
+            // An escaped literal (`\(`, `\.`) is the character itself in the path.
+            out.push(chars[i + 1]);
+            i += 2;
         } else {
             out.push(chars[i]);
             i += 1;

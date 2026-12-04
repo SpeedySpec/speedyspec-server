@@ -30,8 +30,12 @@ fn route(name: &str, pattern: &str, methods: Vec<RestMethod>) -> AdminRoute {
 }
 
 fn resolver() -> CallResolver {
+    resolver_with(Vec::new())
+}
+
+fn resolver_with(extra: Vec<AdminRoute>) -> CallResolver {
     let routes = MemoryRouteRegistry::new();
-    for r in [
+    for r in extra.into_iter().chain([
         route(
             "ss-admin-api/session",
             "/session",
@@ -49,7 +53,7 @@ fn resolver() -> CallResolver {
         ),
         route("ss-admin-api/live", "/live", vec![RestMethod::Get]),
         route("ss-admin-api/live-frame", "/live", vec![RestMethod::Post]),
-    ] {
+    ]) {
         routes.register(r).unwrap();
     }
     CallResolver::new(Rc::new(routes))
@@ -204,4 +208,60 @@ fn a_site_is_refused_until_multisite_lands() {
         .unwrap_err();
     assert_eq!(err.code, codes::INVALID_PARAMS);
     assert_eq!(reason(&err), Some("site"));
+}
+
+fn get(name: &str, pattern: &str) -> AdminRoute {
+    route(name, pattern, vec![RestMethod::Get])
+}
+
+#[test]
+fn a_nested_group_is_filled_whole() {
+    let r = resolver_with(vec![get("ss-admin-api/nested", "/n/(?P<x>(a|b))")]);
+    let resolved = r
+        .resolve(&call("ss-admin-api/nested", path(&[("x", "a")])))
+        .unwrap();
+    assert_eq!(resolved.path, "/ss-admin-api/v1/n/a");
+    let err = r
+        .resolve(&call("ss-admin-api/nested", path(&[("x", "c")])))
+        .unwrap_err();
+    assert_eq!(reason(&err), Some("path"));
+}
+
+#[test]
+fn a_class_holding_a_paren_does_not_end_the_group() {
+    let r = resolver_with(vec![get("ss-admin-api/class", "/c/(?P<x>[^)]+)/tail")]);
+    let resolved = r
+        .resolve(&call("ss-admin-api/class", path(&[("x", "a")])))
+        .unwrap();
+    assert_eq!(resolved.path, "/ss-admin-api/v1/c/a/tail");
+    let err = r
+        .resolve(&call("ss-admin-api/class", path(&[("x", "a)")])))
+        .unwrap_err();
+    assert_eq!(reason(&err), Some("path"));
+}
+
+#[test]
+fn an_escaped_paren_is_a_literal_in_the_path() {
+    let r = resolver_with(vec![get("ss-admin-api/escaped", "/e\\(x\\)/(?P<x>\\d+)")]);
+    let resolved = r
+        .resolve(&call("ss-admin-api/escaped", path(&[("x", "5")])))
+        .unwrap();
+    assert_eq!(resolved.path, "/ss-admin-api/v1/e(x)/5");
+}
+
+#[test]
+fn an_overlapping_earlier_route_refuses_the_call() {
+    let r = resolver_with(vec![
+        get("ss-admin-api/general", "/settings-x/general"),
+        get("ss-admin-api/page", "/settings-x/(?P<page>[^/]+)"),
+    ]);
+    let err = r
+        .resolve(&call("ss-admin-api/page", path(&[("page", "general")])))
+        .unwrap_err();
+    assert_eq!(err.code, codes::INVALID_PARAMS);
+    assert_eq!(reason(&err), Some("path"));
+    let resolved = r
+        .resolve(&call("ss-admin-api/page", path(&[("page", "other")])))
+        .unwrap();
+    assert_eq!(resolved.route.as_str(), "ss-admin-api/page");
 }

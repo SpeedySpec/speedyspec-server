@@ -137,3 +137,18 @@ fn a_batch_decodes_in_order_and_encodes_as_an_array() {
     );
     assert!(encode_replies(Vec::new(), true).is_none());
 }
+
+#[test]
+fn replies_encode_as_rest_does() {
+    let result = Value::map([("z", Value::Binary(vec![1, 2, 3])), ("a", Value::Int(1))]);
+    let bytes = encode_replies(
+        vec![RpcReply::Result {
+            id: RpcId::Number(1),
+            result,
+        }],
+        false,
+    )
+    .unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains(r#""result":{"z":"AQID","a":1}"#), "{text}");
+}

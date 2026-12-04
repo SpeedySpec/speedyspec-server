@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use indexmap::IndexMap;
-use serde_json::{Map, Number, Value as Json};
+use serde_json::{Map, Value as Json};
 use speedyspec_live_contracts::{Frame, LiveParams, RpcCall, RpcError, RpcId, RpcReply, codes};
 use speedyspec_operation_contracts::Value;
+use speedyspec_rest::decode::from_json;
+use speedyspec_rest::encode::json_text;
 use speedyspec_rest_contracts::RestMethod;
 
 /// The error data `{reason}` that names which part of a call was wrong.
@@ -118,12 +119,15 @@ fn params_of(mut params: Map<String, Json>) -> Result<LiveParams, RpcError> {
     };
     let query = match params.remove("query") {
         None | Some(Json::Null) => BTreeMap::new(),
-        Some(Json::Object(entries)) => entries.into_iter().map(|(k, v)| (k, to_value(v))).collect(),
+        Some(Json::Object(entries)) => entries
+            .into_iter()
+            .map(|(k, v)| (k, from_json(&v)))
+            .collect(),
         Some(_) => return Err(bad("query")),
     };
     let body = match params.remove("body") {
         None | Some(Json::Null) => None,
-        Some(body @ Json::Object(_)) => Some(to_value(body)),
+        Some(body @ Json::Object(_)) => Some(from_json(&body)),
         Some(_) => return Err(bad("body")),
     };
     let site = match params.remove("site") {
@@ -139,44 +143,6 @@ fn params_of(mut params: Map<String, Json>) -> Result<LiveParams, RpcError> {
         body,
         site,
     })
-}
-
-fn to_value(json: Json) -> Value {
-    match json {
-        Json::Null => Value::Null,
-        Json::Bool(b) => Value::Bool(b),
-        Json::Number(n) => match n.as_i64() {
-            Some(i) => Value::Int(i),
-            None => Value::Float(n.as_f64().unwrap_or(f64::NAN)),
-        },
-        Json::String(s) => Value::String(s),
-        Json::Array(items) => Value::List(items.into_iter().map(to_value).collect()),
-        Json::Object(entries) => Value::Map(
-            entries
-                .into_iter()
-                .map(|(k, v)| (k, to_value(v)))
-                .collect::<IndexMap<_, _>>(),
-        ),
-    }
-}
-
-fn to_json(value: &Value) -> Json {
-    match value {
-        Value::Null => Json::Null,
-        Value::Bool(b) => Json::Bool(*b),
-        Value::Int(i) => Json::Number((*i).into()),
-        Value::Float(f) => Number::from_f64(*f).map_or(Json::Null, Json::Number),
-        Value::String(s) => Json::String(s.clone()),
-        Value::Binary(bytes) => Json::String(String::from_utf8_lossy(bytes).into_owned()),
-        Value::DateTime(dt) => Json::String(dt.format("%Y-%m-%dT%H:%M:%S").to_string()),
-        Value::List(items) => Json::Array(items.iter().map(to_json).collect()),
-        Value::Map(entries) => Json::Object(
-            entries
-                .iter()
-                .map(|(k, v)| (k.clone(), to_json(v)))
-                .collect(),
-        ),
-    }
 }
 
 /// The replies as one value: an object for a single call, a list for a batch; `None` when there is nothing to send
@@ -197,5 +163,5 @@ pub(crate) fn replies_value(replies: Vec<RpcReply>, batch: bool) -> Option<Value
 /// Encodes `replies` as JSON: one object when `batch` is false, an array when it is true. `None`: nothing to send.
 pub fn encode_replies(replies: Vec<RpcReply>, batch: bool) -> Option<Vec<u8>> {
     let value = replies_value(replies, batch)?;
-    serde_json::to_vec(&to_json(&value)).ok()
+    Some(json_text(&value).into_bytes())
 }
