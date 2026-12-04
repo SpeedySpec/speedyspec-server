@@ -25,6 +25,7 @@ mod exit_answer;
 mod gate_dispatch;
 mod hosting;
 mod keys;
+mod live;
 mod menu_functions;
 mod metadata;
 mod pages;
@@ -57,6 +58,7 @@ pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
+pub use live::{AdminHandshake, SessionLiveGuard, wordpress_max_batch};
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{

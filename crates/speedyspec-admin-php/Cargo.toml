@@ -22,11 +22,14 @@ speedyspec-admin-contracts.workspace = true
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
 speedyspec-hooks.workspace = true
+speedyspec-live-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-runtime-contract.workspace = true
+speedyspec-transport-live = { path = "../speedyspec-transport-live" }
 speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
