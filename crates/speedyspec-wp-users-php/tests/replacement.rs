@@ -56,6 +56,10 @@ final class Guide_Repository implements SpeedySpec\WpUsers\UserRepository {
             'user_activation_key' => '', 'user_status' => '0', 'display_name' => 'ghost');
     }
     public function find_many($ids) { return array(); }
+    public function insert($row) { return 0; }
+    public function update($id, $changes) {}
+    public function delete($id) { return false; }
+    public function nicename_owner($nicename, $login) { return null; }
 }
 final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
     public static $seen = array();
@@ -65,6 +69,46 @@ final class Guide_Formatting implements SpeedySpec\WpUsers\Formatting {
     public function esc_url($url) { return $url; }
     public function esc_js($text) { return $text; }
     public function parse_args($args) { return wp_parse_args($args); }
+    public static $emails = array();
+    public function sanitize_title($title) { return sanitize_title($title); }
+    public function is_email($email) { self::$emails[] = $email; return is_email($email); }
+    public function specialchars_decode($text) { return wp_specialchars_decode($text, ENT_QUOTES); }
+    public function sanitize_text_field($text) { return sanitize_text_field($text); }
+}
+"#;
+
+/// The write ports, bound in PHP.
+const WRITE_PORTS: &str = r#"
+final class Guide_Password_Setter implements SpeedySpec\WpUsers\PasswordSetter {
+    public static $seen = array();
+    public function set_password($password, $user_id) { self::$seen[] = array($password, $user_id); }
+}
+final class Guide_Mailer implements SpeedySpec\WpUsers\Mailer {
+    public static $seen = array();
+    public function mail($to, $subject, $message, $headers) { self::$seen[] = $to; return true; }
+}
+final class Guide_Write_Repository implements SpeedySpec\WpUsers\UserRepository {
+    public static $inserted = array();
+    public function engine() { return 'php'; }
+    public function find_by($field, $value) { return null; }
+    public function find_many($ids) { return array(); }
+    public function insert($row) { self::$inserted[] = $row; return 501; }
+    public function update($id, $changes) {}
+    public function delete($id) { return false; }
+    public function nicename_owner($nicename, $login) { return null; }
+}
+final class Guide_Write_Formatting implements SpeedySpec\WpUsers\Formatting {
+    public static $emails = array();
+    public function sanitize_user($name, $strict) { return sanitize_user($name, $strict); }
+    public function esc_html($text) { return esc_html($text); }
+    public function esc_attr($text) { return esc_attr($text); }
+    public function esc_url($url) { return esc_url($url); }
+    public function esc_js($text) { return esc_js($text); }
+    public function parse_args($args) { return wp_parse_args($args); }
+    public function sanitize_title($title) { return sanitize_title($title); }
+    public function is_email($email) { self::$emails[] = $email; return is_email($email); }
+    public function specialchars_decode($text) { return wp_specialchars_decode($text, ENT_QUOTES); }
+    public function sanitize_text_field($text) { return sanitize_text_field($text); }
 }
 "#;
 
@@ -308,6 +352,61 @@ fn main() {
             name,
             code,
         );
+    }
+
+    // The write ports: wp_set_password(), the change mail, the repository's insert and the formatting registration
+    // checks the email with, over users-write's fixture with every port class declared, so a read port and a write
+    // port bound in one request are each what the natives reach. Registration binds Guide_Write_Formatting: the read
+    // cases' Guide_Formatting sanitizes every login to 'ed', which register_new_user() rejects as invalid_username.
+    let write = format!(
+        "{} {PORTS} {USER_PORTS} {WRITE_PORTS}",
+        support::area_fixture_code("users-write", &support::prepared(), false)
+    );
+    let ed = "$GLOBALS['speedyspec_compat_users_ids']['user:ed']";
+    for (name, code) in [
+        (
+            "bound_read_and_write_ports_together",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserRepository', fn () => new Guide_Repository(), true); \
+             SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\PasswordSetter', fn () => new Guide_Password_Setter(), true); \
+             $ghost = get_user_by('login', 'ghost'); wp_set_password('a-passphrase', 9); \
+             return 77 === $ghost->ID && array(array('login', 'ghost')) === Guide_Repository::$seen \
+                 && array(array('a-passphrase', 9)) === Guide_Password_Setter::$seen;"
+                .to_owned(),
+        ),
+        (
+            "bound_password_setter_is_what_wp_set_password_calls",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\PasswordSetter', fn () => new Guide_Password_Setter(), true); \
+             wp_set_password('a-passphrase', 5); \
+             return array(array('a-passphrase', 5)) === Guide_Password_Setter::$seen;"
+                .to_owned(),
+        ),
+        (
+            "bound_mailer_gets_the_change_mail",
+            format!(
+                "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Mailer', fn () => new Guide_Mailer(), true); \
+                 $old = get_userdata({ed})->user_email; \
+                 $id = wp_update_user(array('ID' => {ed}, 'user_email' => 'ed-new@example.org')); \
+                 return {ed} === $id && array($old) === Guide_Mailer::$seen;"
+            ),
+        ),
+        (
+            "bound_repository_gets_the_inserted_row",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\UserRepository', fn () => new Guide_Write_Repository(), true); \
+             $id = wp_insert_user(array('user_login' => 'g_repo', 'user_pass' => 'x', 'user_email' => 'g_repo@example.org')); \
+             return 501 === $id && 1 === count(Guide_Write_Repository::$inserted) \
+                 && 'g_repo' === Guide_Write_Repository::$inserted[0]['user_login'] \
+                 && 'g_repo@example.org' === Guide_Write_Repository::$inserted[0]['user_email'];"
+                .to_owned(),
+        ),
+        (
+            "bound_formatting_checks_the_registration_email",
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\Formatting', fn () => new Guide_Write_Formatting(), true); \
+             $r = register_new_user('g_fmt', 'g_fmt@example.org'); \
+             return is_int($r) && in_array('g_fmt@example.org', Guide_Write_Formatting::$emails, true);"
+                .to_owned(),
+        ),
+    ] {
+        support::yes(php, &write, &mut failures, name, &code);
     }
 
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.

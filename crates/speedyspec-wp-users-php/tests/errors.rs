@@ -326,5 +326,78 @@ fn main() {
             &code,
         );
     }
+    // The writes' hooks: each exception reaches the caller unchanged, and what RC2 had written before it stays.
+    let write_setup = support::area_fixture_code("users-write", &support::prepared(), false);
+    let ed = "$GLOBALS['speedyspec_compat_users_ids']['user:ed']";
+    let au = "$GLOBALS['speedyspec_compat_users_ids']['user:au']";
+    let new_user = "wp_insert_user(array('user_login' => 'g_err', 'user_pass' => 'x', \
+                    'user_email' => 'g_err@example.org'))";
+    let made = "username_exists('g_err')";
+    for (hook, accepted, call, after) in [
+        (
+            "pre_user_login",
+            1,
+            new_user.to_owned(),
+            format!("false === {made}"),
+        ),
+        (
+            "wp_pre_insert_user_data",
+            4,
+            new_user.to_owned(),
+            format!("false === {made}"),
+        ),
+        (
+            "insert_user_meta",
+            4,
+            new_user.to_owned(),
+            format!("is_int({made}) && '' === get_user_meta({made}, 'nickname', true)"),
+        ),
+        (
+            "user_register",
+            2,
+            new_user.to_owned(),
+            format!("array('subscriber') === get_userdata({made})->roles"),
+        ),
+        (
+            "profile_update",
+            3,
+            format!("wp_update_user(array('ID' => {ed}, 'display_name' => 'Changed'))"),
+            format!("'Changed' === get_userdata({ed})->display_name"),
+        ),
+        (
+            "delete_user",
+            3,
+            format!("wp_delete_user({au})"),
+            format!("false !== get_userdata({au})"),
+        ),
+        (
+            "registration_errors",
+            3,
+            "register_new_user('g_reg', 'g_reg@example.org')".to_owned(),
+            "false === username_exists('g_reg')".to_owned(),
+        ),
+        (
+            "pre_wp_mail",
+            2,
+            format!("wp_update_user(array('ID' => {ed}, 'user_pass' => 'a-new-passphrase'))"),
+            format!("wp_check_password('a-new-passphrase', get_userdata({ed})->user_pass, {ed})"),
+        ),
+    ] {
+        let code = format!(
+            "class Guide_Thrown extends RuntimeException {{}} \
+             function guide_throw(...$a) {{ throw new Guide_Thrown('from {hook}'); }} \
+             add_filter('{hook}', 'guide_throw', 10, {accepted}); \
+             try {{ {call}; return false; }} \
+             catch (Guide_Thrown $e) {{ remove_filter('{hook}', 'guide_throw', 10); \
+                 return 'from {hook}' === $e->getMessage() && {after}; }}"
+        );
+        support::yes(
+            php,
+            &write_setup,
+            &mut failures,
+            &format!("{hook}_throws_from_the_writes"),
+            &code,
+        );
+    }
     support::finish(failures);
 }
