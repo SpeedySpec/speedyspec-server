@@ -1,0 +1,203 @@
+//! What the three Repositories share: table names, prepared statements, row access, the Unit of Work, and the
+//! per-engine Strategy for raising the blogs sequence.
+
+use speedyspec_admin_members_contracts::MembersError;
+use speedyspec_data::DbError;
+use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
+
+/// The fixed description of any store failure.
+pub(crate) const STORAGE: &str = "the member store failed";
+/// The fixed description of a stored row that does not read back.
+pub(crate) const UNREADABLE: &str = "a stored row could not be read";
+
+/// How the hub raises the `{base}blogs` auto-increment above a member's id, so a blog created later never takes it.
+///
+/// `Wpdb` exposes no engine, so whoever builds the registry says which engine it runs on. `None` raises nothing: a
+/// single-site hub, or an engine whose blogs table has no sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlogSequence {
+    /// `ALTER TABLE {base}blogs AUTO_INCREMENT = n`.
+    MySql,
+    /// An upsert of `sqlite_sequence` for `{base}blogs`; meaningful only when that table is `AUTOINCREMENT`.
+    Sqlite,
+    /// Raises nothing.
+    None,
+}
+
+impl BlogSequence {
+    /// Makes `{base}blogs` hand out ids above `last`.
+    pub(crate) fn raise_above(self, db: &dyn Wpdb, last: u64) -> Result<(), MembersError> {
+        let blogs = table(db, "blogs");
+        match self {
+            Self::None => Ok(()),
+            Self::MySql => {
+                let next = int(last.saturating_add(1))?;
+                run(
+                    db,
+                    &format!("ALTER TABLE {blogs} AUTO_INCREMENT = %d"),
+                    &[next],
+                )
+                .map(drop)
+            }
+            Self::Sqlite => {
+                let name = WpValue::Str(blogs);
+                let last = int(last)?;
+                run(
+                    db,
+                    "UPDATE sqlite_sequence SET seq = %d WHERE name = %s AND seq < %d",
+                    &[last.clone(), name.clone(), last.clone()],
+                )?;
+                run(
+                    db,
+                    "INSERT INTO sqlite_sequence (name, seq) SELECT %s, %d \
+                     WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = %s)",
+                    &[name.clone(), last, name],
+                )
+                .map(drop)
+            }
+        }
+    }
+}
+
+/// The hub's base prefix: wpdb's `users` table is network-wide, so its name is `{base}users`.
+fn base_prefix(db: &dyn Wpdb) -> String {
+    let users = db.table_name("users");
+    users.strip_suffix("users").unwrap_or(&users).to_string()
+}
+
+/// `{base}{logical}`.
+pub(crate) fn table(db: &dyn Wpdb, logical: &str) -> String {
+    format!("{}{logical}", base_prefix(db))
+}
+
+/// An id or count as a statement argument.
+pub(crate) fn int(n: u64) -> Result<WpValue, MembersError> {
+    i64::try_from(n)
+        .map(WpValue::Int)
+        .map_err(|_| MembersError::Storage(STORAGE))
+}
+
+/// Text as a statement argument.
+pub(crate) fn text(s: &str) -> WpValue {
+    WpValue::Str(s.to_string())
+}
+
+/// Prepares `template` with `args` and runs it. A constraint violation is a `Conflict`; any other failure is a
+/// `Storage` error with a fixed description.
+pub(crate) fn run(
+    db: &dyn Wpdb,
+    template: &str,
+    args: &[WpValue],
+) -> Result<QueryOutcome, MembersError> {
+    let sql = if args.is_empty() {
+        template.as_bytes().to_vec()
+    } else {
+        db.prepare(Some(template.as_bytes()), args)
+            .ok_or(MembersError::Storage(STORAGE))?
+    };
+    db.query_bytes(&sql).map_err(|e| match e {
+        WpDbError::Db(DbError::Constraint { .. }) => MembersError::Conflict,
+        _ => MembersError::Storage(STORAGE),
+    })
+}
+
+/// The rows a `SELECT` returned.
+pub(crate) fn rows(
+    db: &dyn Wpdb,
+    template: &str,
+    args: &[WpValue],
+) -> Result<Vec<WpRow>, MembersError> {
+    match run(db, template, args)? {
+        QueryOutcome::Rows(rows) => Ok(rows.as_ref().clone()),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The rows a write changed.
+pub(crate) fn affected(
+    db: &dyn Wpdb,
+    template: &str,
+    args: &[WpValue],
+) -> Result<u64, MembersError> {
+    match run(db, template, args)? {
+        QueryOutcome::Affected { rows, .. } => Ok(rows),
+        _ => Ok(0),
+    }
+}
+
+/// A column's text; `None` for SQL `NULL` or a missing column.
+pub(crate) fn column(row: &WpRow, name: &str) -> Option<String> {
+    row.get(name)
+        .and_then(Option::as_ref)
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+}
+
+/// A column that must be an unsigned integer.
+pub(crate) fn column_u64(row: &WpRow, name: &str) -> Result<u64, MembersError> {
+    column(row, name)
+        .and_then(|s| s.parse().ok())
+        .ok_or(MembersError::Storage(UNREADABLE))
+}
+
+/// A one-value `SELECT ... AS n`.
+pub(crate) fn scalar(db: &dyn Wpdb, template: &str, args: &[WpValue]) -> Result<u64, MembersError> {
+    let rows = rows(db, template, args)?;
+    let row = rows.first().ok_or(MembersError::Storage(UNREADABLE))?;
+    column_u64(row, "n")
+}
+
+/// The Unit of Work: `BEGIN`, the work, then `COMMIT`; any error rolls everything back.
+pub(crate) fn unit_of_work<T>(
+    db: &dyn Wpdb,
+    work: impl FnOnce() -> Result<T, MembersError>,
+) -> Result<T, MembersError> {
+    run(db, "BEGIN", &[])?;
+    match work() {
+        Ok(value) => match run(db, "COMMIT", &[]) {
+            Ok(_) => Ok(value),
+            Err(e) => {
+                let _ = run(db, "ROLLBACK", &[]);
+                Err(e)
+            }
+        },
+        Err(e) => {
+            let _ = run(db, "ROLLBACK", &[]);
+            Err(e)
+        }
+    }
+}
+
+/// `%s` for a value and the argument that goes with it, or a literal `NULL` and no argument.
+pub(crate) fn nullable(value: Option<&str>, args: &mut Vec<WpValue>) -> &'static str {
+    match value {
+        Some(v) => {
+            args.push(text(v));
+            "%s"
+        }
+        None => "NULL",
+    }
+}
+
+/// Now, as a `DATETIME` in UTC.
+pub(crate) fn now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+        rest / 3_600,
+        rest % 3_600 / 60,
+        rest % 60
+    )
+}
