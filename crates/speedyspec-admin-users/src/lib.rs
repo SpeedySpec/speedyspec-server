@@ -19,24 +19,30 @@
 //! Script (one function per reference function: `wp_admin_save_color_scheme()`, `wp_admin_dismiss_email_change()`);
 //! Template Method (`WriteScope::run`, the fixed bracket around every write).
 
+mod application_passwords;
+mod authorize;
 mod color_scheme;
 mod email_change;
 mod errors;
 mod generate_password;
 mod operations;
+mod password_reset;
 pub mod permissions;
 mod ports;
+mod sessions;
 
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminCall, AdminRoute, PlainRouteHandler, Registrar, RouteHandler, RouteName,
+    AdminCall, AdminError, AdminRoute, PlainRouteHandler, Registrar, RouteHandler, RouteName,
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_meta_contracts::MetaType;
+use speedyspec_wp_users_contracts::{User, UserField};
 
+pub use authorize::AuthorizeAnswer;
 pub use operations::{
     USERS_ADD_EXISTING, USERS_APPLICATION_PASSWORDS, USERS_BULK, USERS_CREATE,
     USERS_EMAIL_CHANGE_DISMISS, USERS_PASSWORD_RESET, USERS_SESSIONS_DESTROY, USERS_SUGGEST,
@@ -185,7 +191,9 @@ pub fn users_registrar(ports: UsersPortsFactory) -> Registrar {
                 APPLICATION_PASSWORDS_AUTHORIZE,
                 "/application-passwords/authorize",
                 RestMethod::Post,
-                Rc::new(operations::Pending),
+                Rc::new(authorize::Authorize {
+                    ports: ports.clone(),
+                }),
             ),
         ] {
             // The area's own patterns always compile.
@@ -218,4 +226,32 @@ pub(crate) fn php_text(value: &PhpValue) -> String {
 /// The `user` meta type.
 pub(crate) fn user_meta_type() -> MetaType {
     MetaType::new("user").expect("the user meta type has a name")
+}
+
+/// The route's user, `(int) $request['id']`: the pattern lets only digits through; anything else is `0`.
+pub(crate) fn route_id(call: &AdminCall) -> i64 {
+    match call.path_params.get("id") {
+        Some(Value::Int(id)) => *id,
+        Some(Value::String(id)) => id.parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// `get_userdata( $id )` inside a write: the users area unbound answers 501 `users`, its failure
+/// `user_write_failed`.
+pub(crate) fn user_by_id(p: &UsersPorts, id: i64) -> Result<Option<User>, AdminError> {
+    let Some(users) = &p.users else {
+        return Err(errors::unavailable("users"));
+    };
+    if id <= 0 {
+        return Ok(None);
+    }
+    users
+        .user_by(UserField::Id, id.to_string().as_bytes())
+        .map_err(|_| errors::write_failed(p))
+}
+
+/// `$user->display_name`, as text.
+pub(crate) fn display_name(user: &User) -> String {
+    String::from_utf8_lossy(&user.display_name).into_owned()
 }

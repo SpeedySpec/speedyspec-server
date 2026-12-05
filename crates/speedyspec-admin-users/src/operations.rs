@@ -13,7 +13,10 @@ use speedyspec_admin_shell::{ShellOperation, rest_operation as operation};
 use speedyspec_operation_contracts::Kind;
 
 use crate::UsersPortsFactory;
+use crate::application_passwords::ApplicationPasswordRows;
 use crate::email_change::EmailChangeDismiss;
+use crate::password_reset::PasswordResetSend;
+use crate::sessions::SessionsDestroy;
 
 /// The Add User form (`POST users`).
 pub const USERS_CREATE: &str = "ss-admin-api/users-create";
@@ -77,21 +80,27 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Log a user out",
             "Logs a user out everywhere, or oneself everywhere else.",
-            Rc::new(Pending),
+            Rc::new(SessionsDestroy {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_PASSWORD_RESET,
             Kind::Command,
             "Send a password reset link",
             "Emails a user a link to reset their password.",
-            Rc::new(Pending),
+            Rc::new(PasswordResetSend {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_APPLICATION_PASSWORDS,
             Kind::Query,
             "Application password rows",
             "A user's application passwords, as the Profile and Edit User form lists them.",
-            Rc::new(Pending),
+            Rc::new(ApplicationPasswordRows {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_EMAIL_CHANGE_DISMISS,

@@ -316,7 +316,11 @@ impl TextHelpers for FakeHelpers {
         text.trim().to_owned()
     }
     fn entity_decode(&self, s: &str) -> String {
-        s.replace("&amp;", "&")
+        s.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&amp;", "&")
     }
     fn admin_url(&self, path: &str) -> String {
         format!("{ADMIN}{path}")
@@ -971,11 +975,83 @@ impl UserSessions for FakeSessions {
     }
 }
 
-/// The application passwords, by user.
+/// The application passwords, by user: `available()` and `available_for_user()` answer `available` and `for_user`;
+/// `create()` answers `create_error` when set, otherwise [`APP_PASSWORD`], and stores the new item in `list`;
+/// `validate_authorize()` checks as `wp_is_authorize_application_password_request_valid()` does on a site whose
+/// environment is not `local`, with no plugin filter or action.
 #[derive(Default)]
 pub struct FakeAppPasswords {
     pub available: Cell<bool>,
+    pub for_user: Cell<bool>,
     pub list: RefCell<HashMap<i64, Vec<ApplicationPassword>>>,
+    /// Each create: the user, the name and the application ID.
+    pub created: RefCell<Vec<(i64, String, String)>>,
+    pub create_error: RefCell<Option<UserWriteError>>,
+    /// Each request checked, and its user.
+    pub validated: RefCell<Vec<(AuthorizeRequest, i64)>>,
+}
+
+/// The password `FakeAppPasswords::create()` makes.
+pub const APP_PASSWORD: &str = "abcdABCD1234efghEFGH5678";
+
+/// One `WP_Error` code and message.
+pub fn wp_error(code: &str, message: &str) -> UserWriteError {
+    UserWriteError {
+        code: code.to_owned(),
+        message: message.to_owned(),
+        data: PhpValue::Null,
+    }
+}
+
+/// `wp_is_authorize_application_redirect_url_valid()`, not local, the bad protocols unfiltered.
+fn redirect_url_error(url: &str) -> Option<UserWriteError> {
+    if url.is_empty() {
+        return None;
+    }
+    let format = || {
+        Some(wp_error(
+            "invalid_redirect_url_format",
+            "Invalid URL format.",
+        ))
+    };
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return format();
+    };
+    let scheme_ok = scheme
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
+    if !scheme_ok {
+        return format();
+    }
+    let host = rest
+        .strip_prefix("//")
+        .map(|r| r.split(['/', '?', '#']).next().unwrap_or(""))
+        .unwrap_or("");
+    let scheme = scheme.to_ascii_lowercase();
+    if host.is_empty() || ["javascript", "data"].contains(&scheme.as_str()) {
+        return format();
+    }
+    let loopback = ["127.0.0.1", "[::1]"].contains(&host.to_ascii_lowercase().as_str());
+    if scheme == "http" && !loopback {
+        return Some(wp_error(
+            "invalid_redirect_scheme",
+            "The URL must be served over a secure connection.",
+        ));
+    }
+    None
+}
+
+/// `wp_is_uuid( $uuid )`.
+fn is_uuid(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
+        && parts
+            .iter()
+            .all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 impl ApplicationPasswords for FakeAppPasswords {
@@ -983,41 +1059,85 @@ impl ApplicationPasswords for FakeAppPasswords {
         Ok(self.available.get())
     }
     fn available_for_user(&self, _: UserId) -> Result<bool, UserError> {
-        Ok(self.available.get())
+        Ok(self.for_user.get())
     }
     fn list(&self, user: UserId) -> Result<Vec<ApplicationPassword>, UserError> {
         Ok(self.list.borrow().get(&user.0).cloned().unwrap_or_default())
     }
     fn create(
         &self,
-        _: UserId,
-        _: &str,
-        _: &str,
+        user: UserId,
+        name: &str,
+        app_id: &str,
     ) -> Result<Result<NewApplicationPassword, UserWriteError>, UserError> {
-        unimplemented!()
+        self.created
+            .borrow_mut()
+            .push((user.0, name.to_owned(), app_id.to_owned()));
+        if let Some(error) = self.create_error.borrow().clone() {
+            return Ok(Err(error));
+        }
+        let item = ApplicationPassword {
+            uuid: format!("uuid-{}", self.created.borrow().len()),
+            app_id: app_id.to_owned(),
+            name: name.to_owned(),
+            created: 1_700_000_000,
+            last_used: None,
+            last_ip: None,
+        };
+        self.list
+            .borrow_mut()
+            .entry(user.0)
+            .or_default()
+            .push(item.clone());
+        Ok(Ok(NewApplicationPassword {
+            password: Redacted::new(APP_PASSWORD),
+            item,
+        }))
     }
-    fn chunk(&self, _: &Redacted) -> String {
-        unimplemented!()
+    fn chunk(&self, password: &Redacted) -> String {
+        // trim( chunk_split( $raw_password, 4, ' ' ) )
+        let text = String::from_utf8_lossy(password.expose()).into_owned();
+        let chars: Vec<char> = text.chars().collect();
+        chars
+            .chunks(4)
+            .map(|c| c.iter().collect::<String>())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
     fn validate_authorize(
         &self,
-        _: &AuthorizeRequest,
-        _: UserId,
+        request: &AuthorizeRequest,
+        user: UserId,
     ) -> Result<Vec<UserWriteError>, UserError> {
-        unimplemented!()
+        self.validated.borrow_mut().push((request.clone(), user.0));
+        let mut errors: Vec<UserWriteError> = [&request.success_url, &request.reject_url]
+            .into_iter()
+            .filter_map(|url| redirect_url_error(url))
+            .collect();
+        if !request.app_id.is_empty() && !is_uuid(&request.app_id) {
+            errors.push(wp_error(
+                "invalid_app_id",
+                "The application ID must be a UUID.",
+            ));
+        }
+        Ok(errors)
     }
 }
 
-/// `retrieve_password()`: each login asked for.
+/// `retrieve_password()`: each login asked for; answers `error` when set.
 #[derive(Default)]
 pub struct FakeReset {
     pub asked: RefCell<Vec<String>>,
+    pub error: RefCell<Option<UserWriteError>>,
 }
 
 impl PasswordReset for FakeReset {
     fn retrieve_password(&self, login: &str) -> Result<Result<(), UserWriteError>, UserError> {
         self.asked.borrow_mut().push(login.to_owned());
-        Ok(Ok(()))
+        Ok(match self.error.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        })
     }
 }
 

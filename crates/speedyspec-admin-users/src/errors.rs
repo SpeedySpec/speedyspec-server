@@ -6,6 +6,8 @@ use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_users_contracts::UserWriteError;
 
 use crate::UsersPorts;
 
@@ -46,6 +48,28 @@ fn text_error(p: &UsersPorts, error: AdminError) -> AdminError {
             status,
         } => rest_text_error(p.text.as_ref(), &code, &message, Some(status)),
         other => other,
+    }
+}
+
+/// A `WP_Error` a port answered, as the route's error: its code and message, and its `data['status']`, 400 without
+/// one (the scope's `_wp_admin_rest_text_error()` makes the message text).
+pub(crate) fn wp_error(e: UserWriteError) -> AdminError {
+    let status = match &e.data {
+        PhpValue::Array(entries) => entries.iter().find_map(|(key, value)| match (key, value) {
+            (PhpKey::Str(key), PhpValue::Int(status)) if key == b"status" => {
+                u16::try_from(*status).ok()
+            }
+            (PhpKey::Str(key), PhpValue::Str(status)) if key == b"status" => {
+                std::str::from_utf8(status).ok()?.parse().ok()
+            }
+            _ => None,
+        }),
+        _ => None,
+    };
+    AdminError::Handler {
+        code: e.code,
+        message: e.message,
+        status: status.unwrap_or(400),
     }
 }
 
