@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-users-php"
-version = "0.2.0"
+version = "0.4.0"
 publish = false
 description = "WordPress's WP_Roles, WP_Role, WP_User, the capability functions and the user read functions in PHP, native over the Rust users rules."
 edition.workspace = true
@@ -87,4 +87,8 @@ harness = false
 
 [[test]]
 name = "user_query"
+harness = false
+
+[[test]]
+name = "user_write"
 harness = false

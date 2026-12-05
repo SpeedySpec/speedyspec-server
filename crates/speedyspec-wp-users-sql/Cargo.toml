@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-users-sql"
-version = "0.2.0"
+version = "0.4.0"
 publish = false
 description = "wp_users over the wpdb port: the user repository and its row mapper."
 edition.workspace = true
@@ -14,6 +14,7 @@ role = "adapter"
 [dependencies]
 speedyspec-wp-users-contracts.workspace = true
 speedyspec-wp-db-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
 
 [dev-dependencies]
 speedyspec-wp-users-contracts = { workspace = true, features = ["conformance"] }

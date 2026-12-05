@@ -23,9 +23,28 @@ use crate::query_adapters::PhpUserQueryRoles;
 use crate::query_steps::{ObjectSteps, read_state, write_state};
 use crate::{Shared, shared};
 
-/// The Hook API as the user query's rules read it: a filter's answer as plain values (PHP's references read, an
-/// object kept as itself), so the rules can look inside an array a callback returned.
-pub(crate) struct QueryHooks<'a>(&'a crate::adapters::ParkingHooks);
+/// The Hook API as the user query's and the writes' rules use it, converted both ways (Adapter): each argument going
+/// in has every value the rules carry made the PHP value again (a live marker the very object, so a callback gets
+/// `$userdata`'s objects as RC2 passes them), and a filter's answer comes out as plain values (PHP's references
+/// read, an object kept as itself), so the rules can look inside an array a callback returned.
+pub(crate) struct QueryHooks<'a>(pub(crate) &'a crate::adapters::ParkingHooks);
+
+/// A value that could not cross into PHP: its exception is the payload a bridge rethrows.
+fn crossed(thrown: crate::codec::Thrown) -> HookError {
+    HookError {
+        message: "a users value could not cross into PHP".into(),
+        payload: thrown
+            .0
+            .map(|exception| std::rc::Rc::new(exception) as std::rc::Rc<dyn std::any::Any>),
+    }
+}
+
+/// Each argument as a PHP callback takes it ([`crate::codec::hook_in`]).
+fn into_php(args: Vec<HookValue>) -> Result<Vec<HookValue>, HookError> {
+    args.into_iter()
+        .map(|v| crate::codec::hook_in(v).map_err(crossed))
+        .collect()
+}
 
 impl HookApi for QueryHooks<'_> {
     fn skip_if_empty(&self, hook: &HookName, count: Count) -> Result<bool, HookError> {
@@ -62,16 +81,17 @@ impl HookApi for QueryHooks<'_> {
         value: HookValue,
         args: Vec<HookValue>,
     ) -> Result<HookValue, HookError> {
-        let answer = self.0.apply_filters(hook, value, args)?;
+        let value = crate::codec::hook_in(value).map_err(crossed)?;
+        let answer = self.0.apply_filters(hook, value, into_php(args)?)?;
         let plain = crate::codec::from_php(&answer)
             .map_err(|_| HookError::message("the filter's answer can't be read"))?;
         Ok(speedyspec_php_serialize::to_hook_value(&plain))
     }
     fn do_action(&self, hook: &HookName, args: Vec<HookValue>) -> Result<(), HookError> {
-        self.0.do_action(hook, args)
+        self.0.do_action(hook, into_php(args)?)
     }
     fn do_action_ref_array(&self, hook: &HookName, args: Vec<HookValue>) -> Result<(), HookError> {
-        self.0.do_action_ref_array(hook, args)
+        self.0.do_action_ref_array(hook, into_php(args)?)
     }
     fn do_action_deprecated(
         &self,
@@ -82,7 +102,7 @@ impl HookApi for QueryHooks<'_> {
         message: &HookValue,
     ) -> Result<(), HookError> {
         self.0
-            .do_action_deprecated(hook, args, version, replacement, message)
+            .do_action_deprecated(hook, into_php(args)?, version, replacement, message)
     }
 }
 
