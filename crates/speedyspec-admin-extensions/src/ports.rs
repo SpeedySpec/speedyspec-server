@@ -201,9 +201,10 @@ pub trait ExtensionGuard {
     /// The first redirect the last [`ExtensionGuard::run`] recorded.
     fn redirected(&self) -> Option<String>;
 
-    /// The answer guard (`_wp_admin_plugin_answer_guard_answer( $status, $body, true )`): a request that later ends
-    /// on a fatal error answers `status` with `body` as JSON, and PHP's own error display is off for the rest of the
-    /// request. A later call replaces the answer.
+    /// The answer guard (`_wp_admin_plugin_answer_guard_answer( $status, $body, true )`): until the REST server is
+    /// about to send the route's answer, a request that ends (a fatal error, an uncaught `Error` in a later filter)
+    /// answers `status` with `body` as JSON instead, and PHP's own error display is off for the rest of the request. A
+    /// later call replaces the answer.
     fn arm_answer(&self, status: u16, body: &Value);
 }
 

@@ -15,8 +15,14 @@
 //! - extension code that ended the request while the extension guard ran it ([`crate::extensions`]): the answer the
 //!   route gave the guard ([`set_extension_answer`]), told whether the request ends on a fatal error or an `exit`, and
 //!   the first redirect the code made (`_wp_admin_code_guard_shutdown()`);
-//! - a request that ends on a fatal error while a route's answer guard is armed ([`arm_fatal_answer`]): that answer
-//!   (`_wp_admin_plugin_answer_guard_shutdown()`);
+//! - a request that ends while a route's answer guard is armed ([`arm_fatal_answer`]): that answer
+//!   (`_wp_admin_plugin_answer_guard_shutdown()`). The guard is armed until the REST server is about to echo the
+//!   answer (`rest_pre_echo_response`, as the reference closes it there) or serves it otherwise
+//!   (`rest_pre_serve_request` gave `true`, or a `HEAD` request): still armed at shutdown, the request ended before
+//!   its answer was sent, on a fatal error or on an uncaught `Error` (which this runtime ends a script with without
+//!   recording it in `error_get_last()`). An `exit` in that window is answered too, where the reference leaves the
+//!   request alone: PHP cannot tell it from an uncaught throwable at shutdown, and the JSON answer beats an empty or
+//!   HTML body;
 //! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
@@ -91,7 +97,14 @@ thread_local! {
     static EXTENSION: RefCell<Option<ExtensionExit>> = const { RefCell::new(None) };
     /// The answer guard's answer, once armed.
     static ARMED: RefCell<Option<(u16, Neutral)>> = const { RefCell::new(None) };
+    /// Whether the answer guard's REST server callbacks are on their filters in this request.
+    static GUARD_HOOKED: Cell<bool> = const { Cell::new(false) };
 }
+
+/// The answer guard's `rest_pre_echo_response` callback.
+pub(crate) const ANSWER_GUARD_ECHO: &str = "_wp_admin_answer_guard_echo";
+/// The answer guard's `rest_pre_serve_request` callback.
+pub(crate) const ANSWER_GUARD_SERVE: &str = "_wp_admin_answer_guard_serve";
 
 /// The extension guard's part of the exit path: the answer the route gave it, and the first redirect the guarded code
 /// made (known once the guard saw the code end the script).
@@ -116,9 +129,58 @@ pub(crate) fn set_extension_redirect(redirected: Option<String>) {
     });
 }
 
-/// Arms the answer guard: a request that ends on a fatal error answers `status` with `body`.
+/// Arms the answer guard: a request that ends before the REST server sends its answer answers `status` with `body`.
+/// The guard's callbacks go on `rest_pre_echo_response` and `rest_pre_serve_request` (last) once per request.
 pub(crate) fn arm_fatal_answer(status: u16, body: Neutral) {
     ARMED.with(|a| *a.borrow_mut() = Some((status, body)));
+    if GUARD_HOOKED.with(Cell::get) {
+        return;
+    }
+    let hooked = [
+        ("rest_pre_echo_response", ANSWER_GUARD_ECHO, 1),
+        ("rest_pre_serve_request", ANSWER_GUARD_SERVE, 4),
+    ]
+    .iter()
+    .all(|(hook, callback, accepted)| {
+        crate::wp::call(
+            "add_filter",
+            &[
+                Value::Str((*hook).into()),
+                Value::Str((*callback).into()),
+                Value::Int(i64::MAX),
+                Value::Int(*accepted),
+            ],
+        )
+        .is_ok()
+    });
+    GUARD_HOOKED.with(|h| h.set(hooked));
+}
+
+/// The answer guard is done: its answer is not sent.
+fn disarm() {
+    ARMED.with(|a| *a.borrow_mut() = None);
+}
+
+/// `_wp_admin_answer_guard_echo( $result )`: the REST server is about to echo the answer; the guard is closed and
+/// the result is returned unchanged.
+pub(crate) fn answer_guard_echo(args: &[Value]) -> Result<Value, NativeError> {
+    disarm();
+    Ok(args.first().cloned().unwrap_or(Value::Null))
+}
+
+/// `_wp_admin_answer_guard_serve( $served, $result, $request, $server )`: when the request is served without the
+/// echo (`$served` is true, or a `HEAD` request, which WordPress answers with no body), the guard is closed; `$served`
+/// is returned unchanged.
+pub(crate) fn answer_guard_serve(args: &[Value]) -> Result<Value, NativeError> {
+    let served = args.first().cloned().unwrap_or(Value::Bool(false));
+    let head = args.get(2).is_some_and(|request| {
+        crate::classic::capture::method(request, "get_method", &[])
+            .is_ok_and(|m| text_of(&m).eq_ignore_ascii_case("HEAD"))
+    });
+    if truthy(&served) || head {
+        disarm();
+    }
+    Ok(served)
 }
 
 /// PHP's error types that end a request (`_wp_admin_fatal_error_types()`): `E_ERROR`, `E_PARSE`, `E_CORE_ERROR`,
@@ -203,6 +265,7 @@ pub(crate) fn request_end() {
     EXITING.with(|e| e.set(false));
     EXTENSION.with(|e| e.borrow_mut().take());
     ARMED.with(|a| a.borrow_mut().take());
+    GUARD_HOOKED.with(|h| h.set(false));
 }
 
 /// Closes every buffer above `level`, giving what they held, outer buffer first.
@@ -246,9 +309,8 @@ fn answer() -> Result<Option<(u16, Value)>, NativeError> {
             return Ok(Some((status, json_value(&body))));
         }
     }
-    if let Some((status, body)) = ARMED.with(|a| a.borrow_mut().take())
-        && fatal
-    {
+    // Still armed: the request ended before the REST server sent its answer.
+    if let Some((status, body)) = ARMED.with(|a| a.borrow_mut().take()) {
         return Ok(Some((status, json_value(&body))));
     }
     let error = crate::admin_init_guard::exit_response()?;
@@ -389,7 +451,8 @@ pub(crate) fn soil(dirty: bool) -> bool {
             answer: Rc::new(|_| None),
             redirected: Some("/x".into()),
         }));
-        arm_fatal_answer(500, Neutral::Null);
+        ARMED.with(|a| *a.borrow_mut() = Some((500, Neutral::Null)));
+        GUARD_HOOKED.with(|h| h.set(true));
     }
     !REGISTERED.with(Cell::get)
         && LATCHED.with(|l| l.borrow().is_none())
@@ -398,4 +461,5 @@ pub(crate) fn soil(dirty: bool) -> bool {
         && !exiting()
         && EXTENSION.with(|e| e.borrow().is_none())
         && ARMED.with(|a| a.borrow().is_none())
+        && !GUARD_HOOKED.with(Cell::get)
 }

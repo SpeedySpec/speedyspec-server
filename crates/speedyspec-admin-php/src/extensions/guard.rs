@@ -28,9 +28,11 @@ const E_ERROR: i32 = 1;
 ///   shutdown, on the one exit path, by the [`GuardExitAnswer`] the run was given (with the recorded redirect);
 /// - a `wp_die()` is left to the write runner around it.
 ///
-/// [`ExtensionGuard::arm_answer`] is the answer guard (`_wp_admin_plugin_answer_guard_shutdown()`): a fatal error
-/// later in the request answers the armed JSON, and `display_errors` is off for the rest of the request, so no error
-/// text follows it.
+/// [`ExtensionGuard::arm_answer`] is the answer guard (`_wp_admin_plugin_answer_guard_shutdown()`): a request that
+/// ends before the REST server echoes its answer (a fatal error, or an uncaught `Error` in a later filter, which this
+/// runtime does not record in `error_get_last()`) answers the armed JSON, and `display_errors` is off for the rest of
+/// the request, so no error text follows it. The guard closes at `rest_pre_echo_response`, as the reference's does;
+/// an `exit` before then is answered too (the reference leaves it alone; see `crate::exit_answer`).
 #[derive(Default)]
 pub struct PhpExtensionGuard {
     /// The first redirect the last run recorded.

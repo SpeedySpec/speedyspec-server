@@ -76,6 +76,16 @@ function _wp_admin_throw_die($message = '', $title = '', $args = array()): never
 function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 
 /**
+ * Closes the extension routes' answer guard as the REST server is about to echo its answer (a rest_pre_echo_response filter); the result is returned unchanged.
+ */
+function _wp_admin_answer_guard_echo($result): mixed {}
+
+/**
+ * Closes the extension routes' answer guard when the REST server serves the answer without echoing it (served, or a HEAD request; a rest_pre_serve_request filter); served is returned unchanged.
+ */
+function _wp_admin_answer_guard_serve($served, $result, $request, $server): mixed {}
+
+/**
  * Adds the detached admin's allowed origins (SPEEDYSPEC_ADMIN_ORIGINS) to the allowed HTTP origins: the exact ones, and the request's Origin when a subdomain pattern allows it (an allowed_http_origins filter).
  */
 function _ss_admin_allowed_http_origins($origins): mixed {}

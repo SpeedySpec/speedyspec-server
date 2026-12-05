@@ -140,6 +140,23 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "The admin's one wp_redirect filter: records the redirect and throws while a classic screen's callback runs, remembers it during the guarded admin_init; otherwise the location is returned unchanged.",
         ),
         f(
+            "_wp_admin_answer_guard_echo",
+            vec![p("result", "", None)],
+            "mixed",
+            "Closes the extension routes' answer guard as the REST server is about to echo its answer (a rest_pre_echo_response filter); the result is returned unchanged.",
+        ),
+        f(
+            "_wp_admin_answer_guard_serve",
+            vec![
+                p("served", "", None),
+                p("result", "", None),
+                p("request", "", None),
+                p("server", "", None),
+            ],
+            "mixed",
+            "Closes the extension routes' answer guard when the REST server serves the answer without echoing it (served, or a HEAD request; a rest_pre_serve_request filter); served is returned unchanged.",
+        ),
+        f(
             "_ss_admin_allowed_http_origins",
             vec![p("origins", "", None)],
             "mixed",

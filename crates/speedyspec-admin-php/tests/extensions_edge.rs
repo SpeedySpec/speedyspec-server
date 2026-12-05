@@ -392,11 +392,25 @@ impl speedyspec_php::WebRequest for Collected {
 
 /// Serves `code` (after the stand-ins) as a web request: the status, the headers and the body.
 fn serve(php: &Php, code: &str) -> Result<(u16, Vec<String>, String), String> {
-    serve_ending(php, code, false)
+    serve_ending(php, code, Ending::Normal)
 }
 
-/// [`serve`]; with `fatal`, the script is expected to end on a fatal error, and the answer is still read.
-fn serve_ending(php: &Php, code: &str, fatal: bool) -> Result<(u16, Vec<String>, String), String> {
+/// How a served script is expected to end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Normal,
+    /// On a fatal error.
+    Fatal,
+    /// On an uncaught `Error`.
+    Uncaught,
+}
+
+/// [`serve`], the script expected to end as `ending` says; the answer is still read.
+fn serve_ending(
+    php: &Php,
+    code: &str,
+    ending: Ending,
+) -> Result<(u16, Vec<String>, String), String> {
     let dir = std::env::temp_dir().join(format!("ss-admin-extensions-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let script = dir.join("index.php");
@@ -419,7 +433,9 @@ fn serve_ending(php: &Php, code: &str, fatal: bool) -> Result<(u16, Vec<String>,
     let served = php.serve(&mut request, &script);
     let _ = std::fs::remove_dir_all(&dir);
     match served.result {
-        Err(speedyspec_php::PhpError::Fatal { .. }) if fatal => {}
+        Err(speedyspec_php::PhpError::Fatal { .. }) if ending == Ending::Fatal => {}
+        Err(speedyspec_php::PhpError::Exception { class, .. })
+            if ending == Ending::Uncaught && class == "Error" => {}
         other => {
             other.map_err(|e| e.to_string())?;
         }
@@ -500,27 +516,60 @@ fn case_guard_exit_in_write(php: &Php) -> Result<(), String> {
     )
 }
 
-/// Armed, a later fatal error answers the armed JSON, with no error text after it.
+/// Armed, a request that ends before the REST server echoes its answer answers the armed JSON (no error text after
+/// it): on a fatal error (a redeclaration, `E_COMPILE_ERROR`), and on an uncaught `Error` (one a later REST filter
+/// throws), which this runtime does not record in `error_get_last()`.
 fn case_armed_answer(php: &Php) -> Result<(), String> {
+    let want =
+        r#"{"code":"plugin_activation_fatal","message":"The plugin generated a fatal error."}"#;
     json_answer(
         serve_ending(
             php,
             "ini_set('log_errors', '0'); ob_start(); echo 'printed'; test_arm(); eval('function test_state() {}');",
-            true,
+            Ending::Fatal,
         )?,
         500,
-        r#"{"code":"plugin_activation_fatal","message":"The plugin generated a fatal error."}"#,
+        want,
+    )?;
+    json_answer(
+        serve_ending(
+            php,
+            "ini_set('log_errors', '0'); ob_start(); echo 'printed'; test_arm(); apply_filters('rest_post_dispatch', null); undefined_function();",
+            Ending::Uncaught,
+        )?,
+        500,
+        want,
     )
 }
 
-/// Not armed (or with no fatal error), the request is left alone; arming turns `display_errors` off.
+/// Not armed, or closed once the REST server echoes or serves the answer, the request is left alone; arming turns
+/// `display_errors` off.
 fn case_unarmed_fatal(php: &Php) -> Result<(), String> {
-    let (_, _, body) = serve(php, "test_arm(); echo 'fine', ini_get('display_errors');")?;
-    check(body == "fine0", || format!("armed, no fatal error: {body}"))?;
+    let (_, _, body) = serve(
+        php,
+        "test_arm(); apply_filters('rest_pre_echo_response', []); echo 'fine', ini_get('display_errors');",
+    )?;
+    check(body == "fine0", || format!("closed at the echo: {body}"))?;
+    let (_, _, body) = serve(
+        php,
+        "test_arm(); apply_filters('rest_pre_serve_request', true, null, null, null); echo 'served';",
+    )?;
+    check(body == "served", || format!("closed as served: {body}"))?;
+    let (_, headers, body) = serve_ending(
+        php,
+        "ini_set('log_errors', '0'); test_arm(); apply_filters('rest_pre_echo_response', []); echo 'x'; undefined_function();",
+        Ending::Uncaught,
+    )?;
+    check(
+        !headers
+            .iter()
+            .any(|h| h.starts_with("Content-Type: application/json")),
+        || format!("an error after the echo: {headers:?}\n{body}"),
+    )?;
     let (_, headers, body) = serve_ending(
         php,
         "ini_set('log_errors', '0'); ini_set('display_errors', '0'); echo 'x'; eval('function test_state() {}');",
-        true,
+        Ending::Fatal,
     )?;
     check(
         !headers

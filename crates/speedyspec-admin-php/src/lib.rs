@@ -119,6 +119,8 @@ impl AdminArea {
         "_wp_admin_die_handler",
         "_wp_admin_throw_die",
         "_wp_admin_redirect_filter",
+        "_wp_admin_answer_guard_echo",
+        "_wp_admin_answer_guard_serve",
         "_ss_admin_allowed_http_origins",
         "_ss_admin_base_admin_url",
         "_ss_admin_base_network_admin_url",
@@ -414,6 +416,12 @@ impl AdminArea {
             (classic::die::THROW_DIE, |_, a| classic::die::throw_die(a)),
             (classic::die::REDIRECT_FILTER, |_, a| {
                 classic::die::redirect_filter(a)
+            }),
+            (exit_answer::ANSWER_GUARD_ECHO, |_, a| {
+                exit_answer::answer_guard_echo(a)
+            }),
+            (exit_answer::ANSWER_GUARD_SERVE, |_, a| {
+                exit_answer::answer_guard_serve(a)
             }),
             (hosting::ALLOWED_ORIGINS_FILTER, |s, a| {
                 hosting::allowed_http_origins(&s.hosting.borrow(), a)
