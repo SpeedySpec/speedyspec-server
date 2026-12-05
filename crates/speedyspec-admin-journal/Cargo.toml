@@ -21,3 +21,7 @@ speedyspec-rest-contracts.workspace = true
 # `split_lines` and, in tests, the Horde differ the merge is given.
 speedyspec-wp-text-diff.workspace = true
 speedyspec-wp-text-diff-contracts.workspace = true
+
+[dev-dependencies]
+# The in-memory page and route registries a registrar is run against, and the router that matches paths.
+speedyspec-admin = { path = "../speedyspec-admin" }

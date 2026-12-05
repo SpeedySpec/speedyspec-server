@@ -227,6 +227,21 @@ impl Replay {
         })
     }
 
+    /// `user`'s entries in `statuses`, oldest first by `(as-of time, id)`; `page` is 1-based. The second value is how
+    /// many entries match in all.
+    pub fn held(
+        &self,
+        user: u64,
+        statuses: &[EntryStatus],
+        page: u32,
+        per_page: u32,
+    ) -> Result<(Vec<StoredEntry>, u64), ResolveError> {
+        self.ports
+            .store
+            .held(user, statuses, page, per_page)
+            .map_err(|_| ResolveError::Admin(store_error()))
+    }
+
     /// The fixed steps for one entry of a batch.
     fn apply_entry(
         &self,

@@ -567,6 +567,21 @@ impl World {
         }
     }
 
+    /// A new replay over this world's ports (the routes' replay factory builds one per request).
+    pub fn new_replay(&self) -> Replay {
+        let counter = self.flushes.clone();
+        Replay::new(ReplayPorts {
+            store: self.store.clone(),
+            transaction: self.transaction.clone(),
+            runner: self.runner.clone(),
+            routes: self.routes.clone(),
+            sources: self.sources.clone(),
+            clock: self.clock.clone(),
+            differ: Rc::new(HordeSequenceDiffer),
+            after_rollback: Rc::new(move || counter.set(counter.get() + 1)),
+        })
+    }
+
     pub fn note(&self, id: u64) -> Note {
         self.notes.borrow()[&id].clone()
     }
