@@ -66,8 +66,9 @@ Only a `200` answer with `X-SS-Live-Accept: <one of the offered protocols>` upgr
 protocol (`Sec-WebSocket-Protocol`, or `WT-Protocol`). Any other answer is sent to the client as the refused upgrade's
 response (for example the app's `401` or `403` JSON), and no connection is opened.
 
-The handshake, like every message, always goes to the mount's entry script, whatever the upgrade's path: a path that
-resolves to a static file, or to a directory redirect, has no script to decide, and the upgrade answers `502`.
+The handshake and every message are ordinary requests to the upgrade's path, resolved as for a visitor: a PHP script
+that the path names runs, any other path reaches the mount's entry script, and a path that resolves to a static file,
+or to a directory redirect, has no script to decide, so the upgrade answers `502`.
 
 The app authenticates the handshake as it authenticates any request (for the admin API: WordPress's REST
 authentication, the bearer token, or the cookie with its `wp_rest` nonce in the URL), and checks `Origin` itself:
