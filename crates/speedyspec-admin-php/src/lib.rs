@@ -349,6 +349,7 @@ impl AdminArea {
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,
             database,
+            members: members::store(&self.state.container),
         }
     }
 

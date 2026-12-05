@@ -494,6 +494,7 @@ impl World {
             multisite: false,
             runtime_version: "9.8.7",
             database: self.database.clone(),
+            members: None,
         }
     }
 

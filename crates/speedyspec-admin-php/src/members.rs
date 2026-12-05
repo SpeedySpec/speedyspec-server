@@ -308,7 +308,7 @@ pub(crate) fn bind(
 }
 
 /// The store, when all four of its ports resolve; otherwise `None` (Ruling P22).
-fn store(container: &Container) -> Option<MembersStore> {
+pub(crate) fn store(container: &Container) -> Option<MembersStore> {
     macro_rules! port {
         ($t:ty, $key:expr) => {
             optional_port::<$t>(container, $key).ok().flatten()?

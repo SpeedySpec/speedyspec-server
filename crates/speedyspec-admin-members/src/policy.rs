@@ -93,6 +93,6 @@ pub(crate) fn connection_read_only(member: &Member) -> bool {
 }
 
 /// The one read-only rule: a read-only database connection or a read-only grant.
-pub(crate) fn is_read_only(member: &Member, grant: Option<&Grant>) -> bool {
+pub fn is_read_only(member: &Member, grant: Option<&Grant>) -> bool {
     connection_read_only(member) || grant.is_some_and(|g| g.read_only)
 }

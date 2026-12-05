@@ -13,6 +13,12 @@ use speedyspec_admin_contracts::{
     CapturedAsset, ClassicAdmin, ClassicEnvironment, ComponentId, FormPost, MenuEntry, MenuSource,
     PageData, PageRegistry, RouteHandler, RouteName, RouteRegistry, ScreenEntry, ScreenScope,
 };
+use speedyspec_admin_members::MembersStore;
+use speedyspec_admin_members_contracts::{
+    Access, Connection, ConnectionSecrets, DatabaseConnection, Grant, InstallationId, Link, Member,
+    MemberGrants, MemberId, MemberLinks, MemberRegistry, MembersError, NetworkFacts, NewMember,
+    SecretRef, TokenConnection,
+};
 use speedyspec_admin_shell::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers,
     ShellHooks, ShellPorts, shell_registrar,
@@ -20,6 +26,7 @@ use speedyspec_admin_shell::{
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_rest_contracts::RestMethod;
+use speedyspec_secrets_contracts::Secret;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_i18n_contracts::{
     PortError, RawEntry, RawTranslations, ReadError, TextDomainDirectories, TranslationFileReader,
@@ -521,6 +528,154 @@ impl ShellHelpers for FakeHelpers {
     }
 }
 
+// ---- Connected installations -----------------------------------------------------------------------------------
+
+/// The registered members and the grants (the sites route reads nothing else).
+#[derive(Default)]
+pub struct FakeMembers {
+    pub members: RefCell<Vec<Member>>,
+    pub grants: RefCell<Vec<Grant>>,
+}
+
+impl FakeMembers {
+    /// A database member (a network when `network`), connected read-write or read-only.
+    pub fn database(&self, id: u64, name: &str, network: bool, access: Access) {
+        self.push(
+            id,
+            name,
+            network,
+            Connection::Database(DatabaseConnection {
+                host: "db.internal".into(),
+                database: format!("m{id}"),
+                user: "member".into(),
+                table_prefix: "wp_".into(),
+                charset: None,
+                collate: None,
+                access,
+            }),
+        );
+    }
+
+    pub fn token(&self, id: u64, name: &str) {
+        self.push(
+            id,
+            name,
+            false,
+            Connection::Token(TokenConnection {
+                admin_api: format!("https://member{id}.test"),
+                rest_root: "/wp-json/".into(),
+            }),
+        );
+    }
+
+    fn push(&self, id: u64, name: &str, network: bool, connection: Connection) {
+        self.members.borrow_mut().push(Member {
+            id: MemberId::new(id).unwrap(),
+            installation: InstallationId::parse(&format!("00000000-0000-4000-8000-{id:012}"))
+                .unwrap(),
+            name: name.into(),
+            home: format!("https://member{id}.test/"),
+            site_url: format!("https://member{id}.test/"),
+            network: network.then(|| NetworkFacts {
+                subdomain_install: false,
+                domain: format!("member{id}.test"),
+                path: "/".into(),
+                site_id: 1,
+                blog_id: 1,
+            }),
+            connection,
+            revision: 1,
+        });
+    }
+
+    pub fn grant(&self, user: u64, member: u64, read_only: bool) {
+        self.grants.borrow_mut().push(Grant {
+            user,
+            member: MemberId::new(member).unwrap(),
+            role: None,
+            local_login: None,
+            read_only,
+            revision: 1,
+        });
+    }
+}
+
+impl MemberRegistry for FakeMembers {
+    fn list(&self) -> Result<Vec<Member>, MembersError> {
+        // Deliberately unordered: the route orders by id.
+        let mut all = self.members.borrow().clone();
+        all.reverse();
+        Ok(all)
+    }
+    fn get(&self, _: MemberId) -> Result<Option<Member>, MembersError> {
+        unimplemented!()
+    }
+    fn add(&self, _: &NewMember) -> Result<MemberId, MembersError> {
+        unimplemented!()
+    }
+    fn update(&self, _: &Member) -> Result<Member, MembersError> {
+        unimplemented!()
+    }
+    fn remove(&self, _: MemberId) -> Result<bool, MembersError> {
+        unimplemented!()
+    }
+    fn is_member(&self, _: u64) -> Result<bool, MembersError> {
+        unimplemented!()
+    }
+}
+
+impl MemberGrants for FakeMembers {
+    fn for_user(&self, user: u64) -> Result<Vec<Grant>, MembersError> {
+        Ok(self
+            .grants
+            .borrow()
+            .iter()
+            .filter(|g| g.user == user)
+            .cloned()
+            .collect())
+    }
+    fn for_member(&self, _: MemberId) -> Result<Vec<Grant>, MembersError> {
+        unimplemented!()
+    }
+    fn get(&self, _: u64, _: MemberId) -> Result<Option<Grant>, MembersError> {
+        unimplemented!()
+    }
+    fn put(&self, _: &Grant) -> Result<Grant, MembersError> {
+        unimplemented!()
+    }
+    fn remove(&self, _: u64, _: MemberId) -> Result<bool, MembersError> {
+        unimplemented!()
+    }
+}
+
+impl MemberLinks for FakeMembers {
+    fn get(&self, _: u64, _: MemberId) -> Result<Option<i64>, MembersError> {
+        unimplemented!()
+    }
+    fn put(&self, _: &Link) -> Result<(), MembersError> {
+        unimplemented!()
+    }
+    fn remove_member(&self, _: MemberId) -> Result<(), MembersError> {
+        unimplemented!()
+    }
+    fn remove_user(&self, _: u64) -> Result<(), MembersError> {
+        unimplemented!()
+    }
+}
+
+/// The sites route never touches a secret.
+impl ConnectionSecrets for FakeMembers {
+    fn put(&self, _: &SecretRef, _: &[u8], _: u64) -> Result<(), MembersError> {
+        unimplemented!()
+    }
+    fn reveal(&self, _: &SecretRef) -> Result<Option<Secret>, MembersError> {
+        unimplemented!()
+    }
+    fn delete(&self, _: &SecretRef, _: u64) -> Result<bool, MembersError> {
+        unimplemented!()
+    }
+}
+
 // ---- The world --------------------------------------------------------------------------------------------------
 
 pub struct World {
@@ -530,6 +685,7 @@ pub struct World {
     pub scripts: Option<Rc<FakeScripts>>,
     pub capabilities: Option<Rc<FakeCapabilities>>,
     pub my_sites: Option<Rc<FakeMySites>>,
+    pub members: Option<Rc<FakeMembers>>,
     pub helpers: Rc<FakeHelpers>,
     pub multisite: bool,
     pub blogname: String,
@@ -544,6 +700,7 @@ impl World {
             scripts: Some(Rc::new(FakeScripts::default())),
             capabilities: Some(Rc::new(FakeCapabilities::default())),
             my_sites: Some(Rc::new(FakeMySites::default())),
+            members: Some(Rc::new(FakeMembers::default())),
             helpers: Rc::new(FakeHelpers::default()),
             multisite: false,
             blogname: "My Site".into(),
@@ -632,6 +789,12 @@ impl World {
             multisite: self.multisite,
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
+            members: self.members.clone().map(|m| MembersStore {
+                registry: m.clone(),
+                grants: m.clone(),
+                links: m.clone(),
+                secrets: m,
+            }),
         }
     }
 

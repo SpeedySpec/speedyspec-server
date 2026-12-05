@@ -8,6 +8,7 @@ use speedyspec_admin_contracts::{
     AdminContext, CapturedAsset, ClassicAdmin, ClassicEnvironment, MenuSource, PageRegistry,
     RouteRegistry, ScreenEntry,
 };
+use speedyspec_admin_members::MembersStore;
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_i18n_contracts::{TextDomainDirectories, TranslationFileReader};
@@ -68,6 +69,8 @@ pub struct ShellPorts {
     pub runtime_version: &'static str,
     /// Whether the database answers, for `/readyz`.
     pub database: Rc<dyn DatabaseHealth>,
+    /// The connected installations' stores (`My Sites` lists them); `None` when the members area is unbound.
+    pub members: Option<MembersStore>,
 }
 
 /// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and

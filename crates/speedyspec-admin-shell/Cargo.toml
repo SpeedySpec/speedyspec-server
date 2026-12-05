@@ -22,6 +22,8 @@ serde = "1"
 serde_json = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+speedyspec-admin-members-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
@@ -35,5 +37,6 @@ speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
+speedyspec-secrets-contracts = "0.1.1"
 # The admin-api release manifest is checked against the server's own manifest type (tests/release_manifest.rs).
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
