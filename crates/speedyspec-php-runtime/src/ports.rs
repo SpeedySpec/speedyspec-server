@@ -16,6 +16,8 @@
 //!   `SESSION_TOKENS`, bound as each request starts and only for that request, only when an
 //!   `Authentication` is bound (none is until the users area implements it), keyed by `wp_salt( 'auth' )` and issued
 //!   as `home_url( '/' )`.
+//! - [`serve_members`]: connected installations in the admin API app: the members tables over the worker's wpdb, their
+//!   connection secrets in the Secrets API's network scope.
 
 use std::rc::Rc;
 
@@ -151,6 +153,35 @@ pub fn rewrite_area(
         None => Rc::new(PhpRewriteOptions),
     };
     RewriteArea::new(container.clone(), hooks.clone(), options)
+}
+
+/// Connected installations, served only by the admin API app (`admin.serve_members` decides from `env`): the members
+/// repositories over the worker's wpdb (none without a database, so every members route answers 501), the connection
+/// secrets over `secrets`, and the current network and multisite from PHP.
+///
+/// # Errors
+///
+/// A message naming `SPEEDYSPEC_INSTALLATION_ID` when it is set but not a lowercase hyphenated UUID.
+pub fn serve_members(
+    admin: &speedyspec_admin_php::AdminArea,
+    env: &[(String, String)],
+    database: Option<&crate::database::WorkerDatabase>,
+    secrets: speedyspec_admin_php::SecretsApiSource,
+) -> Result<(), String> {
+    use speedyspec_admin_php::{BlogSequence, MembersDatabase, MembersServices};
+    admin.serve_members(
+        env,
+        MembersServices {
+            database: database.map(|db| MembersDatabase {
+                wpdb: db.wpdb.clone(),
+                network_options: db.network_options.clone(),
+                // The worker registers only the MySQL engine (`database::boot_database`).
+                engine: BlogSequence::MySql,
+            }),
+            secrets,
+            scope: Rc::new(speedyspec_secrets_php::PhpCurrentScope),
+        },
+    )
 }
 
 /// Where the session tokens' secret, issuer and time come from.

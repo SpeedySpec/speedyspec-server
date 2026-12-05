@@ -25,6 +25,7 @@ mod exit_answer;
 mod gate_dispatch;
 mod hosting;
 mod keys;
+mod members;
 mod menu_functions;
 mod metadata;
 mod pages;
@@ -57,6 +58,10 @@ pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
+pub use members::{
+    BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, SecretsApiSource,
+    SecretsConnectionSecrets, installation_from_env,
+};
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
@@ -87,6 +92,10 @@ struct State {
     container: Rc<Container>,
     /// The shell's ports for the gate's dispatch, when this app serves the gate.
     gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
+    /// Whether this app serves the members routes (the admin API app only).
+    members: Cell<bool>,
+    /// The hub's own installation id, when the worker's environment names one.
+    hub_installation: Cell<Option<speedyspec_admin_members_contracts::InstallationId>>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -124,6 +133,8 @@ impl AdminArea {
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
+        "_ss_admin_members_deleted_user",
+        "_ss_admin_members_wpmu_delete_user",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -169,6 +180,8 @@ impl AdminArea {
                 hosting: RefCell::new(AdminHosting::default()),
                 container,
                 gate: RefCell::new(None),
+                members: Cell::new(false),
+                hub_installation: Cell::new(None),
             }),
         }
     }
@@ -189,6 +202,37 @@ impl AdminArea {
     /// `/readyz`, `/versionz`) from `parse_request`, over the shell ports `ports` builds. Only the admin API app does.
     pub fn serve_gate(&self, ports: speedyspec_admin_shell::PortsFactory) {
         *self.state.gate.borrow_mut() = Some(ports);
+    }
+
+    /// Serves the connected installations' management routes when `env` names the admin API app
+    /// (`SPEEDYSPEC_APP_ROLE=admin-api`), and only then: binds the members ports over `services` (none without a
+    /// database, so every route answers 501 area `members`), registers the routes, and removes a deleted hub user's
+    /// grants and links (`deleted_user`, `wpmu_delete_user`). The hub's installation id is read from
+    /// [`INSTALLATION_ID_ENV`]; without it the routes still work, and admitting a viewer to a member cannot.
+    ///
+    /// # Errors
+    ///
+    /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID.
+    pub fn serve_members(
+        &self,
+        env: &[(String, String)],
+        services: MembersServices,
+    ) -> Result<(), String> {
+        if !speedyspec_admin_rest::serves_admin(env) {
+            return Ok(());
+        }
+        let installation = installation_from_env(env)?;
+        members::bind(&self.state.container, services);
+        self.add_registrar(members::registrar(self.state.container.clone()));
+        self.state.hub_installation.set(installation);
+        self.state.members.set(true);
+        Ok(())
+    }
+
+    /// The hub's own installation id ([`INSTALLATION_ID_ENV`]), when this app serves the members routes and the
+    /// environment names one.
+    pub fn hub_installation(&self) -> Option<speedyspec_admin_members_contracts::InstallationId> {
+        self.state.hub_installation.get()
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -370,6 +414,12 @@ impl AdminArea {
                     None => Ok(Value::Null),
                 }
             }),
+            (members::DELETED_USER, |s, a| {
+                members::deleted_user(&s.container, a)
+            }),
+            (members::WPMU_DELETE_USER, |s, a| {
+                members::wpmu_delete_user(&s.container, a)
+            }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -453,6 +503,9 @@ impl NativeArea for AdminArea {
         shell::request_start();
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
+        }
+        if self.state.members.get() {
+            members::request_start();
         }
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());

@@ -126,6 +126,16 @@ function _ss_admin_forced_locale($locale): mixed {}
 function _ss_admin_gate_dispatch(WP $wp): void {}
 
 /**
+ * Removes a deleted hub user's grants and links on connected sites (a deleted_user action; on a multisite, wpmu_delete_user does instead). Only the admin API app adds it.
+ */
+function _ss_admin_members_deleted_user(int $id): void {}
+
+/**
+ * Removes a hub user's grants and links on connected sites as the user is deleted from the network (a wpmu_delete_user action). Only the admin API app adds it.
+ */
+function _ss_admin_members_wpmu_delete_user(int $id): void {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}
