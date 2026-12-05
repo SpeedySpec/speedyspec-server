@@ -17,5 +17,12 @@ getrandom = "0.3"
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-jws = { path = "../speedyspec-jws" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-secrets-contracts = "0.1.1"
+speedyspec-admin = { path = "../speedyspec-admin" }
