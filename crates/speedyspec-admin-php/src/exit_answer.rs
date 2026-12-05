@@ -12,6 +12,11 @@
 //! - a page's data callback that exited ([`crate::callables`]): the answer its caller set ([`set_data_answer`]: the
 //!   router's whole answer with no data), else that of a failed data callback, empty data (the reference has none:
 //!   its `_wp_admin_capture_value()` lets an `exit` end the request);
+//! - extension code that ended the request while the extension guard ran it ([`crate::extensions`]): the answer the
+//!   route gave the guard ([`set_extension_answer`]), told whether the request ends on a fatal error or an `exit`, and
+//!   the first redirect the code made (`_wp_admin_code_guard_shutdown()`);
+//! - a request that ends on a fatal error while a route's answer guard is armed ([`arm_fatal_answer`]): that answer
+//!   (`_wp_admin_plugin_answer_guard_shutdown()`);
 //! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
@@ -28,6 +33,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin_contracts::NAMESPACE;
+use speedyspec_admin_extensions::{GuardEnding, GuardExitAnswer};
 use speedyspec_admin_shell::{DataExitAnswer, ScreenExitAnswer};
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Value as Neutral;
@@ -81,6 +87,53 @@ thread_local! {
     static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
     static SCREEN_ANSWER: RefCell<Option<ScreenExitAnswer>> = const { RefCell::new(None) };
     static EXITING: Cell<bool> = const { Cell::new(false) };
+    /// The extension guard's answer while it runs extension code, and the redirect that code made before an exit.
+    static EXTENSION: RefCell<Option<ExtensionExit>> = const { RefCell::new(None) };
+    /// The answer guard's answer, once armed.
+    static ARMED: RefCell<Option<(u16, Neutral)>> = const { RefCell::new(None) };
+}
+
+/// The extension guard's part of the exit path: the answer the route gave it, and the first redirect the guarded code
+/// made (known once the guard saw the code end the script).
+#[derive(Clone)]
+pub(crate) struct ExtensionExit {
+    pub(crate) answer: GuardExitAnswer,
+    pub(crate) redirected: Option<String>,
+}
+
+/// Sets the extension guard's answer (`None`: the guard is disarmed), giving the one it replaces (a guard run inside
+/// another puts the outer one's back).
+pub(crate) fn set_extension_answer(exit: Option<ExtensionExit>) -> Option<ExtensionExit> {
+    EXTENSION.with(|e| std::mem::replace(&mut *e.borrow_mut(), exit))
+}
+
+/// Keeps the first redirect the guarded code made, for the extension guard's answer at shutdown.
+pub(crate) fn set_extension_redirect(redirected: Option<String>) {
+    EXTENSION.with(|e| {
+        if let Some(exit) = e.borrow_mut().as_mut() {
+            exit.redirected = redirected;
+        }
+    });
+}
+
+/// Arms the answer guard: a request that ends on a fatal error answers `status` with `body`.
+pub(crate) fn arm_fatal_answer(status: u16, body: Neutral) {
+    ARMED.with(|a| *a.borrow_mut() = Some((status, body)));
+}
+
+/// PHP's error types that end a request (`_wp_admin_fatal_error_types()`): `E_ERROR`, `E_PARSE`, `E_CORE_ERROR`,
+/// `E_COMPILE_ERROR`, `E_USER_ERROR`, `E_RECOVERABLE_ERROR`.
+const FATAL_ERROR_TYPES: [i64; 6] = [1, 4, 16, 64, 256, 4096];
+
+/// Whether the request ends on a fatal error: `error_get_last()`'s type is one of [`FATAL_ERROR_TYPES`].
+fn ending_on_fatal_error() -> bool {
+    let Some(Value::Array(last)) = try_call("error_get_last", &[]).map(|v| v.read().into_owned())
+    else {
+        return false;
+    };
+    crate::php_array::get(&last, &speedyspec_hooks::Key::Str("type".into()))
+        .map(crate::wp::php_int)
+        .is_some_and(|kind| FATAL_ERROR_TYPES.contains(&kind))
 }
 
 /// Notes that plugin code called `exit` and the script is ending: nothing calls into PHP until it has.
@@ -148,6 +201,8 @@ pub(crate) fn request_end() {
     DATA_ANSWER.with(|a| a.borrow_mut().take());
     SCREEN_ANSWER.with(|a| a.borrow_mut().take());
     EXITING.with(|e| e.set(false));
+    EXTENSION.with(|e| e.borrow_mut().take());
+    ARMED.with(|a| a.borrow_mut().take());
 }
 
 /// Closes every buffer above `level`, giving what they held, outer buffer first.
@@ -176,6 +231,24 @@ fn answer() -> Result<Option<(u16, Value)>, NativeError> {
             }
         }
         let (status, body) = (latched.answer)(&parts);
+        return Ok(Some((status, json_value(&body))));
+    }
+    let fatal = ending_on_fatal_error();
+    if let Some(exit) = EXTENSION.with(|e| e.borrow_mut().take()) {
+        let ending = if fatal {
+            GuardEnding::Fatal
+        } else {
+            GuardEnding::Exited {
+                redirected: exit.redirected,
+            }
+        };
+        if let Some((status, body)) = (exit.answer)(&ending) {
+            return Ok(Some((status, json_value(&body))));
+        }
+    }
+    if let Some((status, body)) = ARMED.with(|a| a.borrow_mut().take())
+        && fatal
+    {
         return Ok(Some((status, json_value(&body))));
     }
     let error = crate::admin_init_guard::exit_response()?;
@@ -312,10 +385,17 @@ pub(crate) fn soil(dirty: bool) -> bool {
         set_data_answer(Some(Rc::new(|| (200, Neutral::Null))));
         set_screen_answer(Some(default_exit_answer()));
         note_exiting();
+        set_extension_answer(Some(ExtensionExit {
+            answer: Rc::new(|_| None),
+            redirected: Some("/x".into()),
+        }));
+        arm_fatal_answer(500, Neutral::Null);
     }
     !REGISTERED.with(Cell::get)
         && LATCHED.with(|l| l.borrow().is_none())
         && DATA_ANSWER.with(|a| a.borrow().is_none())
         && screen_answer().is_none()
         && !exiting()
+        && EXTENSION.with(|e| e.borrow().is_none())
+        && ARMED.with(|a| a.borrow().is_none())
 }

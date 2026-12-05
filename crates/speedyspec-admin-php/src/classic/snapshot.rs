@@ -30,7 +30,7 @@ pub(crate) const SERVER_KEYS: [&str; 3] = ["REQUEST_METHOD", "REQUEST_URI", "PHP
 
 /// The request's own `$_SERVER` and `$_REQUEST`, created now if PHP has not created them yet (`auto_globals_jit`
 /// creates them when a script first names them, which would then replace what is set here).
-fn create_auto_globals() {
+pub(crate) fn create_auto_globals() {
     // `$_GET` is set for every request (it is not created just in time): without it no request is open.
     if speedyspec_php::global("_GET").is_none() {
         return;

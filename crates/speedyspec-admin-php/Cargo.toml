@@ -17,6 +17,7 @@ ext-php-rs = "=0.16.5"
 indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-compat.workspace = true
@@ -34,6 +35,12 @@ speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+speedyspec-wp-extension-directory-contracts.workspace = true
+speedyspec-wp-filesystem-contracts.workspace = true
+speedyspec-wp-plugins-contracts.workspace = true
+speedyspec-wp-themes-contracts.workspace = true
+speedyspec-wp-updates-contracts.workspace = true
+speedyspec-wp-upgrader-contracts.workspace = true
 
 [dev-dependencies]
 serde_json = "1"
@@ -47,4 +54,8 @@ harness = false
 
 [[test]]
 name = "classic"
+harness = false
+
+[[test]]
+name = "extensions_edge"
 harness = false

@@ -11,7 +11,8 @@ use speedyspec_admin_contracts::{
     AdminError, ClassicEnvironment, FormPost, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_extensions::{
-    ExtError, ExtensionGuard, ExtensionHelpers, ExtensionPorts, KsesList, RequestFiles, WriteRunner,
+    ExtError, ExtensionGuard, ExtensionHelpers, ExtensionPorts, GuardContext, GuardExitAnswer,
+    Guarded, KsesList, RequestFiles, WriteRunner,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
@@ -367,9 +368,30 @@ impl WriteRunner for FakeWriteRunner {
     }
 }
 
-pub struct FakeGuard;
+/// Runs the code as it is (nothing recorded, nothing caught); keeps the answers armed.
+#[derive(Default)]
+pub struct FakeGuard {
+    pub armed: RefCell<Vec<(u16, Value)>>,
+}
 
-impl ExtensionGuard for FakeGuard {}
+impl ExtensionGuard for FakeGuard {
+    fn run(
+        &self,
+        _context: GuardContext,
+        _exit_answer: GuardExitAnswer,
+        run: &mut dyn FnMut() -> Result<Value, ExtError>,
+    ) -> Guarded<Result<Value, ExtError>> {
+        Guarded::Done(run())
+    }
+
+    fn redirected(&self) -> Option<String> {
+        None
+    }
+
+    fn arm_answer(&self, status: u16, body: &Value) {
+        self.armed.borrow_mut().push((status, body.clone()));
+    }
+}
 
 /// `$_FILES`, by field.
 #[derive(Default)]
@@ -428,7 +450,7 @@ impl World {
             hooks: self.hooks.clone(),
             helpers: self.helpers.clone(),
             writes: self.writes.clone(),
-            guard: Rc::new(FakeGuard),
+            guard: Rc::new(FakeGuard::default()),
             files: self.files.clone(),
             classic: Rc::new(UnusedClassic),
             screens: None,

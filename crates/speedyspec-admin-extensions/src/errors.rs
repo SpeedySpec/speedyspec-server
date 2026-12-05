@@ -15,6 +15,12 @@ use speedyspec_operation_contracts::Value;
 
 use crate::{ExtensionHelpers, ExtensionPorts};
 
+/// The code of [`ExtError::php_error`]: a PHP `Error` escaped the code a port ran.
+pub const PHP_ERROR_CODE: &str = "ss_admin_php_error";
+
+/// The code of [`ExtError::php_exception`]: a PHP `Exception` escaped the code a port ran.
+pub const PHP_EXCEPTION_CODE: &str = "ss_admin_php_exception";
+
 /// A `WP_Error` a route answers: its code, message, status (`data.status`; `None` when its data has none) and the
 /// rest of its data, in order (Value Object). The data is boxed so a `Result` carrying the error stays small.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +60,29 @@ impl ExtError {
             status,
             data: Box::new(data),
         }
+    }
+
+    /// A PHP `Error` (an undefined function, a type error, a parse error in an included file) that escaped the PHP
+    /// code a port ran: what a fatal error is on the classic screen. The port that ran the code reports it so
+    /// (`speedyspec-admin-php`'s `thrown_error()` reads a failed call), and the [`crate::ExtensionGuard`] and the
+    /// [`crate::WriteRunner`] answer it; its message never reaches a response.
+    pub fn php_error(message: impl Into<String>) -> ExtError {
+        ExtError::new(PHP_ERROR_CODE, message, 500)
+    }
+
+    /// A PHP `Exception` that escaped the PHP code a port ran (see [`ExtError::php_error`]).
+    pub fn php_exception(message: impl Into<String>) -> ExtError {
+        ExtError::new(PHP_EXCEPTION_CODE, message, 500)
+    }
+
+    /// Whether this is a PHP `Error` that escaped ([`ExtError::php_error`]).
+    pub fn is_php_error(&self) -> bool {
+        self.code == PHP_ERROR_CODE
+    }
+
+    /// Whether this is any PHP throwable that escaped ([`ExtError::php_error`], [`ExtError::php_exception`]).
+    pub fn is_thrown(&self) -> bool {
+        self.code == PHP_ERROR_CODE || self.code == PHP_EXCEPTION_CODE
     }
 
     /// This error with `key` set in its data, after what is there.

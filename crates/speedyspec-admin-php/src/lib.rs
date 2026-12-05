@@ -22,6 +22,7 @@ mod classic_menu;
 mod convert;
 mod core_menu;
 mod exit_answer;
+mod extensions;
 mod gate_dispatch;
 mod hosting;
 mod keys;
@@ -55,12 +56,16 @@ pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
+pub use extensions::{
+    PhpExtensionGuard, PhpExtensionHelpers, PhpRequestFiles, PhpWriteRunner, thrown_error,
+};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
-    PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
+    PhpDatabaseHealth, PhpNetworkOptions, PhpOptions, PhpResponseCookies, PhpShellHelpers,
+    PhpShellHooks,
 };
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
@@ -290,6 +295,75 @@ impl AdminArea {
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,
             database,
+        }
+    }
+
+    /// The extension routes' ports for the current request: every area resolved from the container with
+    /// `optional_port` at its contracts crate's key (`None` where nothing is bound), the classic screen entry and the
+    /// `screen` and `nonces` areas as [`AdminArea::shell_ports`] has them, and the PHP edge (helpers, hooks, the write
+    /// runner, the extension guard and the request's files). `identity` checks capabilities for a user, `options`,
+    /// `network_options` and `meta` are the database's options, network options and metadata APIs.
+    pub fn extension_ports(
+        &self,
+        identity: Rc<dyn Identity>,
+        options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        network_options: Rc<dyn speedyspec_wp_options_contracts::NetworkOptions>,
+        meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+    ) -> speedyspec_admin_extensions::ExtensionPorts {
+        use speedyspec_wp_extension_directory_contracts as directory;
+        use speedyspec_wp_filesystem_contracts as filesystem;
+        use speedyspec_wp_plugins_contracts as plugins;
+        use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
+        use speedyspec_wp_scripts_contracts::Dependencies;
+        use speedyspec_wp_scripts_contracts::keys::{SCRIPTS, STYLES};
+        use speedyspec_wp_themes_contracts as themes;
+        use speedyspec_wp_updates_contracts as updates;
+        use speedyspec_wp_upgrader_contracts as upgrader;
+        use speedyspec_wp_users_contracts as users;
+
+        let container = &self.state.container;
+        macro_rules! port {
+            ($t:ty, $key:expr) => {
+                speedyspec_admin::optional_port::<$t>(container, $key)
+                    .ok()
+                    .flatten()
+            };
+        }
+        let screens = port!(dyn Screens, SCREENS);
+        let scripts = port!(dyn Dependencies, SCRIPTS);
+        let styles = port!(dyn Dependencies, STYLES);
+        speedyspec_admin_extensions::ExtensionPorts {
+            identity,
+            options,
+            network_options,
+            meta,
+            hooks: Rc::new(PhpShellHooks),
+            helpers: Rc::new(PhpExtensionHelpers::new()),
+            writes: Rc::new(PhpWriteRunner),
+            guard: Rc::new(PhpExtensionGuard::new()),
+            files: Rc::new(PhpRequestFiles),
+            classic: Rc::new(
+                PhpClassicEnvironment::new(screens.clone(), scripts, styles)
+                    .with_admin_origin(request_admin_origin()),
+            ),
+            screens,
+            nonces: port!(dyn users::Nonces, users::NONCES),
+            plugins: port!(dyn plugins::Plugins, plugins::keys::PLUGINS),
+            themes: port!(dyn themes::Themes, themes::keys::THEMES),
+            filesystem: port!(dyn filesystem::Filesystem, filesystem::keys::FILESYSTEM),
+            file_editor: port!(dyn filesystem::FileEditor, filesystem::keys::FILE_EDITOR),
+            upgrader: port!(dyn upgrader::Upgrader, upgrader::keys::UPGRADER),
+            packages: port!(
+                dyn upgrader::UploadedPackages,
+                upgrader::keys::UPLOADED_PACKAGES
+            ),
+            update_checks: port!(dyn updates::UpdateChecks, updates::keys::UPDATE_CHECKS),
+            auto_updates: port!(dyn updates::AutoUpdates, updates::keys::AUTO_UPDATES),
+            directory: port!(
+                dyn directory::ExtensionDirectory,
+                directory::keys::EXTENSION_DIRECTORY
+            ),
+            multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
         }
     }
 

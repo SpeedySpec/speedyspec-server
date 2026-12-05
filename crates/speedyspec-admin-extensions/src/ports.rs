@@ -139,9 +139,73 @@ pub trait WriteRunner {
     ) -> Result<Value, ExtError>;
 }
 
-/// Runs extension code (an activation, a resume, a theme switch) under the extension guard. Task 7 gives it its
-/// methods.
-pub trait ExtensionGuard {}
+/// What extension code runs under the guard (Strategy: the route's answers differ by it; the guard itself only lets a
+/// PHP `Error` pass on while deactivating, as the reference's `$fatal` is `null` there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardContext {
+    /// A plugin's activation (`activate`).
+    Activate,
+    /// A plugin card's activation (`activate-card`): the card's builder runs next.
+    ActivateCard,
+    /// One plugin of a bulk activation (`activate-selected`).
+    ActivateSelected,
+    /// A paused plugin's resume (`resume`).
+    Resume,
+    /// Deactivation hooks (`deactivate`): an `Error` passes on.
+    Deactivate,
+    /// A paused theme's resume.
+    ThemeResume,
+}
+
+/// How guarded extension code ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Guarded<T> {
+    /// It returned (an `Exception` it threw included: that passes on as the run's own error).
+    Done(T),
+    /// It threw a PHP `Error` (outside [`GuardContext::Deactivate`]); the buffers it opened are discarded. `kind` is
+    /// the PHP error type an uncaught `Error` ends a request with (`E_ERROR`).
+    Fatal { message: String, kind: i32 },
+    /// It called `exit` (or ended the script on a fatal error): only a signal. The script is ending, so the route
+    /// calls no PHP after it; the request is answered at shutdown by the [`GuardExitAnswer`] the run was given.
+    /// `redirected` is the first `wp_redirect()` it made.
+    Exited { redirected: Option<String> },
+}
+
+/// How a request that guarded extension code ended is ending, as the [`GuardExitAnswer`] is told at shutdown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GuardEnding {
+    /// On a fatal error (`E_ERROR`, `E_PARSE`, `E_CORE_ERROR`, `E_COMPILE_ERROR`, `E_USER_ERROR`,
+    /// `E_RECOVERABLE_ERROR`).
+    Fatal,
+    /// On an `exit`, after the first `wp_redirect()` it made, if any.
+    Exited { redirected: Option<String> },
+}
+
+/// The answer to a request that extension code ends while the guard runs it (`_wp_admin_code_guard_shutdown()`'s
+/// `$answer`): its status and JSON body, or `None` to leave the request alone. The route computes what it needs
+/// before the run (translations, the list location, a nonce); it is called at shutdown, where PHP runs again.
+pub type GuardExitAnswer = Rc<dyn Fn(&GuardEnding) -> Option<(u16, Value)>>;
+
+/// Runs extension code (an activation, a resume, a theme switch) under the extension guard
+/// (`_wp_admin_code_guarded()`): a redirect it makes is recorded, not sent; a PHP `Error` it throws is
+/// [`Guarded::Fatal`]; an `exit` is [`Guarded::Exited`], answered at shutdown.
+pub trait ExtensionGuard {
+    /// Runs `run` under the guard. `exit_answer` answers the request if the code ends it.
+    fn run(
+        &self,
+        context: GuardContext,
+        exit_answer: GuardExitAnswer,
+        run: &mut dyn FnMut() -> Result<Value, ExtError>,
+    ) -> Guarded<Result<Value, ExtError>>;
+
+    /// The first redirect the last [`ExtensionGuard::run`] recorded.
+    fn redirected(&self) -> Option<String>;
+
+    /// The answer guard (`_wp_admin_plugin_answer_guard_answer( $status, $body, true )`): a request that later ends
+    /// on a fatal error answers `status` with `body` as JSON, and PHP's own error display is off for the rest of the
+    /// request. A later call replaces the answer.
+    fn arm_answer(&self, status: u16, body: &Value);
+}
 
 /// The multipart files PHP already parsed for this request.
 pub trait RequestFiles {

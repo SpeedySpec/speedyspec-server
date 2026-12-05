@@ -21,13 +21,13 @@ mod value;
 
 pub use directory::str_field;
 pub use errors::{
-    ExtError, check_capability, checked, failed, invalid_params, missing_params, not_logged_in,
-    require,
+    ExtError, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, check_capability, checked, failed,
+    invalid_params, missing_params, not_logged_in, require,
 };
 pub use locations::plugin_list_location;
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
-    ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, KsesList,
-    RequestFiles, WriteRunner,
+    ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
+    GuardEnding, GuardExitAnswer, Guarded, KsesList, RequestFiles, WriteRunner,
 };
 pub use value::php_value;
