@@ -55,4 +55,6 @@ pub struct SubmittedValues {
     pub legacy: Option<IndexMap<String, Value>>,
     /// The option names of all the plugins' controls, unchecked ones included.
     pub legacy_names: Vec<String>,
+    /// The user saving (`current_user_can()` in the save reads their capabilities).
+    pub user: Option<u64>,
 }

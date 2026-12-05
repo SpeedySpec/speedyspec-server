@@ -14,7 +14,8 @@ use speedyspec_admin_contracts::{
     PageData, PageRegistry, RouteName, ScreenEntry,
 };
 use speedyspec_admin_php::{
-    AdminArea, AdminHosting, PhpClassicAdmin, PhpClassicEnvironment, PhpShellHelpers,
+    AdminArea, AdminHosting, GuardedAllowedOptions, PhpClassicAdmin, PhpClassicEnvironment,
+    PhpShellHelpers,
 };
 use speedyspec_admin_shell::{
     NOTICES, SCREEN_ASSETS, SCREENS_POST, SCREENS_RENDER, ScreenExitAnswer, SettingsError,
@@ -364,6 +365,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "options_post_forged_nonce_refused",
         case_options_post_forged_nonce,
+    ),
+    (
+        "options_post_allowed_options_filter_dies",
+        case_options_post_allowed_options_dies,
+    ),
+    (
+        "options_post_allowed_options_filter_throws",
+        case_options_post_allowed_options_throws,
     ),
     (
         "admin_post_runs_without_a_screen",
@@ -1190,7 +1199,11 @@ impl ScreenRoute {
         ports.identity = Rc::new(Manager);
         ports.nonces =
             nonces.then(|| Rc::new(HarnessNonces) as Rc<dyn speedyspec_wp_users_contracts::Nonces>);
-        ports.settings_allowed = Some(self.settings_allowed.clone());
+        // As `AdminArea::shell_ports` binds it: guarded by the same helpers the ports answer failures from.
+        ports.settings_allowed = Some(Rc::new(GuardedAllowedOptions {
+            inner: self.settings_allowed.clone(),
+            helpers: self.helpers.clone(),
+        }));
         ports.settings_errors = Some(self.settings_errors.clone());
         if !screens {
             ports.screens = None;
@@ -2208,6 +2221,63 @@ fn case_options_post_forged_nonce(php: &Php, _env: &Env) -> Result<(), String> {
         php,
         "return serialize([$GLOBALS['options'], $GLOBALS['transients'], in_array('check_admin_referer acme-options false', $GLOBALS['log'], true)]);",
         Value::Str("a:3:{i:0;a:0:{}i:1;a:0:{}i:2;b:1;}".into()),
+    )
+}
+
+/// A plugin's `allowed_options` filter (run by the settings area through the Hook API) calls `wp_die()` during an
+/// options.php save: answered as the shell answers a dying helper (its message and status), nothing written.
+fn case_options_post_allowed_options_dies(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "add_filter('allowed_options', function ($allowed) { wp_die('Not today.', '', 403); });",
+    )?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=%23fff"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    let want = serde_json::json!({"status": 403, "body": {"code": "wp_die", "data": {"status": 403}, "message": "Not today."}});
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['options'], $GLOBALS['transients']]);",
+        Value::Str("a:2:{i:0;a:0:{}i:1;a:0:{}}".into()),
+    )
+}
+
+/// The same filter throwing: WordPress's fatal error (500), nothing written.
+fn case_options_post_allowed_options_throws(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "add_filter('allowed_options', function ($allowed) { throw new RuntimeException('broken'); });",
+    )?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=%23fff"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    check(got["status"] == 500, || format!("got {got}"))?;
+    check(got["body"]["code"] == "internal_server_error", || {
+        format!("got {got}")
+    })?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['options'], $GLOBALS['transients']]);",
+        Value::Str("a:2:{i:0;a:0:{}i:1;a:0:{}}".into()),
     )
 }
 

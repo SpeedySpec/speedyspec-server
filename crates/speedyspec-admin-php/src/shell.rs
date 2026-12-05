@@ -54,20 +54,37 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
 fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
+    match intercepted(&format!("{name}()"), || call(name, args)) {
+        (Ok(value), None) => Ok(value),
+        (_, failure) => Err(failure.unwrap_or_else(|| thrown(format!("{name}() failed")))),
+    }
+}
+
+/// `run` with `wp_die()` intercepted: its answer, and the failure it met (a die as [`ShellFailure::Died`], an
+/// interruption or an error as [`ShellFailure::Thrown`], logged). `what` names `run` for the log.
+fn intercepted<T, E: std::fmt::Debug>(
+    what: &str,
+    run: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<ShellFailure>) {
     let die = Interception::begin(false).ok();
-    let result = call(name, args);
+    let result = run();
     let died = die.as_ref().and_then(Interception::take);
     drop(die);
-    let failure = match (result, died) {
-        (Ok(value), None) => return Ok(value),
+    let failure = match (&result, died) {
+        (Ok(_), None) => None,
         (_, Some(Interrupted::Died { message, status })) => {
-            return Err(ShellFailure::Died { message, status });
+            Some(ShellFailure::Died { message, status })
         }
-        (_, Some(other)) => format!("{name}() was interrupted: {other:?}"),
-        (Err(err), None) => format!("{name}() failed: {err:?}"),
+        (_, Some(other)) => Some(thrown(format!("{what} was interrupted: {other:?}"))),
+        (Err(err), None) => Some(thrown(format!("{what} failed: {err:?}"))),
     };
-    crate::wp::error_log(&format!("speedyspec admin shell: {failure}"));
-    Err(ShellFailure::Thrown { detail: failure })
+    (result, failure)
+}
+
+/// A failure that was not a die, logged: the route answers WordPress's fatal error.
+fn thrown(detail: String) -> ShellFailure {
+    crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+    ShellFailure::Thrown { detail }
 }
 
 /// `name( args… )` with no plugin code in it (PHP built-ins and existence checks): truthy, false when it fails.
@@ -132,6 +149,25 @@ impl PhpShellHelpers {
     pub fn with_classic_admin(mut self, classic: PhpClassicAdmin) -> Self {
         self.classic = Some(classic);
         self
+    }
+
+    /// A port call whose plugin code (filters run through the Hook API) may die or throw, guarded as the helpers'
+    /// own calls are (Decorator support): a die or a failure is kept for [`ShellHelpers::take_failure`], and `run`'s
+    /// answer is still given. While the script is ending (an `exit` answered), nothing runs: `ending()` is the answer.
+    pub(crate) fn guard_port<T, E: std::fmt::Debug>(
+        &self,
+        what: &str,
+        ending: impl FnOnce() -> E,
+        run: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        if crate::exit_answer::exiting() {
+            return Err(ending());
+        }
+        let (result, failure) = intercepted(what, run);
+        if let Some(failure) = failure {
+            self.failure.borrow_mut().get_or_insert(failure);
+        }
+        result
     }
 
     fn run(&self, name: &str, args: &[Php]) -> Option<Php> {

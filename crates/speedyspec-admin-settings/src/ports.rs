@@ -25,6 +25,10 @@ pub struct SettingsPorts {
     pub shell: ShellPorts,
     pub helpers: Rc<dyn SettingsHelpers>,
     /// The `settings` area: with either unbound, every save answers 501.
+    ///
+    /// In production this must be the shell's guarded port (`shell.settings_allowed`, `speedyspec-admin-php`'s
+    /// `GuardedAllowedOptions`), never the container's bare one: the guard keeps a plugin filter's `wp_die()` for
+    /// `take_failure()`, so the save answers it as the die it was (Task 12 wires the factory).
     pub allowed: Option<Rc<dyn AllowedOptions>>,
     pub errors: Option<Rc<dyn SettingsErrors>>,
     /// The sections and fields plugins add to a screen (`legacySections`).
@@ -67,8 +71,6 @@ pub trait SettingsHelpers {
     fn html_tag_values(&self, html: &str, tag: &str, attribute: &str) -> Vec<String>;
     /// `timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`.
     fn timezone_identifiers_list(&self) -> Vec<String>;
-    /// `current_user_can( $capability )`: the request's current user.
-    fn current_user_can(&self, capability: &str) -> bool;
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;

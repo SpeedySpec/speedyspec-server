@@ -80,7 +80,9 @@ pub fn save_settings_page(
     }
 
     let timezone_ids = || p.helpers.timezone_identifiers_list();
-    let can_install_languages = || p.helpers.current_user_can("install_languages");
+    // `current_user_can( 'install_languages' )`, through the identity port `options.php`'s save uses too.
+    let user = values.user;
+    let can_install_languages = || p.shell.identity.can(user, "install_languages", &[]);
     let settings = OptionsPageSettings {
         errors: errors.as_ref(),
         timezone_ids: &timezone_ids,

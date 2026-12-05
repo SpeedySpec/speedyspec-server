@@ -405,11 +405,6 @@ impl SettingsHelpers for World {
         self.note("timezone_identifiers_list");
         self.zones.clone()
     }
-    /// User 1 is the current user.
-    fn current_user_can(&self, capability: &str) -> bool {
-        self.note(&format!("current_user_can {capability}"));
-        self.caps.borrow().iter().any(|c| c == capability)
-    }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");
         self.filled

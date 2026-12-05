@@ -31,6 +31,7 @@ mod pages;
 mod php_array;
 mod redirect_class;
 mod release;
+mod settings_ports;
 mod shell;
 mod stubs;
 mod wordpress_files;
@@ -62,6 +63,7 @@ pub use release::{
     PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, SETTINGS_FUNCTIONS, prepare_release, strip_ported,
     strip_settings,
 };
+pub use settings_ports::GuardedAllowedOptions;
 pub use shell::{
     PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
 };
@@ -258,6 +260,18 @@ impl AdminArea {
         let scripts = port!(dyn Dependencies, SCRIPTS);
         let styles = port!(dyn Dependencies, STYLES);
         let hosting = self.state.hosting.borrow().clone();
+        // One helpers instance: the guarded settings port keeps a die where `take_failure()` reads it.
+        let helpers = Rc::new(
+            PhpShellHelpers::new(hosting)
+                .with_classic_admin(self.classic_admin())
+                .with_dependencies(scripts.clone(), styles.clone()),
+        );
+        let settings_allowed = port!(dyn AllowedOptions, ALLOWED_OPTIONS).map(|inner| {
+            Rc::new(GuardedAllowedOptions {
+                inner,
+                helpers: helpers.clone(),
+            }) as Rc<dyn AllowedOptions>
+        });
         speedyspec_admin_shell::ShellPorts {
             identity,
             pages: self.pages(),
@@ -274,7 +288,7 @@ impl AdminArea {
             changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
             nonces: port!(dyn users::Nonces, users::NONCES),
             sites: port!(dyn MySites, MY_SITES),
-            settings_allowed: port!(dyn AllowedOptions, ALLOWED_OPTIONS),
+            settings_allowed,
             settings_errors: port!(dyn SettingsErrors, SETTINGS_ERRORS),
             text_domains: port!(dyn TextDomainDirectories, TEXT_DOMAIN_DIRECTORIES),
             translation_files,
@@ -288,11 +302,7 @@ impl AdminArea {
             ),
             classic_admin: Rc::new(self.classic_admin()),
             cookies: Rc::new(PhpResponseCookies),
-            helpers: Rc::new(
-                PhpShellHelpers::new(hosting)
-                    .with_classic_admin(self.classic_admin())
-                    .with_dependencies(scripts, styles),
-            ),
+            helpers,
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,

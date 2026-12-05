@@ -235,6 +235,7 @@ impl SettingsStage<'_> {
             values,
             legacy,
             legacy_names,
+            user: call.user,
         })
     }
 
@@ -353,6 +354,7 @@ impl WriteStage for SettingsStage<'_> {
             values: Vec::new(),
             legacy: None,
             legacy_names: Vec::new(),
+            user: call.user,
         });
         let errors = self.page.save(p, submitted)?;
         let items = self.prepared(&errors);

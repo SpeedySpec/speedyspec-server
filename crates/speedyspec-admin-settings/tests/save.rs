@@ -32,6 +32,7 @@ fn values(fields: &[(&str, Value)]) -> SubmittedValues {
             .collect(),
         legacy: None,
         legacy_names: Vec::new(),
+        user: Some(1),
     }
 }
 
@@ -457,29 +458,14 @@ fn general_language_pack_needs_install_languages() {
     .unwrap();
     assert_eq!(written(&world), [("WPLANG".to_owned(), str("de_DE"))]);
     assert!(ports.skipped.borrow().is_empty());
-    assert!(
-        world
-            .log()
-            .contains(&"current_user_can install_languages".to_owned())
-    );
 
-    // An empty WPLANG never asks.
-    let world = World::new();
-    group(&world, "general", &["WPLANG"]);
-    save_settings_page(
-        &world.ports(),
-        "general",
-        &["WPLANG"],
-        values(&[("WPLANG", s(""))]),
-        &[],
-    )
-    .unwrap();
-    assert!(
-        !world
-            .log()
-            .iter()
-            .any(|l| l.starts_with("current_user_can"))
-    );
+    // The capability is the saving user's: another user's does not count.
+    world.caps.borrow_mut().push("install_languages".into());
+    let ports = world.ports();
+    let mut submitted = values(&[("WPLANG", s("de_DE"))]);
+    submitted.user = Some(2);
+    save_settings_page(&ports, "general", &["WPLANG"], submitted, &[]).unwrap();
+    assert!(ports.skipped.borrow().is_empty());
 }
 
 #[test]
