@@ -13,7 +13,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
-use speedyspec_wp_posts_contracts::PostQuery;
+use speedyspec_wp_posts_contracts::{POST_WRITES, POSTS, PostQuery, PostWrites, Posts};
 use speedyspec_wp_posts_php::{POST_QUERY, PostsArea};
 use speedyspec_wp_query_php::QueryArea;
 use speedyspec_wp_taxonomy_php::TaxonomyArea;
@@ -129,6 +129,11 @@ pub fn boot_database(
     // `STICKY_POSTS` too).
     let post_query = query.post_query();
     container.bind_port::<dyn PostQuery>(POST_QUERY, move |_, _| Ok(post_query.clone()));
+    // The admin's content routes read and write posts through the posts area's own native instances.
+    let posts_api: Rc<dyn Posts> = posts.api();
+    let post_writes: Rc<dyn PostWrites> = posts.writes();
+    container.bind_port::<dyn Posts>(POSTS, move |_, _| Ok(posts_api.clone()));
+    container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(post_writes.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // Roles, capability mapping, `WP_User` and the user read functions, over the Hook API, the options and network
