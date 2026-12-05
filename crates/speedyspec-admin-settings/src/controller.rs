@@ -21,7 +21,7 @@ use crate::legacy_args::{
 };
 use crate::notices::{SettingsNotice, notice};
 use crate::operations::route_hooks;
-use crate::save::internal;
+use crate::save::checked;
 use crate::{
     SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues, parse_legacy_names,
     parse_legacy_values,
@@ -101,9 +101,7 @@ fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps,
     let group_name = page.page();
     let mut hooks = route_hooks(group_name);
     let group = match &p.allowed {
-        Some(allowed) => allowed
-            .allowed_options()
-            .map_err(|_| internal(p))?
+        Some(allowed) => checked(p, allowed.allowed_options())?
             .into_iter()
             .find(|(name, _)| name == group_name)
             .map(|(_, options)| options)
@@ -367,6 +365,9 @@ impl WriteStage for SettingsStage<'_> {
         } else {
             IndexMap::new()
         };
+        // A partial write (spec): the areas the save skipped, listed as a read lists them, whether or not the save
+        // raised errors (WordPress saves either way).
+        let skipped = p.skipped.borrow().clone();
         if let Some(first) = items.iter().find(|item| item.notice.kind == "error") {
             let mut data = vec![
                 ("status", Value::Int(400)),
@@ -376,7 +377,12 @@ impl WriteStage for SettingsStage<'_> {
                 ),
             ];
             if !fresh.is_empty() {
+                list_unavailable(&mut fresh, &skipped);
                 data.push(("settings", Value::Map(fresh)));
+            } else if !skipped.is_empty() {
+                // No settings for a user who may not read them: the areas go beside the errors.
+                let areas = skipped.iter().map(|area| Value::from(*area)).collect();
+                data.push(("unavailable", Value::List(areas)));
             }
             return Ok(error_body_reply(
                 400,
@@ -385,21 +391,7 @@ impl WriteStage for SettingsStage<'_> {
                 Value::map(data),
             ));
         }
-        // A partial write (spec): the areas the save skipped, as a read lists them.
-        let skipped = p.skipped.borrow().clone();
-        if !skipped.is_empty() {
-            // Kept in place when the body lists some already, else added last.
-            let unavailable = fresh
-                .entry("unavailable".to_owned())
-                .or_insert_with(|| Value::List(Vec::new()));
-            if let Value::List(areas) = unavailable {
-                for area in skipped {
-                    if !areas.contains(&Value::from(area)) {
-                        areas.push(Value::from(area));
-                    }
-                }
-            }
-        }
+        list_unavailable(&mut fresh, &skipped);
         // `prepare_save_notices()`: each item's type, message and markup.
         let notices = items.iter().map(|item| item.notice.to_value()).collect();
         fresh.insert("notices".into(), Value::List(notices));
@@ -408,6 +400,23 @@ impl WriteStage for SettingsStage<'_> {
 
     fn screen_hooks(&self, _call: &AdminCall, _reply: &mut AdminReply) -> Result<(), AdminError> {
         Ok(())
+    }
+}
+
+/// Adds `skipped` to the body's `unavailable` (kept in place when the body lists some already, else added last).
+fn list_unavailable(body: &mut IndexMap<String, Value>, skipped: &[&'static str]) {
+    if skipped.is_empty() {
+        return;
+    }
+    let unavailable = body
+        .entry("unavailable".to_owned())
+        .or_insert_with(|| Value::List(Vec::new()));
+    if let Value::List(areas) = unavailable {
+        for area in skipped {
+            if !areas.contains(&Value::from(*area)) {
+                areas.push(Value::from(*area));
+            }
+        }
     }
 }
 

@@ -6,7 +6,7 @@
 //! pipeline restores the superglobals after it (Memento).
 
 use speedyspec_admin_contracts::AdminError;
-use speedyspec_admin_shell::errors::error;
+use speedyspec_admin_shell::errors::{error, failed};
 use speedyspec_admin_shell::{
     OptionsPageArgs, OptionsPageSettings, SettingsError, update_options_page,
 };
@@ -26,7 +26,8 @@ use crate::{SettingsPorts, SubmittedValues};
 ///
 /// saved with `absent_unchanged`. The request's settings errors.
 ///
-/// The controller refuses an unbound `settings` area (501) before the save: it is not checked again here.
+/// The controller refuses an unbound `settings` area (501) before the save, so the area is not checked here: the
+/// `let … else` below only unwraps the two ports, defensively.
 pub fn save_settings_page(
     p: &SettingsPorts,
     page: &str,
@@ -39,9 +40,7 @@ pub fn save_settings_page(
             area: "settings".into(),
         });
     };
-    let group = allowed
-        .classic_allowed_options()
-        .map_err(|_| internal(p))?
+    let group = checked(p, allowed.classic_allowed_options())?
         .into_iter()
         .find(|(name, _)| name == page)
         .map(|(_, options)| options);
@@ -81,9 +80,11 @@ pub fn save_settings_page(
     }
 
     let timezone_ids = || p.helpers.timezone_identifiers_list();
+    let can_install_languages = || p.helpers.current_user_can("install_languages");
     let settings = OptionsPageSettings {
         errors: errors.as_ref(),
         timezone_ids: &timezone_ids,
+        can_install_languages: &can_install_languages,
         skipped: &p.skipped,
     };
     update_options_page(
@@ -97,7 +98,7 @@ pub fn save_settings_page(
             absent_unchanged: true,
         },
     )
-    .map_err(|_| internal(p))
+    .map_err(|_| captured(p).unwrap_or_else(|| internal(p)))
 }
 
 /// `$submitted[ $name ] = $value`.
@@ -108,8 +109,25 @@ fn set(values: &mut Vec<(String, HookValue)>, name: &str, value: HookValue) {
     }
 }
 
+/// A settings port's answer, or its failure: the plugin failure the helpers captured (a filter's `wp_die()` or
+/// exception, answered as WordPress answers it), else 500.
+pub(crate) fn checked<T, E>(p: &SettingsPorts, answer: Result<T, E>) -> Result<T, AdminError> {
+    if let Some(failure) = captured(p) {
+        return Err(failure);
+    }
+    answer.map_err(|_| internal(p))
+}
+
+/// The plugin failure the helpers captured since the last call, as the answer.
+fn captured(p: &SettingsPorts) -> Option<AdminError> {
+    p.shell
+        .helpers
+        .take_failure()
+        .map(|failure| failed(&p.shell, failure))
+}
+
 /// A failure the save cannot answer otherwise (the allowed options' filter, the options API): 500.
-pub(crate) fn internal(p: &SettingsPorts) -> AdminError {
+fn internal(p: &SettingsPorts) -> AdminError {
     error(
         "ss_admin_error",
         p.shell

@@ -303,7 +303,11 @@ fn options_update(
             area: "settings".into(),
         });
     };
-    let allowed = allowed.allowed_options().map_err(|_| internal(ports))?;
+    // A filter that died or threw answers as phase 2 answered it (its die, or the fatal error), when the helpers
+    // captured it; otherwise the failure is the save's (500).
+    let allowed = allowed.allowed_options();
+    stop_on_failure(ports)?;
+    let allowed = allowed.map_err(|_| internal(ports))?;
     let Some((_, group)) = allowed.into_iter().find(|(name, _)| *name == option_page) else {
         let message = helpers
             .translate(
@@ -333,10 +337,12 @@ fn options_update(
 
     // `options.php` never saves the `general` group (a core group, refused above): no timezone is asked for.
     let no_zones = Vec::new;
+    let can_install_languages = || ports.identity.can(Some(user), "install_languages", &[]);
     let skipped = RefCell::new(Vec::new());
     let settings = OptionsPageSettings {
         errors: settings_errors.as_ref(),
         timezone_ids: &no_zones,
+        can_install_languages: &can_install_languages,
         skipped: &skipped,
     };
     let errors = update_options_page(

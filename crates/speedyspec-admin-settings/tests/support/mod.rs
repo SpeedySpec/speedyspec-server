@@ -106,6 +106,8 @@ pub struct World {
     pub settings_errors: RefCell<Vec<SettingsError>>,
     /// `timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`.
     pub zones: Vec<String>,
+    /// The plugin failure the helpers captured (`take_failure`).
+    pub failure: RefCell<Option<ShellFailure>>,
     /// The allowed options and settings errors are bound (the `settings` area).
     pub settings_bound: bool,
     pub allowed: RefCell<AllowedGroups>,
@@ -127,6 +129,7 @@ impl World {
             options: RefCell::default(),
             written: RefCell::default(),
             settings_errors: RefCell::default(),
+            failure: RefCell::default(),
             zones: vec![
                 "America/New_York".into(),
                 "Europe/Paris".into(),
@@ -402,6 +405,11 @@ impl SettingsHelpers for World {
         self.note("timezone_identifiers_list");
         self.zones.clone()
     }
+    /// User 1 is the current user.
+    fn current_user_can(&self, capability: &str) -> bool {
+        self.note(&format!("current_user_can {capability}"));
+        self.caps.borrow().iter().any(|c| c == capability)
+    }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");
         self.filled
@@ -492,7 +500,7 @@ impl ShellHelpers for World {
         self.hooked.borrow().contains(hook)
     }
     fn take_failure(&self) -> Option<ShellFailure> {
-        None
+        self.failure.borrow_mut().take()
     }
 
     fn home_url(&self, _: &str) -> String {

@@ -11,7 +11,7 @@ use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_settings::{
     SettingsController, SettingsPage, SettingsPorts, SubmittedValues, save_settings_page,
 };
-use speedyspec_admin_shell::SettingsError;
+use speedyspec_admin_shell::{SettingsError, ShellFailure};
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
@@ -398,6 +398,7 @@ fn general_invalid_timezone() {
 #[test]
 fn general_language_pack_unbound_skips() {
     let world = World::new();
+    world.caps.borrow_mut().push("install_languages".into());
     group(&world, "general", &["WPLANG"]);
     let ports = world.ports();
     let errors = save_settings_page(
@@ -439,6 +440,88 @@ fn general_language_pack_unbound_skips() {
     assert!(ports.skipped.borrow().is_empty());
 }
 
+#[test]
+fn general_language_pack_needs_install_languages() {
+    // `! empty( $values['WPLANG'] ) && current_user_can( 'install_languages' )`: without the capability there is
+    // nothing to download, so nothing is skipped; the value is still saved.
+    let world = World::new();
+    group(&world, "general", &["WPLANG"]);
+    let ports = world.ports();
+    save_settings_page(
+        &ports,
+        "general",
+        &["WPLANG"],
+        values(&[("WPLANG", s("de_DE"))]),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(written(&world), [("WPLANG".to_owned(), str("de_DE"))]);
+    assert!(ports.skipped.borrow().is_empty());
+    assert!(
+        world
+            .log()
+            .contains(&"current_user_can install_languages".to_owned())
+    );
+
+    // An empty WPLANG never asks.
+    let world = World::new();
+    group(&world, "general", &["WPLANG"]);
+    save_settings_page(
+        &world.ports(),
+        "general",
+        &["WPLANG"],
+        values(&[("WPLANG", s(""))]),
+        &[],
+    )
+    .unwrap();
+    assert!(
+        !world
+            .log()
+            .iter()
+            .any(|l| l.starts_with("current_user_can"))
+    );
+}
+
+#[test]
+fn general_custom_format_without_custom_value_keeps_it() {
+    let world = World::new();
+    group(&world, "general", &["date_format"]);
+    save(
+        &world,
+        "general",
+        &["date_format", "date_format_custom"],
+        values(&[("date_format", s(r"\c\u\s\t\o\m"))]),
+        &[],
+    );
+    assert_eq!(
+        written(&world),
+        [("date_format".to_owned(), str(r"\c\u\s\t\o\m"))]
+    );
+}
+
+#[test]
+fn allowed_options_failure_answers_the_captured_die() {
+    let world = World::new();
+    world.allowed_fails.set(true);
+    *world.failure.borrow_mut() = Some(ShellFailure::Died {
+        message: "Not today.".into(),
+        status: 403,
+    });
+    let failed = save_settings_page(
+        &world.ports(),
+        "general",
+        &["blogname"],
+        values(&[("blogname", s("Mine"))]),
+        &[],
+    );
+    assert!(
+        matches!(&failed, Err(AdminError::Handler { code, message, status: 403 })
+            if code == "wp_die" && message == "Not today."),
+        "{failed:?}"
+    );
+    assert!(written(&world).is_empty());
+}
+
 /// A screen that saves through `save_settings_page()`, as each screen does.
 struct Saving {
     fields: Vec<&'static str>,
@@ -472,6 +555,7 @@ impl SettingsPage for Saving {
 #[test]
 fn update_saves_after_the_bridge_and_lists_skipped_areas() {
     let world = World::new();
+    world.caps.borrow_mut().push("install_languages".into());
     group(&world, "general", &["blogname", "WPLANG"]);
     let controller = SettingsController {
         page: Rc::new(Saving {
@@ -506,4 +590,61 @@ fn update_saves_after_the_bridge_and_lists_skipped_areas() {
         Some(&Value::List(vec![s("i18n")]))
     );
     assert!(reply.body.get("notices").is_some());
+}
+
+#[test]
+fn update_with_errors_still_lists_skipped_areas() {
+    let world = World::new();
+    world.caps.borrow_mut().push("install_languages".into());
+    group(
+        &world,
+        "general",
+        &["WPLANG", "timezone_string", "gmt_offset"],
+    );
+    let controller = SettingsController {
+        page: Rc::new(Saving {
+            fields: vec!["WPLANG", "timezone_string"],
+        }),
+        ports: world.factory(),
+    };
+    let body = map(&[("WPLANG", s("de_DE")), ("timezone_string", s("Barry/Gary"))]);
+    let reply = controller
+        .update(&call(RestMethod::Post, Some(1), body.clone()))
+        .unwrap();
+    // WordPress saves with errors raised: WPLANG is written, the download skipped, and the answer says so.
+    assert_eq!(reply.status, 400, "{:?}", reply.body);
+    assert_eq!(reply.body.get("code"), Some(&s("admin_settings_errors")));
+    assert!(written(&world).contains(&("WPLANG".to_owned(), str("de_DE"))));
+    let data = reply.body.get("data").expect("data");
+    let settings = data.get("settings").expect("settings");
+    assert_eq!(
+        settings.get("unavailable"),
+        Some(&Value::List(vec![s("i18n")]))
+    );
+
+    // A user who may save but not read: no settings, the areas beside the errors.
+    let world = World::new();
+    *world.caps.borrow_mut() = vec!["edit_posts".into(), "install_languages".into()];
+    world
+        .filters
+        .borrow_mut()
+        .insert("option_page_capability_general".into(), s("edit_posts"));
+    group(
+        &world,
+        "general",
+        &["WPLANG", "timezone_string", "gmt_offset"],
+    );
+    let controller = SettingsController {
+        page: Rc::new(Saving {
+            fields: vec!["WPLANG", "timezone_string"],
+        }),
+        ports: world.factory(),
+    };
+    let reply = controller
+        .update(&call(RestMethod::Post, Some(1), body))
+        .unwrap();
+    assert_eq!(reply.status, 400, "{:?}", reply.body);
+    let data = reply.body.get("data").expect("data");
+    assert_eq!(data.get("settings"), None);
+    assert_eq!(data.get("unavailable"), Some(&Value::List(vec![s("i18n")])));
 }

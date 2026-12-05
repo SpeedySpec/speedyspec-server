@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use post_support::{Callback, World, list, take_log, text};
 use speedyspec_admin_contracts::FormPost;
 use speedyspec_admin_shell::{
-    OptionsPageArgs, OptionsPageSettings, SettingsError, ShellPorts, form_values,
+    OptionsPageArgs, OptionsPageSettings, SettingsError, ShellFailure, ShellPorts, form_values,
     update_options_page,
 };
 use speedyspec_operation_contracts::Value;
@@ -383,6 +383,7 @@ fn update(
     let settings = OptionsPageSettings {
         errors: world.settings.as_ref(),
         timezone_ids: &no_zones,
+        can_install_languages: &|| unreachable!("no general group"),
         skipped: &skipped,
     };
     let errors = update_options_page(
@@ -499,4 +500,39 @@ fn options_target_unchanged_otherwise() {
         world.settings.errors.borrow().clone(),
         [saved("Earlier.", "warning")]
     );
+}
+
+#[test]
+fn options_target_dying_allowed_options_filter() {
+    let world = World::new();
+    world.on("admin_init", vec![Callback::Prints("")]);
+    world.settings.fails.set(true);
+    // A plugin's allowed_options filter called wp_die(): answered as its die, as phase 2 answered it.
+    *world.helpers.failure.borrow_mut() = Some(ShellFailure::Died {
+        message: "Not today.".into(),
+        status: 403,
+    });
+    let reply = world.post(
+        "acme",
+        Some(7),
+        Some("options.php"),
+        &[],
+        &acme_form("acme_color=%23fff"),
+    );
+    assert_eq!(reply.status, 403, "{:?}", reply.body);
+    assert_eq!(text(&reply.body, "code"), "wp_die");
+    assert_eq!(text(&reply.body, "message"), "Not today.");
+    assert!(world.options.stored.borrow().is_empty());
+
+    // Nothing captured: the save's failure, 500.
+    let reply = world.post(
+        "acme",
+        Some(7),
+        Some("options.php"),
+        &[],
+        &acme_form("acme_color=%23fff"),
+    );
+    assert_eq!(reply.status, 500, "{:?}", reply.body);
+    assert_eq!(text(&reply.body, "code"), "ss_admin_error");
+    assert!(world.options.stored.borrow().is_empty());
 }

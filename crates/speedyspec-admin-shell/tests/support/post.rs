@@ -339,12 +339,17 @@ impl Options for FakeOptions {
 /// The `settings` area: the allowed options (`allowed_options` logged) and the settings errors.
 pub struct FakeSettings {
     pub allowed: RefCell<AllowedGroups>,
+    /// `allowed_options()` fails (a plugin's `allowed_options` filter died or threw).
+    pub fails: Cell<bool>,
     pub errors: RefCell<Vec<SettingsError>>,
 }
 
 impl AllowedOptions for FakeSettings {
     fn allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
         log("allowed_options");
+        if self.fails.get() {
+            return Err(SettingsApiError::Hook("allowed_options failed".into()));
+        }
         Ok(self.allowed.borrow().clone())
     }
     fn classic_allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
@@ -739,6 +744,7 @@ impl World {
                     ("acme".into(), vec!["acme_color".into(), "acme_list".into()]),
                     ("options".into(), Vec::new()),
                 ]),
+                fails: Cell::new(false),
                 errors: RefCell::new(Vec::new()),
             }),
             settings_bound: Cell::new(true),

@@ -16,7 +16,8 @@ use crate::ShellPorts;
 use crate::notices::php_trim;
 
 /// What `_wp_update_options_page()` reads beyond the shell's ports: the `settings` area's errors, the timezone
-/// identifiers (`timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`, asked only by the `general` branch), and
+/// identifiers (`timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`) and `current_user_can( 'install_languages' )`
+/// (both asked only by the `general` branch), and
 /// where a step skipped for an unbound area is listed (Collecting Parameter: the caller answers it as
 /// `unavailable`).
 ///
@@ -25,6 +26,7 @@ use crate::notices::php_trim;
 pub struct OptionsPageSettings<'a> {
     pub errors: &'a dyn SettingsErrors,
     pub timezone_ids: &'a dyn Fn() -> Vec<String>,
+    pub can_install_languages: &'a dyn Fn() -> bool,
     pub skipped: &'a RefCell<Vec<&'static str>>,
 }
 
@@ -183,7 +185,9 @@ fn general(
 
     // Handle translation installation. The download arrives with phase 8's `LanguagePacks`; until then the value is
     // kept and the step is listed as skipped.
-    if value_of(values, "WPLANG").is_some_and(|v| !php_empty(v)) {
+    if value_of(values, "WPLANG").is_some_and(|v| !php_empty(v))
+        && (settings.can_install_languages)()
+    {
         let mut skipped = settings.skipped.borrow_mut();
         if !skipped.contains(&"i18n") {
             skipped.push("i18n");
