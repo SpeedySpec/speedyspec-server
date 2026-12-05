@@ -10,7 +10,7 @@ use speedyspec_data::DbError;
 use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpValue, Wpdb};
 
 use crate::mapper::{COLUMNS, EntryMapper};
-use crate::schema::{journal_table, prepare, run};
+use crate::schema::{create_table_sql, journal_table, prepare};
 
 /// The statuses a finished entry can be purged in.
 const FINAL: [EntryStatus; 4] = [
@@ -64,7 +64,36 @@ impl SqlJournalStore {
     /// Runs `template` with `args`.
     fn exec(&self, template: &str, args: &[WpValue]) -> Result<QueryOutcome, JournalError> {
         let sql = prepare(&*self.wpdb, template, args)?;
-        run(&*self.wpdb, &sql)
+        self.send(&sql)
+            .map_err(|e| JournalError::Store(e.to_string()))
+    }
+
+    /// Sends `sql`; when the journal table of the current blog does not exist yet, creates it and sends it once more.
+    ///
+    /// The table is created on first use so a subsite, or a site made after the release switch, needs no migration
+    /// (`migrate` covers the main site and writes the version option; this never does). The failure is matched
+    /// narrowly: both engines report a missing table as `DbError::Engine` with code `1146` (MySQL's
+    /// ER_NO_SUCH_TABLE, which the SQLite engine reports in MySQL's words), and the message must name the journal
+    /// table. Any other error, and a second failure, is returned as it is. Never inside an open transaction on MySQL
+    /// (`CREATE TABLE` commits it): claims run before the entry's transaction begins.
+    fn send(&self, sql: &[u8]) -> Result<QueryOutcome, WpDbError> {
+        let first = self.wpdb.query_bytes(sql);
+        let Err(WpDbError::Db(DbError::Engine {
+            code: Some(code),
+            message,
+            ..
+        })) = &first
+        else {
+            return first;
+        };
+        let Ok(table) = self.table() else {
+            return first;
+        };
+        if code != "1146" || !message.contains(&table) {
+            return first;
+        }
+        self.wpdb.query_bytes(create_table_sql(&table).as_bytes())?;
+        self.wpdb.query_bytes(sql)
     }
 
     /// Runs a write and returns the rows it changed.
@@ -114,7 +143,7 @@ impl SqlJournalStore {
         let sql = prepare(&*self.wpdb, &template, &args)?;
         // The duplicate key is an answer here, not a failure to print.
         let quiet = self.wpdb.suppress_errors(true);
-        let outcome = self.wpdb.query_bytes(&sql);
+        let outcome = self.send(&sql);
         self.wpdb.suppress_errors(quiet);
         match outcome {
             Ok(_) => Ok(None),

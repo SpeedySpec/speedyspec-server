@@ -29,6 +29,13 @@ struct Fixture {
 
 /// A fresh in-memory database with the options table, the journal migrated and a store over it.
 fn fixture() -> Fixture {
+    let f = bare();
+    assert!(JournalSchema::new(f.db.clone()).migrate().unwrap());
+    f
+}
+
+/// The same without the journal table: the store has to make it.
+fn bare() -> Fixture {
     let registry = EngineRegistry::new();
     registry.register_factory(Rc::new(SqliteEngineFactory) as Rc<dyn EngineFactory>);
     registry
@@ -65,7 +72,6 @@ fn fixture() -> Fixture {
          KEY autoload (autoload)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci"
     ))
     .unwrap();
-    assert!(JournalSchema::new(db.clone()).migrate().unwrap());
     let store = SqlJournalStore::new(db.clone());
     Fixture { db, store }
 }
@@ -420,4 +426,57 @@ fn entry_json_survives_unicode_and_quotes() {
     let stored = f.store.find(&id(1)).unwrap().unwrap();
     assert_eq!(stored.entry, sent);
     assert_eq!(stored.result, Some(held));
+}
+
+fn table_exists(f: &Fixture, table: &str) -> bool {
+    f.db.query(&format!("SELECT COUNT(*) FROM {table}")).is_ok()
+}
+
+#[test]
+fn missing_table_created_on_first_claim() {
+    let f = bare();
+    let table = format!("{PREFIX}{TABLE}");
+    assert!(!table_exists(&f, &table));
+    // Reads on a missing table create it too, and the version option is left to `migrate`.
+    assert_eq!(f.store.find(&id(9)).unwrap(), None);
+    assert!(table_exists(&f, &table));
+    f.db.query(&format!("DROP TABLE {table}")).unwrap();
+    assert_eq!(
+        f.store.claim(&entry(1), 7, 1000, 2000).unwrap(),
+        Claim::Claimed
+    );
+    assert!(table_exists(&f, &table));
+    assert!(f.store.find(&id(1)).unwrap().is_some());
+    f.db.query(&format!(
+        "SELECT option_value FROM {PREFIX}options WHERE option_name = '{VERSION_OPTION}'"
+    ))
+    .unwrap();
+    assert_eq!(f.db.get_var(0, 0), None);
+}
+
+#[test]
+fn subsite_prefix_gets_its_own_table() {
+    let f = fixture();
+    assert_eq!(
+        f.store.claim(&entry(1), 7, 1000, 2000).unwrap(),
+        Claim::Claimed
+    );
+    f.db.set_prefix("wpj_2_", true).unwrap();
+    let sub = format!("wpj_2_{TABLE}");
+    assert!(!table_exists(&f, &sub));
+    assert_eq!(
+        f.store.claim(&entry(1), 7, 1000, 2000).unwrap(),
+        Claim::Claimed
+    );
+    assert!(table_exists(&f, &sub));
+    // Each blog sees only its own rows.
+    assert_eq!(
+        f.store.held(7, &[EntryStatus::Applying], 1, 10).unwrap().1,
+        1
+    );
+    f.db.set_prefix(PREFIX, true).unwrap();
+    assert!(matches!(
+        f.store.claim(&entry(1), 7, 1000, 2001).unwrap(),
+        Claim::Existing(_)
+    ));
 }
