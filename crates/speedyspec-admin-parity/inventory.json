@@ -1,5 +1,5 @@
 {
-  "reference_commit": "11dbcaa3c84428464e8d7a86d5686824d0d257f1",
+  "reference_commit": "1632e47d970911c35fa616f7e9129f1094672b70",
   "routes": [
     {
       "controller": "all-settings",
@@ -9,6 +9,22 @@
         "POST",
         "PUT",
         "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "application-passwords",
+      "path": "/users/(?P<id>[\\d]+)/application-passwords",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "application-passwords",
+      "path": "/application-passwords/authorize",
+      "methods": [
+        "POST"
       ],
       "state": "pending"
     },
@@ -200,6 +216,14 @@
       "state": "pending"
     },
     {
+      "controller": "media",
+      "path": "/media/upload",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
       "controller": "media-settings",
       "path": "/settings/media",
       "methods": [
@@ -211,6 +235,196 @@
       "state": "pending"
     },
     {
+      "controller": "my-sites",
+      "path": "/my-sites/primary",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "nav-menus",
+      "path": "/nav-menus",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "nav-menus",
+      "path": "/nav-menus/(?P<id>\\d+)",
+      "methods": [
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "nav-menus",
+      "path": "/nav-menus/items",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "nav-menus",
+      "path": "/nav-menus/meta-box",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "nav-menus",
+      "path": "/nav-menus/locations",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-settings",
+      "path": "/network/settings",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-settings",
+      "path": "/network/settings/admin-email",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-setup",
+      "path": "/network/setup",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites/(?P<id>[\\d]+)/status",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites",
+      "methods": [
+        "DELETE",
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites/(?P<id>[\\d]+)",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites/(?P<id>[\\d]+)/options",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites/(?P<id>[\\d]+)/users",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-sites",
+      "path": "/network/sites/(?P<id>[\\d]+)/users/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-themes",
+      "path": "/network/themes/status",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-themes",
+      "path": "/network/themes/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-themes",
+      "path": "/network/sites/(?P<id>[\\d]+)/themes/status",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-themes",
+      "path": "/network/sites/(?P<id>[\\d]+)/themes/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-upgrade",
+      "path": "/network/upgrade",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-users",
+      "path": "/network/users/bulk",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "network-users",
+      "path": "/network/users",
+      "methods": [
+        "DELETE",
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
       "controller": "notices",
       "path": "/notices",
       "methods": [
@@ -218,6 +432,17 @@
       ],
       "state": "ported",
       "route": "ss-admin-api/v1/notices"
+    },
+    {
+      "controller": "permalink-settings",
+      "path": "/settings/permalink",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "state": "pending"
     },
     {
       "controller": "plugin-install",
@@ -305,6 +530,14 @@
       "path": "/plugins/recent",
       "methods": [
         "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "plugins",
+      "path": "/plugins/reactivate",
+      "methods": [
+        "POST"
       ],
       "state": "pending"
     },
@@ -422,6 +655,46 @@
       "state": "pending"
     },
     {
+      "controller": "profile",
+      "path": "/users/(?P<id>[\\d]+)",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "profile",
+      "path": "/users/(?P<id>[\\d]+)/sessions",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "profile",
+      "path": "/users/(?P<id>[\\d]+)/password-reset",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "profile",
+      "path": "/users/me/email-change",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "profile",
+      "path": "/users/me/color-scheme",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
       "controller": "reading-settings",
       "path": "/settings/reading",
       "methods": [
@@ -429,6 +702,22 @@
         "POST",
         "PUT",
         "PATCH"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "revisions",
+      "path": "/revisions/diffs",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "revisions",
+      "path": "/revisions/(?P<id>\\d+)/restore",
+      "methods": [
+        "POST"
       ],
       "state": "pending"
     },
@@ -478,6 +767,38 @@
       ],
       "state": "ported",
       "route": "ss-admin-api/v1/session/admin-email"
+    },
+    {
+      "controller": "site-deletion",
+      "path": "/site-deletion",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "site-health",
+      "path": "/site-health/tests/(?P<test>[a-z0-9_-]+)",
+      "methods": [
+        "GET"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "site-health",
+      "path": "/site-health/result",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "site-health",
+      "path": "/site-health/https",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
     },
     {
       "controller": "sites",
@@ -620,6 +941,38 @@
       "route": "ss-admin-api/v1/translations"
     },
     {
+      "controller": "updates",
+      "path": "/updates/core",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "updates",
+      "path": "/updates/core/dismissal",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "updates",
+      "path": "/updates/core/auto-updates",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "updates",
+      "path": "/updates/translations",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
       "controller": "users",
       "path": "/users/bulk",
       "methods": [
@@ -638,62 +991,6 @@
     {
       "controller": "users",
       "path": "/users/remove",
-      "methods": [
-        "POST"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/application-passwords/authorize",
-      "methods": [
-        "POST"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/users/(?P<id>[\\d]+)",
-      "methods": [
-        "POST"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/users/(?P<id>[\\d]+)/sessions",
-      "methods": [
-        "DELETE"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/users/(?P<id>[\\d]+)/password-reset",
-      "methods": [
-        "POST"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/users/(?P<id>[\\d]+)/application-passwords",
-      "methods": [
-        "GET"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/users/me/email-change",
-      "methods": [
-        "DELETE"
-      ],
-      "state": "pending"
-    },
-    {
-      "controller": "users",
-      "path": "/users/me/color-scheme",
       "methods": [
         "POST"
       ],
@@ -732,6 +1029,39 @@
       "state": "pending"
     },
     {
+      "controller": "widgets",
+      "path": "/widgets",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "widgets",
+      "path": "/widgets/layout",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "widgets",
+      "path": "/widgets/clear-inactive",
+      "methods": [
+        "POST"
+      ],
+      "state": "pending"
+    },
+    {
+      "controller": "widgets",
+      "path": "/widgets/(?P<id>[\\w-]+)",
+      "methods": [
+        "POST",
+        "DELETE"
+      ],
+      "state": "pending"
+    },
+    {
       "controller": "writing-settings",
       "path": "/settings/writing",
       "methods": [
@@ -741,6 +1071,62 @@
         "PATCH"
       ],
       "state": "pending"
+    },
+    {
+      "controller": "users",
+      "path": "/application-passwords/authorize",
+      "methods": [
+        "POST"
+      ],
+      "state": "removed"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)",
+      "methods": [
+        "POST"
+      ],
+      "state": "removed"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)/sessions",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "removed"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)/password-reset",
+      "methods": [
+        "POST"
+      ],
+      "state": "removed"
+    },
+    {
+      "controller": "users",
+      "path": "/users/(?P<id>[\\d]+)/application-passwords",
+      "methods": [
+        "GET"
+      ],
+      "state": "removed"
+    },
+    {
+      "controller": "users",
+      "path": "/users/me/email-change",
+      "methods": [
+        "DELETE"
+      ],
+      "state": "removed"
+    },
+    {
+      "controller": "users",
+      "path": "/users/me/color-scheme",
+      "methods": [
+        "POST"
+      ],
+      "state": "removed"
     }
   ]
 }
