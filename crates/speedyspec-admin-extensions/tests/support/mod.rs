@@ -362,6 +362,8 @@ impl Filesystem for FakeFilesystem {
 pub struct FakeHooks {
     pub fired: RefCell<Vec<(String, Vec<Value>)>>,
     pub answers: RefCell<HashMap<String, Value>>,
+    /// Hooks whose callback throws.
+    pub failing: RefCell<Vec<String>>,
 }
 
 impl FakeHooks {
@@ -381,6 +383,11 @@ impl ShellHooks for FakeHooks {
         self.fired
             .borrow_mut()
             .push((hook.to_owned(), args.to_vec()));
+        if self.failing.borrow().iter().any(|h| h == hook) {
+            return Err(ShellFailure::Thrown {
+                detail: format!("{hook} threw"),
+            });
+        }
         if let Some(answer) = self.answers.borrow().get(hook) {
             return Ok(answer.clone());
         }

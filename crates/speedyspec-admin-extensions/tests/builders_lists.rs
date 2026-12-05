@@ -286,6 +286,44 @@ fn plugins_part_with_the_screen_unbound_is_empty() {
 }
 
 #[test]
+fn a_failing_list_table_filter_leaves_the_part_empty() {
+    let world = world();
+    let plugins = two_plugins(&world);
+    world.hooks.failing.borrow_mut().push("plugins_list".into());
+    let mut p = world.ports();
+    p.plugins = Some(plugins);
+
+    // The write is done: the part is the reference's default, never an error.
+    let part = plugins_part(&p, "hello.php", &no_query()).expect("the part");
+
+    assert_eq!(part["row"], Value::Null);
+    assert_eq!(part["views"], Value::List(Vec::new()));
+    assert_eq!(part["counts"], Value::Map(IndexMap::new()));
+    assert_eq!(part["title"], s("Plugins"));
+}
+
+#[test]
+fn hostile_pages_do_not_overflow() {
+    let world = world();
+    let plugins = two_plugins(&world);
+    // One plugin a page, so the page is sliced.
+    world
+        .hooks
+        .answers
+        .borrow_mut()
+        .insert("plugins_per_page".into(), Value::Int(1));
+    let mut p = world.ports();
+    p.plugins = Some(plugins);
+
+    for paged in [i64::MIN.to_string(), i64::MAX.to_string(), "9".repeat(40)] {
+        let query = BTreeMap::from([("paged".to_owned(), paged.clone())]);
+        let part = plugins_part(&p, "hello.php", &query).expect("the part");
+        // A page past the last reads the last.
+        assert_eq!(at(&part["row"], "file"), s("hello.php"), "paged {paged}");
+    }
+}
+
+#[test]
 fn the_bubble_counts_plugin_updates() {
     let world = world();
     let plugins = two_plugins(&world);

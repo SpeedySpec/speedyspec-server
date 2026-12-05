@@ -181,9 +181,9 @@ pub fn plugins_part(
 
 /// Whether the query asks for a page past the last (`absint( paged ) > total_pages > 0`).
 fn past_the_last(list: &PluginsList, query: &BTreeMap<String, String>) -> bool {
-    query
-        .get("paged")
-        .is_some_and(|paged| int_of(paged).abs() > list.total_pages && list.total_pages > 0)
+    query.get("paged").is_some_and(|paged| {
+        int_of(paged).saturating_abs() > list.total_pages && list.total_pages > 0
+    })
 }
 
 /// `wp_admin_get_plugins_list( $query )`: the Plugins list for the current user and the query, as the classic screen
@@ -256,7 +256,11 @@ pub fn plugins_list(
     }
     let table = Table::new(p, query);
     let columns = table.columns(p);
-    let prepared = table.prepare(p, plugins.as_ref())?;
+    // As _wp_admin_prepare_list_table(): prepare_items() runs isolated (_wp_admin_capture_value()); a callback that
+    // fails leaves no table, and the list is not there.
+    let Ok(prepared) = table.prepare(p, plugins.as_ref()) else {
+        return Ok(list);
+    };
     list.status = prepared.status.clone();
     list.page = table.page;
     list.total_pages = prepared.total_pages;
@@ -428,7 +432,7 @@ impl Table {
             status,
             page: query
                 .get("paged")
-                .map_or(0, |paged| int_of(paged).abs())
+                .map_or(0, |paged| int_of(paged).saturating_abs())
                 .max(1),
             s: urlencode(&search),
             orderby: given("orderby"),
@@ -732,7 +736,8 @@ impl Table {
         let per_page = crate::value::int_value(&filter(p, "plugins_per_page", &[Value::Int(999)])?);
         let per_page = per_page.max(1);
         if total > per_page {
-            let start = usize::try_from((self.page - 1) * per_page).unwrap_or(usize::MAX);
+            let start =
+                usize::try_from((self.page - 1).saturating_mul(per_page)).unwrap_or(usize::MAX);
             items = items
                 .into_iter()
                 .skip(start)
@@ -743,7 +748,7 @@ impl Table {
             status,
             totals,
             items,
-            total_pages: (total + per_page - 1) / per_page,
+            total_pages: total / per_page + i64::from(total % per_page != 0),
         })
     }
 
