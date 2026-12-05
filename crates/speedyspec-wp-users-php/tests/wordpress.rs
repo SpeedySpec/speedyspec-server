@@ -124,13 +124,13 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 1111,
+        min_tests: 1131,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 1167,
+        min_tests: 1187,
     },
 ];
 

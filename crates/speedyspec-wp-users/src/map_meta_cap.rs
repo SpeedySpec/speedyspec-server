@@ -14,8 +14,8 @@ use speedyspec_wp_users_contracts::{PostFacts, PostTypeFacts, UserError};
 
 use crate::CapabilityPorts;
 use crate::php::{
-    below_one, hook_error, hook_name, hs, hv, int_of, list, merge, push, pv, same_user, sprintf,
-    string_of, truthy,
+    below_one, hook_error, hook_name, hs, hv, int_of, list, merge, push, pv, same_user,
+    sprintf_str, string_of, truthy,
 };
 use crate::super_admins::is_super_admin;
 
@@ -332,7 +332,7 @@ impl<'a> MapMetaCap<'a> {
 
     /// The missing-argument notice (version 6.1.0): `sprintf( __( $message ), '<code>' . $cap . '</code>' )`.
     fn missing(&self, message: &str, cap: &PhpValue) -> Result<Outcome, UserError> {
-        let text = sprintf(&self.translate(message)?, &[&code(&string_of(cap))]);
+        let text = sprintf_str(&self.translate(message)?, &[&code(&string_of(cap))])?;
         self.ports
             .notices
             .doing_it_wrong("map_meta_cap", &text, "6.1.0")?;
@@ -617,10 +617,10 @@ impl<'a> MapMetaCap<'a> {
         if let Some(post_type) = self.ports.posts.post_type(&post.post_type)? {
             return Ok(Some(post_type));
         }
-        let text = sprintf(
+        let text = sprintf_str(
             &self.translate(TYPE_MESSAGE)?,
             &[&code(&post.post_type), &code(&string_of(cap))],
-        );
+        )?;
         self.ports
             .notices
             .doing_it_wrong("map_meta_cap", &text, "4.4.0")?;
@@ -688,13 +688,13 @@ impl<'a> MapMetaCap<'a> {
                 None => None,
             };
             let Some(status_object) = status_object else {
-                let text = sprintf(
+                let text = sprintf_str(
                     &self.translate(STATUS_MESSAGE)?,
                     &[
                         &code(status.as_deref().unwrap_or_default()),
                         &code(&string_of(cap)),
                     ],
-                );
+                )?;
                 self.ports
                     .notices
                     .doing_it_wrong("map_meta_cap", &text, "5.4.0")?;

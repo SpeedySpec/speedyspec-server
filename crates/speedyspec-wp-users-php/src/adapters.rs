@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use speedyspec_container::Container;
+use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
@@ -835,7 +836,25 @@ fn kept_meta<T>(result: Result<T, MetadataError>) -> Result<T, MetadataError> {
     result
 }
 
-/// The metadata API with each failure's PHP exception parked (Decorator).
+/// A value the rules write as meta, as it is stored: each live marker's object copied as `update_user_meta()`'s
+/// native copies it ([`crate::codec::stored`]), so `maybe_serialize()` writes the object, not the marker.
+fn stored(value: PhpValue) -> Result<PhpValue, MetadataError> {
+    crate::codec::stored(value).map_err(|e| {
+        MetadataError::Hook(match e {
+            NativeError::Rethrow(exception) => HookError {
+                message: "a meta value could not be copied".into(),
+                payload: Some(Rc::new(exception) as Rc<dyn std::any::Any>),
+            },
+            NativeError::Throw { class, message } => {
+                HookError::message(format!("{class}: {message}"))
+            }
+            NativeError::Silent => HookError::message("PHP is unwinding"),
+        })
+    })
+}
+
+/// The metadata API with each failure's PHP exception parked, and each value written copied as stored
+/// (Decorator).
 pub(crate) struct ParkingMetadata(pub(crate) Rc<dyn Metadata>);
 
 impl Metadata for ParkingMetadata {
@@ -847,7 +866,7 @@ impl Metadata for ParkingMetadata {
         value: PhpValue,
         unique: bool,
     ) -> Result<Option<MetaId>, MetadataError> {
-        kept_meta(self.0.add(meta_type, object, key, value, unique))
+        kept_meta(stored(value).and_then(|value| self.0.add(meta_type, object, key, value, unique)))
     }
 
     fn update(
@@ -858,7 +877,8 @@ impl Metadata for ParkingMetadata {
         value: PhpValue,
         prev: Option<PhpValue>,
     ) -> Result<UpdateOutcome, MetadataError> {
-        kept_meta(self.0.update(meta_type, object, key, value, prev))
+        let prev = prev.map(stored).transpose();
+        kept_meta(prev.and_then(|prev| self.0.update(meta_type, object, key, stored(value)?, prev)))
     }
 
     fn delete(
@@ -869,7 +889,8 @@ impl Metadata for ParkingMetadata {
         value: Option<PhpValue>,
         delete_all: bool,
     ) -> Result<bool, MetadataError> {
-        kept_meta(self.0.delete(meta_type, object, key, value, delete_all))
+        let value = value.map(stored).transpose();
+        kept_meta(value.and_then(|value| self.0.delete(meta_type, object, key, value, delete_all)))
     }
 
     fn get(
@@ -922,7 +943,7 @@ impl Metadata for ParkingMetadata {
         value: PhpValue,
         key: Option<&MetaKey>,
     ) -> Result<bool, MetadataError> {
-        kept_meta(self.0.update_by_mid(meta_type, mid, value, key))
+        kept_meta(stored(value).and_then(|value| self.0.update_by_mid(meta_type, mid, value, key)))
     }
 
     fn delete_by_mid(&self, meta_type: &MetaType, mid: MetaId) -> Result<bool, MetadataError> {
