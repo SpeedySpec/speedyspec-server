@@ -1,0 +1,150 @@
+//! What the extension routes read through: the area ports (contracts; `None` is an area not converted yet), and the
+//! WordPress helpers, hooks, writes and uploads they still reach in PHP (Ports and Adapters: `speedyspec-admin-php`
+//! adapts PHP to these).
+
+use std::rc::Rc;
+
+use speedyspec_admin::RedirectHelpers;
+use speedyspec_admin_contracts::ClassicEnvironment;
+use speedyspec_admin_shell::{ShellFailure, ShellHooks};
+use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_extension_directory_contracts::ExtensionDirectory;
+use speedyspec_wp_filesystem_contracts::{FileEditor, Filesystem};
+use speedyspec_wp_meta_contracts::Metadata;
+use speedyspec_wp_options_contracts::{NetworkOptions, Options};
+use speedyspec_wp_plugins_contracts::Plugins;
+use speedyspec_wp_screen_contracts::Screens;
+use speedyspec_wp_themes_contracts::Themes;
+use speedyspec_wp_updates_contracts::{AutoUpdates, UpdateChecks};
+use speedyspec_wp_upgrader_contracts::{Upgrader, UploadedFile, UploadedPackages};
+use speedyspec_wp_users_contracts::Nonces;
+
+use crate::ExtError;
+
+/// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
+pub type ExtensionPortsFactory = Rc<dyn Fn() -> ExtensionPorts>;
+
+/// Everything an extension route reads through, resolved for one request (Service Locator, optional: an unbound
+/// area is `None`, and a route that needs it answers as unavailable).
+#[derive(Clone)]
+pub struct ExtensionPorts {
+    pub identity: Rc<dyn Identity>,
+    /// Always bound: the admin API app requires a database.
+    pub options: Rc<dyn Options>,
+    /// `get_site_option()` and friends; always bound, as the options are.
+    pub network_options: Rc<dyn NetworkOptions>,
+    /// The metadata API (user meta: `update_user_meta()`, `get_user_option()`); always bound.
+    pub meta: Rc<dyn Metadata>,
+    pub hooks: Rc<dyn ShellHooks>,
+    pub helpers: Rc<dyn ExtensionHelpers>,
+    pub writes: Rc<dyn WriteRunner>,
+    pub guard: Rc<dyn ExtensionGuard>,
+    pub files: Rc<dyn RequestFiles>,
+    /// Phase 2's classic screen entry (R8: bulk handlers run in it); always bound, as in the shell.
+    pub classic: Rc<dyn ClassicEnvironment>,
+    /// The `screen` area: `None` makes a route that enters a classic screen answer `501` `screen` before entering.
+    pub screens: Option<Rc<dyn Screens>>,
+    pub nonces: Option<Rc<dyn Nonces>>,
+    pub plugins: Option<Rc<dyn Plugins>>,
+    pub themes: Option<Rc<dyn Themes>>,
+    pub filesystem: Option<Rc<dyn Filesystem>>,
+    /// The `file-editor` area.
+    pub file_editor: Option<Rc<dyn FileEditor>>,
+    pub upgrader: Option<Rc<dyn Upgrader>>,
+    /// The private `upgrader` attachments, part of the `upgrader` area.
+    pub packages: Option<Rc<dyn UploadedPackages>>,
+    /// The `updates` area, with [`ExtensionPorts::auto_updates`].
+    pub update_checks: Option<Rc<dyn UpdateChecks>>,
+    pub auto_updates: Option<Rc<dyn AutoUpdates>>,
+    /// The `extension-directory` area.
+    pub directory: Option<Rc<dyn ExtensionDirectory>>,
+    pub multisite: bool,
+}
+
+/// `wp_kses()`'s allowed list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KsesList<'a> {
+    /// The `$allowedtags` global (`wp_kses( $html, 'data' )`'s list).
+    AllowedTags,
+    /// Each element with its allowed attributes.
+    Tags(&'a [(&'a str, &'a [&'a str])]),
+}
+
+/// The WordPress helpers with no Rust port yet, called in PHP: one method per function, each with its filters.
+/// `admin_url()` and `wp_validate_redirect()` come from [`RedirectHelpers`], so `speedyspec_admin::redirect_target`
+/// (`wp_admin_redirect_target()`, Rust) runs over the same helpers.
+pub trait ExtensionHelpers: RedirectHelpers {
+    /// `__( $text )`, or `_x( $text, $context )` with a context; the `default` text domain.
+    fn translate(&self, text: &str, context: Option<&str>) -> String;
+    /// `sanitize_key( $key )`.
+    fn sanitize_key(&self, key: &str) -> String;
+    /// `sanitize_text_field( $text )`.
+    fn sanitize_text_field(&self, text: &str) -> String;
+    /// `wp_kses( $html, $allowed )`.
+    fn kses(&self, html: &str, allowed: &KsesList) -> String;
+    /// `esc_html( $text )`.
+    fn esc_html(&self, text: &str) -> String;
+    /// `esc_url_raw( $url, $protocols )`; an empty `protocols` is the default list.
+    fn esc_url_raw(&self, url: &str, protocols: &[&str]) -> String;
+    /// `wp_strip_all_tags( $html )`.
+    fn strip_all_tags(&self, html: &str) -> String;
+    /// `html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' )`.
+    fn html_entity_decode(&self, text: &str) -> String;
+    /// `links_add_base_url( $html, $base )`.
+    fn links_add_base_url(&self, html: &str, base: &str) -> String;
+    /// `links_add_target( $html, $target )`.
+    fn links_add_target(&self, html: &str, target: &str) -> String;
+    /// `wp_star_rating( [ 'rating' => $rating, 'type' => $kind, 'number' => $number, 'echo' => false ] )`.
+    fn star_rating(&self, rating: f64, kind: &str, number: u64) -> String;
+    /// `human_time_diff( $from )`.
+    fn human_time_diff(&self, from: i64) -> String;
+    /// `wp_customize_url( $stylesheet )`.
+    fn customize_url(&self, stylesheet: &str) -> String;
+    /// `wp_nonce_url( $url, $action )`.
+    fn nonce_url(&self, url: &str, action: &str) -> String;
+    /// `admin_url( $path )`, resolved against the request's accepted `X-SS-Admin-Base` as phase 2's helpers are.
+    /// It is also `self_admin_url( $path )`: the REST path is never in the network admin (R11).
+    fn admin_url_to(&self, path: &str) -> String;
+    /// The user meta key `get_user_option( $option )` reads for a site's own option:
+    /// `$wpdb->get_blog_prefix() . $option`.
+    fn user_option_name(&self, option: &str) -> String;
+    /// `get_bloginfo( 'version' )`.
+    fn wp_version(&self) -> String;
+    /// `is_php_version_compatible( $required )`.
+    fn php_version_compatible(&self, required: &str) -> bool;
+    /// `is_wp_version_compatible( $required )`.
+    fn wp_version_compatible(&self, required: &str) -> bool;
+    /// `has_filter( $hook )` is truthy: a callback is hooked to `hook`.
+    fn has_filter(&self, hook: &str) -> bool;
+    /// Whether `hook` has a callback other than `except`, each a named callback (a function name, or
+    /// `Class::method` for a method) at its priority.
+    fn has_callbacks_except(&self, hook: &str, except: &[(&str, i64)]) -> bool;
+    /// `get_current_user_id()`.
+    fn current_user(&self) -> u64;
+    /// The first failure a helper met since the last call (its own answer was then empty or false): the route
+    /// answers it instead of what it computed.
+    fn take_failure(&self) -> Option<ShellFailure>;
+}
+
+/// Runs a write as `_wp_admin_rest_write()` does: without the request's posted body, a `wp_die()` answered as
+/// `{prefix}_write_died` and a PHP exception as `{prefix}_write_failed`, everything it changed restored. With
+/// `record_redirects`, a `wp_redirect()` inside the write is recorded and returns `false` instead of being sent (the
+/// package controller's redirect recorder).
+pub trait WriteRunner {
+    fn run(
+        &self,
+        prefix: &str,
+        record_redirects: bool,
+        write: &mut dyn FnMut() -> Result<Value, ExtError>,
+    ) -> Result<Value, ExtError>;
+}
+
+/// Runs extension code (an activation, a resume, a theme switch) under the extension guard. Task 7 gives it its
+/// methods.
+pub trait ExtensionGuard {}
+
+/// The multipart files PHP already parsed for this request.
+pub trait RequestFiles {
+    /// `$_FILES[ $field ]`; `None` when it is missing or not a single file's array.
+    fn file(&self, field: &str) -> Option<UploadedFile>;
+}

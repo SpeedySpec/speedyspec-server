@@ -1,0 +1,34 @@
+[package]
+name = "speedyspec-admin-extensions"
+version = "0.1.0"
+publish = false
+description = "The admin's extension routes over ss-admin-api/v1 (plugins, themes, their installers, the file editor and the filesystem credentials), as plain Rust over the plugins, themes, filesystem, upgrader, updates and extension directory contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-wp-extension-directory-contracts.workspace = true
+speedyspec-wp-filesystem-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-plugins-contracts.workspace = true
+speedyspec-wp-screen-contracts.workspace = true
+speedyspec-wp-themes-contracts.workspace = true
+speedyspec-wp-updates-contracts.workspace = true
+speedyspec-wp-upgrader-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-wp-hooks-contracts.workspace = true
