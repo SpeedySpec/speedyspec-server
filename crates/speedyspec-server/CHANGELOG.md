@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.4.7](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.6...speedyspec-server-v0.4.7) (2026-12-05)
+
 ## [0.4.6](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.5...speedyspec-server-v0.4.6) (2026-12-05)
 
 ## [0.4.5](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.4...speedyspec-server-v0.4.5) (2026-12-03)
