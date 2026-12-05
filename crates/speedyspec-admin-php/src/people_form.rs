@@ -73,12 +73,23 @@ pub struct PhpFormHooks;
 /// Runs `code` with `input` in [`INPUT`] (`$GLOBALS['_ss_admin_form_hook']`, which `code` reads and unsets),
 /// `wp_die()` intercepted, as a guarded call runs plugin code. Shared with the privacy steps' helpers.
 pub(crate) fn run(name: &str, input: Php, code: &str) -> Result<Php, ShellFailure> {
+    run_intercepting(name, input, code, false)
+}
+
+/// [`run`], and with `redirects` also `wp_redirect()` intercepted: a redirect throws before the `exit` that usually
+/// follows it could end the script, and is answered as an exception ([`ShellFailure::Thrown`], its location logged).
+pub(crate) fn run_intercepting(
+    name: &str,
+    input: Php,
+    code: &str,
+    redirects: bool,
+) -> Result<Php, ShellFailure> {
     if crate::exit_answer::exiting() {
         return Err(ShellFailure::Thrown {
             detail: format!("{name}: the request is exiting"),
         });
     }
-    let die = Interception::begin(false).ok();
+    let die = Interception::begin(redirects).ok();
     let result = speedyspec_php::set_global(INPUT, &input)
         .and_then(|_| speedyspec_php::eval(&format!("speedyspec://admin/{name}"), code));
     let died = die.as_ref().and_then(Interception::take);

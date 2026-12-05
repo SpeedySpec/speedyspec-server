@@ -633,6 +633,11 @@ function esc_html($text) { return htmlspecialchars((string) $text, ENT_QUOTES); 
 function is_email($email) { return false !== strpos($email, '@') ? $email : false; }
 function wp_kses($html, $allowed) { return strip_tags($html, array_keys($allowed)); }
 function test_core_user_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function test_core_comments_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function test_core_media_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function test_core_comments_eraser($email, $page) {
+    return array('items_removed' => false, 'items_retained' => false, 'messages' => array(), 'done' => true);
+}
 function acme_exporter($email, $page) {
     switch ($GLOBALS['acme_mode'] ?? 'ok') {
         case 'json_error': echo 'noise'; wp_send_json_error('Acme <em>failed</em><script>x</script>');
@@ -640,6 +645,7 @@ function acme_exporter($email, $page) {
         case 'die': ob_start(); echo 'half'; wp_die('Acme <em>died</em>');
         case 'throw': echo 'half'; throw new RuntimeException('secret detail');
         case 'wp_error': return new WP_Error('acme', 'Acme refused.');
+        case 'redirect': echo 'half'; wp_redirect('https://x.test/elsewhere'); exit;
         default: return array('data' => array(array('group_id' => 'acme', 'item_id' => $email)), 'done' => $page > 1);
     }
 }
@@ -649,6 +655,13 @@ function acme_eraser($email, $page) {
 add_filter('wp_privacy_personal_data_exporters', function ($exporters) {
     $exporters['acme'] = array('exporter_friendly_name' => 'Acme', 'callback' => 'acme_exporter');
     return $exporters;
+});
+/* A plugin's page filter at the default priority: on the last page it adds a row to the file. */
+add_filter('wp_privacy_personal_data_export_page', function ($response) {
+    if (!empty($GLOBALS['acme_rows']) && !empty($response['done'])) {
+        $response['data'][] = array('group_id' => 'plugin-row');
+    }
+    return $response;
 });
 add_filter('wp_privacy_personal_data_erasers', function ($erasers) {
     $erasers['acme'] = array('eraser_friendly_name' => 'Acme', 'callback' => 'acme_eraser');
@@ -795,10 +808,13 @@ type ExportCall = (i64, String, i64, u64, bool, String);
 type StepReply = Result<(u16, Neutral), (u16, String, String)>;
 
 /// Core's steps: the page passed on with `core` set (and each call kept); `end_with` makes the export step end the
-/// request with `wp_send_json_error( data )`; core's one exporter is `test_core_user_exporter`.
+/// request with `wp_send_json_error( data )`; core's exporters are the user, comments and media ones, its eraser the
+/// comments one.
 #[derive(Default)]
 struct Pages {
     calls: RefCell<Vec<ExportCall>>,
+    /// The page each export step was given.
+    responses: RefCell<Vec<serde_json::Value>>,
     end_with: RefCell<Option<serde_json::Value>>,
 }
 
@@ -813,6 +829,7 @@ impl PersonalDataPages for Pages {
         send_as_email: bool,
         exporter_key: &str,
     ) -> Result<Result<serde_json::Value, StepEnded>, PortError> {
+        self.responses.borrow_mut().push(response.clone());
         self.calls.borrow_mut().push((
             exporter_index,
             email.to_owned(),
@@ -839,12 +856,17 @@ impl PersonalDataPages for Pages {
         Ok(Ok(response))
     }
     fn default_exporters(&self) -> serde_json::Value {
+        // A JSON object sorts its keys: the adapter must put them in default-filters.php's order.
         serde_json::json!({
+            "wordpress-comments": { "exporter_friendly_name": "WordPress Comments", "callback": "test_core_comments_exporter" },
+            "wordpress-media": { "exporter_friendly_name": "WordPress Media", "callback": "test_core_media_exporter" },
             "wordpress-user": { "exporter_friendly_name": "WordPress User", "callback": "test_core_user_exporter" }
         })
     }
     fn default_erasers(&self) -> serde_json::Value {
-        serde_json::json!({})
+        serde_json::json!({
+            "wordpress-comments": { "eraser_friendly_name": "WordPress Comments", "callback": "test_core_comments_eraser" }
+        })
     }
 }
 
@@ -885,22 +907,47 @@ fn call_step(env: &Env, name: &str, id: i64, body: &[(&str, Neutral)]) -> StepRe
 
 /// Exporter 2 (`acme`, after core's) page 1 in `mode`, the state checked restored afterwards.
 fn export_acme(php: &Php, env: &Env, mode: &str) -> Result<StepReply, String> {
+    export_with(php, env, mode, ACME, "")
+}
+
+/// `acme`'s index: after core's user, comments and media exporters.
+const ACME: i64 = 4;
+
+/// Exporter `exporter` page 1 with `acme` in `mode`, after `setup`; the state checked restored afterwards, and the
+/// registration array the step kept gone.
+fn export_with(
+    php: &Php,
+    env: &Env,
+    mode: &str,
+    exporter: i64,
+    setup: &str,
+) -> Result<StepReply, String> {
     let before = reset(php)?;
     run(php, PRIVACY_PLUGIN)?;
-    run(php, &format!("$GLOBALS['acme_mode'] = '{mode}';"))?;
+    run(php, &format!("$GLOBALS['acme_mode'] = '{mode}'; {setup}"))?;
     let got = call_step(
         env,
         "ss-admin-api/privacy-export",
         7,
-        &[("exporter", Neutral::Int(2)), ("page", Neutral::Int(1))],
+        &[
+            ("exporter", Neutral::Int(exporter)),
+            ("page", Neutral::Int(1)),
+        ],
     );
-    run(
+    let kept = run(
         php,
-        "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers'); unset($GLOBALS['acme_mode']);",
+        "return isset($GLOBALS['_ss_admin_privacy_registered']) || has_filter('wp_privacy_personal_data_export_page', '_ss_admin_privacy_export_page');",
     )?;
+    run(php, CLEAN_PRIVACY)?;
+    check(kept == Value::Bool(false), || {
+        format!("{mode}: the step left its registrations or core's page filter")
+    })?;
     restored(php, &before).map_err(|e| format!("{mode}: {e}"))?;
     Ok(got)
 }
+
+/// Removes what [`PRIVACY_PLUGIN`] and a case added.
+const CLEAN_PRIVACY: &str = "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers'); remove_all_filters('wp_privacy_personal_data_export_page'); unset($GLOBALS['acme_mode'], $GLOBALS['acme_rows']);";
 
 /// A plugin's exporter answering: core's step (natively at 10) gets the page and the seven arguments; the answer
 /// is the filtered page. Core's exporter, registered natively, comes first.
@@ -921,7 +968,7 @@ fn case_privacy_export_plugin_answers(php: &Php, env: &Env) -> Result<(), String
     check(got == Ok((200, want)), || format!("{got:?}"))?;
     let calls = env.pages.calls.borrow().clone();
     check(
-        calls == vec![(2, "jane@x.test".into(), 1, 7, false, "acme".into())],
+        calls == vec![(ACME, "jane@x.test".into(), 1, 7, false, "acme".into())],
         || format!("{calls:?}"),
     )?;
     // Exporter 1 is core's own.
@@ -933,10 +980,7 @@ fn case_privacy_export_plugin_answers(php: &Php, env: &Env) -> Result<(), String
         7,
         &[("exporter", Neutral::Int(1)), ("page", Neutral::Int(1))],
     );
-    run(
-        php,
-        "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers');",
-    )?;
+    run(php, CLEAN_PRIVACY)?;
     check(
         matches!(&got, Ok((200, body)) if body.get("done") == Some(&Neutral::Bool(true))),
         || format!("core's exporter: {got:?}"),
@@ -1012,6 +1056,88 @@ fn case_privacy_export_core_step_ends(php: &Php, env: &Env) -> Result<(), String
     )
 }
 
+/// Core's exporters and erasers are registered as default-filters.php does: the user exporter at 1, comments and
+/// media at 10 in that order, the comments eraser at 10; a plugin's at 5 comes between, one at 10 after.
+fn case_privacy_core_registrations_in_reference_order(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(
+        php,
+        "add_filter('wp_privacy_personal_data_exporters', function ($e) { $e['early'] = array('exporter_friendly_name' => 'Early', 'callback' => 'acme_exporter'); return $e; }, 5);",
+    )?;
+    let got = run(
+        php,
+        "return implode(',', array_keys(apply_filters('wp_privacy_personal_data_exporters', array()))) . '|' . implode(',', array_keys(apply_filters('wp_privacy_personal_data_erasers', array())));",
+    )?;
+    run(php, CLEAN_PRIVACY)?;
+    let want =
+        "wordpress-user,early,wordpress-comments,wordpress-media,acme|wordpress-comments,acme";
+    check(got == Value::Str(want.into()), || format!("{got:?}"))
+}
+
+/// A plugin's page filter at 10 runs before core's step, which sees the rows it added (admin-filters.php attaches
+/// core's step after the plugins); core's step is not left attached.
+fn case_privacy_plugin_page_filter_before_core(php: &Php, env: &Env) -> Result<(), String> {
+    env.pages.responses.borrow_mut().clear();
+    // Page 2: acme is done.
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(php, "$GLOBALS['acme_rows'] = 1;")?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-export",
+        7,
+        &[("exporter", Neutral::Int(ACME)), ("page", Neutral::Int(2))],
+    );
+    let attached = run(
+        php,
+        "return has_filter('wp_privacy_personal_data_export_page', '_ss_admin_privacy_export_page');",
+    )?;
+    run(php, CLEAN_PRIVACY)?;
+    check(attached == Value::Bool(false), || {
+        "core's step left attached".into()
+    })?;
+    let seen = env.pages.responses.borrow().clone();
+    let rows = seen.last().and_then(|r| r["data"].as_array()).map(|rows| {
+        rows.iter()
+            .filter(|r| r["group_id"] == "plugin-row")
+            .count()
+    });
+    check(rows == Some(1), || format!("core's step saw {seen:?}"))?;
+    check(
+        matches!(&got, Ok((200, body)) if body.get("core") == Some(&Neutral::Bool(true))),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)
+}
+
+/// A step refused before the callback (an index out of range) still forgets the registration array.
+fn case_privacy_refused_step_forgets_registrations(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_with(php, env, "ok", 9, "")?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Exporter index is out of range.".into(),
+        )),
+        || format!("{got:?}"),
+    )
+}
+
+/// An exporter that redirects and exits: the redirect is caught before the `exit`, the write fails, nothing is
+/// redirected, and the request is as it was.
+fn case_privacy_exporter_redirect_exit_restored(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_with(php, env, "redirect", ACME, "")?;
+    check(
+        got == Err((
+            500,
+            "privacy_write_failed".into(),
+            "An error has occurred. Please reload the page and try again.".into(),
+        )),
+        || format!("{got:?}"),
+    )
+}
+
 /// A plugin's eraser: the normalised answer, through the native erasure step.
 fn case_privacy_erase_plugin_normalised(php: &Php, env: &Env) -> Result<(), String> {
     let before = reset(php)?;
@@ -1020,12 +1146,9 @@ fn case_privacy_erase_plugin_normalised(php: &Php, env: &Env) -> Result<(), Stri
         env,
         "ss-admin-api/privacy-erase",
         8,
-        &[("eraser", Neutral::Int(1)), ("page", Neutral::Int(1))],
+        &[("eraser", Neutral::Int(2)), ("page", Neutral::Int(1))],
     );
-    run(
-        php,
-        "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers');",
-    )?;
+    run(php, CLEAN_PRIVACY)?;
     let want = Ok((
         200,
         Neutral::map([
@@ -1291,6 +1414,22 @@ const CASES: &[(&str, Case)] = &[
     (
         "privacy_export_core_step_ends",
         case_privacy_export_core_step_ends,
+    ),
+    (
+        "privacy_core_registrations_in_reference_order",
+        case_privacy_core_registrations_in_reference_order,
+    ),
+    (
+        "privacy_plugin_page_filter_before_core",
+        case_privacy_plugin_page_filter_before_core,
+    ),
+    (
+        "privacy_refused_step_forgets_registrations",
+        case_privacy_refused_step_forgets_registrations,
+    ),
+    (
+        "privacy_exporter_redirect_exit_restored",
+        case_privacy_exporter_redirect_exit_restored,
     ),
     (
         "privacy_erase_plugin_normalised",

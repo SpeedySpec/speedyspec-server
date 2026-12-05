@@ -2,11 +2,13 @@
 //! area resolved with `optional_port`, `None` where nothing is bound), with the PHP adapter of the privacy routes'
 //! own helpers ([`PhpPrivacyHelpers`]). The answer's list stays unbound until the People pages exist.
 //!
-//! Core's step filters, natively: while `PersonalDataPages` is bound, each request attaches its two page steps to the
-//! page filters at priority 10, as admin-filters.php attaches `wp_privacy_process_personal_data_export_page()` and
-//! `wp_privacy_process_personal_data_erasure_page()`, and core's exporters and erasers to the registration filters,
-//! as default-filters.php registers them ([`request_start`]). A step the port ends (`StepEnded`) ends the request as
-//! the PHP filter does, with `wp_send_json_error()`; a port's failure throws.
+//! Core's step filters, natively: while `PersonalDataPages` is bound, each request registers core's exporters and
+//! erasers on the registration filters as default-filters.php does, at its priorities and in its order
+//! ([`request_start`]). Core's two page steps are attached to the page filters at priority 10 only while a step fires
+//! them ([`PhpPrivacyHelpers::filter_step`]), as admin-filters.php attaches `wp_privacy_process_personal_data_*_page()`
+//! when the step loads `admin.php`, after the plugins: so a plugin's page filter at 10 runs before core's. A step the
+//! port ends (`StepEnded`) ends the request as the PHP filter does, with `wp_send_json_error()`; a port's failure
+//! throws.
 //!
 //! Patterns: Adapter (each port over PHP); Service Locator, optional (the area ports).
 
@@ -24,7 +26,7 @@ use speedyspec_wp_posts_contracts::{PostWrites, Posts};
 use speedyspec_wp_privacy_contracts::{PersonalDataPages, PortError, RequestId, StepEnded};
 
 use crate::convert::{from_php, to_php};
-use crate::people_form::run;
+use crate::people_form::{run, run_intercepting};
 use crate::php_array::{get, key_of_str, set};
 use crate::shell::{PhpShellHelpers, PhpShellHooks};
 use crate::wp::{call, php_int, text_of, truthy};
@@ -124,10 +126,21 @@ if ( is_wp_error( $response ) ) {
 }
 return array( true, $response );";
 
-/// `apply_filters( $hook, ...$args )`, the answer as [`answer`] reads it.
+/// `apply_filters( $hook, ...$args )`, the answer as [`answer`] reads it. Core's page step (`$in[2]`, taking `$in[3]`
+/// arguments) is added at 10 just before the call, so it runs after every plugin filter at 10 (admin-filters.php
+/// adds it late, after plugins load), and is removed afterwards, whatever happens.
 const FILTER_STEP: &str =
     "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
-$response = apply_filters( $in[0], ...$in[1] );
+if ( null !== $in[2] ) {
+	add_filter( $in[0], $in[2], 10, $in[3] );
+}
+try {
+	$response = apply_filters( $in[0], ...$in[1] );
+} finally {
+	if ( null !== $in[2] ) {
+		remove_filter( $in[0], $in[2], 10 );
+	}
+}
 if ( is_wp_error( $response ) ) {
 	return array( false, implode( ' ', $response->get_error_messages() ) );
 }
@@ -222,15 +235,32 @@ impl PrivacyHelpers for PhpPrivacyHelpers {
             s(email),
             Php::Int(page),
         ]);
-        Ok(answer(&run("privacy-callback", input, CALL_REGISTERED)?))
+        Ok(answer(&run_intercepting(
+            "privacy-callback",
+            input,
+            CALL_REGISTERED,
+            true,
+        )?))
     }
 
     fn filter_step(&self, hook: &str, args: &[Value]) -> Result<PhpAnswer, ShellFailure> {
+        let (core, accepted) = match hook {
+            EXPORT_PAGE_HOOK => (s(EXPORT_PAGE_FILTER), Php::Int(7)),
+            ERASURE_PAGE_HOOK => (s(ERASURE_PAGE_FILTER), Php::Int(5)),
+            _ => (Php::Null, Php::Null),
+        };
         let input = crate::php_array::list(vec![
             s(hook),
             crate::php_array::list(args.iter().map(to_php).collect()),
+            core,
+            accepted,
         ]);
-        Ok(answer(&run("privacy-step-filter", input, FILTER_STEP)?))
+        Ok(answer(&run_intercepting(
+            "privacy-step-filter",
+            input,
+            FILTER_STEP,
+            true,
+        )?))
     }
 }
 
@@ -240,10 +270,29 @@ impl PrivacyHelpers for PhpPrivacyHelpers {
 pub(crate) const EXPORT_PAGE_FILTER: &str = "_ss_admin_privacy_export_page";
 /// `wp_privacy_process_personal_data_erasure_page()`, over `PersonalDataPages`.
 pub(crate) const ERASURE_PAGE_FILTER: &str = "_ss_admin_privacy_erasure_page";
-/// Core's exporters (`wp_register_*_personal_data_exporter()`), over `PersonalDataPages`.
+/// Core's exporters registered at priority 1 (the user exporter), over `PersonalDataPages`.
+pub(crate) const FIRST_EXPORTERS_FILTER: &str = "_ss_admin_privacy_default_first_exporters";
+/// Core's other exporters (`wp_register_*_personal_data_exporter()`, at 10), over `PersonalDataPages`.
 pub(crate) const DEFAULT_EXPORTERS_FILTER: &str = "_ss_admin_privacy_default_exporters";
-/// Core's erasers (`wp_register_comment_personal_data_eraser()`), over `PersonalDataPages`.
+/// Core's erasers (`wp_register_comment_personal_data_eraser()`, at 10), over `PersonalDataPages`.
 pub(crate) const DEFAULT_ERASERS_FILTER: &str = "_ss_admin_privacy_default_erasers";
+
+/// The page filters core's steps go on.
+const EXPORT_PAGE_HOOK: &str = "wp_privacy_personal_data_export_page";
+const ERASURE_PAGE_HOOK: &str = "wp_privacy_personal_data_erasure_page";
+
+/// default-filters.php's exporters (L462–L464 at the pin): each key with its priority, in the order they are added
+/// (comments and media at 10, then the user exporter at 1, which runs first).
+const CORE_EXPORTERS: [(&str, i64); 3] = [
+    ("wordpress-comments", 10),
+    ("wordpress-media", 10),
+    ("wordpress-user", 1),
+];
+/// default-filters.php's erasers (L465): the comments eraser at 10.
+const CORE_ERASERS: [(&str, i64); 1] = [("wordpress-comments", 10)];
+
+/// The registration array the steps keep between `registrations()` and `call_registered()`.
+const REGISTERED_GLOBAL: &str = "_ss_admin_privacy_registered";
 
 /// The bound `PersonalDataPages`, if any.
 fn pages(container: &Container) -> Option<Rc<dyn PersonalDataPages>> {
@@ -253,52 +302,97 @@ fn pages(container: &Container) -> Option<Rc<dyn PersonalDataPages>> {
         .flatten()
 }
 
-/// The request started: with `PersonalDataPages` bound, core's exporters (at 1, where default-filters.php puts the
-/// first of them, so they come before a plugin's at the default priority) and erasers (at 10) on the registration
-/// filters, and core's two page steps on the page filters at 10 with all their arguments (admin-filters.php).
-pub(crate) fn request_start(container: &Container) {
-    let exists = call("function_exists", &[s("add_filter")]).is_ok_and(|v| truthy(&v));
-    if !exists || pages(container).is_none() {
+/// Forgets the registration array a step kept (its plugin callables), on every way out of a step and as each request
+/// starts.
+pub(crate) fn forget_registered() {
+    if crate::exit_answer::exiting() {
         return;
     }
-    for (hook, callback, priority, accepted) in [
+    let _ = speedyspec_php::eval(
+        "speedyspec://admin/privacy-forget",
+        &format!("unset( $GLOBALS['{REGISTERED_GLOBAL}'] );"),
+    );
+}
+
+/// The request started: nothing a step kept is left; with `PersonalDataPages` bound, core's exporters and erasers on
+/// the registration filters at default-filters.php's priorities (the user exporter at 1, the others at 10).
+pub(crate) fn request_start(container: &Container) {
+    let exists = call("function_exists", &[s("add_filter")]).is_ok_and(|v| truthy(&v));
+    if !exists {
+        return;
+    }
+    forget_registered();
+    if pages(container).is_none() {
+        return;
+    }
+    for (hook, callback, priority) in [
+        (
+            "wp_privacy_personal_data_exporters",
+            FIRST_EXPORTERS_FILTER,
+            1,
+        ),
         (
             "wp_privacy_personal_data_exporters",
             DEFAULT_EXPORTERS_FILTER,
-            1,
-            1,
+            10,
         ),
         (
             "wp_privacy_personal_data_erasers",
             DEFAULT_ERASERS_FILTER,
             10,
-            1,
-        ),
-        (
-            "wp_privacy_personal_data_export_page",
-            EXPORT_PAGE_FILTER,
-            10,
-            7,
-        ),
-        (
-            "wp_privacy_personal_data_erasure_page",
-            ERASURE_PAGE_FILTER,
-            10,
-            5,
         ),
     ] {
         let _ = call(
             "add_filter",
-            &[s(hook), s(callback), Php::Int(priority), Php::Int(accepted)],
+            &[s(hook), s(callback), Php::Int(priority), Php::Int(1)],
         );
     }
 }
 
-/// [`DEFAULT_EXPORTERS_FILTER`] and [`DEFAULT_ERASERS_FILTER`]: the port's registrations set on the array, by key,
-/// in the port's order; anything but an array is passed on.
+/// Which of core's registrations a registration filter adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Defaults {
+    /// The exporters default-filters.php adds at 1.
+    FirstExporters,
+    /// The exporters it adds at 10, then any other the port gives.
+    Exporters,
+    /// The erasers it adds at 10, then any other the port gives.
+    Erasers,
+}
+
+/// The port's registrations `defaults` adds, in default-filters.php's order (the port's JSON object has no order of
+/// its own): core's known keys of that priority first, then, at 10, any other key the port gives.
+fn ordered(
+    defaults: Defaults,
+    entries: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<(String, serde_json::Value)> {
+    let (core, priority): (&[(&str, i64)], i64) = match defaults {
+        Defaults::FirstExporters => (&CORE_EXPORTERS, 1),
+        Defaults::Exporters => (&CORE_EXPORTERS, 10),
+        Defaults::Erasers => (&CORE_ERASERS, 10),
+    };
+    // Registration order within one priority is the order of the calls; across priorities, the lower runs first.
+    let mut out: Vec<(String, serde_json::Value)> = core
+        .iter()
+        .filter(|(_, p)| *p == priority)
+        .filter_map(|(key, _)| entries.get(*key).map(|v| ((*key).to_owned(), v.clone())))
+        .collect();
+    if priority == 10 {
+        out.extend(
+            entries
+                .iter()
+                .filter(|(key, _)| !core.iter().any(|(k, _)| k == key))
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+    }
+    out
+}
+
+/// [`FIRST_EXPORTERS_FILTER`], [`DEFAULT_EXPORTERS_FILTER`] and [`DEFAULT_ERASERS_FILTER`]: the port's registrations
+/// `defaults` names, set on the array by key in default-filters.php's order; anything but an array is passed on.
 pub(crate) fn default_registrations(
     container: &Container,
-    exporters: bool,
+    defaults: Defaults,
     args: &[Php],
 ) -> Result<Php, NativeError> {
     let given = args.first().cloned().unwrap_or(Php::Null);
@@ -308,13 +402,12 @@ pub(crate) fn default_registrations(
     let Php::Array(mut items) = given.read().into_owned() else {
         return Ok(given);
     };
-    let defaults = if exporters {
-        pages.default_exporters()
-    } else {
-        pages.default_erasers()
+    let registered = match defaults {
+        Defaults::Erasers => pages.default_erasers(),
+        _ => pages.default_exporters(),
     };
-    if let serde_json::Value::Object(entries) = defaults {
-        for (key, entry) in entries {
+    if let serde_json::Value::Object(entries) = registered {
+        for (key, entry) in ordered(defaults, &entries) {
             set(&mut items, key_of_str(&key), to_php(&from_json(&entry)));
         }
     }

@@ -140,6 +140,7 @@ impl AdminArea {
         "_ss_admin_forced_locale",
         "_ss_admin_privacy_export_page",
         "_ss_admin_privacy_erasure_page",
+        "_ss_admin_privacy_default_first_exporters",
         "_ss_admin_privacy_default_exporters",
         "_ss_admin_privacy_default_erasers",
         "_ss_admin_gate_dispatch",
@@ -388,11 +389,14 @@ impl AdminArea {
             (privacy::ERASURE_PAGE_FILTER, |s, a| {
                 privacy::erasure_page_filter(&s.container, a)
             }),
+            (privacy::FIRST_EXPORTERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::FirstExporters, a)
+            }),
             (privacy::DEFAULT_EXPORTERS_FILTER, |s, a| {
-                privacy::default_registrations(&s.container, true, a)
+                privacy::default_registrations(&s.container, privacy::Defaults::Exporters, a)
             }),
             (privacy::DEFAULT_ERASERS_FILTER, |s, a| {
-                privacy::default_registrations(&s.container, false, a)
+                privacy::default_registrations(&s.container, privacy::Defaults::Erasers, a)
             }),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
                 let ports = s.gate.borrow().clone();

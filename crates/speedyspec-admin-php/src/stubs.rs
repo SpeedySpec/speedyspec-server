@@ -205,7 +205,7 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
                 p("exporter_key", "", None),
             ],
             "mixed",
-            "Core's export page step (wp_privacy_process_personal_data_export_page()) over the bound personal data pages: the page answer, or the request ended with wp_send_json_error() (a wp_privacy_personal_data_export_page filter, at 10, while they are bound).",
+            "Core's export page step (wp_privacy_process_personal_data_export_page()) over the bound personal data pages: the page answer, or the request ended with wp_send_json_error() (a wp_privacy_personal_data_export_page filter, at 10, attached only while an export step fires it).",
         ),
         f(
             "_ss_admin_privacy_erasure_page",
@@ -217,13 +217,19 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
                 p("request_id", "", None),
             ],
             "mixed",
-            "Core's erasure page step (wp_privacy_process_personal_data_erasure_page()) over the bound personal data pages: the page answer, or the request ended with wp_send_json_error() (a wp_privacy_personal_data_erasure_page filter, at 10, while they are bound).",
+            "Core's erasure page step (wp_privacy_process_personal_data_erasure_page()) over the bound personal data pages: the page answer, or the request ended with wp_send_json_error() (a wp_privacy_personal_data_erasure_page filter, at 10, attached only while an erase step fires it).",
+        ),
+        f(
+            "_ss_admin_privacy_default_first_exporters",
+            vec![p("exporters", "", None)],
+            "mixed",
+            "Adds core's user personal data exporter, as the bound personal data pages give it (a wp_privacy_personal_data_exporters filter, at 1, while they are bound).",
         ),
         f(
             "_ss_admin_privacy_default_exporters",
             vec![p("exporters", "", None)],
             "mixed",
-            "Adds core's personal data exporters, as the bound personal data pages give them (a wp_privacy_personal_data_exporters filter, at 1, while they are bound).",
+            "Adds core's comments and media personal data exporters, then any other the bound personal data pages give, in default-filters.php's order (a wp_privacy_personal_data_exporters filter, at 10, while they are bound).",
         ),
         f(
             "_ss_admin_privacy_default_erasers",
