@@ -4890,9 +4890,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-contracts"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b54bf7dde6d898f903d2974502db2d0aefc2a8a85dca4faeab06cb365770e022"
+checksum = "10cdfb9af115f75f32c637f20c6a6341f84ca68993eaad36ee51baf3c8dc650a"
 dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-rest-contracts",
@@ -5579,9 +5579,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-rest-contracts"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d34789b7f3a3319409f37a713953a849cc232d701fcf3754caad5711047e622"
+checksum = "79e6f61cbd29031feee969dbb7f6677e3769142ab317ddcca837fe1f3d3b5b90"
 dependencies = [
  "indexmap",
  "speedyspec-operation-contracts",
