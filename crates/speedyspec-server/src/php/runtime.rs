@@ -39,15 +39,15 @@ pub struct PhpRuntime {
     wake_sinks: Arc<Mutex<HashMap<AppId, super::handler::WakeSink>>>,
 }
 
-/// The paths of a php release only the server calls: its health probes, a gate app's revocation feed, its migration,
-/// its cron path, and the extra paths it lists as internal.
+/// The paths of a php release only the server calls: a gate app's revocation feed, its migration, its cron path, and
+/// the extra paths it lists as internal. Its health probes are not among them: a probe is public (a load balancer or a
+/// monitor calls it too) unless the release lists it in `internal` itself.
 fn internal_paths(manifest: &ReleaseManifest) -> Vec<String> {
     let section = manifest.php_section().unwrap_or_default();
     section
-        .health
+        .gate
         .iter()
-        .flat_map(|health| [health.live.clone(), health.ready.clone()])
-        .chain(section.gate.iter().map(|gate| gate.changes.clone()))
+        .map(|gate| gate.changes.clone())
         .chain(section.switch_.iter().map(|switch| switch.migrate.clone()))
         .chain(section.cron.iter().map(|cron| cron.path.clone()))
         .chain(section.internal.iter().cloned())
@@ -355,7 +355,22 @@ mod tests {
         .unwrap();
         assert_eq!(
             internal_paths(&manifest),
-            ["/live", "/ready", "/cron.php", "/wp-cron.php", "/other"]
+            ["/cron.php", "/wp-cron.php", "/other"]
         );
+    }
+
+    #[test]
+    fn health_paths_are_not_internal() {
+        let manifest = ReleaseManifest::parse(
+            br#"{"app":"admin-api","version":"1.0.0","kind":"php","php":{"health":{"live":"/healthz","ready":"/readyz"},"gate":{"version":1,"site":"/ss-admin-api/v1/gate/site","session":"/ss-admin-api/v1/gate/session","changes":"/ss-admin-api/v1/gate/changes"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(internal_paths(&manifest), ["/ss-admin-api/v1/gate/changes"]);
+        // A release that wants a probe private says so.
+        let private = ReleaseManifest::parse(
+            br#"{"app":"admin-api","version":"1.0.0","kind":"php","php":{"health":{"live":"/healthz","ready":"/readyz"},"internal":["/readyz"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(internal_paths(&private), ["/readyz"]);
     }
 }
