@@ -423,6 +423,9 @@ impl SettingsHelpers for World {
         }
         out
     }
+    fn error_log(&self, message: &str) {
+        self.note(&format!("error_log {message}"));
+    }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");
         self.filled

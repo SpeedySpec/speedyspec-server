@@ -6,7 +6,7 @@ mod support;
 
 use std::rc::Rc;
 
-use speedyspec_admin_contracts::Interrupted;
+use speedyspec_admin_contracts::{AdminError, Interrupted};
 use speedyspec_admin_settings::{LegacySections, SettingsPorts, capture_settings_sections};
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_settings_contracts::{RenderedPart, SettingsSection};
@@ -24,7 +24,11 @@ impl Fixture {
     fn new() -> Fixture {
         let world = World::new();
         let screen = Screen::new(world.log.clone());
-        let registrations = Registrations::new(world.log.clone(), screen.current.clone());
+        let registrations = Registrations::new(
+            world.log.clone(),
+            screen.current.clone(),
+            screen.exiting.clone(),
+        );
         Fixture {
             world,
             screen,
@@ -348,21 +352,17 @@ fn actions_captured_on_screen() {
     assert_eq!(value.get("ajaxurl"), Some(&s("/wp-admin/admin-ajax.php")));
 }
 
+/// An action whose callback dies or redirects (the screen intercepts both; a throw reaches the capture the same way,
+/// as an interruption) is reported as an error, and the rest is still captured.
 #[test]
 fn failing_action_reported() {
     let f = Fixture::new();
     f.registrations.field("general", "default", "acme_field");
-    f.world
-        .hooked
-        .borrow_mut()
-        .extend(["acme_failing_action".to_owned(), "acme_dying_action".into()]);
-    f.screen.actions.borrow_mut().insert(
-        "acme_failing_action".into(),
-        Err(Interrupted::Died {
-            message: String::new(),
-            status: 500,
-        }),
-    );
+    f.world.hooked.borrow_mut().extend([
+        "acme_dying_action".to_owned(),
+        "acme_redirecting_action".into(),
+        "acme_after_action".into(),
+    ]);
     f.screen.actions.borrow_mut().insert(
         "acme_dying_action".into(),
         Err(Interrupted::Died {
@@ -370,16 +370,32 @@ fn failing_action_reported() {
             status: 403,
         }),
     );
+    f.screen.actions.borrow_mut().insert(
+        "acme_redirecting_action".into(),
+        Err(Interrupted::Redirect {
+            location: "/wp-admin/".into(),
+            status: 302,
+        }),
+    );
+    f.screen
+        .actions
+        .borrow_mut()
+        .insert("acme_after_action".into(), Ok("after".into()));
 
     let (captured, _) = f.capture(
         "general",
         &["default"],
-        &["acme_failing_action", "acme_dying_action"],
+        &[
+            "acme_dying_action",
+            "acme_redirecting_action",
+            "acme_after_action",
+        ],
     );
 
     let actions = captured.actions.clone().unwrap();
-    assert_eq!(actions["acme_failing_action"], action(true, "", true));
     assert_eq!(actions["acme_dying_action"], action(true, "", true));
+    assert_eq!(actions["acme_redirecting_action"], action(true, "", true));
+    assert_eq!(actions["acme_after_action"], action(true, "after", false));
     assert_eq!(
         find(&captured, "default").unwrap().get("fields"),
         Some(&Value::List(vec![field(
@@ -389,6 +405,149 @@ fn failing_action_reported() {
         )])),
         "The rest is captured."
     );
+}
+
+/// An action that `exit`s ends the request: nothing after it runs, and the screen is still left.
+#[test]
+fn exiting_action_stops_the_capture() {
+    let f = Fixture::new();
+    f.registrations.field("general", "default", "acme_field");
+    f.registrations.section("general", section("acme"));
+    f.world
+        .hooked
+        .borrow_mut()
+        .extend(["acme_exiting_action".to_owned(), "acme_later_action".into()]);
+    f.screen
+        .exits_on
+        .borrow_mut()
+        .insert("acme_exiting_action".into());
+
+    let (captured, _) = f.capture(
+        "general",
+        &["default"],
+        &["acme_exiting_action", "acme_later_action"],
+    );
+
+    assert_eq!(
+        f.steps(),
+        [
+            "enter options-general",
+            "assets begin",
+            "set_screen",
+            "do_action acme_exiting_action",
+            "assets end",
+            "leave",
+        ]
+    );
+    assert!(captured.sections.is_empty());
+    assert_eq!(
+        captured.actions.unwrap().get("acme_exiting_action"),
+        Some(&action(true, "", true))
+    );
+}
+
+/// A field callback that `exit`s ends the request: no later field or section is read or rendered.
+#[test]
+fn exiting_field_stops_the_capture() {
+    let f = Fixture::new();
+    f.registrations.field("general", "default", "acme_exits");
+    f.registrations.field("general", "default", "acme_later");
+    f.registrations.field("general", "other", "acme_other");
+    f.registrations.section(
+        "general",
+        SettingsSection {
+            has_callback: true,
+            ..section("acme")
+        },
+    );
+    f.registrations
+        .exits_on
+        .borrow_mut()
+        .insert("acme_exits".into());
+
+    f.capture("general", &["default", "other"], &[]);
+
+    assert_eq!(
+        f.steps(),
+        [
+            "enter options-general",
+            "assets begin",
+            "set_screen",
+            "fields general default",
+            "render_field general default acme_exits",
+            "assets end",
+            "leave",
+        ]
+    );
+}
+
+/// A screen that cannot be entered is a failed entry: an unbound area it names is unavailable, and any other fault
+/// (not plugin code's) is logged.
+#[test]
+fn screen_entry_fault_reported() {
+    for (err, unavailable, logged) in [
+        (
+            AdminError::Unavailable {
+                area: "posts".into(),
+            },
+            vec!["posts"],
+            false,
+        ),
+        (
+            AdminError::Handler {
+                code: "ss_admin_screen_failed".into(),
+                message: "Could not enter the screen.".into(),
+                status: 500,
+            },
+            Vec::new(),
+            true,
+        ),
+        (
+            AdminError::Unavailable {
+                area: "acme".into(),
+            },
+            Vec::new(),
+            true,
+        ),
+    ] {
+        let f = Fixture::new();
+        f.registrations.field("general", "default", "acme_field");
+        f.world.hooked.borrow_mut().insert("acme_action".into());
+        *f.screen.enter_error.borrow_mut() = Some(err.clone());
+
+        let (captured, got) = f.capture("general", &["default"], &["acme_action"]);
+
+        assert_eq!(got, unavailable, "{err:?}");
+        assert!(captured.sections.is_empty());
+        assert_eq!(
+            captured.actions.unwrap().get("acme_action"),
+            Some(&action(true, "", true)),
+            "{err:?}"
+        );
+        let mut steps = vec!["enter options-general".to_owned()];
+        if logged {
+            steps.push(format!(
+                "error_log speedyspec admin settings: entering the settings screen options-general failed: {err}"
+            ));
+        }
+        assert_eq!(f.steps(), steps, "Nothing else runs, and nothing is left.");
+    }
+}
+
+/// A screen made current fails on an area it names: that area is unavailable; a `current_screen` callback's own
+/// failure is logged by the screen, not here.
+#[test]
+fn screen_fault_area_reported() {
+    let f = Fixture::new();
+    f.screen.screen_unbound.set(true);
+    let (_, unavailable) = f.capture("general", &["default"], &[]);
+    assert_eq!(unavailable, ["screen"]);
+
+    let f = Fixture::new();
+    f.screen.screen_fails.set(true);
+    let (_, unavailable) = f.capture("general", &["default"], &[]);
+    assert!(unavailable.is_empty());
+    assert!(!f.steps().iter().any(|l| l.starts_with("error_log")));
 }
 
 #[test]
@@ -535,8 +694,8 @@ fn sections_unbound_unavailable() {
             .unwrap()
             .into_iter()
             .collect::<Vec<_>>(),
-        [("acme_action".to_owned(), action(true, "", false))],
-        "No action runs."
+        [("acme_action".to_owned(), action(false, "", false))],
+        "No action runs, and its hooks are not read off the screen."
     );
     assert!(f.screen.entered.borrow().is_empty(), "Nothing is entered.");
     assert!(f.steps().is_empty(), "Nothing is called.");
@@ -544,7 +703,7 @@ fn sections_unbound_unavailable() {
         captured.to_value(),
         map(&[
             ("sections", Value::List(Vec::new())),
-            ("actions", map(&[("acme_action", action(true, "", false))])),
+            ("actions", map(&[("acme_action", action(false, "", false))])),
             ("scripts", Value::List(Vec::new())),
             ("styles", Value::List(Vec::new())),
             ("ajaxurl", s("/wp-admin/admin-ajax.php")),

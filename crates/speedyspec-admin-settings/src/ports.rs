@@ -75,6 +75,8 @@ pub trait SettingsHelpers {
     fn esc_attr(&self, text: &str) -> String;
     /// `sprintf( $format, ...$args )`.
     fn sprintf(&self, format: &str, args: &[&str]) -> String;
+    /// `error_log( $message )`: a fault that is not plugin code's (plugin failures are logged where they are caught).
+    fn error_log(&self, message: &str);
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;

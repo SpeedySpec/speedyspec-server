@@ -2,7 +2,7 @@
 //! entered with and runs, the registrations log what they are read and rendered, both into the world's log.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
@@ -26,6 +26,12 @@ pub struct Screen {
     pub screen_fails: Cell<bool>,
     /// No Screens is bound (`set_screen` answers unavailable `screen`).
     pub screen_unbound: Cell<bool>,
+    /// What `enter()` answers instead of a scope.
+    pub enter_error: RefCell<Option<AdminError>>,
+    /// Whether a callback called `exit` (shared with the registrations): the request is ending.
+    pub exiting: Rc<Cell<bool>>,
+    /// The actions that `exit` when run (`do_action` answers `Exited`).
+    pub exits_on: RefCell<HashSet<String>>,
     /// Whether the screen is current: the registrations made on `current_screen` show then.
     pub current: Rc<Cell<bool>>,
     /// Action => what `do_action` answers (an action not listed prints nothing).
@@ -41,6 +47,9 @@ impl Screen {
             entered: RefCell::default(),
             screen_fails: Cell::new(false),
             screen_unbound: Cell::new(false),
+            enter_error: RefCell::default(),
+            exiting: Rc::default(),
+            exits_on: RefCell::default(),
             current: Rc::default(),
             actions: RefCell::default(),
             scripts: RefCell::default(),
@@ -66,6 +75,9 @@ impl ClassicEnvironment for Classic {
             .entered
             .borrow_mut()
             .push((entry.clone(), post.cloned()));
+        if let Some(err) = self.0.enter_error.borrow().clone() {
+            return Err(err);
+        }
         Ok(Box::new(Scope(self.0.clone())))
     }
 }
@@ -100,6 +112,10 @@ impl ScreenScope for Scope {
     }
     fn do_action(&self, hook: &str, _: &[Value]) -> Result<String, Interrupted> {
         self.0.note(format!("do_action {hook}"));
+        if self.0.exits_on.borrow().contains(hook) {
+            self.0.exiting.set(true);
+            return Err(Interrupted::Exited);
+        }
         self.0
             .actions
             .borrow()
@@ -131,7 +147,7 @@ impl ScreenScope for Scope {
         unimplemented!()
     }
     fn exited(&self) -> bool {
-        false
+        self.0.exiting.get()
     }
 }
 
@@ -161,10 +177,14 @@ pub struct Registrations {
     pub late_fields: RefCell<HashMap<(String, String), Vec<SettingsField>>>,
     /// Field or section id => what its callback answers.
     pub renders: RefCell<HashMap<String, RenderedPart>>,
+    /// The screen's exit switch.
+    pub exiting: Rc<Cell<bool>>,
+    /// The field or section ids whose callback calls `exit`.
+    pub exits_on: RefCell<HashSet<String>>,
 }
 
 impl Registrations {
-    pub fn new(log: Log, current: Rc<Cell<bool>>) -> Rc<Registrations> {
+    pub fn new(log: Log, current: Rc<Cell<bool>>, exiting: Rc<Cell<bool>>) -> Rc<Registrations> {
         Rc::new(Registrations {
             log,
             current,
@@ -172,6 +192,8 @@ impl Registrations {
             fields: RefCell::default(),
             late_fields: RefCell::default(),
             renders: RefCell::default(),
+            exiting,
+            exits_on: RefCell::default(),
         })
     }
 
@@ -207,6 +229,13 @@ impl Registrations {
     }
 
     fn rendered(&self, id: &str) -> RenderedPart {
+        if self.exits_on.borrow().contains(id) {
+            self.exiting.set(true);
+            return RenderedPart {
+                html: String::new(),
+                error: true,
+            };
+        }
         self.renders
             .borrow()
             .get(id)

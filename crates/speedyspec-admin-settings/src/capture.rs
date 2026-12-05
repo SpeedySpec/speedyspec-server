@@ -59,12 +59,14 @@ impl LegacySections {
 /// action, captures the fields of each table section that has some (`position: "form-table"`) and then each
 /// registered section (`position: "section"`); the assets enqueued throughout are captured around it all.
 ///
-/// - A screen that cannot be made current (a `current_screen` callback failed or exited, or no Screens is bound)
-///   gives no sections, and every action `error: true`; nothing more runs on it. No Screens adds `screen` to the
-///   unavailable areas.
-/// - A failing action or callback is `error: true` on its item, with no html; the rest is still captured.
-/// - With `sections` (the `settings` area) unbound nothing is entered or run: no sections, no action output, and
-///   `settings` is unavailable.
+/// - A screen that cannot be entered or made current gives no sections, and every action `error: true`; nothing more
+///   runs on it. An unbound area the screen needs (`Unavailable { area }`, `screen` for no Screens) is added to the
+///   unavailable areas; a `current_screen` callback's failure was logged by the screen; any other fault is logged
+///   here ([`SettingsHelpers::error_log`](crate::SettingsHelpers::error_log)).
+/// - A failing action or callback is `error: true` on its item, with no html; the rest is still captured. A callback
+///   that `exit`s ends the request: nothing more runs (the exit answer is the response), and the screen is left.
+/// - With `sections` (the `settings` area) unbound nothing is entered or run: no sections, each action unrun and
+///   `hooked: false` (its hooks are read only on the screen, which is not entered), and `settings` is unavailable.
 ///
 /// The second value is the unavailable areas.
 pub fn capture_settings_sections(
@@ -76,16 +78,9 @@ pub fn capture_settings_sections(
     let actions = unique(actions);
     let wants_actions = !actions.is_empty();
     let Some(registered) = p.sections.as_deref() else {
-        let outputs = actions
-            .iter()
-            .map(|action| {
-                let hooked = p.shell.helpers.has_action(action);
-                ((*action).to_owned(), action_output(hooked, "", false))
-            })
-            .collect();
         let captured = LegacySections {
             sections: Vec::new(),
-            actions: wants_actions.then_some(outputs),
+            actions: wants_actions.then(|| unrun_actions(&actions, |_| false, false)),
             assets: no_assets(p),
         };
         return (captured, vec!["settings"]);
@@ -97,15 +92,13 @@ pub fn capture_settings_sections(
     let entry = settings_screen(p, page);
     let scope = match p.shell.classic.enter(&entry, None) {
         Ok(scope) => scope,
-        // Not even entered: nothing ran.
-        Err(_) => {
-            for action in &actions {
-                let hooked = p.shell.helpers.has_action(action);
-                outputs.insert((*action).to_owned(), action_output(hooked, "", true));
-            }
+        // Not even entered: nothing ran, and no plugin code can have failed.
+        Err(err) => {
+            screen_fault(p, &entry, &err, false, &mut unavailable);
+            let hooked = |action: &str| p.shell.helpers.has_action(action);
             let captured = LegacySections {
                 sections,
-                actions: wants_actions.then_some(outputs),
+                actions: wants_actions.then(|| unrun_actions(&actions, hooked, true)),
                 assets: no_assets(p),
             };
             return (captured, unavailable);
@@ -114,8 +107,8 @@ pub fn capture_settings_sections(
     let assets = scope.capture_assets(&mut || {
         // Made current before the registrations are read: plugins may add their fields on current_screen.
         let entered = scope.set_screen();
-        if let Err(AdminError::Unavailable { .. }) = &entered {
-            unavailable.push("screen");
+        if let Err(err) = &entered {
+            screen_fault(p, &entry, err, true, &mut unavailable);
         }
         let on_screen = entered.is_ok() && !scope.exited();
         for action in &actions {
@@ -306,6 +299,59 @@ fn action_output(hooked: bool, html: &str, error: bool) -> Value {
         ("html", Value::from(html)),
         ("error", Value::Bool(error)),
     ])
+}
+
+/// The areas the admin API names as unavailable, as `&'static str` (the answer's `unavailable` list).
+const AREAS: [&str; 12] = [
+    "screen", "settings", "taxonomy", "posts", "media", "avatars", "i18n", "sites", "privacy",
+    "users", "scripts", "styles",
+];
+
+/// Why the settings screen could not be entered (`set_screen`: made current), answered deliberately:
+/// - `Unavailable { area }`: the area is unavailable;
+/// - `ss_admin_screen_failed` from `set_screen`: a `current_screen` callback failed, which the screen logged;
+/// - anything else (an infrastructure fault, or an area the admin API does not name): logged here.
+fn screen_fault(
+    p: &SettingsPorts,
+    entry: &ScreenEntry,
+    err: &AdminError,
+    made_current: bool,
+    unavailable: &mut Vec<&'static str>,
+) {
+    match err {
+        AdminError::Unavailable { area } => {
+            if let Some(area) = AREAS.iter().find(|known| **known == area.as_str()) {
+                unavailable.push(area);
+                return;
+            }
+        }
+        AdminError::Handler { code, .. } if made_current && code == "ss_admin_screen_failed" => {
+            return;
+        }
+        _ => {}
+    }
+    let step = if made_current { "making" } else { "entering" };
+    p.helpers.error_log(&format!(
+        "speedyspec admin settings: {step} the settings screen {} failed: {err}",
+        entry.screen_id
+    ));
+}
+
+/// The actions of a capture that runs none: each `{hooked, html: "", error}`.
+fn unrun_actions(
+    actions: &[&str],
+    hooked: impl Fn(&str) -> bool,
+    error: bool,
+) -> IndexMap<String, Value> {
+    actions
+        .iter()
+        .map(|action| {
+            (
+                (*action).to_owned(),
+                action_output(hooked(action), "", error),
+            )
+        })
+        .collect()
 }
 
 /// What a capture that entered no screen reports: nothing enqueued, and the classic `ajaxurl`.
