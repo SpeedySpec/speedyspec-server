@@ -11,6 +11,9 @@
 //! infrastructure `Err` (any `UserError`, a privacy `PortError`, a `ContainerError`) through
 //! `speedyspec_admin::text::write_failed`, as the reference's `catch ( Throwable )` answers them.
 //!
+//! `WriteScope::without_posted_body` is `_wp_admin_without_posted_body()` alone: the body withheld and put back, a die
+//! or an exception left to the caller.
+//!
 //! Patterns: Adapter ([`PhpWriteScope`] behind the `WriteScope` port); Template Method (the fixed bracket around every
 //! write); Memento ([`PostedBody`], restored in `Drop`).
 
@@ -223,6 +226,15 @@ impl WriteScope for PhpWriteScope {
             (_, Some(ShellFailure::Thrown { .. })) | (Some(_), None) => Err(failed(prefix)),
             (None, None) => result,
         }
+    }
+
+    fn without_posted_body(
+        &self,
+        write: &mut dyn FnMut() -> Result<Neutral, AdminError>,
+    ) -> Result<Neutral, AdminError> {
+        // The Memento alone: no die capture, no buffer; the body is put back however `write` ends.
+        let _body = PostedBody::withhold();
+        write()
     }
 }
 

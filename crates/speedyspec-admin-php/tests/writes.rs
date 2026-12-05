@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminError, BulkActions, BulkOutcome, PrivacyStep, StepEnd, WriteScope,
+    AdminError, BulkActions, BulkHandlers, BulkOutcome, BulkRun, PrivacyStep, StepEnd, WriteScope,
 };
 use speedyspec_admin_php::{
     AdminArea, PhpBulkActions, PhpClassicEnvironment, PhpPrivacyStep, PhpShellHooks, PhpWriteScope,
@@ -80,6 +80,14 @@ function test_request() {
     $_POST = ['posted' => 'yes', 'role' => 'administrator'];
     $_REQUEST = $_GET + $_POST;
     $_SERVER['REQUEST_URI'] = '/wp-json/ss-admin-api/v1/users';
+}
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public function __construct(private $code = '', private $message = '', private $data = '') {}
+        public function get_error_code() { return $this->code; }
+        public function get_error_message() { return $this->message; }
+        public function get_error_data() { return $this->data; }
+    }
 }
 "#;
 
@@ -290,6 +298,43 @@ fn case_write_scope_exception_is_write_failed(php: &Php, _env: &Env) -> Result<(
     check(got == Ok(Neutral::Int(2)), || format!("{got:?}"))
 }
 
+fn case_without_posted_body_withholds_and_restores(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let seen = PhpWriteScope.without_posted_body(&mut || {
+        // No die handler and no buffer of its own: only the posted body is withheld.
+        let got = run(
+            php,
+            "return serialize([$_POST, $_REQUEST, has_filter('wp_die_handler'), ob_get_level()]);",
+        )
+        .map_err(php_failed)?;
+        run(php, "$_POST['changed'] = 1; $_REQUEST['changed'] = 1;").map_err(php_failed)?;
+        Ok(match got {
+            Value::Str(s) => Neutral::String(s),
+            other => Neutral::String(format!("{other:?}")),
+        })
+    });
+    let level = run(php, "return ob_get_level();")?;
+    let Value::Int(level) = level else {
+        return Err(format!("{level:?}"));
+    };
+    let want = format!(
+        r#"a:4:{{i:0;a:0:{{}}i:1;a:1:{{s:10:"rest_route";s:22:"/ss-admin-api/v1/users";}}i:2;b:0;i:3;i:{level};}}"#
+    );
+    check(seen == Ok(Neutral::String(want.clone())), || {
+        format!("{seen:?}, want {want}")
+    })?;
+    restored(php, &before)?;
+    // What the write answers, an error included, passes through unchanged; the body is put back after it too.
+    let refused = AdminError::Handler {
+        code: "post_refused".into(),
+        message: "No.".into(),
+        status: 403,
+    };
+    let got = PhpWriteScope.without_posted_body(&mut || Err(refused.clone()));
+    check(got == Err(refused.clone()), || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
 // ---- BulkActions ----------------------------------------------------------------------------------------------------
 
 fn bulk_args() -> Vec<Neutral> {
@@ -396,6 +441,159 @@ fn case_bulk_actions_result_without_redirect(php: &Php, env: &Env) -> Result<(),
     run(
         php,
         "remove_all_actions('current_screen'); remove_all_filters('handle_bulk_actions-edit-post');",
+    )?;
+    restored(php, &before)
+}
+
+fn as_text(value: Value) -> Neutral {
+    match value {
+        Value::Str(s) => Neutral::String(s),
+        other => Neutral::String(format!("{other:?}")),
+    }
+}
+
+fn case_bulk_in_screen_runs_core_then_handlers(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        r#"
+        add_filter('handle_bulk_actions-edit-post', function ($url, $action, $ids) {
+            $GLOBALS['seen'][] = [$_SERVER['REQUEST_URI'], $action, $ids, (bool) has_filter('wp_redirect')];
+            return $url . '&a=1';
+        }, 10, 3);
+        add_filter('handle_bulk_actions-edit-post', function ($url) { throw new RuntimeException('boom'); }, 11);
+        add_filter('handle_bulk_actions-edit-post', function ($url) {
+            wp_redirect('http://x.test/wp-admin/edit.php?first=1');
+            exit;
+        }, 12);
+        add_filter('handle_bulk_actions-edit-post', function ($url) {
+            wp_redirect('http://x.test/wp-admin/edit.php?second=1');
+            exit;
+        }, 13);
+        $GLOBALS['seen'] = [];
+        "#,
+    )?;
+    let query = vec![
+        ("z".to_owned(), "1".to_owned()),
+        ("post_type".to_owned(), "post".to_owned()),
+    ];
+    let args: Vec<Neutral> = bulk_args();
+    let got = env
+        .bulk
+        .in_screen("edit-post", &query, None, &mut |handlers: &dyn BulkHandlers| {
+            // Core work runs in the screen (its request URI is the classic environment's, whose query is a sorted
+            // map), outside the handlers' redirect guard.
+            let core = run(
+                php,
+                "return serialize([$GLOBALS['current_screen'], $_SERVER['REQUEST_URI'], (bool) has_filter('wp_redirect')]);",
+            )
+            .map_err(php_failed)?;
+            let filtered = handlers.apply(&args)?;
+            Ok(Neutral::List(vec![as_text(core), filtered]))
+        })
+        .map_err(|e| format!("{e:?}"))?;
+    let core = r#"a:3:{i:0;s:16:"screen:edit-post";i:1;s:37:"/wp-admin/edit.php?post_type=post&z=1";i:2;b:0;}"#;
+    let want = BulkRun {
+        result: Ok(Neutral::List(vec![
+            Neutral::String(core.into()),
+            Neutral::String("http://x.test/wp-admin/edit.php?paged=1&a=1".into()),
+        ])),
+        redirect: Some("http://x.test/wp-admin/edit.php?first=1".into()),
+    };
+    check(got == want, || format!("{got:?}"))?;
+    // The handler saw the classic list's request URI, the query in the order given.
+    let seen = run(
+        php,
+        "$s = $GLOBALS['seen']; unset($GLOBALS['seen']); return serialize($s);",
+    )?;
+    let want_seen = r#"a:1:{i:0;a:4:{i:0;s:37:"/wp-admin/edit.php?z=1&post_type=post";i:1;s:4:"acme";i:2;a:2:{i:0;i:1;i:1;i:2;}i:3;b:1;}}"#;
+    check(seen == Value::Str(want_seen.into()), || format!("{seen:?}"))?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    run(php, "remove_all_filters('handle_bulk_actions-edit-post');")?;
+    restored(php, &before)?;
+    // A run that never applies the filter runs no handler; what it answers comes back as it is, an error included.
+    run(
+        php,
+        "add_filter('handle_bulk_actions-edit-post', function () { throw new LogicException('ran'); });",
+    )?;
+    let refused = AdminError::Handler {
+        code: "core_refused".into(),
+        message: "No.".into(),
+        status: 403,
+    };
+    let got = env
+        .bulk
+        .in_screen("edit-post", &query, None, &mut |_| Err(refused.clone()))
+        .map_err(|e| format!("{e:?}"))?;
+    check(
+        got == BulkRun {
+            result: Err(refused.clone()),
+            redirect: None,
+        },
+        || format!("{got:?}"),
+    )?;
+    run(php, "remove_all_filters('handle_bulk_actions-edit-post');")?;
+    restored(php, &before)
+}
+
+fn case_bulk_in_screen_hook_name_and_wp_error(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        r#"
+        add_filter('handle_bulk_actions-edit-post', function () { throw new LogicException('wrong hook'); });
+        add_filter('handle_network_bulk_actions-edit-post', function ($url) {
+            return new WP_Error('acme_bulk', 'Not <b>here</b>.', ['status' => 409]);
+        });
+        "#,
+    )?;
+    let got = env
+        .bulk
+        .in_screen(
+            "edit-post",
+            &[],
+            Some("handle_network_bulk_actions-edit-post"),
+            &mut |handlers: &dyn BulkHandlers| handlers.apply(&bulk_args()),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkRun {
+        result: Err(AdminError::Handler {
+            code: "acme_bulk".into(),
+            message: "Not <b>here</b>.".into(),
+            status: 409,
+        }),
+        redirect: None,
+    };
+    check(got == want, || format!("{got:?}"))?;
+    // Without a status in its data, a WP_Error is a 500.
+    run(
+        php,
+        "remove_all_filters('handle_network_bulk_actions-edit-post');
+         add_filter('handle_network_bulk_actions-edit-post', function () { return new WP_Error('acme_plain', 'Plain.'); });",
+    )?;
+    let got = env
+        .bulk
+        .in_screen(
+            "edit-post",
+            &[],
+            Some("handle_network_bulk_actions-edit-post"),
+            &mut |handlers: &dyn BulkHandlers| handlers.apply(&bulk_args()),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkRun {
+        result: Err(AdminError::Handler {
+            code: "acme_plain".into(),
+            message: "Plain.".into(),
+            status: 500,
+        }),
+        redirect: None,
+    };
+    check(got == want, || format!("{got:?}"))?;
+    run(
+        php,
+        "remove_all_filters('handle_bulk_actions-edit-post'); remove_all_filters('handle_network_bulk_actions-edit-post');",
     )?;
     restored(php, &before)
 }
@@ -542,6 +740,18 @@ const CASES: &[(&str, Case)] = &[
     (
         "bulk_actions_result_without_redirect",
         case_bulk_actions_result_without_redirect,
+    ),
+    (
+        "without_posted_body_withholds_and_restores",
+        case_without_posted_body_withholds_and_restores,
+    ),
+    (
+        "bulk_in_screen_runs_core_then_handlers",
+        case_bulk_in_screen_runs_core_then_handlers,
+    ),
+    (
+        "bulk_in_screen_hook_name_and_wp_error",
+        case_bulk_in_screen_hook_name_and_wp_error,
     ),
     (
         "privacy_step_sent_json_error",

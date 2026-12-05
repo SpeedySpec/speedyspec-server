@@ -177,20 +177,20 @@ fn urlencode(text: &str) -> String {
     out
 }
 
-/// `build_query( urlencode_deep( $query ) )`: values encoded, keys as given.
-fn build_query(query: &BTreeMap<String, String>) -> String {
+/// `build_query( urlencode_deep( $query ) )`: values encoded, keys as given, in the order given.
+fn build_query<'a>(query: impl IntoIterator<Item = (&'a String, &'a String)>) -> String {
     query
-        .iter()
+        .into_iter()
         .map(|(k, v)| format!("{k}={}", urlencode(v)))
         .collect::<Vec<_>>()
         .join("&")
 }
 
 /// `_wp_admin_screen_request_uri()`: the path of the screen's file in its admin area, with its query.
-pub(crate) fn screen_request_uri(
+pub(crate) fn screen_request_uri<'a>(
     screen_id: &str,
     pagenow: &str,
-    query: &BTreeMap<String, String>,
+    query: impl IntoIterator<Item = (&'a String, &'a String)>,
 ) -> String {
     let area = if screen_id.ends_with("-network") {
         "network_admin_url"
@@ -206,10 +206,11 @@ pub(crate) fn screen_request_uri(
     let path = php("wp_parse_url", &[Value::Str(url), Value::Int(5)])
         .map(|v| text_of(&v))
         .unwrap_or_default();
+    let query = build_query(query);
     if query.is_empty() {
         path
     } else {
-        format!("{path}?{}", build_query(query))
+        format!("{path}?{query}")
     }
 }
 

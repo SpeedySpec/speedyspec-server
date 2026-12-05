@@ -206,7 +206,7 @@ fn method(object: &Value, name: &str) -> Result<Value, NativeError> {
     super::capture::method(object, name, &[]).map_err(|_| NativeError::Silent)
 }
 
-fn is_wp_error(value: &Value) -> bool {
+pub(crate) fn is_wp_error(value: &Value) -> bool {
     matches!(&*value.read(), Value::Opaque(_))
         && call("is_a", &[value.clone(), Value::Str("WP_Error".into())]).is_ok_and(|v| truthy(&v))
 }
