@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-options"
-version = "0.2.0"
+version = "0.2.1"
 publish = false
 description = "The Secrets API's default storage: one never-autoloaded option per sealed secret, through the options contracts."
 edition.workspace = true
