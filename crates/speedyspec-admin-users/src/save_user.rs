@@ -411,7 +411,10 @@ fn form_errors(e: speedyspec_wp_users_contracts::UserWriteError) -> FormErrors {
 }
 
 /// `get_editable_roles()`, as a PHP value.
-fn editable_roles(p: &UsersPorts, writes: &dyn UserWrites) -> Result<PhpValue, AdminError> {
+pub(crate) fn editable_roles(
+    p: &UsersPorts,
+    writes: &dyn UserWrites,
+) -> Result<PhpValue, AdminError> {
     let roles = writes.editable_roles().map_err(|_| write_failed(p))?;
     from_hook_value(&roles).map_err(|_| write_failed(p))
 }
@@ -462,7 +465,7 @@ fn scalar_text(value: &Value) -> Option<String> {
 }
 
 /// A PHP value as the shell's hooks are given one.
-fn php_to_value(value: &PhpValue) -> Value {
+pub(crate) fn php_to_value(value: &PhpValue) -> Value {
     match value {
         PhpValue::Null => Value::Null,
         PhpValue::Bool(b) => Value::Bool(*b),

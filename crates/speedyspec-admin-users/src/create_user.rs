@@ -225,7 +225,7 @@ pub(crate) fn create_user(
 }
 
 /// `role_forbidden`, 403.
-fn role_forbidden(p: &UsersPorts) -> AdminError {
+pub(crate) fn role_forbidden(p: &UsersPorts) -> AdminError {
     error(
         "role_forbidden",
         p.helpers
@@ -265,7 +265,7 @@ fn invitation_text(p: &UsersPorts, role: &PhpValue) -> String {
 }
 
 /// `parse_url( $url, PHP_URL_HOST )`, `''` without one.
-fn url_host(url: &str) -> String {
+pub(crate) fn url_host(url: &str) -> String {
     let Some((_, rest)) = url.split_once("://") else {
         return String::new();
     };
@@ -278,7 +278,7 @@ fn url_host(url: &str) -> String {
 }
 
 /// PHP's `sprintf()` for `%s`, `%n$s` and `%%`.
-fn sprintf(format: &str, args: &[&str]) -> String {
+pub(crate) fn sprintf(format: &str, args: &[&str]) -> String {
     let mut out = String::with_capacity(format.len());
     let mut next = 0;
     let mut chars = format.chars().peekable();

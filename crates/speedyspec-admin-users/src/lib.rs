@@ -27,6 +27,7 @@ mod color_scheme;
 mod create_user;
 mod email_change;
 mod errors;
+mod existing;
 mod form;
 mod generate_password;
 mod operations;
@@ -35,6 +36,7 @@ pub mod permissions;
 mod ports;
 mod save_user;
 mod sessions;
+mod suggest;
 mod update_user;
 
 use std::rc::Rc;

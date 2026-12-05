@@ -117,7 +117,7 @@ impl PlainRouteHandler for Authorize {
 
 /// `rest_is_boolean()` then `rest_sanitize_boolean()`: a boolean, `0`, `1`, or `"true"`, `"false"`, `"1"`, `"0"` in
 /// any case; anything else is not a boolean.
-fn rest_boolean(value: &Value) -> Option<bool> {
+pub(crate) fn rest_boolean(value: &Value) -> Option<bool> {
     match value {
         Value::Bool(b) => Some(*b),
         Value::Int(0) => Some(false),

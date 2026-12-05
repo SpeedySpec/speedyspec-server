@@ -35,7 +35,7 @@ use speedyspec_wp_sites_contracts::{
     LanguagePacks, SignupCheck, Signups, SiteError, SiteMembership,
 };
 use speedyspec_wp_users_contracts::{
-    ApplicationPassword, ApplicationPasswords, AuthorizeRequest, Capabilities, Mailer,
+    ApplicationPassword, ApplicationPasswords, AuthorizeRequest, Capabilities, Locales, Mailer,
     NewApplicationPassword, PasswordReset, Passwords, Redacted, RoleWrites, User, UserError,
     UserField, UserId, UserQueries, UserQueryState, UserSessions, UserWriteError, UserWriteResult,
     UserWrites, Users,
@@ -235,6 +235,8 @@ impl Metadata for FakeMeta {
 #[derive(Default)]
 pub struct FakeOptions {
     pub values: RefCell<HashMap<String, HookValue>>,
+    /// Every `add_option()`: the name and the value.
+    pub added: RefCell<Vec<(String, HookValue)>>,
 }
 
 impl Options for FakeOptions {
@@ -253,12 +255,19 @@ impl Options for FakeOptions {
     }
     fn add_option(
         &self,
-        _: &str,
-        _: HookValue,
+        name: &str,
+        value: HookValue,
         _: HookValue,
         _: HookValue,
     ) -> Result<bool, OptionsError> {
-        unimplemented!()
+        self.added
+            .borrow_mut()
+            .push((name.to_owned(), value.clone()));
+        Ok(self
+            .values
+            .borrow_mut()
+            .insert(name.to_owned(), value)
+            .is_none())
     }
     fn update_option(
         &self,
@@ -862,6 +871,8 @@ impl ProfilePage for FakeProfilePage {
 pub struct FakeUsers {
     pub users: RefCell<Vec<User>>,
     pub fail: Cell<bool>,
+    /// Every lookup: the field and the value.
+    pub lookups: RefCell<Vec<(UserField, Vec<u8>)>>,
 }
 
 impl FakeUsers {
@@ -889,12 +900,20 @@ impl Users for FakeUsers {
         unimplemented!()
     }
     fn user_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
-        assert_eq!(field, UserField::Id);
         if self.fail.get() {
             return Err(UserError::Database("gone".into()));
         }
-        let id: i64 = std::str::from_utf8(value).unwrap().parse().unwrap();
-        Ok(self.users.borrow().iter().find(|u| u.id.0 == id).cloned())
+        self.lookups.borrow_mut().push((field, value.to_vec()));
+        let users = self.users.borrow();
+        Ok(match field {
+            UserField::Id => {
+                let id: i64 = std::str::from_utf8(value).unwrap().parse().unwrap();
+                users.iter().find(|u| u.id.0 == id).cloned()
+            }
+            UserField::Email => users.iter().find(|u| u.email == value).cloned(),
+            UserField::Login => users.iter().find(|u| u.login == value).cloned(),
+            UserField::Slug => panic!("the users routes look no user up by slug"),
+        })
     }
 }
 
@@ -937,6 +956,8 @@ pub struct FakeUserWrites {
     pub emails: RefCell<HashMap<String, i64>>,
     pub logins: RefCell<BTreeSet<String>>,
     pub invalid_logins: RefCell<BTreeSet<String>>,
+    /// How many times `get_editable_roles()` was asked.
+    pub roles_asked: Cell<usize>,
 }
 
 impl Default for FakeUserWrites {
@@ -959,6 +980,7 @@ impl Default for FakeUserWrites {
             ])),
             logins: RefCell::new(BTreeSet::from(["admin".to_owned(), "editor".to_owned()])),
             invalid_logins: RefCell::new(BTreeSet::new()),
+            roles_asked: Cell::new(0),
         }
     }
 }
@@ -1013,6 +1035,7 @@ impl UserWrites for FakeUserWrites {
     }
     fn editable_roles(&self) -> Result<HookValue, UserError> {
         use speedyspec_wp_hooks_contracts::{HookValue as Php, Key};
+        self.roles_asked.set(self.roles_asked.get() + 1);
         Ok(Php::Array(
             self.roles
                 .borrow()
@@ -1066,8 +1089,15 @@ impl UserWrites for FakeUserWrites {
     }
 }
 
+/// `get_users()`: each call's arguments, answering the ids of `site_users` for a `fields => ID` query and `found` for
+/// every other (`found` as `(login, email)` rows, objects as `get_users()` gives them); `fail` makes it fail.
 #[derive(Default)]
-pub struct FakeUserQueries;
+pub struct FakeUserQueries {
+    pub calls: RefCell<Vec<PhpValue>>,
+    pub site_users: RefCell<Vec<i64>>,
+    pub found: RefCell<Vec<(String, String)>>,
+    pub fail: Cell<bool>,
+}
 
 impl UserQueries for FakeUserQueries {
     fn fill_query_vars(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
@@ -1095,8 +1125,53 @@ impl UserQueries for FakeUserQueries {
     fn parse_orderby(&self, _: &mut UserQueryState, _: &PhpValue) -> Result<PhpValue, UserError> {
         unimplemented!()
     }
-    fn get_users(&self, _: &PhpValue) -> Result<HookValue, UserError> {
-        unimplemented!()
+    fn get_users(&self, args: &PhpValue) -> Result<HookValue, UserError> {
+        use speedyspec_wp_hooks_contracts::Key;
+        self.calls.borrow_mut().push(args.clone());
+        if self.fail.get() {
+            return Err(UserError::Database("gone".into()));
+        }
+        if field(args, "fields").as_deref() == Some("ID") {
+            return Ok(HookValue::Array(
+                self.site_users
+                    .borrow()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| (Key::Int(i as i64), HookValue::Int(*id)))
+                    .collect(),
+            ));
+        }
+        Ok(HookValue::Array(
+            self.found
+                .borrow()
+                .iter()
+                .enumerate()
+                .map(|(i, (login, email))| {
+                    // A `WP_User`: its row is in `data`.
+                    let row = PhpValue::Object {
+                        class: "stdClass".into(),
+                        properties: vec![
+                            (
+                                PhpKey::Str(b"user_login".to_vec()),
+                                PhpValue::Str(login.clone().into_bytes()),
+                            ),
+                            (
+                                PhpKey::Str(b"user_email".to_vec()),
+                                PhpValue::Str(email.clone().into_bytes()),
+                            ),
+                        ],
+                    };
+                    let user = PhpValue::Object {
+                        class: "WP_User".into(),
+                        properties: vec![(PhpKey::Str(b"data".to_vec()), row)],
+                    };
+                    (
+                        Key::Int(i as i64),
+                        speedyspec_php_serialize::to_hook_value(&user),
+                    )
+                })
+                .collect(),
+        ))
     }
 }
 
@@ -1358,6 +1433,11 @@ impl PasswordReset for FakeReset {
 pub struct FakeMembership {
     pub members: RefCell<HashMap<i64, Vec<u64>>>,
     pub removed: RefCell<Vec<(i64, u64)>>,
+    /// Every `add_existing_user_to_blog()`: the user and the role.
+    pub added: RefCell<Vec<(i64, String)>>,
+    /// The `WP_Error` code `add_existing_user_to_blog()` answers, when it fails.
+    pub add_error: RefCell<Option<SiteError>>,
+    pub large: Cell<bool>,
 }
 
 impl SiteMembership for FakeMembership {
@@ -1380,11 +1460,15 @@ impl SiteMembership for FakeMembership {
         self.removed.borrow_mut().push((user.0, blog));
         Ok(true)
     }
-    fn add_existing(&self, _: UserId, _: &str) -> Result<Result<(), SiteError>, UserError> {
-        unimplemented!()
+    fn add_existing(&self, user: UserId, role: &str) -> Result<Result<(), SiteError>, UserError> {
+        self.added.borrow_mut().push((user.0, role.to_owned()));
+        Ok(match self.add_error.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        })
     }
     fn is_large_network_users(&self) -> Result<bool, UserError> {
-        Ok(false)
+        Ok(self.large.get())
     }
 }
 
@@ -1467,6 +1551,28 @@ impl LanguagePacks for FakeLanguagePacks {
     }
 }
 
+/// The locale switching: each switch (the user) and restore, answering `switched`.
+#[derive(Default)]
+pub struct FakeLocales {
+    pub switched: RefCell<Vec<i64>>,
+    pub restored: Cell<usize>,
+    pub answer: Cell<bool>,
+}
+
+impl Locales for FakeLocales {
+    fn switch_to_user_locale(&self, user_id: i64) -> Result<bool, UserError> {
+        self.switched.borrow_mut().push(user_id);
+        Ok(self.answer.get())
+    }
+    fn restore_previous_locale(&self) -> Result<(), UserError> {
+        self.restored.set(self.restored.get() + 1);
+        Ok(())
+    }
+    fn available_languages(&self) -> Result<PhpValue, UserError> {
+        unimplemented!()
+    }
+}
+
 // ---- The world --------------------------------------------------------------------------------------------------
 
 /// Every port, faked. Users 1 (`admin`) and 2 (`editor`) exist; nothing is granted; the area ports are bound except
@@ -1499,6 +1605,7 @@ pub struct World {
     pub membership: Option<Rc<FakeMembership>>,
     pub signups: Option<Rc<FakeSignups>>,
     pub language_packs: Option<Rc<FakeLanguagePacks>>,
+    pub locales: Option<Rc<FakeLocales>>,
 }
 
 impl World {
@@ -1543,6 +1650,7 @@ impl World {
             membership: Some(Rc::default()),
             signups: Some(Rc::default()),
             language_packs: Some(Rc::default()),
+            locales: Some(Rc::default()),
         }
     }
 
@@ -1595,6 +1703,7 @@ impl World {
                 .language_packs
                 .clone()
                 .map(|p| p as Rc<dyn LanguagePacks>),
+            locales: self.locales.clone().map(|p| p as Rc<dyn Locales>),
         }
     }
 

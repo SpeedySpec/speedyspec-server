@@ -14,8 +14,8 @@ use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_sites_contracts::{LanguagePacks, Signups, SiteMembership};
 use speedyspec_wp_users_contracts::{
-    ApplicationPasswords, Capabilities, Mailer, PasswordReset, Passwords, Redacted, RoleWrites,
-    UserId, UserQueries, UserSessions, UserWrites, Users,
+    ApplicationPasswords, Capabilities, Locales, Mailer, PasswordReset, Passwords, Redacted,
+    RoleWrites, UserId, UserQueries, UserSessions, UserWrites, Users,
 };
 
 use crate::FormErrors;
@@ -64,6 +64,8 @@ pub struct UsersPorts {
     pub membership: Option<Rc<dyn SiteMembership>>,
     pub signups: Option<Rc<dyn Signups>>,
     pub language_packs: Option<Rc<dyn LanguagePacks>>,
+    /// `switch_to_user_locale()` and `restore_previous_locale()`: unbound, mails are written in the site's locale.
+    pub locales: Option<Rc<dyn Locales>>,
 }
 
 /// The registered admin color schemes.

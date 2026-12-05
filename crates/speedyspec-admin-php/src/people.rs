@@ -93,6 +93,7 @@ impl AdminArea {
             membership: port!(dyn sites::SiteMembership, sites::SITE_MEMBERSHIP),
             signups: port!(dyn sites::Signups, sites::SIGNUPS),
             language_packs: port!(dyn sites::LanguagePacks, sites::LANGUAGE_PACKS),
+            locales: port!(dyn users::Locales, users::LOCALES),
         }
     }
 }

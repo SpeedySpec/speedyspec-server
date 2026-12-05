@@ -16,8 +16,10 @@ use crate::UsersPortsFactory;
 use crate::application_passwords::ApplicationPasswordRows;
 use crate::create_user::UsersCreate;
 use crate::email_change::EmailChangeDismiss;
+use crate::existing::AddExisting;
 use crate::password_reset::PasswordResetSend;
 use crate::sessions::SessionsDestroy;
+use crate::suggest::SuggestUsers;
 use crate::update_user::UsersUpdate;
 
 /// The Add User form (`POST users`).
@@ -63,14 +65,18 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Add an existing user",
             "Adds an existing user of the network to this site, or invites them.",
-            Rc::new(Pending),
+            Rc::new(AddExisting {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_SUGGEST,
             Kind::Query,
             "Suggest users",
             "The users the Add Existing User field suggests.",
-            Rc::new(Pending),
+            Rc::new(SuggestUsers {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_UPDATE,

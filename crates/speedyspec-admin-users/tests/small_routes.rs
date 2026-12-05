@@ -447,8 +447,6 @@ fn routes_before_their_task_answer_501_users() {
         (USERS_BULK, RestMethod::Post),
         (USERS_DELETE, RestMethod::Post),
         (USERS_REMOVE, RestMethod::Post),
-        (USERS_ADD_EXISTING, RestMethod::Post),
-        (USERS_SUGGEST, RestMethod::Get),
     ] {
         let reply = world.call(name, method, Some(1), &[("id", Value::Int(1))], &[]);
         assert_eq!(area(&reply), "users", "{name}");
