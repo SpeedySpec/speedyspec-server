@@ -657,6 +657,30 @@ fn suggest_unbound_header() {
     let reply = suggest(&world, Some(1), &[("term", s("al"))]);
     assert_eq!(reply.body, Value::List(Vec::new()));
     assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("membership"));
+
+    // A site administrator the filter does not allow is refused whatever is bound.
+    let mut world = World::new();
+    world.multisite = true;
+    world.membership = None;
+    let world = Rc::new(world);
+    world.grant(&["exist", "promote_users"]);
+    forbidden(&suggest(&world, Some(1), &[("term", s("al"))]));
+    assert_eq!(world.hooks.count("autocomplete_users_for_site_admins"), 1);
+
+    // Allowed by the filter: nothing can be read, and the area is named.
+    let mut world = World::new();
+    world.multisite = true;
+    world.membership = None;
+    let world = Rc::new(world);
+    world.grant(&["exist", "promote_users"]);
+    world.hooks.answers.borrow_mut().insert(
+        "autocomplete_users_for_site_admins".into(),
+        Value::Bool(true),
+    );
+    let reply = suggest(&world, Some(1), &[("term", s("al"))]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, Value::List(Vec::new()));
+    assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("membership"));
 }
 
 #[test]

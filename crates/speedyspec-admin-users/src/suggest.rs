@@ -105,28 +105,31 @@ fn suggest(
 }
 
 /// `wp_admin_can_suggest_users()`: on multisite, with `promote_users`, on a network that is not large, for a network
-/// administrator or with the filter. `None` when `SiteMembership` is unbound, which tells whether the network is large.
+/// administrator or with the filter. `None` when it would be allowed but `SiteMembership` is unbound, so whether the network is
+/// large is unknown (a refusal does not need it).
 fn can_suggest(p: &UsersPorts, user: Option<u64>) -> Result<Option<bool>, AdminError> {
     if !p.multisite || !p.identity.can(user, "promote_users", &[]) {
         return Ok(Some(false));
     }
-    let Some(membership) = &p.membership else {
-        return Ok(None);
-    };
-    if membership
-        .is_large_network_users()
-        .map_err(|_| internal(p))?
+    // Whether the network is large needs `SiteMembership`; the rest of the permission is decided without it.
+    if let Some(membership) = &p.membership
+        && membership
+            .is_large_network_users()
+            .map_err(|_| internal(p))?
     {
         return Ok(Some(false));
     }
-    if p.identity.can(user, "manage_network_users", &[]) {
-        return Ok(Some(true));
-    }
-    let allowed = p
-        .hooks
-        .apply_filters("autocomplete_users_for_site_admins", &[Value::Bool(false)])
-        .map_err(|failure| failed(p, failure))?;
-    Ok(Some(truthy(&allowed)))
+    let allowed = p.identity.can(user, "manage_network_users", &[])
+        || truthy(
+            &p.hooks
+                .apply_filters("autocomplete_users_for_site_admins", &[Value::Bool(false)])
+                .map_err(|failure| failed(p, failure))?,
+        );
+    Ok(match (allowed, &p.membership) {
+        (false, _) => Some(false),
+        (true, None) => None,
+        (true, Some(_)) => Some(true),
+    })
 }
 
 /// `wp_admin_suggest_users( $args )`.
