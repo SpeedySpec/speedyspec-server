@@ -88,6 +88,34 @@ impl ExtensionHelpers for PhpExtensionHelpers {
         }
     }
 
+    fn translate_plural(
+        &self,
+        single: &str,
+        plural: &str,
+        number: i64,
+        context: Option<&str>,
+    ) -> String {
+        let fallback = || if number == 1 { single } else { plural }.to_owned();
+        if exiting() {
+            return fallback();
+        }
+        let called = match context {
+            None => crate::wp::call("_n", &[s(single), s(plural), Php::Int(number)]),
+            Some(context) => {
+                crate::wp::call("_nx", &[s(single), s(plural), Php::Int(number), s(context)])
+            }
+        };
+        called.map(|v| text_of(&v)).unwrap_or_else(|_| fallback())
+    }
+
+    fn esc_attr(&self, text: &str) -> String {
+        self.text("esc_attr", &[s(text)])
+    }
+
+    fn sanitize_title(&self, title: &str) -> String {
+        self.text("sanitize_title", &[s(title)])
+    }
+
     fn sanitize_key(&self, key: &str) -> String {
         self.text("sanitize_key", &[s(key)])
     }

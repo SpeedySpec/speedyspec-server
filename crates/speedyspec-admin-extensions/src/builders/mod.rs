@@ -10,8 +10,10 @@
 //! its own callable called with `(item, query)` as the reference calls it (R5).
 
 mod importer;
+mod plugins_list;
 mod theme_card;
 mod theme_install;
+mod themes_list;
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -23,8 +25,10 @@ use speedyspec_operation_contracts::Value;
 use crate::{ExtError, ExtensionPorts, failed};
 
 pub use importer::import_part;
+pub use plugins_list::{PluginsList, plugins_list, plugins_part};
 pub use theme_card::theme_card;
 pub use theme_install::theme_install_part;
+pub use themes_list::{ThemesRead, themes_broken, themes_cards, themes_part, themes_read};
 
 /// Builds a screen's part of a write's answer from the item the route wrote (a plugin file, a stylesheet) and the
 /// screen's query (Strategy).
@@ -47,12 +51,11 @@ pub enum BuilderFamily {
     Theme,
 }
 
-/// The `plugin` defaults that exist, in the reference's order (`plugins` and `plugin-install` come with their
-/// builders).
-const PLUGIN_DEFAULTS: &[&str] = &["import"];
+/// The `plugin` defaults that exist, in the reference's order (`plugin-install` comes with its builder).
+const PLUGIN_DEFAULTS: &[&str] = &["plugins", "import"];
 
-/// The `theme` defaults that exist, in the reference's order (`themes` comes with its builder).
-const THEME_DEFAULTS: &[&str] = &["theme-install"];
+/// The `theme` defaults, in the reference's order.
+const THEME_DEFAULTS: &[&str] = &["themes", "theme-install"];
 
 impl BuilderFamily {
     /// The family's name: `plugin` or `theme`, also its routes' error code prefix.
@@ -148,7 +151,9 @@ fn default_builder(
     name: &str,
 ) -> Option<Rc<dyn ScreenPartBuilder>> {
     let part: PartFn = match (family, name) {
+        (BuilderFamily::Plugin, "plugins") => plugins_part,
         (BuilderFamily::Plugin, "import") => import_part,
+        (BuilderFamily::Theme, "themes") => themes_part,
         (BuilderFamily::Theme, "theme-install") => theme_install_part,
         _ => return None,
     };

@@ -79,6 +79,19 @@ pub enum KsesList<'a> {
 pub trait ExtensionHelpers: RedirectHelpers {
     /// `__( $text )`, or `_x( $text, $context )` with a context; the `default` text domain.
     fn translate(&self, text: &str, context: Option<&str>) -> String;
+    /// `_n( $single, $plural, $number )`, or `_nx( $single, $plural, $number, $context )` with a context; the
+    /// `default` text domain.
+    fn translate_plural(
+        &self,
+        single: &str,
+        plural: &str,
+        number: i64,
+        context: Option<&str>,
+    ) -> String;
+    /// `esc_attr( $text )`.
+    fn esc_attr(&self, text: &str) -> String;
+    /// `sanitize_title( $title )`.
+    fn sanitize_title(&self, title: &str) -> String;
     /// `sanitize_key( $key )`.
     fn sanitize_key(&self, key: &str) -> String;
     /// `sanitize_text_field( $text )`.

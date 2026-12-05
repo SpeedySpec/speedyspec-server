@@ -76,7 +76,7 @@ pub fn import_part(
 
 /// `_wp_admin_plugin_slug()`: the plugin's folder (`dirname()`), or for a single-file plugin its file name without
 /// `.php` (`basename( $plugin, '.php' )`).
-fn plugin_slug(plugin: &str) -> &str {
+pub(crate) fn plugin_slug(plugin: &str) -> &str {
     match plugin.rsplit_once('/') {
         Some((folder, _)) if !folder.is_empty() => folder,
         Some(_) => "/",

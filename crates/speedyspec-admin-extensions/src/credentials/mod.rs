@@ -20,7 +20,7 @@ pub use form::{CredentialsForm, FormError, FormLabels, credentials_required, for
 pub(crate) use form::{FormValues, form_data};
 pub use redact::redact;
 pub use resolve::{Answer, resolve};
-pub(crate) use resolve::{filter_answer, merge, method_name};
+pub(crate) use resolve::{filter_answer, hook_of, merge, method_name, value_of};
 
 /// The credential fields of the filesystem credentials form (`_wp_admin_filesystem_credential_fields()`).
 pub const CREDENTIAL_FIELDS: [&str; 6] = [

@@ -19,8 +19,8 @@
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
 //! - The answer builders ([`builder_for`]: the Rust defaults, then the `wp_admin_{plugin,theme}_answer_builders`
-//!   filter through [`AnswerBuilders`]), the `import` and `theme-install` parts, and the theme directory's card
-//!   ([`theme_card`]).
+//!   filter through [`AnswerBuilders`]), the `plugins`, `import`, `themes` and `theme-install` parts, the lists behind
+//!   the first and third ([`plugins_list`], [`themes_read`]), and the theme directory's card ([`theme_card`]).
 //! - The upgrader's skin ([`RestUpgraderSkin`]) and the error of an upgrader run ([`package_error`]).
 
 mod builders;
@@ -41,8 +41,9 @@ use speedyspec_admin_contracts::{AdminRoute, Registrar, RouteHandler, RouteName}
 use speedyspec_rest_contracts::RestMethod;
 
 pub use builders::{
-    AnswerBuilders, BuilderEntry, BuilderFamily, ScreenPartBuilder, builder_for, import_part,
-    theme_card, theme_install_part,
+    AnswerBuilders, BuilderEntry, BuilderFamily, PluginsList, ScreenPartBuilder, ThemesRead,
+    builder_for, import_part, plugins_list, plugins_part, theme_card, theme_install_part,
+    themes_broken, themes_cards, themes_part, themes_read,
 };
 pub use credentials::{
     Answer, CREDENTIAL_FIELDS, CredentialsForm, FormError, FormLabels, Submitted,

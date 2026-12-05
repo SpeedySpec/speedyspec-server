@@ -85,8 +85,14 @@ fn the_filter_sees_every_default_name() {
     assert_eq!(
         *world.builders.calls.borrow(),
         vec![
-            (BuilderFamily::Plugin, vec!["import".to_owned()]),
-            (BuilderFamily::Theme, vec!["theme-install".to_owned()]),
+            (
+                BuilderFamily::Plugin,
+                vec!["plugins".to_owned(), "import".to_owned()]
+            ),
+            (
+                BuilderFamily::Theme,
+                vec!["themes".to_owned(), "theme-install".to_owned()]
+            ),
         ]
     );
     assert_eq!(
@@ -163,7 +169,7 @@ fn a_non_callable_is_dropped() {
     // The adapter drops what is not callable; a default name with no Rust builder is dropped here.
     world.builders.answers.borrow_mut().push((
         BuilderFamily::Theme,
-        vec![("themes".to_owned(), BuilderEntry::Default("themes".into()))],
+        vec![("themes".to_owned(), BuilderEntry::Default("nope".into()))],
     ));
     let p = world.ports();
     for screen in ["themes", "theme-install"] {

@@ -31,3 +31,7 @@ speedyspec-wp-themes-contracts.workspace = true
 speedyspec-wp-updates-contracts.workspace = true
 speedyspec-wp-upgrader-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+# `PluginFile::for_tests`, for the plugins fake.
+speedyspec-wp-plugins-contracts = { workspace = true, features = ["testing"] }

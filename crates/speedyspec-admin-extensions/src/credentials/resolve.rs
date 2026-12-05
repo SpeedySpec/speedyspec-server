@@ -456,7 +456,7 @@ fn hook_empty(value: &HookValue) -> bool {
 }
 
 /// A hook value as an operation value: an array whose keys are `0..n` in order is a list, any other a map.
-fn value_of(value: &HookValue) -> Value {
+pub(crate) fn value_of(value: &HookValue) -> Value {
     match value {
         HookValue::Null | HookValue::Opaque(_) => Value::Null,
         HookValue::Bool(b) => Value::Bool(*b),
@@ -490,7 +490,7 @@ fn value_of(value: &HookValue) -> Value {
 }
 
 /// An operation value as a hook value.
-fn hook_of(value: &Value) -> HookValue {
+pub(crate) fn hook_of(value: &Value) -> HookValue {
     match value {
         Value::Null => HookValue::Null,
         Value::Bool(b) => HookValue::Bool(*b),

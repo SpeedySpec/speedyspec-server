@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::{
-    AdminError, ClassicEnvironment, FormPost, ScreenEntry, ScreenScope,
+    AdminError, CapturedAssets, CapturedOutput, ClassicEnvironment, FormPost, Interrupted,
+    ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_extensions::{
     AnswerBuilders, BuilderEntry, BuilderFamily, ExtError, ExtensionGuard, ExtensionHelpers,
@@ -29,6 +30,7 @@ use speedyspec_wp_plugins_contracts::{
     DeleteOutcome, PluginData, PluginError, PluginFile, Plugins,
 };
 use speedyspec_wp_themes_contracts::{ThemeData, ThemeDeleteOutcome, ThemeError, Themes};
+use speedyspec_wp_updates_contracts::{AutoUpdates, ExtensionKind, UpdateChecks, UpdateCounts};
 use speedyspec_wp_upgrader_contracts::UploadedFile;
 use speedyspec_wp_users_contracts::UserId;
 
@@ -254,6 +256,48 @@ impl Options for FakeOptions {
     }
 }
 
+/// The network's options, in the same map under `site:{name}`.
+impl NetworkOptions for FakeOptions {
+    fn get_network_option(
+        &self,
+        _: Option<u64>,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
+        self.get_option(&format!("site:{name}"), default)
+    }
+    fn add_network_option(
+        &self,
+        _: Option<u64>,
+        _: &str,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn update_network_option(
+        &self,
+        _: Option<u64>,
+        name: &str,
+        value: HookValue,
+    ) -> Result<bool, OptionsError> {
+        self.update_option(&format!("site:{name}"), value, HookValue::Null)
+    }
+    fn delete_network_option(&self, _: Option<u64>, _: &str) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+}
+
+/// A PHP list of strings, as an option holds it.
+pub fn hook_list(items: &[&str]) -> HookValue {
+    HookValue::Array(
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (Key::Int(i as i64), HookValue::Str((*v).to_owned())))
+            .collect(),
+    )
+}
+
 /// A PHP array of string keys and string values, as an option holds it.
 pub fn hook_strings(entries: &[(&str, &str)]) -> HookValue {
     HookValue::Array(
@@ -387,6 +431,15 @@ impl RedirectHelpers for FakeHelpers {
 impl ExtensionHelpers for FakeHelpers {
     fn translate(&self, text: &str, _: Option<&str>) -> String {
         text.to_owned()
+    }
+    fn translate_plural(&self, single: &str, plural: &str, number: i64, _: Option<&str>) -> String {
+        if number == 1 { single } else { plural }.to_owned()
+    }
+    fn esc_attr(&self, text: &str) -> String {
+        esc_html(text)
+    }
+    fn sanitize_title(&self, title: &str) -> String {
+        title.trim().to_ascii_lowercase().replace(' ', "-")
     }
     fn sanitize_key(&self, key: &str) -> String {
         key.to_ascii_lowercase()
@@ -558,6 +611,135 @@ impl RequestFiles for FakeFiles {
 
 pub struct UnusedClassic;
 
+/// The classic screen: entering is recorded (the screen ID), or refused as `screen` unbound; a captured action is
+/// recorded in the hooks' firing order and prints what a test set for it.
+pub struct FakeClassic {
+    pub hooks: Rc<FakeHooks>,
+    pub unbound: bool,
+    pub entered: RefCell<Vec<String>>,
+    pub printed: RefCell<HashMap<String, String>>,
+}
+
+impl FakeClassic {
+    pub fn new(hooks: Rc<FakeHooks>) -> FakeClassic {
+        FakeClassic {
+            hooks,
+            unbound: false,
+            entered: RefCell::new(Vec::new()),
+            printed: RefCell::new(HashMap::new()),
+        }
+    }
+}
+
+impl ClassicEnvironment for FakeClassic {
+    fn enter(
+        &self,
+        entry: &ScreenEntry,
+        _: Option<&FormPost>,
+    ) -> Result<Box<dyn ScreenScope>, AdminError> {
+        if self.unbound {
+            return Err(AdminError::Unavailable {
+                area: "screen".into(),
+            });
+        }
+        self.entered.borrow_mut().push(entry.screen_id.clone());
+        Ok(Box::new(FakeScope {
+            hooks: self.hooks.clone(),
+            printed: self.printed.borrow().clone(),
+        }))
+    }
+}
+
+struct FakeScope {
+    hooks: Rc<FakeHooks>,
+    printed: HashMap<String, String>,
+}
+
+impl ScreenScope for FakeScope {
+    fn set_screen(&self) -> Result<(), AdminError> {
+        Ok(())
+    }
+    fn do_action(&self, _: &str, _: &[Value]) -> Result<String, Interrupted> {
+        unimplemented!()
+    }
+    fn capture_action(&self, hook: &str, args: &[Value], _: &[&str]) -> Vec<CapturedOutput> {
+        self.hooks
+            .fired
+            .borrow_mut()
+            .push((hook.to_owned(), args.to_vec()));
+        self.printed
+            .get(hook)
+            .map(|html| {
+                vec![CapturedOutput {
+                    html: html.clone(),
+                    error: false,
+                }]
+            })
+            .unwrap_or_default()
+    }
+    fn capture_action_stopping(
+        &self,
+        _: &str,
+        _: &[Value],
+    ) -> (Vec<CapturedOutput>, Option<Interrupted>) {
+        unimplemented!()
+    }
+    fn capture_assets(&self, _: &mut dyn FnMut()) -> CapturedAssets {
+        unimplemented!()
+    }
+    fn call_page(&self, _: &str) -> Result<String, Interrupted> {
+        unimplemented!()
+    }
+    fn exited(&self) -> bool {
+        false
+    }
+}
+
+/// The update checks: what the transients hold, and the counts; each call recorded.
+#[derive(Default)]
+pub struct FakeUpdateChecks {
+    pub plugins: RefCell<Option<PhpValue>>,
+    pub themes: RefCell<Option<PhpValue>>,
+    pub counts: RefCell<UpdateCounts>,
+    pub calls: RefCell<Vec<String>>,
+}
+
+impl UpdateChecks for FakeUpdateChecks {
+    fn check_plugins(&self) {
+        self.calls.borrow_mut().push("check_plugins".into());
+    }
+    fn check_themes(&self) {
+        self.calls.borrow_mut().push("check_themes".into());
+    }
+    fn plugin_updates(&self) -> Option<PhpValue> {
+        self.plugins.borrow().clone()
+    }
+    fn theme_updates(&self) -> Option<PhpValue> {
+        self.themes.borrow().clone()
+    }
+    fn forget_plugin_updates(&self) {
+        unimplemented!()
+    }
+    fn counts(&self) -> UpdateCounts {
+        self.calls.borrow_mut().push("counts".into());
+        *self.counts.borrow()
+    }
+}
+
+/// Auto-updates on for both kinds unless a test turns them off.
+pub struct FakeAutoUpdates {
+    pub enabled: bool,
+}
+
+impl AutoUpdates for FakeAutoUpdates {
+    fn enabled_for(&self, _: ExtensionKind) -> bool {
+        self.enabled
+    }
+    fn message(&self, _: ExtensionKind) -> String {
+        "Automatic update scheduled in 3 hours.".into()
+    }
+}
+
 impl ClassicEnvironment for UnusedClassic {
     fn enter(
         &self,
@@ -604,11 +786,27 @@ impl AnswerBuilders for FakeAnswerBuilders {
     }
 }
 
-/// The installed plugins; each call is recorded.
+/// The installed plugins and the active ones; each call is recorded.
 #[derive(Default)]
 pub struct FakePlugins {
     pub plugins: RefCell<Vec<PluginData>>,
+    pub active: RefCell<Vec<String>>,
     pub calls: RefCell<Vec<String>>,
+}
+
+impl FakePlugins {
+    pub fn install(&self, file: &str, name: &str) {
+        self.plugins.borrow_mut().push(PluginData {
+            file: file.into(),
+            name: name.into(),
+            version: "1.0".into(),
+            description: format!("{name} does things."),
+            author: "Acme".into(),
+            title: name.into(),
+            author_name: "Acme".into(),
+            ..PluginData::default()
+        });
+    }
 }
 
 impl Plugins for FakePlugins {
@@ -622,17 +820,24 @@ impl Plugins for FakePlugins {
     fn data(&self, _: &PluginFile) -> PluginData {
         unimplemented!()
     }
-    fn validate(&self, _: &str) -> Result<PluginFile, PluginError> {
-        unimplemented!()
+    fn validate(&self, file: &str) -> Result<PluginFile, PluginError> {
+        if self.plugins.borrow().iter().any(|p| p.file == file) {
+            return Ok(PluginFile::for_tests(file));
+        }
+        Err(PluginError {
+            code: "plugin_not_found".into(),
+            message: "Plugin file does not exist.".into(),
+            data: PhpValue::Null,
+        })
     }
-    fn is_active(&self, _: &PluginFile) -> bool {
-        unimplemented!()
+    fn is_active(&self, file: &PluginFile) -> bool {
+        self.active.borrow().iter().any(|a| a == file.as_str())
     }
     fn is_active_for_network(&self, _: &PluginFile) -> bool {
-        unimplemented!()
+        false
     }
     fn is_network_only(&self, _: &PluginFile) -> bool {
-        unimplemented!()
+        false
     }
     fn activate(&self, _: &PluginFile, _: bool) -> Result<(), PluginError> {
         unimplemented!()
@@ -663,6 +868,7 @@ impl Plugins for FakePlugins {
 #[derive(Default)]
 pub struct FakeThemes {
     pub themes: RefCell<Vec<ThemeData>>,
+    pub broken: RefCell<Vec<ThemeData>>,
     pub active: RefCell<String>,
     pub calls: RefCell<Vec<String>>,
 }
@@ -690,10 +896,12 @@ impl Themes for FakeThemes {
             .cloned()
     }
     fn all(&self) -> Vec<ThemeData> {
-        unimplemented!()
+        self.calls.borrow_mut().push("all".into());
+        self.themes.borrow().clone()
     }
     fn broken(&self) -> Vec<ThemeData> {
-        unimplemented!()
+        self.calls.borrow_mut().push("broken".into());
+        self.broken.borrow().clone()
     }
     fn stylesheet(&self) -> String {
         self.active.borrow().clone()
@@ -742,6 +950,8 @@ pub struct World {
     pub helpers: Rc<FakeHelpers>,
     pub writes: Rc<FakeWriteRunner>,
     pub files: Rc<FakeFiles>,
+    /// The classic screen; `None` is [`UnusedClassic`].
+    pub classic: Option<Rc<FakeClassic>>,
     pub multisite: bool,
 }
 
@@ -755,6 +965,7 @@ impl World {
             helpers: Rc::new(FakeHelpers::default()),
             writes: Rc::new(FakeWriteRunner::default()),
             files: Rc::new(FakeFiles::default()),
+            classic: None,
             multisite: false,
         }
     }
@@ -763,7 +974,7 @@ impl World {
         ExtensionPorts {
             identity: self.identity.clone(),
             options: self.options.clone(),
-            network_options: Rc::new(UnusedOptions),
+            network_options: self.options.clone(),
             meta: Rc::new(UnusedMeta),
             hooks: self.hooks.clone(),
             builders: self.builders.clone(),
@@ -771,7 +982,10 @@ impl World {
             writes: self.writes.clone(),
             guard: Rc::new(FakeGuard::default()),
             files: self.files.clone(),
-            classic: Rc::new(UnusedClassic),
+            classic: match &self.classic {
+                Some(classic) => classic.clone(),
+                None => Rc::new(UnusedClassic),
+            },
             screens: None,
             nonces: None,
             plugins: None,

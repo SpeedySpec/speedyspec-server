@@ -8,7 +8,7 @@ use crate::value::{float_value, int_value, is_empty, rawurlencode, scalar_string
 use crate::{ExtensionHelpers, ExtensionPorts, KsesList};
 
 /// The tags `_wp_admin_inline_markup()` keeps: links with their `href`, `code`, `strong` and `em`.
-const INLINE_MARKUP: KsesList<'static> = KsesList::Tags(&[
+pub(crate) const INLINE_MARKUP: KsesList<'static> = KsesList::Tags(&[
     ("a", &["href"]),
     ("code", &[]),
     ("strong", &[]),
@@ -353,7 +353,7 @@ fn text(theme: &Value, name: &str) -> String {
 }
 
 /// `_wp_admin_list_table_text()`: tags stripped, character references decoded.
-fn list_table_text(h: &dyn ExtensionHelpers, html: &str) -> String {
+pub(crate) fn list_table_text(h: &dyn ExtensionHelpers, html: &str) -> String {
     h.html_entity_decode(&h.strip_all_tags(html))
 }
 
@@ -435,7 +435,7 @@ fn origin(address: &str) -> String {
 }
 
 /// `set_url_scheme( $url, 'relative' )`: the address without its scheme and host, `/` when nothing is left.
-fn relative_url(url: &str) -> String {
+pub(crate) fn relative_url(url: &str) -> String {
     let rest = match url.split_once("://") {
         Some((scheme, rest))
             if !scheme.is_empty()
@@ -457,7 +457,7 @@ fn relative_url(url: &str) -> String {
 
 /// `add_query_arg( array( $key => $value ), $url )` for an address without `key`: the argument appended, before a
 /// fragment.
-fn add_query_arg(url: &str, key: &str, value: &str) -> String {
+pub(crate) fn add_query_arg(url: &str, key: &str, value: &str) -> String {
     let (base, fragment) = match url.split_once('#') {
         Some((base, fragment)) => (base, format!("#{fragment}")),
         None => (url, String::new()),
