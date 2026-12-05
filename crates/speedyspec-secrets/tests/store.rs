@@ -181,3 +181,93 @@ fn key_mismatch_is_an_error() {
     ));
     assert_eq!(storage.load(&SITE, &name("keys.auth")).unwrap(), before);
 }
+
+/// Storage that lets another replica create the secret between this one's `load` and its `store_if`: the first
+/// `store_if` finds the winner's record already stored.
+struct Racing {
+    inner: Rc<MemorySecretStorage>,
+    winner: SecretsApi,
+    raced: Cell<bool>,
+}
+
+impl SecretStorage for Racing {
+    fn load(&self, scope: &Scope, name: &SecretName) -> Result<Option<SealedRecord>, SecretsError> {
+        self.inner.load(scope, name)
+    }
+
+    fn store(
+        &self,
+        scope: &Scope,
+        name: &SecretName,
+        record: &SealedRecord,
+    ) -> Result<(), SecretsError> {
+        self.inner.store(scope, name, record)
+    }
+
+    fn store_if(
+        &self,
+        scope: &Scope,
+        name: &SecretName,
+        expected: Option<&SealedRecord>,
+        record: &SealedRecord,
+    ) -> Result<(), SecretsError> {
+        if !self.raced.replace(true) {
+            self.winner
+                .get_or_create(scope, name, &generating(b"winner-value"))?;
+        }
+        self.inner.store_if(scope, name, expected, record)
+    }
+
+    fn delete(&self, scope: &Scope, name: &SecretName) -> Result<bool, SecretsError> {
+        self.inner.delete(scope, name)
+    }
+
+    fn names(&self, scope: &Scope) -> Result<Vec<SecretName>, SecretsError> {
+        self.inner.names(scope)
+    }
+}
+
+#[test]
+fn lost_race_answers_the_winner() {
+    let inner = Rc::new(MemorySecretStorage::new());
+    let racing = Rc::new(Racing {
+        inner: inner.clone(),
+        winner: api(inner.clone(), 7, hooks()),
+        raced: Cell::new(false),
+    });
+    let hooks = hooks();
+    let seen: Rc<RefCell<Vec<Vec<HookValue>>>> = Rc::default();
+    let sink = seen.clone();
+    hooks
+        .add_filter(
+            &HookName::from(SECRET_CHANGED),
+            Callback::rust("record", move |args: &[HookValue]| {
+                sink.borrow_mut().push(args.to_vec());
+                Ok(HookValue::Null)
+            }),
+            &HookValue::Int(10),
+            6,
+        )
+        .unwrap();
+    let loser = api(racing, 7, hooks);
+    let key = name("keys.nonce");
+
+    let got = loser
+        .get_or_create(&SITE, &key, &generating(b"loser-value"))
+        .unwrap();
+
+    assert_eq!(got.reveal(), b"winner-value");
+    let stored = SecretsStore::get(&api(inner, 7, self::hooks()), &SITE, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.reveal(),
+        b"winner-value",
+        "the loser's value is not stored"
+    );
+    assert!(
+        seen.borrow().is_empty(),
+        "the loser fires no change: {:?}",
+        seen.borrow()
+    );
+}

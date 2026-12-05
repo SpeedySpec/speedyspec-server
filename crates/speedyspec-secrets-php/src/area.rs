@@ -73,8 +73,13 @@ impl SecretsArea {
         let container = &self.natives.container;
         container.bind_port::<dyn SecretStorage>(SECRET_STORAGE, move |_, _| Ok(storage.clone()));
         container.bind_port::<dyn Keyring>(KEYRING, move |_, _| Ok(keyring.clone()));
-        let store: Rc<dyn SecretsStore> = Rc::new(ResolvedSecretsStore::new(self.natives.clone()));
+        let store: Rc<dyn SecretsStore> = Rc::new(self.store());
         container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(store.clone()));
+    }
+
+    /// The [`SecretsStore`] over whatever storage and keyring the container has bound at each call.
+    pub fn store(&self) -> ResolvedSecretsStore {
+        ResolvedSecretsStore::new(self.natives.clone())
     }
 
     /// `area` with the storage and keyring ports registered, so a PHP object bound to one reaches Rust callers as a

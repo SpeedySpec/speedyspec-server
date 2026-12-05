@@ -21,6 +21,10 @@ impl SecretsStore for SecretsApi {
     /// `expected = None`. A writer that lost the race drops its value and answers the record that won. Only a
     /// creation fires `speedyspec_secret_changed` (actor 0); a stored secret that cannot be opened is an error, never
     /// regenerated over.
+    ///
+    /// A hook that fails after a successful create answers [`SecretsError::Hook`] while the secret stays stored, as
+    /// [`SecretsApi::set`] does. If the winning record is deleted before the loser re-reads it, the answer is
+    /// [`SecretsError::Conflict`].
     fn get_or_create(
         &self,
         scope: &Scope,

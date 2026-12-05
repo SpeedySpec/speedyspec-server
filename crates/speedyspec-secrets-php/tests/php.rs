@@ -199,6 +199,7 @@ fn main() {
     );
 
     ok &= store_is_bound(&site);
+    ok &= store_unbound_is_unavailable();
 
     support::finish(ok);
 }
@@ -228,6 +229,42 @@ fn store_is_bound(site: &support::Site) -> bool {
         println!("ok: store_is_bound");
     } else {
         eprintln!("FAIL: store_is_bound: {created:?} {read:?}");
+    }
+    ok
+}
+
+/// With no storage or keyring bound, the store answers `Unavailable`, for a read and for a create (`generate`
+/// never runs).
+fn store_unbound_is_unavailable() -> bool {
+    let container = std::rc::Rc::new(speedyspec_container::Container::new());
+    let hooks = speedyspec_wp_hooks_php::WpHooksArea::new(
+        container.clone(),
+        std::rc::Rc::new(speedyspec_wp_hooks_memory::MemoryHookStore::new()),
+    );
+    let area = speedyspec_secrets_php::SecretsArea::new(
+        hooks.api(),
+        container,
+        std::rc::Rc::new(speedyspec_secrets_sodium::SodiumCipher::new()),
+    );
+    let store = area.store();
+    let scope = Scope::Site {
+        network: 1,
+        blog: 1,
+    };
+    let name = SecretName::new("store.unbound").unwrap();
+    let read = store.get(&scope, &name);
+    let created = store.get_or_create(&scope, &name, &|| panic!("generate must not run"));
+    let ok = matches!(
+        read,
+        Err(speedyspec_secrets_contracts::SecretsError::Unavailable(_))
+    ) && matches!(
+        created,
+        Err(speedyspec_secrets_contracts::SecretsError::Unavailable(_))
+    );
+    if ok {
+        println!("ok: store_unbound_is_unavailable");
+    } else {
+        eprintln!("FAIL: store_unbound_is_unavailable: {read:?} {created:?}");
     }
     ok
 }
