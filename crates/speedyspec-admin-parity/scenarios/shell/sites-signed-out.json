@@ -6,6 +6,11 @@
   "route": "/sites",
   "method": "GET",
   "user": null,
+  "extra_fields": [
+    "kind",
+    "access",
+    "adminRoot"
+  ],
   "expect": {
     "status": 401,
     "body": {
