@@ -179,23 +179,23 @@ impl Replay {
         let row = self.held_row(user, id, &[EntryStatus::NeedsReview], now_ms)?;
         let held = row.result.clone().unwrap_or_else(|| answer(&row));
         let stored = held.diff.clone().unwrap_or_default();
-        let method = match self.method(&row.entry) {
-            Ok(method) => method,
-            Err(failure) => {
-                return self.record(&row.entry.id, failed(id, row.as_of_ms, failure), now_ms);
-            }
-        };
-        self.replay(&Job {
+        let method = self.method(&row.entry);
+        let job = Job {
             user,
             entry: &row.entry,
-            method,
+            method: *method.as_ref().unwrap_or(&RestMethod::Post),
             as_of_ms: row.as_of_ms,
             now_ms,
             review: Review::Resolve {
                 resolution: &resolution,
                 stored: &stored,
             },
-        })
+        };
+        match method {
+            Ok(_) => self.replay(&job),
+            // The entry stays held: nothing about it changed, the route did.
+            Err(failure) => self.keep_held(&job, failure),
+        }
     }
 
     /// Drops `user`'s held entry `id`: it is kept as `discarded` (with its held result) until retention purges it,
@@ -428,7 +428,13 @@ impl Replay {
         if let Some(base) = &job.entry.base {
             diff = match self.merge(base, &mut call) {
                 Ok(diff) => diff,
-                Err(outcome) => return *outcome,
+                // A held entry stays held when its merge can no longer be made; the user sees why.
+                Err(outcome) => match (*outcome, &job.review) {
+                    (Outcome::Failed { error, .. }, Review::Resolve { .. }) => {
+                        return Outcome::Keep(error);
+                    }
+                    (outcome, _) => return outcome,
+                },
             };
             if let Some(stop) = review(&job.review, &mut diff, &mut call.body) {
                 return stop;
@@ -447,6 +453,21 @@ impl Replay {
         base: &EntryBase,
         call: &mut AdminCall,
     ) -> Result<Vec<FieldDiff>, Box<Outcome>> {
+        // An unknown route is unavailable (it may arrive in a later release), whatever its base.
+        if !self
+            .ports
+            .routes
+            .routes()
+            .iter()
+            .any(|route| route.name == call.route)
+        {
+            return Err(Box::new(Outcome::from_admin_error(
+                &AdminError::Unavailable {
+                    area: "route".into(),
+                },
+                false,
+            )));
+        }
         let Some(source) = self.ports.sources.source(&call.route) else {
             return Err(Box::new(Outcome::Refused {
                 error: error(
@@ -495,6 +516,21 @@ impl Replay {
         let current = source
             .current(call, &names)
             .map_err(|failure| Box::new(Outcome::from_admin_error(&failure, false)))?;
+        // Never merge against an absent value: a base field the source cannot read fails the entry.
+        let unread: Vec<Value> = base
+            .fields
+            .keys()
+            .filter(|name| !current.contains_key(name.as_str()))
+            .map(|name| Value::from(name.as_str()))
+            .collect();
+        if !unread.is_empty() {
+            return Err(Box::new(Outcome::failed(error_with(
+                "ss_admin_journal_resource",
+                "The resource has no current value for fields the entry's base names.",
+                400,
+                [("fields", Value::List(unread))],
+            ))));
+        }
         let diff: Vec<FieldDiff> = base
             .fields
             .iter()
@@ -502,7 +538,7 @@ impl Replay {
                 merge_field(
                     name,
                     seen,
-                    current.get(name).unwrap_or(&Value::Null),
+                    &current[name.as_str()],
                     body.get(name.as_str()).unwrap_or(&Value::Null),
                     source.long_text(name),
                     self.ports.differ.as_ref(),
@@ -557,6 +593,10 @@ impl Replay {
                     None,
                 )
             }
+            Outcome::Keep(error) => {
+                self.ports.transaction.rollback();
+                return self.keep_held(job, error);
+            }
             Outcome::Refused { error, reply, ran } => {
                 return self.undo(job, EntryStatus::Refused, error, reply, ran);
             }
@@ -587,6 +627,28 @@ impl Replay {
             Some(stop) => Err(stop),
             None => Ok(result),
         }
+    }
+
+    /// Records the resolved entry back to `NeedsReview` with its stored diff, outside a transaction, and answers it
+    /// held with `error`: the reason the resolve could not go on.
+    fn keep_held(&self, job: &Job<'_>, error: Value) -> Result<EntryResult, ResolveError> {
+        let stored = match &job.review {
+            Review::Resolve { stored, .. } => stored.to_vec(),
+            Review::Apply(_) => Vec::new(),
+        };
+        let held = EntryResult {
+            id: job.entry.id.clone(),
+            status: EntryStatus::NeedsReview,
+            as_of_ms: job.as_of_ms,
+            result: None,
+            diff: Some(stored),
+            error: None,
+        };
+        let held = self.record(&job.entry.id, held, job.now_ms)?;
+        Ok(EntryResult {
+            error: Some(error),
+            ..held
+        })
     }
 
     /// Rolls the entry's transaction back (flushing the runtime cache when the route ran) and records it `status`
@@ -630,6 +692,9 @@ impl Replay {
 
     /// `user`'s row `id` in one of `statuses`, won for this request (moved to `Applying`). Another user's row, or one
     /// in another status, is [`ResolveError::NotFound`]; one being applied now is [`ResolveError::InProgress`].
+    ///
+    /// Limit: a same-user `Applying` row whose claim went stale (its request died) also answers `InProgress`, until a
+    /// resend of the entry re-claims it ([`JournalStore::claim`] takes over stale claims; resolve does not).
     fn held_row(
         &self,
         user: u64,

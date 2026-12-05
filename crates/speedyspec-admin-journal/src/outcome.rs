@@ -15,6 +15,9 @@ pub(crate) enum Outcome {
     /// A resolve that stops without running: the row goes back to `NeedsReview` with the diff, and the caller gets
     /// the error.
     Stop(ResolveError, Vec<FieldDiff>),
+    /// A resolve that cannot go on (its merge step failed): rolled back, the row goes back to `NeedsReview` as it
+    /// was, and the caller gets the held entry with this error.
+    Keep(Value),
     /// The route answered below 400: recorded `applied` or `merged`, committed.
     Done {
         reply: AdminReply,

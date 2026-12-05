@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use speedyspec_admin_contracts::RouteRegistry;
 use speedyspec_admin_journal::{Resolution, ResolveError};
 use speedyspec_admin_journal_contracts::{
     AdminClock, CLAIM_TTL_SECS, EntryStatus, PURGE_LIMIT, RETENTION_SECS, ReviewMode, StoredEntry,
@@ -766,4 +767,112 @@ fn purge_called_once_per_batch() {
         *w.store.purges.borrow(),
         vec![(RECEIVED - RETENTION_SECS * 1000, PURGE_LIMIT)]
     );
+}
+
+fn error_fields(result: &speedyspec_admin_journal_contracts::EntryResult) -> Option<Value> {
+    result.error.as_ref()?.get("data")?.get("fields").cloned()
+}
+
+#[test]
+fn base_field_missing_from_source_fails() {
+    let w = World::new();
+    // The offline edit left `tag` as the client saw it, but the source cannot read `tag`: never merge against an
+    // absent value.
+    let result = w.apply_one(
+        ALICE,
+        note_entry(
+            1,
+            7,
+            Value::map([("title", s("Hi")), ("tag", s("x")), ("a", s("y"))]),
+            Some(Value::map([
+                ("title", s("Hello")),
+                ("tag", s("x")),
+                ("a", s("y")),
+            ])),
+        ),
+    );
+    assert_eq!(result.status, EntryStatus::Failed);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_resource"));
+    assert_eq!(error_status(&result), Some(400));
+    assert_eq!(
+        error_fields(&result),
+        Some(Value::List(vec![s("a"), s("tag")])),
+        "the missing names, sorted"
+    );
+    assert!(w.runner.calls.borrow().is_empty());
+    assert_eq!(w.note(7).title, "Hello");
+    assert_eq!(w.transaction.events(), vec!["begin", "rollback"]);
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::Failed));
+}
+
+#[test]
+fn resolve_source_missing_keeps_held() {
+    let w = World::new();
+    let held = held_conflict(&w, 1);
+    // The note is gone: the source reads nothing for `title`.
+    w.notes.borrow_mut().remove(&7);
+    let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
+    let result = w
+        .replay
+        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .unwrap();
+    assert_eq!(result.status, EntryStatus::NeedsReview);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_resource"));
+    assert_eq!(error_fields(&result), Some(Value::List(vec![s("title")])));
+    assert_eq!(result.diff, held.diff);
+    assert!(w.runner.calls.borrow().is_empty());
+    let row = w.store.row(&id(1)).unwrap();
+    assert_eq!(row.status, EntryStatus::NeedsReview);
+    assert_eq!(row.result.unwrap().diff, held.diff);
+}
+
+#[test]
+fn unknown_route_with_base_refused() {
+    let w = World::new();
+    let mut sent = entry(
+        1,
+        "ss-admin-api/test-nowhere",
+        Value::map([("a", s("b"))]),
+        1_000,
+    );
+    sent.base = Some(speedyspec_admin_journal_contracts::EntryBase {
+        resource: "nowhere".into(),
+        fields: BTreeMap::from([("a".to_string(), s("a"))]),
+    });
+    let result = w.apply_one(ALICE, sent);
+    assert_eq!(result.status, EntryStatus::Refused);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_unavailable"));
+    let area = result
+        .error
+        .as_ref()
+        .unwrap()
+        .get("data")
+        .unwrap()
+        .get("area");
+    assert_eq!(area, Some(&s("route")));
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::Refused));
+}
+
+#[test]
+fn resolve_method_gone_keeps_held() {
+    let w = World::new();
+    held_conflict(&w, 1);
+    // A later release made the route read-only.
+    let mut note = w
+        .routes
+        .routes()
+        .into_iter()
+        .find(|r| r.name.as_str() == NOTE)
+        .unwrap();
+    note.methods = vec![RestMethod::Get];
+    w.routes.register(note).unwrap();
+    let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
+    let result = w
+        .replay
+        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .unwrap();
+    assert_eq!(result.status, EntryStatus::NeedsReview);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_read_only"));
+    assert!(w.runner.calls.borrow().is_empty());
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::NeedsReview));
 }
