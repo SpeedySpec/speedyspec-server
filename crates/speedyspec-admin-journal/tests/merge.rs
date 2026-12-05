@@ -206,3 +206,19 @@ fn merged_value_ignores_conflicts_and_spots_folded_changes() {
     );
     assert!(merged_value(&[plain, folded]));
 }
+
+#[test]
+fn untouched_offline_takes_current() {
+    // The offline edit left the field as the client saw it; someone else changed it meanwhile.
+    let diff = merge_field(
+        "title",
+        &s("a"),
+        &s("b"),
+        &s("a"),
+        false,
+        &HordeSequenceDiffer,
+    );
+    assert_eq!(diff.merged, Some(s("b")));
+    assert!(!diff.conflict);
+    assert!(merged_value(&[diff]));
+}

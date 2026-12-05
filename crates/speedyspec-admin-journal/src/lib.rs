@@ -5,13 +5,21 @@
 //! - [`merge_lines`]: the diff3 merge of a long-text field, line by line.
 //! - [`merged_value`]: whether a merge folded other people's changes into the offline edit.
 //! - [`as_of_ms`] and [`AsOfClock`]: skew correction, and the clock a replay runs under.
+//! - [`Replay`]: applies a user's journal entries as of their time, merging field by field, holding conflicts for
+//!   review, idempotent by entry id; [`MemoryFieldSources`] is the registry of the routes' field sources.
 
 mod clock;
+mod fields;
 mod lines;
 mod merge;
+mod outcome;
+mod replay;
+mod review;
 mod values;
 
 pub use clock::{AsOfClock, AsOfGuard, as_of_ms};
+pub use fields::MemoryFieldSources;
 pub use lines::{LineMerge, merge_lines};
 pub use merge::{merge_field, merged_value};
+pub use replay::{Replay, ReplayPorts, Resolution, ResolveError};
 pub use values::same_value;

@@ -11,6 +11,8 @@ use crate::values::same_value;
 ///
 /// - `current` is (loosely) `base`: nobody else changed it, so the offline value wins.
 /// - `current` is (loosely) `offline`: both made the same change, so the current value stays.
+/// - `offline` is (loosely) `base`: the offline edit left the field alone, so the current value (someone else's
+///   change) stays.
 /// - Otherwise, a `long_text` field whose three values are all strings is merged line by line ([`merge_lines`]),
 ///   and conflicts only where the two sides changed the same lines differently; any other field conflicts, with no
 ///   merged value.
@@ -37,7 +39,7 @@ pub fn merge_field(
         diff.merged = Some(offline.clone());
         return diff;
     }
-    if same_value(current, offline) {
+    if same_value(current, offline) || same_value(offline, base) {
         diff.merged = Some(current.clone());
         return diff;
     }
