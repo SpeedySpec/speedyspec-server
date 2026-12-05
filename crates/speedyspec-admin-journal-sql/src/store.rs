@@ -63,8 +63,18 @@ impl SqlJournalStore {
 
     /// Runs `template` with `args`.
     fn exec(&self, template: &str, args: &[WpValue]) -> Result<QueryOutcome, JournalError> {
+        self.exec_in(template, args, true)
+    }
+
+    /// [`exec`](Self::exec), with `create` saying whether a missing table may be created.
+    fn exec_in(
+        &self,
+        template: &str,
+        args: &[WpValue],
+        create: bool,
+    ) -> Result<QueryOutcome, JournalError> {
         let sql = prepare(&*self.wpdb, template, args)?;
-        self.send(&sql)
+        self.send(&sql, create)
             .map_err(|e| JournalError::Store(e.to_string()))
     }
 
@@ -75,9 +85,17 @@ impl SqlJournalStore {
     /// narrowly: both engines report a missing table as `DbError::Engine` with code `1146` (MySQL's
     /// ER_NO_SUCH_TABLE, which the SQLite engine reports in MySQL's words), and the message must name the journal
     /// table. Any other error, and a second failure, is returned as it is. Never inside an open transaction on MySQL
-    /// (`CREATE TABLE` commits it): claims run before the entry's transaction begins.
-    fn send(&self, sql: &[u8]) -> Result<QueryOutcome, WpDbError> {
+    /// (`CREATE TABLE` commits it): claims run before the entry's transaction begins, and statements that run inside
+    /// it pass `create = false`, for which a missing table is an error like any other.
+    ///
+    /// The first attempt runs with errors suppressed, so a table that is about to be created logs no database error.
+    fn send(&self, sql: &[u8], create: bool) -> Result<QueryOutcome, WpDbError> {
+        if !create {
+            return self.wpdb.query_bytes(sql);
+        }
+        let quiet = self.wpdb.suppress_errors(true);
         let first = self.wpdb.query_bytes(sql);
+        self.wpdb.suppress_errors(quiet);
         let Err(WpDbError::Db(DbError::Engine {
             code: Some(code),
             message,
@@ -109,10 +127,25 @@ impl SqlJournalStore {
         template: &str,
         args: &[WpValue],
     ) -> Result<Vec<speedyspec_wp_db_contracts::WpRow>, JournalError> {
-        Ok(match self.exec(template, args)? {
+        self.rows_in(template, args, true)
+    }
+
+    fn rows_in(
+        &self,
+        template: &str,
+        args: &[WpValue],
+        create: bool,
+    ) -> Result<Vec<speedyspec_wp_db_contracts::WpRow>, JournalError> {
+        Ok(match self.exec_in(template, args, create)? {
             QueryOutcome::Rows(rows) => rows.as_ref().clone(),
             _ => Vec::new(),
         })
+    }
+
+    fn find_in(&self, id: &EntryId, create: bool) -> Result<Option<StoredEntry>, JournalError> {
+        let template = format!("SELECT {COLUMNS} FROM {} WHERE id = %s", self.table()?);
+        let rows = self.rows_in(&template, &[text(id.as_str())], create)?;
+        rows.first().map(EntryMapper::stored).transpose()
     }
 
     /// The insert that claims `entry`: `Ok(None)` when it went in, `Ok(Some(message))` when a constraint refused it
@@ -143,7 +176,7 @@ impl SqlJournalStore {
         let sql = prepare(&*self.wpdb, &template, &args)?;
         // The duplicate key is an answer here, not a failure to print.
         let quiet = self.wpdb.suppress_errors(true);
-        let outcome = self.send(&sql);
+        let outcome = self.send(&sql, true);
         self.wpdb.suppress_errors(quiet);
         match outcome {
             Ok(_) => Ok(None),
@@ -226,8 +259,15 @@ impl JournalStore for SqlJournalStore {
             int(now_ms),
             text(id.as_str()),
         ];
+        // `record` runs between the entry transaction's begin and commit, so it never creates the table: on MySQL a
+        // `CREATE TABLE` would implicitly commit the route's writes. A missing table is an error here (the claim made
+        // the table before the transaction began).
+        let changed = match self.exec_in(&template, &args, false)? {
+            QueryOutcome::Affected { rows, .. } => rows,
+            _ => 0,
+        };
         // An engine that counts changed rather than matched rows says 0 for an unchanged row: look the row up.
-        if self.changed(&template, &args)? == 0 && self.find(id)?.is_none() {
+        if changed == 0 && self.find_in(id, false)?.is_none() {
             return Err(JournalError::Store(format!(
                 "the journal row {} does not exist",
                 id.as_str()
@@ -237,9 +277,7 @@ impl JournalStore for SqlJournalStore {
     }
 
     fn find(&self, id: &EntryId) -> Result<Option<StoredEntry>, JournalError> {
-        let template = format!("SELECT {COLUMNS} FROM {} WHERE id = %s", self.table()?);
-        let rows = self.rows(&template, &[text(id.as_str())])?;
-        rows.first().map(EntryMapper::stored).transpose()
+        self.find_in(id, true)
     }
 
     fn reclaim(

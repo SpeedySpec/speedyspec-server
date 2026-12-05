@@ -480,3 +480,113 @@ fn subsite_prefix_gets_its_own_table() {
         Claim::Existing(_)
     ));
 }
+
+#[test]
+fn record_never_creates_the_table() {
+    let f = bare();
+    let table = format!("{PREFIX}{TABLE}");
+    // Inside an entry's transaction a missing table is an error, and nothing is created.
+    let err = f
+        .store
+        .record(
+            &id(1),
+            EntryStatus::Applied,
+            &result(1, EntryStatus::Applied, 1),
+            1,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains(&table), "{err}");
+    assert!(!table_exists(&f, &table));
+}
+
+#[test]
+fn other_errors_return_unchanged_without_create() {
+    let f = bare();
+    let table = format!("{PREFIX}{TABLE}");
+    // A missing table that is not the journal's: the error is not ours to fix, so no create and no retry.
+    let other = SqlJournalStore::new(Rc::new(OtherTable(f.db.clone())));
+    let err = other.find(&id(1)).unwrap_err();
+    assert!(err.to_string().contains("nowhere"), "{err}");
+    assert!(!table_exists(&f, &table));
+}
+
+/// A `Wpdb` that sends every statement against the journal table to another, missing table.
+struct OtherTable(Rc<NativeWpdb>);
+
+impl speedyspec_wp_db_contracts::Wpdb for OtherTable {
+    fn table_name(&self, logical: &str) -> String {
+        speedyspec_wp_db_contracts::Wpdb::table_name(&*self.0, logical)
+    }
+    fn query_statement(
+        &self,
+        stmt: speedyspec_data::Statement,
+    ) -> Result<speedyspec_wp_db_contracts::QueryOutcome, speedyspec_wp_db_contracts::WpDbError>
+    {
+        self.0.query_statement(stmt)
+    }
+    fn query_bytes(
+        &self,
+        sql: &[u8],
+    ) -> Result<speedyspec_wp_db_contracts::QueryOutcome, speedyspec_wp_db_contracts::WpDbError>
+    {
+        let text = String::from_utf8_lossy(sql).replace(&format!("{PREFIX}{TABLE}"), "nowhere");
+        self.0.query_bytes(text.as_bytes())
+    }
+    fn prepare(
+        &self,
+        query: Option<&[u8]>,
+        args: &[speedyspec_wp_db_contracts::WpValue],
+    ) -> Option<Vec<u8>> {
+        speedyspec_wp_db_contracts::Wpdb::prepare(&*self.0, query, args)
+    }
+    fn process_fields(
+        &self,
+        table: &str,
+        data: &[(String, speedyspec_wp_db_contracts::WpValue)],
+        format: Option<&[String]>,
+    ) -> Result<Vec<speedyspec_wp_db_contracts::Field>, speedyspec_wp_db_contracts::WpDbError> {
+        self.0.process_fields(table, data, format)
+    }
+    fn insert(
+        &self,
+        table: &str,
+        data: &[(String, speedyspec_wp_db_contracts::WpValue)],
+        format: Option<&[String]>,
+    ) -> Result<u64, speedyspec_wp_db_contracts::WpDbError> {
+        speedyspec_wp_db_contracts::Wpdb::insert(&*self.0, table, data, format)
+    }
+    fn update(
+        &self,
+        table: &str,
+        data: &[(String, speedyspec_wp_db_contracts::WpValue)],
+        conditions: &[(String, speedyspec_wp_db_contracts::WpValue)],
+        format: Option<&[String]>,
+        where_format: Option<&[String]>,
+    ) -> Result<u64, speedyspec_wp_db_contracts::WpDbError> {
+        speedyspec_wp_db_contracts::Wpdb::update(
+            &*self.0,
+            table,
+            data,
+            conditions,
+            format,
+            where_format,
+        )
+    }
+    fn delete(
+        &self,
+        table: &str,
+        conditions: &[(String, speedyspec_wp_db_contracts::WpValue)],
+        where_format: Option<&[String]>,
+    ) -> Result<u64, speedyspec_wp_db_contracts::WpDbError> {
+        speedyspec_wp_db_contracts::Wpdb::delete(&*self.0, table, conditions, where_format)
+    }
+    fn insert_id(&self) -> u64 {
+        speedyspec_wp_db_contracts::Wpdb::insert_id(&*self.0)
+    }
+    fn suppress_errors(&self, suppress: bool) -> bool {
+        speedyspec_wp_db_contracts::Wpdb::suppress_errors(&*self.0, suppress)
+    }
+    fn charset(&self) -> String {
+        speedyspec_wp_db_contracts::Wpdb::charset(&*self.0)
+    }
+}
