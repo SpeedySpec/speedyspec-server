@@ -1211,7 +1211,7 @@ pub(crate) fn user_can_for_site(args: &[Value]) -> R {
 // ----- ms-functions.php.
 
 /// A `WP_Error` from the users API's error value, its message already translated.
-fn wp_error(error: &UserWriteError) -> R {
+pub(crate) fn wp_error(error: &UserWriteError) -> R {
     let mut args = vec![word(&error.code), Value::Str(error.message.clone())];
     if !matches!(error.data, PhpValue::Null) {
         args.push(back(&error.data)?);

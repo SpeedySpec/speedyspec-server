@@ -24,12 +24,17 @@ use speedyspec_wp_users_contracts::{
     FileMods, Formatting, LoggedInCheck, Microtime, Notices, ObjectMeta, PostFacts, PostTypeFacts,
     RoleEntry, RoleSet, RoleStore, Roles, SiteFacts, SiteId, Sites, SqlText, StatusFacts,
     TermFacts, Translator, USER_QUERY_PROPERTIES, User, UserByField, UserById, UserCacheWarmer,
-    UserCounts, UserError, UserField, UserId, UserLookup, UserQueries, UserQueryClauses,
-    UserQueryPosts, UserQueryState, UserRepository, Users,
+    UserChanges, UserCounts, UserError, UserField, UserId, UserLookup, UserQueries,
+    UserQueryClauses, UserQueryPosts, UserQueryState, UserRepository, Users,
 };
 
 use crate::adapters::{block_facts, failed, post_facts, site_facts, status_facts, type_facts};
 use crate::codec::{Thrown, from_php, string, to_php};
+use speedyspec_wp_users_contracts::{
+    AdminNotices, AuthCookieRefresh, ErrorObjects, Links, Locales, Mailer, MetaRegistration,
+    NewUserNotification, PasswordSetter, Passwords, RequestValues, Urls, UserPostTypeFacts,
+    UserPosts, UserWriteError, UserWriteResult, UserWrites,
+};
 
 #[php_port(name = "SpeedySpec\\WpUsers\\RoleStore")]
 pub trait RoleStoreTwin {
@@ -175,12 +180,18 @@ pub trait NoticesTwin {
 
 /// `wp_users`. `find_by()` gets the field's name (`id`, `slug`, `email` or `login`) and the value as a string, and
 /// answers the row (an array or an object of its columns) or `null`; `find_many()` gets a list of ints and answers a
-/// list of rows.
+/// list of rows. `insert()` gets the row (an array of columns) and answers the new id; `update()` gets the id and the
+/// changed columns; `delete()` answers whether a row went; `nicename_owner()` answers the id of the other user that
+/// has the nicename, or `null`.
 #[php_port(name = "SpeedySpec\\WpUsers\\UserRepository")]
 pub trait UserRepositoryTwin {
     fn engine(&self) -> Result<Value, PortError>;
     fn find_by(&self, field: Value, value: Value) -> Result<Value, PortError>;
     fn find_many(&self, ids: Value) -> Result<Value, PortError>;
+    fn insert(&self, row: Value) -> Result<Value, PortError>;
+    fn update(&self, id: Value, changes: Value) -> Result<Value, PortError>;
+    fn delete(&self, id: Value) -> Result<Value, PortError>;
+    fn nicename_owner(&self, nicename: Value, login: Value) -> Result<Value, PortError>;
 }
 
 /// The users read surface. `data_by()` answers the cache entry (a `stdClass`) or `false`; `user_by()` gets the
@@ -256,6 +267,10 @@ pub trait FormattingTwin {
     fn esc_url(&self, url: Value) -> Result<Value, PortError>;
     fn esc_js(&self, text: Value) -> Result<Value, PortError>;
     fn parse_args(&self, args: Value) -> Result<Value, PortError>;
+    fn sanitize_title(&self, title: Value) -> Result<Value, PortError>;
+    fn is_email(&self, email: Value) -> Result<Value, PortError>;
+    fn specialchars_decode(&self, text: Value) -> Result<Value, PortError>;
+    fn sanitize_text_field(&self, text: Value) -> Result<Value, PortError>;
 }
 
 /// `WP_User_Query` and `get_users()`. A query's state crosses as an array of its eleven properties; `prepare_query()`
@@ -834,6 +849,38 @@ impl UserRepository for PhpBound {
             _ => Vec::new(),
         })
     }
+
+    fn insert(&self, row: &UserChanges) -> Result<UserId, UserError> {
+        Ok(UserId(to_php_int(
+            &self.call("insert", vec![columns(row)?])?,
+        )))
+    }
+
+    fn update(&self, id: UserId, changes: &UserChanges) -> Result<(), UserError> {
+        self.none("update", vec![Value::Int(id.0), columns(changes)?])
+    }
+
+    fn delete(&self, id: UserId) -> Result<bool, UserError> {
+        self.yes("delete", vec![Value::Int(id.0)])
+    }
+
+    fn nicename_owner(&self, nicename: &[u8], login: &[u8]) -> Result<Option<UserId>, UserError> {
+        Ok(self
+            .maybe("nicename_owner", vec![string(nicename), string(login)])?
+            .map(|id| UserId(to_php_int(&id))))
+    }
+}
+
+/// A column map as the array the repository twin gets.
+fn columns(changes: &UserChanges) -> Result<Value, UserError> {
+    let mut items = Vec::new();
+    for (column, value) in &changes.0 {
+        items.push((
+            Key::Str(String::from_utf8_lossy(column).into_owned()),
+            php(value)?,
+        ));
+    }
+    Ok(Value::Array(items))
 }
 
 impl Users for PhpBound {
@@ -971,6 +1018,22 @@ impl Formatting for PhpBound {
 
     fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, UserError> {
         self.call("parse_args", vec![php(args)?])
+    }
+
+    fn sanitize_title(&self, title: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("sanitize_title", vec![php(title)?])
+    }
+
+    fn is_email(&self, email: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("is_email", vec![php(email)?])
+    }
+
+    fn specialchars_decode(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("specialchars_decode", vec![php(text)?])
+    }
+
+    fn sanitize_text_field(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("sanitize_text_field", vec![php(text)?])
     }
 }
 
@@ -1377,5 +1440,471 @@ pub(crate) fn action_counts(object: PhpObject) -> Rc<dyn ActionCounts> {
 }
 
 pub(crate) fn count_schedule(object: PhpObject) -> Rc<dyn CountSchedule> {
+    Rc::new(PhpBound::new(object))
+}
+
+// ----- The write ports.
+
+/// user.php's and wp-admin/includes/user.php's writing functions. The writes answer the new or updated id, or a
+/// `WP_Error`; the others answer as the functions do.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserWrites")]
+pub trait UserWritesTwin {
+    fn insert_user(&self, userdata: Value) -> Result<Value, PortError>;
+    fn update_user(&self, userdata: Value) -> Result<Value, PortError>;
+    fn create_user(
+        &self,
+        username: Value,
+        password: Value,
+        email: Value,
+    ) -> Result<Value, PortError>;
+    fn delete_user(&self, id: Value, reassign: Value) -> Result<Value, PortError>;
+    fn editable_roles(&self) -> Result<Value, PortError>;
+    fn username_exists(&self, username: Value) -> Result<Value, PortError>;
+    fn email_exists(&self, email: Value) -> Result<Value, PortError>;
+    fn validate_username(&self, username: Value) -> Result<Value, PortError>;
+    fn register_new_user(&self, login: Value, email: Value) -> Result<Value, PortError>;
+    fn send_new_user_notifications(
+        &self,
+        user_id: Value,
+        notify: Value,
+    ) -> Result<Value, PortError>;
+    fn send_confirmation_on_profile_email(&self, user_id: Value) -> Result<Value, PortError>;
+    fn new_user_email_admin_notice(&self) -> Result<Value, PortError>;
+    fn register_persisted_preferences_meta(&self) -> Result<Value, PortError>;
+}
+
+/// pluggable.php's `wp_set_password( $password, $user_id )`.
+#[php_port(name = "SpeedySpec\\WpUsers\\PasswordSetter")]
+pub trait PasswordSetterTwin {
+    fn set_password(&self, password: Value, user_id: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_hash_password()`, `wp_generate_password()` and `wp_rand()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Passwords")]
+pub trait PasswordsTwin {
+    fn hash(&self, password: Value) -> Result<Value, PortError>;
+    fn generate(&self, length: Value, special: Value) -> Result<Value, PortError>;
+    fn rand(&self) -> Result<Value, PortError>;
+}
+
+/// `wp_mail()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Mailer")]
+pub trait MailerTwin {
+    fn mail(
+        &self,
+        to: Value,
+        subject: Value,
+        message: Value,
+        headers: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// `wp_delete_link()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Links")]
+pub trait LinksTwin {
+    fn delete_link(&self, id: Value) -> Result<Value, PortError>;
+}
+
+/// The posts `wp_delete_user()` reaches: `post_types()` answers a list of `array( 'name' => …,
+/// 'delete_with_user' => …, 'supports_author' => … )`.
+#[php_port(name = "SpeedySpec\\WpUsers\\UserPosts")]
+pub trait UserPostsTwin {
+    fn post_types(&self) -> Result<Value, PortError>;
+    fn delete_post(&self, id: Value) -> Result<Value, PortError>;
+}
+
+/// The locale switching.
+#[php_port(name = "SpeedySpec\\WpUsers\\Locales")]
+pub trait LocalesTwin {
+    fn switch_to_user_locale(&self, user_id: Value) -> Result<Value, PortError>;
+    fn restore_previous_locale(&self) -> Result<Value, PortError>;
+    fn available_languages(&self) -> Result<Value, PortError>;
+}
+
+/// `home_url()`, `self_admin_url()`, `wp_login_url()` and `wp_nonce_url()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Urls")]
+pub trait UrlsTwin {
+    fn home_url(&self) -> Result<Value, PortError>;
+    fn self_admin_url(&self, path: Value) -> Result<Value, PortError>;
+    fn login_url(&self) -> Result<Value, PortError>;
+    fn nonce_url(&self, url: Value, action: Value) -> Result<Value, PortError>;
+}
+
+/// `WP_Error` objects: `new_error()` answers one, the others take it.
+#[php_port(name = "SpeedySpec\\WpUsers\\ErrorObjects")]
+pub trait ErrorObjectsTwin {
+    fn new_error(&self) -> Result<Value, PortError>;
+    fn add(
+        &self,
+        error: Value,
+        code: Value,
+        message: Value,
+        data: Value,
+    ) -> Result<Value, PortError>;
+    fn has_errors(&self, error: Value) -> Result<Value, PortError>;
+    fn is_error(&self, value: Value) -> Result<Value, PortError>;
+}
+
+/// `$_POST`, `$_COOKIE` and `$GLOBALS`: `post()` and `cookie()` answer `array( $isset, $value )`.
+#[php_port(name = "SpeedySpec\\WpUsers\\RequestValues")]
+pub trait RequestValuesTwin {
+    fn post(&self, key: Value) -> Result<Value, PortError>;
+    fn set_post(&self, key: Value, value: Value) -> Result<Value, PortError>;
+    fn cookie(&self, key: Value) -> Result<Value, PortError>;
+    fn global(&self, name: Value) -> Result<Value, PortError>;
+    fn set_global(&self, name: Value, value: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_admin_notice()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AdminNotices")]
+pub trait AdminNoticesTwin {
+    fn admin_notice(&self, message: Value, args: Value) -> Result<Value, PortError>;
+}
+
+/// `register_meta()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\MetaRegistration")]
+pub trait MetaRegistrationTwin {
+    fn register_meta(
+        &self,
+        object_type: Value,
+        key: Value,
+        args: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// The auth cookie refresh.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthCookieRefresh")]
+pub trait AuthCookieRefreshTwin {
+    fn logged_in_cookie(&self) -> Result<Value, PortError>;
+    fn clear(&self) -> Result<Value, PortError>;
+    fn set(&self, user_id: Value, remember: Value, token: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_new_user_notification( $user_id, null, $notify )`.
+#[php_port(name = "SpeedySpec\\WpUsers\\NewUserNotification")]
+pub trait NewUserNotificationTwin {
+    fn notify(&self, user_id: Value, notify: Value) -> Result<Value, PortError>;
+}
+
+/// A write's answer: an id, or the `WP_Error` read into the users API's error value.
+fn write_result(answer: Value) -> Result<UserWriteResult, UserError> {
+    let is_error = crate::adapters::call_php("is_wp_error", std::slice::from_ref(&answer))?;
+    if !crate::adapters::truthy(&is_error) {
+        return Ok(Ok(to_php_int(&from_php(&answer).map_err(failed)?)));
+    }
+    let read = |method: &str| -> Result<PhpValue, UserError> {
+        from_php(&crate::adapters::call_method(&answer, method, &[])?).map_err(failed)
+    };
+    Ok(Err(UserWriteError {
+        code: String::from_utf8_lossy(&to_php_string(&read("get_error_code")?)).into_owned(),
+        message: String::from_utf8_lossy(&to_php_string(&read("get_error_message")?)).into_owned(),
+        data: read("get_error_data")?,
+    }))
+}
+
+impl UserWrites for PhpBound {
+    fn insert_user(&self, userdata: &PhpValue) -> Result<UserWriteResult, UserError> {
+        write_result(self.raw("insert_user", vec![php(userdata)?])?)
+    }
+    fn update_user(&self, userdata: &PhpValue) -> Result<UserWriteResult, UserError> {
+        write_result(self.raw("update_user", vec![php(userdata)?])?)
+    }
+    fn create_user(
+        &self,
+        username: &PhpValue,
+        password: &PhpValue,
+        email: &PhpValue,
+    ) -> Result<UserWriteResult, UserError> {
+        write_result(self.raw(
+            "create_user",
+            vec![php(username)?, php(password)?, php(email)?],
+        )?)
+    }
+    fn delete_user(&self, id: &PhpValue, reassign: &PhpValue) -> Result<bool, UserError> {
+        self.yes("delete_user", vec![php(id)?, php(reassign)?])
+    }
+    fn editable_roles(&self) -> Result<HookValue, UserError> {
+        self.raw("editable_roles", Vec::new())
+    }
+    fn username_exists(&self, username: &PhpValue) -> Result<HookValue, UserError> {
+        self.raw("username_exists", vec![php(username)?])
+    }
+    fn email_exists(&self, email: &PhpValue) -> Result<HookValue, UserError> {
+        self.raw("email_exists", vec![php(email)?])
+    }
+    fn validate_username(&self, username: &PhpValue) -> Result<HookValue, UserError> {
+        self.raw("validate_username", vec![php(username)?])
+    }
+    fn register_new_user(
+        &self,
+        login: &PhpValue,
+        email: &PhpValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw("register_new_user", vec![php(login)?, php(email)?])
+    }
+    fn send_new_user_notifications(
+        &self,
+        user_id: &PhpValue,
+        notify: &PhpValue,
+    ) -> Result<(), UserError> {
+        self.none(
+            "send_new_user_notifications",
+            vec![php(user_id)?, php(notify)?],
+        )
+    }
+    fn send_confirmation_on_profile_email(
+        &self,
+        user_id: &PhpValue,
+    ) -> Result<PhpValue, UserError> {
+        self.call("send_confirmation_on_profile_email", vec![php(user_id)?])
+    }
+    fn new_user_email_admin_notice(&self) -> Result<(), UserError> {
+        self.none("new_user_email_admin_notice", Vec::new())
+    }
+    fn register_persisted_preferences_meta(&self) -> Result<(), UserError> {
+        self.none("register_persisted_preferences_meta", Vec::new())
+    }
+}
+
+impl PasswordSetter for PhpBound {
+    fn set_password(&self, password: &PhpValue, user_id: &PhpValue) -> Result<(), UserError> {
+        self.none("set_password", vec![php(password)?, php(user_id)?])
+    }
+}
+
+impl Passwords for PhpBound {
+    fn hash(&self, password: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("hash", vec![php(password)?])
+    }
+    fn generate(&self, length: i64, special: bool) -> Result<PhpValue, UserError> {
+        self.call("generate", vec![Value::Int(length), Value::Bool(special)])
+    }
+    fn rand(&self) -> Result<PhpValue, UserError> {
+        self.call("rand", Vec::new())
+    }
+}
+
+impl Mailer for PhpBound {
+    fn mail(
+        &self,
+        to: &PhpValue,
+        subject: &PhpValue,
+        message: &PhpValue,
+        headers: &PhpValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw(
+            "mail",
+            vec![php(to)?, php(subject)?, php(message)?, php(headers)?],
+        )
+    }
+}
+
+impl Links for PhpBound {
+    fn delete_link(&self, id: &PhpValue) -> Result<(), UserError> {
+        self.none("delete_link", vec![php(id)?])
+    }
+}
+
+impl UserPosts for PhpBound {
+    fn post_types(&self) -> Result<Vec<UserPostTypeFacts>, UserError> {
+        Ok(match self.call("post_types", Vec::new())? {
+            PhpValue::Array(types) => types
+                .into_iter()
+                .map(|(_, facts)| UserPostTypeFacts {
+                    name: to_php_string(&crate::adapters::field(&facts, "name")),
+                    delete_with_user: crate::adapters::field(&facts, "delete_with_user"),
+                    supports_author: !is_empty(&crate::adapters::field(&facts, "supports_author")),
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+    }
+    fn delete_post(&self, id: &PhpValue) -> Result<(), UserError> {
+        self.none("delete_post", vec![php(id)?])
+    }
+}
+
+impl Locales for PhpBound {
+    fn switch_to_user_locale(&self, user_id: i64) -> Result<bool, UserError> {
+        self.yes("switch_to_user_locale", vec![Value::Int(user_id)])
+    }
+    fn restore_previous_locale(&self) -> Result<(), UserError> {
+        self.none("restore_previous_locale", Vec::new())
+    }
+    fn available_languages(&self) -> Result<PhpValue, UserError> {
+        self.call("available_languages", Vec::new())
+    }
+}
+
+impl Urls for PhpBound {
+    fn home_url(&self) -> Result<PhpValue, UserError> {
+        self.call("home_url", Vec::new())
+    }
+    fn self_admin_url(&self, path: &[u8]) -> Result<PhpValue, UserError> {
+        self.call("self_admin_url", vec![string(path)])
+    }
+    fn login_url(&self) -> Result<PhpValue, UserError> {
+        self.call("login_url", Vec::new())
+    }
+    fn nonce_url(&self, url: &PhpValue, action: &[u8]) -> Result<PhpValue, UserError> {
+        self.call("nonce_url", vec![php(url)?, string(action)])
+    }
+}
+
+impl ErrorObjects for PhpBound {
+    fn new_error(&self) -> Result<HookValue, UserError> {
+        self.raw("new_error", Vec::new())
+    }
+    fn add(
+        &self,
+        error: &HookValue,
+        code: &str,
+        message: &PhpValue,
+        data: &PhpValue,
+    ) -> Result<(), UserError> {
+        self.none(
+            "add",
+            vec![
+                error.clone(),
+                Value::Str(code.to_owned()),
+                php(message)?,
+                php(data)?,
+            ],
+        )
+    }
+    fn has_errors(&self, error: &HookValue) -> Result<bool, UserError> {
+        self.yes("has_errors", vec![error.clone()])
+    }
+    fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
+        self.yes("is_error", vec![value.clone()])
+    }
+}
+
+/// An `array( $isset, $value )` answer.
+fn pair(answer: PhpValue) -> Option<PhpValue> {
+    match answer {
+        PhpValue::Array(items) => match items.as_slice() {
+            [(_, isset), (_, value)] if !is_empty(isset) => Some(value.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl RequestValues for PhpBound {
+    fn post(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(pair(self.call("post", vec![Value::Str(key.to_owned())])?))
+    }
+    fn set_post(&self, key: &str, value: &PhpValue) -> Result<(), UserError> {
+        self.none("set_post", vec![Value::Str(key.to_owned()), php(value)?])
+    }
+    fn cookie(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(pair(self.call("cookie", vec![Value::Str(key.to_owned())])?))
+    }
+    fn global(&self, name: &str) -> Result<HookValue, UserError> {
+        self.raw("global", vec![Value::Str(name.to_owned())])
+    }
+    fn set_global(&self, name: &str, value: &HookValue) -> Result<(), UserError> {
+        self.none(
+            "set_global",
+            vec![Value::Str(name.to_owned()), value.clone()],
+        )
+    }
+}
+
+impl AdminNotices for PhpBound {
+    fn admin_notice(&self, message: &PhpValue, args: &PhpValue) -> Result<(), UserError> {
+        self.none("admin_notice", vec![php(message)?, php(args)?])
+    }
+}
+
+impl MetaRegistration for PhpBound {
+    fn register_meta(
+        &self,
+        object_type: &str,
+        key: &[u8],
+        args: &PhpValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw(
+            "register_meta",
+            vec![Value::Str(object_type.to_owned()), string(key), php(args)?],
+        )
+    }
+}
+
+impl AuthCookieRefresh for PhpBound {
+    fn logged_in_cookie(&self) -> Result<PhpValue, UserError> {
+        self.call("logged_in_cookie", Vec::new())
+    }
+    fn clear(&self) -> Result<(), UserError> {
+        self.none("clear", Vec::new())
+    }
+    fn set(&self, user_id: i64, remember: bool, token: &PhpValue) -> Result<(), UserError> {
+        self.none(
+            "set",
+            vec![Value::Int(user_id), Value::Bool(remember), php(token)?],
+        )
+    }
+}
+
+impl NewUserNotification for PhpBound {
+    fn notify(&self, user_id: &PhpValue, notify: &PhpValue) -> Result<(), UserError> {
+        self.none("notify", vec![php(user_id)?, php(notify)?])
+    }
+}
+
+pub(crate) fn user_writes(object: PhpObject) -> Rc<dyn UserWrites> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn password_setter(object: PhpObject) -> Rc<dyn PasswordSetter> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn passwords(object: PhpObject) -> Rc<dyn Passwords> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn mailer(object: PhpObject) -> Rc<dyn Mailer> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn links(object: PhpObject) -> Rc<dyn Links> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn user_posts(object: PhpObject) -> Rc<dyn UserPosts> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn locales(object: PhpObject) -> Rc<dyn Locales> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn urls(object: PhpObject) -> Rc<dyn Urls> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn error_objects(object: PhpObject) -> Rc<dyn ErrorObjects> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn request_values(object: PhpObject) -> Rc<dyn RequestValues> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn admin_notices(object: PhpObject) -> Rc<dyn AdminNotices> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn meta_registration(object: PhpObject) -> Rc<dyn MetaRegistration> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_cookie_refresh(object: PhpObject) -> Rc<dyn AuthCookieRefresh> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn new_user_notification(object: PhpObject) -> Rc<dyn NewUserNotification> {
     Rc::new(PhpBound::new(object))
 }

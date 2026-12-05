@@ -10,7 +10,7 @@ use speedyspec_wp_object_cache_contracts::ObjectCacheError;
 use speedyspec_wp_users_contracts::{UserError, UserId};
 
 use crate::get_data_by::UserReadPorts;
-use crate::php::{gettype, hook_error, hv, prop, sprintf};
+use crate::php::{gettype, hook_error, hv, prop, sprintf_str};
 use crate::user_data::UserDataMapper;
 
 /// An object cache failure as the users API reports it.
@@ -127,12 +127,12 @@ pub fn non_cached_ids(
         if valid_cache_id(id) {
             valid.push(to_php_int(id));
         } else {
-            let message = sprintf(
+            let message = sprintf_str(
                 &ports
                     .translator
                     .translate("Object ID must be an integer, %s given.", None)?,
                 &[gettype(id)],
-            );
+            )?;
             ports
                 .notices
                 .doing_it_wrong("_get_non_cached_ids", &message, "6.3.0")?;

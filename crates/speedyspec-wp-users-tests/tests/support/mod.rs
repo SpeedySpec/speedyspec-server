@@ -286,6 +286,18 @@ fn back(value: HookValue) -> PhpValue {
 }
 
 impl Formatting for RustFormatting {
+    fn sanitize_title(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
+    fn is_email(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
+    fn specialchars_decode(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
+    fn sanitize_text_field(&self, t: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(t.clone())
+    }
     fn sanitize_user(&self, name: &PhpValue, strict: bool) -> Result<PhpValue, UserError> {
         self.text
             .sanitize_user(&string_bytes(name), strict)
@@ -384,6 +396,25 @@ fn fold(b: &[u8]) -> Vec<u8> {
 }
 
 impl UserRepository for Collated {
+    fn insert(
+        &self,
+        row: &speedyspec_wp_users_contracts::UserChanges,
+    ) -> Result<UserId, UserError> {
+        self.0.insert(row)
+    }
+    fn update(
+        &self,
+        id: UserId,
+        changes: &speedyspec_wp_users_contracts::UserChanges,
+    ) -> Result<(), UserError> {
+        self.0.update(id, changes)
+    }
+    fn delete(&self, id: UserId) -> Result<bool, UserError> {
+        self.0.delete(id)
+    }
+    fn nicename_owner(&self, nicename: &[u8], login: &[u8]) -> Result<Option<UserId>, UserError> {
+        self.0.nicename_owner(nicename, login)
+    }
     fn engine(&self) -> String {
         "memory".into()
     }
