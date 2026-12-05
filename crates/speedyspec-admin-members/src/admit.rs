@@ -119,11 +119,10 @@ impl AdmitService {
         if sites.site(site).is_none() {
             return Err(not_found());
         }
+        // A hub user id beyond i64 cannot be a WordPress user, so it is on no blog.
         let on_blog = viewer.super_admin
-            || sites
-                .blogs_of_user(UserId(viewer.user as i64))
-                .iter()
-                .any(|s| s.id == site);
+            || i64::try_from(viewer.user)
+                .is_ok_and(|id| sites.blogs_of_user(UserId(id)).iter().any(|s| s.id == site));
         if !on_blog {
             return Err(handler(
                 "ss_admin_site_forbidden",

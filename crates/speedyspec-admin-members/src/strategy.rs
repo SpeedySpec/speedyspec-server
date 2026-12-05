@@ -2,11 +2,11 @@
 
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_members_contracts::{
-    Access, AssertedAccess, AssertionClaims, Connection, Grant, InstallationId, LinkRequest, Member,
+    AssertedAccess, AssertionClaims, Connection, Grant, InstallationId, LinkRequest, Member,
 };
 
 use crate::ASSERTION_TTL_SECS;
-use crate::policy::{Admission, Viewer, effective, handler};
+use crate::policy::{Admission, Viewer, connection_read_only, effective, handler, is_read_only};
 
 /// What the hub stamps on an assertion that the member and the grant do not decide.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,12 +67,8 @@ impl ConnectionStrategy for DatabaseMember {
         let grant = self.grant.as_ref();
         let (role, access) = effective(viewer, &self.member, grant)?;
         let existing = grant.and_then(|g| g.local_login.clone());
-        let read_only_connection = matches!(
-            &self.member.connection,
-            Connection::Database(db) if db.access == Access::ReadOnly
-        );
         // A read-only connection cannot create a local user, so the hub user needs one already.
-        if read_only_connection && self.link.is_none() && existing.is_none() {
+        if connection_read_only(&self.member) && self.link.is_none() && existing.is_none() {
             return Err(handler(
                 "ss_admin_no_local_user",
                 "This site is connected read-only and you have no local user on it.",
@@ -172,10 +168,9 @@ pub fn strategy_for(
     link: Option<i64>,
     context: AssertionContext,
 ) -> Box<dyn ConnectionStrategy> {
-    let grant_read_only = grant.as_ref().is_some_and(|g| g.read_only);
+    let read_only = is_read_only(&member, grant.as_ref());
     match &member.connection {
-        Connection::Database(db) => {
-            let read_only = db.access == Access::ReadOnly || grant_read_only;
+        Connection::Database(_) => {
             let strategy = DatabaseMember::new(member, grant, link, context);
             if read_only {
                 Box::new(ReadOnly(strategy))
@@ -185,7 +180,7 @@ pub fn strategy_for(
         }
         Connection::Token(_) => {
             let strategy = TokenMember::new(member, grant);
-            if grant_read_only {
+            if read_only {
                 Box::new(ReadOnly(strategy))
             } else {
                 Box::new(strategy)

@@ -71,23 +71,28 @@ pub fn effective(
             403,
         ));
     }
-    let grant_read_only = grant.is_some_and(|g| g.read_only);
-    let (role, connection_read_only) = match &member.connection {
-        Connection::Database(db) => {
-            let role = if viewer.super_admin {
-                EffectiveRole::SuperAdmin
-            } else {
-                let slug = grant.and_then(|g| g.role.clone());
-                EffectiveRole::Role(slug.unwrap_or_else(|| "administrator".to_string()))
-            };
-            (role, db.access == Access::ReadOnly)
+    let role = match &member.connection {
+        Connection::Database(_) if viewer.super_admin => EffectiveRole::SuperAdmin,
+        Connection::Database(_) => {
+            let slug = grant.and_then(|g| g.role.clone());
+            EffectiveRole::Role(slug.unwrap_or_else(|| "administrator".to_string()))
         }
-        Connection::Token(_) => (EffectiveRole::Role("token".to_string()), false),
+        Connection::Token(_) => EffectiveRole::Role("token".to_string()),
     };
-    let access = if connection_read_only || grant_read_only {
+    let access = if is_read_only(member, grant) {
         AssertedAccess::ReadOnly
     } else {
         AssertedAccess::ReadWrite
     };
     Ok((role, access))
+}
+
+/// Whether the member's connection is a read-only database connection.
+pub(crate) fn connection_read_only(member: &Member) -> bool {
+    matches!(&member.connection, Connection::Database(db) if db.access == Access::ReadOnly)
+}
+
+/// The one read-only rule: a read-only database connection or a read-only grant.
+pub(crate) fn is_read_only(member: &Member, grant: Option<&Grant>) -> bool {
+    connection_read_only(member) || grant.is_some_and(|g| g.read_only)
 }

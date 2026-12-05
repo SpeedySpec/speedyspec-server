@@ -12,6 +12,8 @@ pub const ASSERTION_TTL_SECS: i64 = 30;
 
 /// The longest token the signer accepts.
 const MAX_TOKEN_LEN: usize = 4096;
+/// The shortest front key accepted, in bytes.
+const MIN_KEY_LEN: usize = 32;
 /// Clock skew allowed between the hub and a member, in seconds.
 const LEEWAY_SECS: i64 = 5;
 
@@ -22,8 +24,16 @@ pub struct HmacAssertionSigner {
 }
 
 impl HmacAssertionSigner {
-    /// A signer for `hub` under `front_key` (which must not be empty).
+    /// A signer for `hub` under `front_key`.
+    ///
+    /// # Panics
+    /// When `front_key` is shorter than 32 bytes (the front key is 32 random bytes): a short key makes the derived
+    /// key guessable, so the signer fails closed rather than sign forgeable assertions.
     pub fn new(front_key: &[u8], hub: InstallationId) -> Self {
+        assert!(
+            front_key.len() >= MIN_KEY_LEN,
+            "the front key must be at least {MIN_KEY_LEN} bytes"
+        );
         Self {
             key: Hs256::derive(front_key, ASSERTION_CONTEXT),
             hub,
@@ -52,6 +62,10 @@ impl AssertionSigner for HmacAssertionSigner {
                 JwsRejected::Algorithm => AssertionRejected::Algorithm,
                 JwsRejected::Signature => AssertionRejected::Signature,
             })?;
+        // The hub never issues these; a signed one is a bug or misuse, so refuse it before trusting its times.
+        if claims.expires < claims.issued || claims.expires - claims.issued > ASSERTION_TTL_SECS {
+            return Err(AssertionRejected::Malformed);
+        }
         if claims.audience != *audience {
             return Err(AssertionRejected::Audience);
         }

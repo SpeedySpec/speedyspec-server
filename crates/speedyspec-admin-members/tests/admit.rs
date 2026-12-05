@@ -261,3 +261,13 @@ fn sign_goes_through_the_signer() {
     assert_eq!(s.sign(&assertion).unwrap(), "signed");
     assert_eq!(w.signer.0.get(), 1);
 }
+
+#[test]
+fn a_user_id_beyond_i64_is_not_on_any_blog() {
+    let w = world_with(db(Access::ReadWrite));
+    let e = w
+        .service(true)
+        .admit(Some(&viewer(u64::MAX, false)), 1, None, false, None)
+        .unwrap_err();
+    assert_eq!(code(e), ("ss_admin_site_forbidden".into(), 403));
+}
