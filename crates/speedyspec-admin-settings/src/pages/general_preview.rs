@@ -61,7 +61,8 @@ impl PlainRouteHandler for GeneralPreview {
             let schema = schema_of(name);
             let plural =
                 |single: &str, many: &str, n: i64| p.helpers.translate_plural(single, many, n);
-            validate_value(value, schema, name, translate, &plural)
+            let sprintf = |format: &str, args: &[HookValue]| p.helpers.wp_sprintf(format, args);
+            validate_value(value, schema, name, translate, &plural, &sprintf)
         });
         if !invalid.is_empty() {
             return Ok(invalid_param_details(&p.shell, &invalid));

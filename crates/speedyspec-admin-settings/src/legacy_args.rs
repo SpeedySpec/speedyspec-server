@@ -127,22 +127,71 @@ pub(crate) fn validate_legacy_names(
     }
 }
 
-/// The type of a scalar argument (`type` in its schema).
+/// The type of a scalar argument (`type` in its schema): one type, or a list of two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgKind {
     String,
     Integer,
     Number,
     Boolean,
+    /// `['integer', 'string']`.
+    IntegerOrString,
+    /// `['string', 'integer']`.
+    StringOrInteger,
 }
 
 impl ArgKind {
+    /// The type as an error message names it (a list as `implode( ',', $types )`).
     fn name(self) -> &'static str {
         match self {
             ArgKind::String => "string",
             ArgKind::Integer => "integer",
             ArgKind::Number => "number",
             ArgKind::Boolean => "boolean",
+            ArgKind::IntegerOrString => "integer,string",
+            ArgKind::StringOrInteger => "string,integer",
+        }
+    }
+
+    /// The type `value` is checked and sanitized as: the type itself, or for a list
+    /// `rest_handle_multi_type_schema()`'s best type (`''` is a string when the list has one, else the first type in
+    /// the list's order that `value` is); `None` when the list has none.
+    fn resolve(self, value: &Value) -> Option<ArgKind> {
+        let types = match self {
+            ArgKind::IntegerOrString => [ArgKind::Integer, ArgKind::String],
+            ArgKind::StringOrInteger => [ArgKind::String, ArgKind::Integer],
+            single => return Some(single),
+        };
+        if matches!(value, Value::String(s) if s.is_empty()) {
+            return Some(ArgKind::String);
+        }
+        types.into_iter().find(|kind| match kind {
+            // `rest_is_integer()`.
+            ArgKind::Integer => numeric(value).is_some_and(|n| is_rest_integer(value, n)),
+            // `is_string()`.
+            _ => matches!(value, Value::String(_)),
+        })
+    }
+}
+
+/// A `pattern` the settings routes declare, as `rest_validate_json_schema_pattern()` matches it (PCRE, `u` flag).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArgPattern {
+    /// `^$`: the empty value of a cleared input. PCRE's `$` also matches before a final newline, so `"\n"` matches.
+    Empty,
+}
+
+impl ArgPattern {
+    /// The pattern as the schema gives it (and the refusal names it).
+    pub fn source(self) -> &'static str {
+        match self {
+            ArgPattern::Empty => "^$",
+        }
+    }
+
+    fn matches(self, text: &str) -> bool {
+        match self {
+            ArgPattern::Empty => text.is_empty() || text == "\n",
         }
     }
 }
@@ -160,6 +209,10 @@ pub struct ArgSchema {
     pub minimum: Option<i64>,
     /// `maximum` (numbers and integers).
     pub maximum: Option<i64>,
+    /// `pattern` (strings).
+    pub pattern: Option<ArgPattern>,
+    /// `enum`, of strings.
+    pub enum_values: Option<&'static [&'static str]>,
 }
 
 impl ArgSchema {
@@ -171,30 +224,40 @@ impl ArgSchema {
             max_length: None,
             minimum: None,
             maximum: None,
+            pattern: None,
+            enum_values: None,
         }
     }
 }
 
-/// `rest_validate_value_from_schema( $value, $schema, $param )` for a scalar schema: the type (`rest_is_boolean()`,
-/// `is_numeric()` and `rest_is_integer()`, `is_string()`), then `minimum`/`maximum` and `maxLength`, with the
-/// reference's codes and messages. `translate` is `__()`, `plural` is `_n()`.
+/// `wp_sprintf( $format, ...$args )`, which the `enum` refusal formats its list of values with (`%l`).
+pub(crate) type WpSprintf<'a> = &'a dyn Fn(&str, &[HookValue]) -> String;
+
+/// `rest_validate_value_from_schema( $value, $schema, $param )` for a scalar schema: the type (a list's best type,
+/// then `rest_is_boolean()`, `is_numeric()` and `rest_is_integer()`, `is_string()`), then `minimum`/`maximum`,
+/// `maxLength` and `pattern`, then `enum`, with the reference's codes and messages. `translate` is `__()`, `plural` is
+/// `_n()`, `sprintf` is `wp_sprintf()`.
 pub(crate) fn validate_value(
     value: &Value,
     schema: &ArgSchema,
     param: &str,
     translate: &dyn Fn(&str) -> String,
     plural: &dyn Fn(&str, &str, i64) -> String,
+    sprintf: WpSprintf<'_>,
 ) -> Result<(), SchemaError> {
-    let invalid_type = || not_of_type(param, schema.kind.name(), translate);
-    match schema.kind {
+    let invalid_type = |kind: ArgKind| not_of_type(param, kind.name(), translate);
+    let Some(kind) = schema.kind.resolve(value) else {
+        return Err(invalid_type(schema.kind));
+    };
+    match kind {
         ArgKind::Boolean => {
             if !is_rest_boolean(value) {
-                return Err(invalid_type());
+                return Err(invalid_type(kind));
             }
         }
         ArgKind::String => {
             let Value::String(text) = value else {
-                return Err(invalid_type());
+                return Err(invalid_type(kind));
             };
             if let Some(max) = schema.max_length
                 && text.chars().count() > max
@@ -213,10 +276,21 @@ pub(crate) fn validate_value(
                     data: Value::Null,
                 });
             }
+            if let Some(pattern) = schema.pattern
+                && !pattern.matches(text)
+            {
+                return Err(SchemaError {
+                    code: "rest_invalid_pattern",
+                    message: translate("%1$s does not match pattern %2$s.")
+                        .replacen("%1$s", param, 1)
+                        .replacen("%2$s", pattern.source(), 1),
+                    data: Value::Null,
+                });
+            }
         }
         ArgKind::Number | ArgKind::Integer => {
             let Some(number) = numeric(value) else {
-                return Err(invalid_type());
+                return Err(invalid_type(kind));
             };
             if let Some(message) = out_of_bounds(number, schema, param, translate) {
                 return Err(SchemaError {
@@ -225,22 +299,69 @@ pub(crate) fn validate_value(
                     data: Value::Null,
                 });
             }
-            if schema.kind == ArgKind::Integer && !is_rest_integer(value, number) {
-                return Err(invalid_type());
+            if kind == ArgKind::Integer && !is_rest_integer(value, number) {
+                return Err(invalid_type(kind));
             }
         }
+        // `resolve()` answers one type.
+        ArgKind::IntegerOrString | ArgKind::StringOrInteger => {}
     }
-    Ok(())
+    match schema.enum_values {
+        Some(values) if !values.is_empty() => {
+            not_in_enum(value, schema, values, param, translate, sprintf)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `rest_validate_enum()`: the sanitized value must be one of `values` (`rest_are_values_equal()`: strictly equal).
+fn not_in_enum(
+    value: &Value,
+    schema: &ArgSchema,
+    values: &[&str],
+    param: &str,
+    translate: &dyn Fn(&str) -> String,
+    sprintf: WpSprintf<'_>,
+) -> Result<(), SchemaError> {
+    if let Value::String(sanitized) = sanitize_value(value, schema)
+        && values.contains(&sanitized.as_str())
+    {
+        return Ok(());
+    }
+    let param = HookValue::Str(param.to_owned());
+    let message = match values {
+        [only] => sprintf(
+            &translate("%1$s is not %2$s."),
+            &[param, HookValue::Str((*only).to_owned())],
+        ),
+        _ => {
+            let list = values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (Key::Int(i as i64), HookValue::Str((*v).to_owned())))
+                .collect();
+            sprintf(
+                &translate("%1$s is not one of %2$l."),
+                &[param, HookValue::Array(list)],
+            )
+        }
+    };
+    Err(SchemaError {
+        code: "rest_not_in_enum",
+        message,
+        data: Value::Null,
+    })
 }
 
 /// `rest_sanitize_value_from_schema()` for a valid scalar: `(string)`, `(int)`, `(float)` or
-/// `rest_sanitize_boolean()`.
+/// `rest_sanitize_boolean()`, as its type (a list's best type; a value it has none for is kept as it is).
 pub(crate) fn sanitize_value(value: &Value, schema: &ArgSchema) -> Value {
-    match schema.kind {
-        ArgKind::String => Value::String(php_text(value)),
-        ArgKind::Integer => Value::Int(numeric(value).map_or(0, |n| n as i64)),
-        ArgKind::Number => Value::Float(numeric(value).unwrap_or(0.0)),
-        ArgKind::Boolean => Value::Bool(match value {
+    match schema.kind.resolve(value) {
+        None | Some(ArgKind::IntegerOrString | ArgKind::StringOrInteger) => value.clone(),
+        Some(ArgKind::String) => Value::String(php_text(value)),
+        Some(ArgKind::Integer) => Value::Int(numeric(value).map_or(0, |n| n as i64)),
+        Some(ArgKind::Number) => Value::Float(numeric(value).unwrap_or(0.0)),
+        Some(ArgKind::Boolean) => Value::Bool(match value {
             Value::Bool(b) => *b,
             Value::String(s) if s.eq_ignore_ascii_case("false") => false,
             Value::String(s) => !s.is_empty() && s != "0",
@@ -290,7 +411,7 @@ fn is_rest_boolean(value: &Value) -> bool {
 }
 
 /// `is_numeric()`, as the number: an integer, a float, or a numeric string (surrounding whitespace allowed).
-fn numeric(value: &Value) -> Option<f64> {
+pub(crate) fn numeric(value: &Value) -> Option<f64> {
     match value {
         Value::Int(i) => Some(*i as f64),
         Value::Float(f) => Some(*f),

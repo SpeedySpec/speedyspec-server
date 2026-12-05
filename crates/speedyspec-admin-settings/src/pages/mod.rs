@@ -2,16 +2,23 @@
 
 mod general;
 mod general_preview;
+mod media;
+mod writing;
 
 pub use general::GeneralSettings;
 pub use general_preview::{DismissPendingAdminEmail, GeneralPreview};
+pub use media::MediaSettings;
+pub use writing::WritingSettings;
 
+use indexmap::IndexMap;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_shell::errors::failed;
+use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_options_contracts::php_string;
+use speedyspec_wp_options_contracts::{php_empty, php_string};
 
 use crate::SettingsPorts;
+use crate::legacy_args::{hook_value, numeric};
 use crate::save::checked;
 
 /// `get_option( $name )`: a failure of a plugin's option filter is answered as it failed, any other 500.
@@ -95,6 +102,46 @@ fn leading_number(text: &str) -> f64 {
 /// PHP's `trim()`.
 fn php_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
+}
+
+/// PHP's `(bool)` cast of a filter's answer.
+fn truthy(value: &Value) -> bool {
+    !php_empty(&hook_value(value))
+}
+
+/// PHP 8's loose `$value < $number`: a bool or null compared as bools, a numeric string as a number, any other string
+/// with the number's string, an array never less.
+fn php_less_than(value: &HookValue, number: i64) -> bool {
+    match &*value.read() {
+        HookValue::Null => number != 0,
+        HookValue::Bool(b) => !*b && number != 0,
+        HookValue::Int(i) => *i < number,
+        HookValue::Float(f) => *f < number as f64,
+        HookValue::Str(s) => match numeric(&Value::String(s.clone())) {
+            Some(n) => n < number as f64,
+            None => s.as_bytes() < number.to_string().as_bytes(),
+        },
+        HookValue::Bytes(b) => b.as_slice() < number.to_string().as_bytes(),
+        HookValue::Array(_) => false,
+        // An object compared with a number is 1.
+        HookValue::Opaque(_) => 1 < number,
+    }
+}
+
+/// The read body, with `"unavailable": [areas]` last when an area it needs is unbound.
+fn with_unavailable(
+    mut data: IndexMap<String, Value>,
+    areas: &[&'static str],
+) -> IndexMap<String, Value> {
+    let mut unavailable = Vec::new();
+    for area in areas {
+        unavailable_area(&mut unavailable, area);
+    }
+    if !unavailable.is_empty() {
+        let areas = unavailable.into_iter().map(Value::from).collect();
+        data.insert("unavailable".into(), Value::List(areas));
+    }
+    data
 }
 
 /// Adds `area` to `unavailable` once.

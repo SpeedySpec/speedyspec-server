@@ -14,8 +14,8 @@ use speedyspec_operation_contracts::{Kind, Property, Schema, SchemaKind};
 use speedyspec_rest_contracts::RestMethod;
 
 use crate::{
-    DismissPendingAdminEmail, GeneralPreview, GeneralSettings, SettingsController, SettingsPage,
-    SettingsPortsFactory,
+    DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings, SettingsController,
+    SettingsPage, SettingsPortsFactory, WritingSettings,
 };
 
 /// The general screen's preview, a plain route.
@@ -134,6 +134,8 @@ pub(crate) fn route_hooks(page: &str) -> Vec<String> {
 fn strategy(page: &str) -> Option<Rc<dyn SettingsPage>> {
     match page {
         "general" => Some(Rc::new(GeneralSettings)),
+        "media" => Some(Rc::new(MediaSettings)),
+        "writing" => Some(Rc::new(WritingSettings::default())),
         _ => None,
     }
 }

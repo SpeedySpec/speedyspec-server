@@ -5,6 +5,7 @@
 
 pub mod classic;
 pub mod general;
+pub mod writing;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -139,6 +140,12 @@ pub struct World {
     pub dying_filters: RefCell<HashSet<String>>,
     /// The helper in which a plugin callback calls `wp_die()` (kept for `take_failure`).
     pub dying_helper: RefCell<Option<&'static str>>,
+    /// The network's options (`get_site_option`; `false` when absent).
+    pub site_options: RefCell<HashMap<String, HookValue>>,
+    /// What `wp_generate_password()` answers (`random_password` filtered), when set; else `pw` and a counter.
+    pub password: RefCell<Option<String>>,
+    /// How many passwords were generated.
+    pub passwords: std::cell::Cell<u32>,
 }
 
 impl World {
@@ -176,6 +183,9 @@ impl World {
             previewed: Rc::default(),
             dying_filters: RefCell::default(),
             dying_helper: RefCell::default(),
+            site_options: RefCell::default(),
+            password: RefCell::default(),
+            passwords: std::cell::Cell::new(0),
         })
     }
 
@@ -501,8 +511,14 @@ impl Drop for Bridge {
 impl Restore for Bridge {}
 
 impl SettingsHelpers for World {
-    fn get_site_option(&self, _: &str) -> HookValue {
-        unimplemented!()
+    fn get_site_option(&self, name: &str) -> HookValue {
+        self.note(&format!("get_site_option {name}"));
+        self.dies_in("get_site_option");
+        self.site_options
+            .borrow()
+            .get(name)
+            .cloned()
+            .unwrap_or(HookValue::Bool(false))
     }
     fn is_utf8_charset(&self) -> bool {
         unimplemented!()
@@ -642,6 +658,39 @@ impl SettingsHelpers for World {
         ));
         *self.previewed.borrow_mut() = Some((timezone_string.to_owned(), gmt_offset));
         Box::new(Previewed(self.previewed.clone(), self.log.clone()))
+    }
+    /// `%1$s` as the first argument, `%2$s` as the second, `%2$l` as the second's items joined as `wp_sprintf_l()`
+    /// joins them by default.
+    fn wp_sprintf(&self, format: &str, args: &[HookValue]) -> String {
+        self.note(&format!("wp_sprintf {format}"));
+        self.dies_in("wp_sprintf");
+        let scalar = |value: &HookValue| match value {
+            HookValue::Str(s) => s.clone(),
+            other => format!("{other:?}"),
+        };
+        let mut out = format.replacen("%1$s", &scalar(&args[0]), 1);
+        if let Some(HookValue::Array(items)) = args.get(1) {
+            let items: Vec<String> = items.iter().map(|(_, v)| scalar(v)).collect();
+            let list = match items.as_slice() {
+                [only] => only.clone(),
+                [a, b] => format!("{a} and {b}"),
+                [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+                [] => String::new(),
+            };
+            out = out.replacen("%2$l", &list, 1);
+        } else if let Some(second) = args.get(1) {
+            out = out.replacen("%2$s", &scalar(second), 1);
+        }
+        out
+    }
+    fn wp_generate_password(&self, length: u32, special_chars: bool) -> String {
+        self.note(&format!("wp_generate_password {length} {special_chars}"));
+        self.dies_in("wp_generate_password");
+        self.passwords.set(self.passwords.get() + 1);
+        self.password
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| format!("pw{:06}", self.passwords.get()))
     }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");

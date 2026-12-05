@@ -106,6 +106,13 @@ pub trait SettingsHelpers {
     /// `pre_option_gmt_offset` (answering `wp_timezone_override_offset()` for a non-empty `timezone_string`, else
     /// `gmt_offset`), as the preview does, until the guard drops: dropping it removes both, on every path (Memento).
     fn preview_timezone(&self, timezone_string: &str, gmt_offset: HookValue) -> Box<dyn Restore>;
+    /// `wp_sprintf( $format, ...$args )`, its `wp_sprintf` and `wp_sprintf_l` filters included (`%l` lists an
+    /// array). A plugin filter's failure is kept for
+    /// [`ShellHelpers::take_failure`](speedyspec_admin_shell::ShellHelpers::take_failure).
+    fn wp_sprintf(&self, format: &str, args: &[HookValue]) -> String;
+    /// `wp_generate_password( $length, $special_chars )`, its `random_password` filter included. A plugin filter's
+    /// failure is kept for [`ShellHelpers::take_failure`](speedyspec_admin_shell::ShellHelpers::take_failure).
+    fn wp_generate_password(&self, length: u32, special_chars: bool) -> String;
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;

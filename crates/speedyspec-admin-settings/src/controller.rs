@@ -78,6 +78,7 @@ impl SettingsController {
             submitted: RefCell::new(None),
             refusal: RefCell::new(None),
             hooks: RefCell::new(Vec::new()),
+            save_state: RefCell::new(None),
         };
         let has_callbacks = |hook: &str| p.shell.helpers.has_action(hook);
         let reply = WritePipeline {
@@ -124,7 +125,8 @@ fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps,
 }
 
 /// `WP_REST_Request::sanitize_params()` over the arguments the route declares (the page's value properties, `legacy`,
-/// `legacyNames`), in the request's order: 400 `rest_invalid_param` listing each refused one, or `None`.
+/// `legacyNames`), in the request's order: 400 `rest_invalid_param` listing each refused one, or `None`. A plugin
+/// failure in `wp_sprintf()`'s filters (an `enum` refusal) is answered as it failed.
 fn invalid_args(
     page: &dyn SettingsPage,
     p: &SettingsPorts,
@@ -144,12 +146,16 @@ fn invalid_args(
             Some((_, schema)) => {
                 let plural =
                     |single: &str, many: &str, n: i64| p.helpers.translate_plural(single, many, n);
-                validate_value(value, schema, name, translate, &plural)
+                let sprintf = |format: &str, args: &[HookValue]| p.helpers.wp_sprintf(format, args);
+                validate_value(value, schema, name, translate, &plural, &sprintf)
             }
             None if name == "legacy" => validate_legacy(value, translate),
             None => validate_legacy_names(value, translate),
         },
     );
+    if let Some(failure) = p.shell.helpers.take_failure() {
+        return Some(error_reply(failed(&p.shell, failure)));
+    }
     (!invalid.is_empty()).then(|| invalid_param_details(&p.shell, &invalid))
 }
 
@@ -216,6 +222,8 @@ struct SettingsStage<'a> {
     refusal: RefCell<Option<AdminReply>>,
     /// The save's hooks, its group's included, read once the caller may save.
     hooks: RefCell<Vec<String>>,
+    /// What the page keeps for the save ([`SettingsPage::begin_save`]), until the stage drops with the save.
+    save_state: RefCell<Option<Box<dyn Restore>>>,
 }
 
 impl SettingsStage<'_> {
@@ -344,6 +352,7 @@ impl WriteStage for SettingsStage<'_> {
                 area: "settings".into(),
             });
         }
+        *self.save_state.borrow_mut() = self.page.begin_save(p)?;
         match self.submitted(call) {
             Ok(submitted) => {
                 *self.submitted.borrow_mut() = Some(submitted);

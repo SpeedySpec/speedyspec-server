@@ -12,7 +12,7 @@
 //! - [`capture_settings_sections`] is `legacySections` (`wp_admin_capture_settings_sections()`): what plugins add to a
 //!   settings screen, captured on the classic screen.
 //! - [`GeneralSettings`] is `settings/general`, with its plain routes [`GeneralPreview`] and
-//!   [`DismissPendingAdminEmail`].
+//!   [`DismissPendingAdminEmail`]; [`MediaSettings`] is `settings/media`; [`WritingSettings`] is `settings/writing`.
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
 //!   and bind.
 //!
@@ -35,11 +35,13 @@ mod shown;
 
 pub use capture::{LegacySections, capture_settings_sections};
 pub use controller::SettingsController;
-pub use legacy_args::{ArgKind, ArgSchema, parse_legacy_names, parse_legacy_values};
+pub use legacy_args::{ArgKind, ArgPattern, ArgSchema, parse_legacy_names, parse_legacy_values};
 pub use notices::{SettingsNotice, notice, prepare_notice};
 pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
 pub use page::{SettingsPage, SubmittedValues};
-pub use pages::{DismissPendingAdminEmail, GeneralPreview, GeneralSettings};
+pub use pages::{
+    DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings, WritingSettings,
+};
 pub use ports::{
     SettingsHelpers, SettingsPorts, SettingsPortsFactory, TimezoneChoice, TimezoneTransition,
 };

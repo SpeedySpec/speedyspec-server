@@ -2,6 +2,7 @@
 //! subclasses give them.
 
 use indexmap::IndexMap;
+use speedyspec_admin::Restore;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_shell::SettingsError;
 use speedyspec_operation_contracts::Value;
@@ -38,6 +39,13 @@ pub trait SettingsPage {
     /// custom formats). Default none.
     fn extra_values(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// The start of a save, once the caller may save (the capability, the `settings` area) and before anything reads
+    /// the fields: a screen whose fields follow filters computes them here, once for the save (Writing's
+    /// `update_item()`), until the guard drops at the end of the save. Default nothing.
+    fn begin_save(&self, _p: &SettingsPorts) -> Result<Option<Box<dyn Restore>>, AdminError> {
+        Ok(None)
     }
 
     /// `get_settings()`: the read body for `user` (the current user), in the reference's key order.
