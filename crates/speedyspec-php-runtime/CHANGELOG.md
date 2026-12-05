@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.2](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.9.1...speedyspec-php-runtime-v1.9.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **php-runtime:** restore the admin shell dependencies a stale release PR dropped ([#208](https://github.com/SpeedySpec/speedyspec-server/issues/208)) ([a463543](https://github.com/SpeedySpec/speedyspec-server/commit/a463543c5553d45437eacdcf53acb5f2d8011633))
+
 ## [1.9.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.9.0...speedyspec-php-runtime-v1.9.1) (2026-12-05)
 
 ## [1.9.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.8.0...speedyspec-php-runtime-v1.9.0) (2026-12-05)
