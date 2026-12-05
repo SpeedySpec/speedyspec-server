@@ -135,11 +135,26 @@ impl RestUpgraderSkin {
         Ok(form)
     }
 
+    /// An error's line: `$message . ' ' . esc_html( strip_tags( $data ) )` when `data` is a non-empty string (PHP's
+    /// truthiness), else the message.
+    fn error_line(&self, message: &str, data: &PhpValue) -> String {
+        let helpers = self.ports.helpers.as_ref();
+        match data {
+            PhpValue::Str(bytes) if !php_empty(&String::from_utf8_lossy(bytes)) => {
+                let text = String::from_utf8_lossy(bytes);
+                format!(
+                    "{message} {}",
+                    helpers.esc_html(&helpers.strip_all_tags(&text))
+                )
+            }
+            _ => message.to_owned(),
+        }
+    }
+
     /// `WP_Ajax_Upgrader_Skin::get_error_messages()`: per code, its first message, with its last string datum (when
     /// not empty) stripped of tags and escaped; joined with `, `.
     fn error_messages(&self) -> String {
         let errors = self.errors.borrow();
-        let helpers = self.ports.helpers.as_ref();
         let mut codes: Vec<&str> = Vec::new();
         for error in errors.iter() {
             if !codes.contains(&error.code.as_str()) {
@@ -153,15 +168,9 @@ impl RestUpgraderSkin {
                 let message = of_code().next().map_or("", |e| e.message.as_str());
                 // WP_Error::add() keeps only non-empty data; get_error_data() gives the last.
                 let datum = of_code().rfind(|e| !data_empty(&e.data));
-                match datum.map(|e| &e.data) {
-                    Some(PhpValue::Str(bytes)) if !php_empty(&String::from_utf8_lossy(bytes)) => {
-                        let text = String::from_utf8_lossy(bytes);
-                        format!(
-                            "{message} {}",
-                            helpers.esc_html(&helpers.strip_all_tags(&text))
-                        )
-                    }
-                    _ => message.to_owned(),
+                match datum {
+                    Some(e) => self.error_line(message, &e.data),
+                    None => message.to_owned(),
                 }
             })
             .collect::<Vec<_>>()
@@ -245,7 +254,9 @@ impl UpgraderSkin for RestUpgraderSkin {
         self.messages.borrow_mut().push(message);
     }
 
-    /// Kept with its message and a string datum redacted.
+    /// Kept with its message and a string datum redacted (`WP_Ajax_Upgrader_Skin::error()`), then given to
+    /// [`UpgraderSkin::feedback`] as `WP_Upgrader_Skin::error()` gives it: the message, with the datum stripped of
+    /// tags and escaped after a space when it is a non-empty string.
     fn error(&self, error: &UpgraderError) {
         let data = match &error.data {
             PhpValue::Str(bytes) => {
@@ -253,11 +264,14 @@ impl UpgraderSkin for RestUpgraderSkin {
             }
             other => other.clone(),
         };
-        self.errors.borrow_mut().push(UpgraderError {
+        let kept = UpgraderError {
             code: error.code.clone(),
             message: self.redact(&error.message),
             data,
-        });
+        };
+        let line = self.error_line(&kept.message, &kept.data);
+        self.errors.borrow_mut().push(kept);
+        self.feedback(&line);
     }
 
     fn overwrite(&self) -> &str {

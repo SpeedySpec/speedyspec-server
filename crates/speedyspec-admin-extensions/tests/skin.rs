@@ -319,10 +319,54 @@ fn feedback_is_redacted() {
             "Connecting with …".to_owned(),
             "Unpacking the package…".to_owned(),
             "Key  and constant .".to_owned(),
+            // The error's line too, as `WP_Upgrader_Skin::error()` feeds it back.
+            "Login  refused as".to_owned(),
         ]
     );
     let error = package_error(&skin, PackageResult::NotConnected, None, status()).unwrap();
     assert_eq!(error.message, "Login  refused as");
+    assert!(!format!("{error:?}").contains(PASSWORD));
+}
+
+#[test]
+fn errors_are_fed_back_as_messages() {
+    let world = World::new();
+    let ports = world.ports();
+    let skin = skin(&ports, &[("password", PASSWORD)]);
+
+    skin.feedback("Installing the plugin…");
+    skin.error(&upgrader_error(
+        "folder_exists",
+        "Destination folder already exists.",
+        PhpValue::Null,
+    ));
+    // A string datum: stripped of tags, escaped, redacted, after a space.
+    skin.error(&upgrader_error(
+        "copy_failed",
+        "Could not copy file.",
+        PhpValue::Str(format!("<code>/tmp/x & {PASSWORD}/y</code>").into_bytes()),
+    ));
+    // A datum PHP finds empty (`"0"`) or that is not a string adds nothing.
+    skin.error(&upgrader_error(
+        "zero",
+        "Zero.",
+        PhpValue::Str(b"0".to_vec()),
+    ));
+    skin.error(&upgrader_error("number", "Number.", PhpValue::Int(3)));
+
+    assert_eq!(
+        skin.messages(),
+        vec![
+            "Installing the plugin…".to_owned(),
+            "Destination folder already exists.".to_owned(),
+            "Could not copy file. /tmp/x &amp; /y".to_owned(),
+            "Zero.".to_owned(),
+            "Number.".to_owned(),
+        ]
+    );
+    // The errors are still collected for package_error.
+    let error = package_error(&skin, PackageResult::NotConnected, None, status()).unwrap();
+    assert_eq!(error.code, "folder_exists");
     assert!(!format!("{error:?}").contains(PASSWORD));
 }
 
