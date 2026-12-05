@@ -38,7 +38,7 @@ pub(crate) fn write_failed(p: &UsersPorts) -> AdminError {
 
 /// `_wp_admin_rest_text_error( $error )`: a write's error as the route answers it, its message made text. Errors that
 /// are not WordPress errors (an unavailable area) pass through.
-pub(crate) fn text_error(p: &UsersPorts, error: AdminError) -> AdminError {
+fn text_error(p: &UsersPorts, error: AdminError) -> AdminError {
     match error {
         AdminError::Handler {
             code,
@@ -70,12 +70,31 @@ pub(crate) fn failed(p: &UsersPorts, failure: ShellFailure) -> AdminError {
     }
 }
 
-/// `result`, unless a helper failed while it was computed.
+/// `result`, unless a helper failed while it was computed. Only for work outside a write: a failure met inside
+/// [`run_write`] belongs to the write scope, which answers it.
 pub(crate) fn checked<T>(p: &UsersPorts, result: Result<T, AdminError>) -> Result<T, AdminError> {
     match p.helpers.take_failure() {
         Some(failure) => Err(failed(p, failure)),
         None => result,
     }
+}
+
+/// `_wp_admin_rest_write( $write, 'user' )` as a route runs it, then `_wp_admin_rest_text_error()` on its error.
+///
+/// The rule every users route follows: a helper failure met before the write is the route's and stops it here
+/// (PHP would never have entered the write); one met inside the write belongs to the scope, which answers it
+/// (`user_write_died`, `user_write_failed`), so the helpers' own copy of it is discarded and a later [`checked`]
+/// sees only what happens after the write.
+pub(crate) fn run_write(
+    p: &UsersPorts,
+    write: &mut dyn FnMut() -> Result<Value, AdminError>,
+) -> Result<Value, AdminError> {
+    if let Some(failure) = p.helpers.take_failure() {
+        return Err(failed(p, failure));
+    }
+    let answer = p.writes_scope.run(WRITE_PREFIX, write);
+    let _inside_the_write = p.helpers.take_failure();
+    answer.map_err(|e| text_error(p, e))
 }
 
 /// `rest_missing_callback_param`, 400: `Missing parameter(s): a, b`, with `data.params`.

@@ -9,7 +9,7 @@ use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHa
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_meta_contracts::{MetaKey, ObjectId};
 
-use crate::errors::{WRITE_PREFIX, checked, text_error, write_failed};
+use crate::errors::{checked, run_write, write_failed};
 use crate::permissions::check_user_edit;
 use crate::{UsersPorts, UsersPortsFactory, user_meta_type};
 
@@ -27,17 +27,15 @@ impl PlainRouteHandler for EmailChangeDismiss {
 }
 
 /// `dismiss_email_change_permissions_check()` (`check_user_edit( get_current_user_id() )`), the dismissal inside the
-/// write scope (its error made text, `_wp_admin_rest_text_error()`), then
+/// write scope ([`run_write`]), then
 /// `wp_admin_redirect_target( add_query_arg( updated=true, self_admin_url( 'profile.php' ) ), admin_url( 'profile.php' ) )`.
 fn dismiss(p: &UsersPorts, user: Option<u64>) -> Result<Value, AdminError> {
     let current = user.and_then(|u| i64::try_from(u).ok()).unwrap_or(0);
     check_user_edit(p, user, current, None)?;
-    p.writes_scope
-        .run(WRITE_PREFIX, &mut || {
-            dismiss_email_change(p, ObjectId(current as u64))?;
-            Ok(Value::Bool(true))
-        })
-        .map_err(|e| text_error(p, e))?;
+    run_write(p, &mut || {
+        dismiss_email_change(p, ObjectId(current as u64))?;
+        Ok(Value::Bool(true))
+    })?;
     let url = p
         .helpers
         .add_query_arg("updated", "true", &p.people.self_admin_url("profile.php"));

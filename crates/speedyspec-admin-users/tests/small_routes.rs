@@ -222,6 +222,36 @@ fn color_scheme_meta_failure_500_write_failed() {
     );
 }
 
+#[test]
+fn color_scheme_filter_die_is_user_write_died() {
+    use speedyspec_admin_shell::ShellFailure;
+    let world = World::new();
+    world.grant(&["exist"]);
+    *world.helpers.sanitize_key_fails.borrow_mut() = Some(ShellFailure::Died {
+        message: "Stopped by a <b>plugin</b>.".into(),
+        status: 418,
+    });
+    let world = Rc::new(world);
+    let reply = scheme(&world, Some(1), &[("scheme", s("light"))]);
+    // The scope's answer, its message made text; never the helpers' copy of the same failure (`wp_die`).
+    assert_eq!(
+        refusal(&reply),
+        (418, "user_write_died".into(), "Stopped by a plugin.".into())
+    );
+    assert!(world.meta.updates.borrow().is_empty());
+    assert!(
+        world.helpers.failure.borrow().is_none(),
+        "the failure was consumed"
+    );
+
+    *world.helpers.sanitize_key_fails.borrow_mut() = Some(ShellFailure::Thrown {
+        detail: "TypeError".into(),
+    });
+    let reply = scheme(&world, Some(1), &[("scheme", s("light"))]);
+    assert_eq!(refusal(&reply).0, 500);
+    assert_eq!(refusal(&reply).1, "user_write_failed");
+}
+
 // ---- users/me/email-change --------------------------------------------------------------------------------------
 
 fn dismiss(world: &Rc<World>, user: Option<u64>) -> speedyspec_admin_contracts::AdminReply {

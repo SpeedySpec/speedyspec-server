@@ -281,6 +281,8 @@ pub struct FakeHelpers {
     pub failure: RefCell<Option<ShellFailure>>,
     /// Every `sanitize_key()` call.
     pub sanitized: RefCell<Vec<String>>,
+    /// A failure the `sanitize_key` filter meets (kept, and `''` answered, as the PHP helpers do).
+    pub sanitize_key_fails: RefCell<Option<ShellFailure>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -443,6 +445,10 @@ impl ShellHelpers for FakeHelpers {
     }
     fn sanitize_key(&self, key: &str) -> String {
         self.sanitized.borrow_mut().push(key.to_owned());
+        if let Some(failure) = self.sanitize_key_fails.borrow_mut().take() {
+            self.failure.borrow_mut().get_or_insert(failure);
+            return String::new();
+        }
         key.bytes()
             .map(|b| b.to_ascii_lowercase())
             .filter(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
@@ -620,10 +626,13 @@ impl ShellHooks for FakeHooks {
 
 // ---- The write-side ports ---------------------------------------------------------------------------------------
 
-/// `_wp_admin_rest_write()`: runs the write, counting it and its prefix.
+/// `_wp_admin_rest_write()`: runs the write, counting it and its prefix. Like the PHP scope's watch, it answers a
+/// helper failure met during the write (still pending in `watch`'s helpers) as `{prefix}_write_died` or
+/// `{prefix}_write_failed`.
 #[derive(Default)]
 pub struct FakeWriteScope {
     pub runs: RefCell<Vec<String>>,
+    pub watch: RefCell<Option<Rc<FakeHelpers>>>,
 }
 
 impl WriteScope for FakeWriteScope {
@@ -633,7 +642,25 @@ impl WriteScope for FakeWriteScope {
         write: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError> {
         self.runs.borrow_mut().push(prefix.to_owned());
-        write()
+        let answer = write();
+        let failure = self
+            .watch
+            .borrow()
+            .as_ref()
+            .and_then(|helpers| helpers.failure.borrow().clone());
+        match failure {
+            Some(ShellFailure::Died { message, status }) => Err(AdminError::Handler {
+                code: format!("{prefix}_write_died"),
+                message,
+                status,
+            }),
+            Some(ShellFailure::Thrown { .. }) => Err(AdminError::Handler {
+                code: format!("{prefix}_write_failed"),
+                message: speedyspec_admin::text::WRITE_FAILED_MESSAGE.into(),
+                status: 500,
+            }),
+            None => answer,
+        }
     }
 }
 
@@ -1099,14 +1126,17 @@ impl World {
         let users = FakeUsers::default();
         users.add(1, "admin");
         users.add(2, "editor");
+        let helpers: Rc<FakeHelpers> = Rc::default();
+        let scope: Rc<FakeWriteScope> = Rc::default();
+        *scope.watch.borrow_mut() = Some(helpers.clone());
         World {
             identity: Rc::default(),
             meta: Rc::default(),
             options: Rc::default(),
-            helpers: Rc::default(),
+            helpers,
             hooks: Rc::default(),
             people: Rc::default(),
-            scope: Rc::default(),
+            scope,
             bulk: Rc::default(),
             color_schemes: Rc::default(),
             profile_page: Rc::default(),
