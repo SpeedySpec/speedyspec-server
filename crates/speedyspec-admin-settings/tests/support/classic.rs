@@ -14,7 +14,9 @@ use speedyspec_wp_settings_contracts::{
     RenderedPart, SettingsField, SettingsSection, SettingsSections,
 };
 
-use super::Log;
+use speedyspec_admin_shell::ShellFailure;
+
+use super::{Log, Printers};
 
 /// The classic screen: what it was entered with, whether `current_screen` fails, what each action prints (or why it
 /// stops) and the assets a capture reports.
@@ -38,6 +40,8 @@ pub struct Screen {
     pub actions: RefCell<HashMap<String, Result<String, Interrupted>>>,
     /// The scripts a capture reports.
     pub scripts: RefCell<Vec<String>>,
+    /// The callbacks the world's `print_on_action` added: an action with one prints what it answers.
+    pub printers: RefCell<Option<Printers>>,
 }
 
 impl Screen {
@@ -53,6 +57,7 @@ impl Screen {
             current: Rc::default(),
             actions: RefCell::default(),
             scripts: RefCell::default(),
+            printers: RefCell::default(),
         })
     }
 
@@ -115,6 +120,21 @@ impl ScreenScope for Scope {
         if self.0.exits_on.borrow().contains(hook) {
             self.0.exiting.set(true);
             return Err(Interrupted::Exited);
+        }
+        let printer = self
+            .0
+            .printers
+            .borrow()
+            .as_ref()
+            .and_then(|printers| printers.borrow().get(hook).cloned());
+        if let Some(print) = printer {
+            return print().map_err(|failure| match failure {
+                ShellFailure::Died { message, status } => Interrupted::Died { message, status },
+                ShellFailure::Thrown { detail } => Interrupted::Died {
+                    message: detail,
+                    status: 500,
+                },
+            });
         }
         self.0
             .actions

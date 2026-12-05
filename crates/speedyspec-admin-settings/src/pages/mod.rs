@@ -1,13 +1,17 @@
 //! The settings screens (one [`SettingsPage`](crate::SettingsPage) Strategy each) and their plain routes.
 
+mod discussion;
 mod general;
 mod general_preview;
 mod media;
+mod reading;
 mod writing;
 
+pub use discussion::DiscussionSettings;
 pub use general::GeneralSettings;
 pub use general_preview::{DismissPendingAdminEmail, GeneralPreview};
 pub use media::MediaSettings;
+pub use reading::ReadingSettings;
 pub use writing::WritingSettings;
 
 use std::cell::RefCell;
@@ -101,6 +105,13 @@ fn leading_number(text: &str) -> f64 {
         }
     }
     text[..end].parse().unwrap_or(0.0)
+}
+
+/// A choice's label as text: `html_entity_decode( wp_strip_all_tags( $label ), ENT_QUOTES | ENT_HTML5, 'UTF-8' )`.
+fn label(p: &SettingsPorts, html: &str) -> String {
+    p.shell
+        .helpers
+        .html_entity_decode(&p.shell.helpers.strip_tags(html))
 }
 
 /// PHP's `trim()`.

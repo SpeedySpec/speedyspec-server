@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_admin::Restore;
-use speedyspec_admin_shell::ShellPorts;
+use speedyspec_admin_shell::{ShellFailure, ShellPorts};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_i18n_contracts::AvailableTranslations;
 use speedyspec_wp_media_contracts::SiteIcons;
@@ -70,8 +70,9 @@ pub trait SettingsHelpers {
     fn date_i18n(&self, format: &str, gmt: bool) -> String;
     /// `wp_date( $format, $timestamp )`.
     fn wp_date(&self, format: &str, timestamp: Option<i64>) -> String;
-    /// The values of `attribute` on each `tag` of `html` that has it, as `WP_HTML_Tag_Processor` reads them.
-    fn html_tag_values(&self, html: &str, tag: &str, attribute: &str) -> Vec<String>;
+    /// The attributes of each `tag` start tag of `html`, in document order, as `WP_HTML_Tag_Processor`'s
+    /// `next_tag( $tag )` finds them and `get_attribute()` reads them (see [`TagAttributes`]).
+    fn html_tag_attributes(&self, html: &str, tag: &str) -> Vec<TagAttributes>;
     /// `timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`.
     fn timezone_identifiers_list(&self) -> Vec<String>;
     /// `esc_attr( $text )`.
@@ -116,7 +117,23 @@ pub trait SettingsHelpers {
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;
+    /// `add_filter( 'pre_option_show_avatars', '__return_true', 100 )` until the guard drops, which removes it
+    /// (`remove_filter()`, on every path: Memento): avatars forced on while the Discussion screen lists them.
+    fn force_show_avatars(&self) -> Box<dyn Restore>;
+    /// `add_action( $hook, $callback )` until the guard drops, which removes it (`remove_action()`, on every path:
+    /// Memento). The callback echoes what `print` answers; when `print` answers a failure, the callback fails as that
+    /// failure did (a `wp_die()` dies, an exception is thrown), so whoever runs the action sees it fail.
+    fn print_on_action(&self, hook: &str, print: ActionPrinter) -> Box<dyn Restore>;
 }
+
+/// What an action callback added by [`SettingsHelpers::print_on_action`] prints, computed when the action runs: the
+/// markup, or the plugin failure that stopped it.
+pub type ActionPrinter = Rc<dyn Fn() -> Result<String, ShellFailure>>;
+
+/// One start tag's attributes as `WP_HTML_Tag_Processor` reads them (Value Object), in source order, the first of each
+/// name: the comparable name (lowercased) and the decoded value, `None` for an attribute written without one
+/// (`get_attribute()` answering `true`).
+pub type TagAttributes = Vec<(String, Option<String>)>;
 
 /// One group of the timezone selector (Value Object): its translated label (empty outside any group) and its options,
 /// each a value (an identifier, `UTC`, or a manual offset such as `UTC+5.75`) and a plain-text label.

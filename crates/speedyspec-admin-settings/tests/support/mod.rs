@@ -4,7 +4,9 @@
 #![allow(dead_code)]
 
 pub mod classic;
+pub mod discussion;
 pub mod general;
+pub mod reading;
 pub mod writing;
 
 use std::cell::RefCell;
@@ -19,8 +21,8 @@ use speedyspec_admin_contracts::{
     ClassicEnvironment, FormPost, MenuEntry, MenuSource, RouteName, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_settings::{
-    SettingsHelpers, SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues,
-    TimezoneChoice, TimezoneTransition,
+    ActionPrinter, SettingsHelpers, SettingsPage, SettingsPorts, SettingsPortsFactory,
+    SubmittedValues, TagAttributes, TimezoneChoice, TimezoneTransition,
 };
 use speedyspec_admin_shell::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
@@ -50,6 +52,9 @@ pub type Filled = (Vec<(String, HookValue)>, String);
 
 /// One `kses()` call's allowed elements, each with its attributes.
 pub type KsesAllowed = Vec<(String, Vec<String>)>;
+
+/// The action callbacks `print_on_action` added, by hook (shared with the classic screen, which runs them).
+pub type Printers = Rc<RefCell<HashMap<String, ActionPrinter>>>;
 
 // ---- The page ---------------------------------------------------------------------------------------------------
 
@@ -150,6 +155,12 @@ pub struct World {
     pub option_reads: RefCell<HashMap<String, u32>>,
     /// The options whose `option_{name}` filter calls `wp_die()` (kept for `take_failure`).
     pub dying_options: RefCell<HashSet<String>>,
+    /// The options whose `update_option` hooks call `wp_die()` (kept for `take_failure`; nothing is written).
+    pub dying_updates: RefCell<HashSet<String>>,
+    /// `is_utf8_charset()`.
+    pub utf8: std::cell::Cell<bool>,
+    /// The action callbacks `print_on_action` added and not removed yet.
+    pub printers: Printers,
 }
 
 impl World {
@@ -192,6 +203,9 @@ impl World {
             passwords: std::cell::Cell::new(0),
             option_reads: RefCell::default(),
             dying_options: RefCell::default(),
+            dying_updates: RefCell::default(),
+            utf8: std::cell::Cell::new(true),
+            printers: Rc::default(),
         })
     }
 
@@ -396,7 +410,11 @@ impl MenuSource for World {
 }
 
 impl Options for World {
-    fn get_option(&self, name: &str, _: Option<HookValue>) -> Result<HookValue, OptionsError> {
+    fn get_option(
+        &self,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
         *self
             .option_reads
             .borrow_mut()
@@ -426,7 +444,7 @@ impl Options for World {
             .borrow()
             .get(name)
             .cloned()
-            .unwrap_or(HookValue::Bool(false)))
+            .unwrap_or(default.unwrap_or(HookValue::Bool(false))))
     }
     fn add_option(
         &self,
@@ -446,6 +464,13 @@ impl Options for World {
         _: HookValue,
     ) -> Result<bool, OptionsError> {
         self.note(&format!("update_option {name}"));
+        if self.dying_updates.borrow().contains(name) {
+            *self.failure.borrow_mut() = Some(ShellFailure::Died {
+                message: format!("update_option_{name} died"),
+                status: 500,
+            });
+            return Ok(false);
+        }
         if name == "new_admin_email" {
             let HookValue::Str(address) = &value else {
                 return Ok(false);
@@ -539,7 +564,9 @@ impl SettingsHelpers for World {
             .unwrap_or(HookValue::Bool(false))
     }
     fn is_utf8_charset(&self) -> bool {
-        unimplemented!()
+        self.note("is_utf8_charset");
+        self.dies_in("is_utf8_charset");
+        self.utf8.get()
     }
     fn get_locale(&self) -> String {
         self.locale.borrow().clone()
@@ -555,8 +582,11 @@ impl SettingsHelpers for World {
         let when = timestamp.map_or("now".to_owned(), |t| t.to_string());
         format!("wp_date({format},{when})@{}", self.zone())
     }
-    fn html_tag_values(&self, _: &str, _: &str, _: &str) -> Vec<String> {
-        unimplemented!()
+    /// A stand-in for the Tag Processor over simple markup: each `<{tag} …>` (any case) and its attributes, the first
+    /// of each name, quoted or not, `None` for one written without a value.
+    fn html_tag_attributes(&self, html: &str, tag: &str) -> Vec<TagAttributes> {
+        self.note(&format!("html_tag_attributes {tag}"));
+        tag_attributes(html, tag)
     }
     fn timezone_identifiers_list(&self) -> Vec<String> {
         self.note("timezone_identifiers_list");
@@ -717,6 +747,94 @@ impl SettingsHelpers for World {
             .push((values.to_vec(), option_page.to_owned()));
         Box::new(Bridge(self.log.clone()))
     }
+    fn force_show_avatars(&self) -> Box<dyn Restore> {
+        self.note("force_show_avatars");
+        Box::new(Logged(self.log.clone(), "unforce_show_avatars"))
+    }
+    fn print_on_action(&self, hook: &str, print: ActionPrinter) -> Box<dyn Restore> {
+        self.note(&format!("print_on_action {hook}"));
+        self.printers.borrow_mut().insert(hook.to_owned(), print);
+        Box::new(Unprint {
+            printers: self.printers.clone(),
+            hook: hook.to_owned(),
+            log: self.log.clone(),
+        })
+    }
+}
+
+/// Logs `.1` when dropped: a helper's Memento.
+struct Logged(Log, &'static str);
+
+impl Drop for Logged {
+    fn drop(&mut self) {
+        self.0.borrow_mut().push(self.1.into());
+    }
+}
+
+impl Restore for Logged {}
+
+/// Removes an added action callback when dropped.
+struct Unprint {
+    printers: Printers,
+    hook: String,
+    log: Log,
+}
+
+impl Drop for Unprint {
+    fn drop(&mut self) {
+        self.printers.borrow_mut().remove(&self.hook);
+        self.log
+            .borrow_mut()
+            .push(format!("remove_action {}", self.hook));
+    }
+}
+
+impl Restore for Unprint {}
+
+/// Each `<{tag} …>` start tag of `html` (any case) and its attributes: the first of each (lowercased) name, its value
+/// quoted with `"` or `'`, or bare, `None` without one.
+pub fn tag_attributes(html: &str, tag: &str) -> Vec<TagAttributes> {
+    let lower = html.to_ascii_lowercase();
+    let open = format!("<{}", tag.to_ascii_lowercase());
+    let mut tags = Vec::new();
+    let mut from = 0;
+    while let Some(start) = lower[from..].find(&open) {
+        let start = from + start + open.len();
+        let end = lower[start..].find('>').map_or(html.len(), |e| start + e);
+        let mut rest = html[start..end].trim_end_matches('/');
+        let mut attributes: TagAttributes = Vec::new();
+        loop {
+            rest = rest.trim_start_matches([' ', '\t', '\n', '/']);
+            if rest.is_empty() {
+                break;
+            }
+            let name_end = rest.find(['=', ' ', '\t', '\n', '/']).unwrap_or(rest.len());
+            let name = rest[..name_end].to_ascii_lowercase();
+            rest = &rest[name_end..];
+            let value = if let Some(after) = rest.strip_prefix('=') {
+                let (value, remaining) = match after.chars().next() {
+                    Some(quote @ ('"' | '\'')) => {
+                        let close = after[1..].find(quote).map_or(after.len(), |c| c + 1);
+                        (&after[1..close], &after[(close + 1).min(after.len())..])
+                    }
+                    _ => {
+                        let stop = after.find([' ', '\t', '\n']).unwrap_or(after.len());
+                        (&after[..stop], &after[stop..])
+                    }
+                };
+                rest = remaining;
+                Some(value.to_owned())
+            } else {
+                None
+            };
+            if !attributes.iter().any(|(n, _)| *n == name) {
+                attributes.push((name, value));
+            }
+        }
+        tags.push(attributes);
+        from = end;
+    }
+    tags
 }
 
 impl RedirectHelpers for World {
@@ -796,8 +914,9 @@ impl ShellHelpers for World {
     fn esc_url(&self, url: &str) -> String {
         url.replace('&', "&#038;")
     }
+    /// A hook with a callback: one the test hooked, or a printer `print_on_action` added and has not removed.
     fn has_action(&self, hook: &str) -> bool {
-        self.hooked.borrow().contains(hook)
+        self.printers.borrow().contains_key(hook) || self.hooked.borrow().contains(hook)
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -835,9 +954,10 @@ impl ShellHelpers for World {
     fn post_type_meta_caps(&self) -> Vec<String> {
         unimplemented!()
     }
-    /// A stand-in for `html_entity_decode()`: `&amp;`, `&quot;`, `&#039;`, `&lt;` and `&gt;`.
+    /// A stand-in for `html_entity_decode()`: `&amp;`, `&quot;`, `&#039;`, `&#8212;`, `&lt;` and `&gt;`.
     fn html_entity_decode(&self, s: &str) -> String {
         s.replace("&quot;", "\"")
+            .replace("&#8212;", "\u{2014}")
             .replace("&#039;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")

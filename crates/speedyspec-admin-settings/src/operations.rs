@@ -14,8 +14,8 @@ use speedyspec_operation_contracts::{Kind, Property, Schema, SchemaKind};
 use speedyspec_rest_contracts::RestMethod;
 
 use crate::{
-    DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings, SettingsController,
-    SettingsPage, SettingsPortsFactory, WritingSettings,
+    DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings,
+    ReadingSettings, SettingsController, SettingsPage, SettingsPortsFactory, WritingSettings,
 };
 
 /// The general screen's preview, a plain route.
@@ -136,6 +136,8 @@ fn strategy(page: &str) -> Option<Rc<dyn SettingsPage>> {
         "general" => Some(Rc::new(GeneralSettings)),
         "media" => Some(Rc::new(MediaSettings::default())),
         "writing" => Some(Rc::new(WritingSettings::default())),
+        "reading" => Some(Rc::new(ReadingSettings)),
+        "discussion" => Some(Rc::new(DiscussionSettings)),
         _ => None,
     }
 }

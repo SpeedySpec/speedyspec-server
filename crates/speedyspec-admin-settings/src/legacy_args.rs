@@ -127,7 +127,7 @@ pub(crate) fn validate_legacy_names(
     }
 }
 
-/// The type of a scalar argument (`type` in its schema): one type, or a list of two.
+/// The type of a scalar argument (`type` in its schema): one type, or a list of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgKind {
     String,
@@ -138,6 +138,8 @@ pub enum ArgKind {
     IntegerOrString,
     /// `['string', 'integer']`.
     StringOrInteger,
+    /// `['string', 'integer', 'boolean']`.
+    StringIntegerOrBoolean,
 }
 
 impl ArgKind {
@@ -150,6 +152,7 @@ impl ArgKind {
             ArgKind::Boolean => "boolean",
             ArgKind::IntegerOrString => "integer,string",
             ArgKind::StringOrInteger => "string,integer",
+            ArgKind::StringIntegerOrBoolean => "string,integer,boolean",
         }
     }
 
@@ -157,17 +160,21 @@ impl ArgKind {
     /// `rest_handle_multi_type_schema()`'s best type (`''` is a string when the list has one, else the first type in
     /// the list's order that `value` is); `None` when the list has none.
     fn resolve(self, value: &Value) -> Option<ArgKind> {
-        let types = match self {
-            ArgKind::IntegerOrString => [ArgKind::Integer, ArgKind::String],
-            ArgKind::StringOrInteger => [ArgKind::String, ArgKind::Integer],
+        let types: &[ArgKind] = match self {
+            ArgKind::IntegerOrString => &[ArgKind::Integer, ArgKind::String],
+            ArgKind::StringOrInteger => &[ArgKind::String, ArgKind::Integer],
+            ArgKind::StringIntegerOrBoolean => {
+                &[ArgKind::String, ArgKind::Integer, ArgKind::Boolean]
+            }
             single => return Some(single),
         };
         if matches!(value, Value::String(s) if s.is_empty()) {
             return Some(ArgKind::String);
         }
-        types.into_iter().find(|kind| match kind {
+        types.iter().copied().find(|kind| match kind {
             // `rest_is_integer()`.
             ArgKind::Integer => numeric(value).is_some_and(|n| is_rest_integer(value, n)),
+            ArgKind::Boolean => is_rest_boolean(value),
             // `is_string()`.
             _ => matches!(value, Value::String(_)),
         })
@@ -304,7 +311,7 @@ pub(crate) fn validate_value(
             }
         }
         // `resolve()` answers one type.
-        ArgKind::IntegerOrString | ArgKind::StringOrInteger => {}
+        ArgKind::IntegerOrString | ArgKind::StringOrInteger | ArgKind::StringIntegerOrBoolean => {}
     }
     match schema.enum_values {
         Some(values) if !values.is_empty() => {
@@ -357,7 +364,10 @@ fn not_in_enum(
 /// `rest_sanitize_boolean()`, as its type (a list's best type; a value it has none for is kept as it is).
 pub(crate) fn sanitize_value(value: &Value, schema: &ArgSchema) -> Value {
     match schema.kind.resolve(value) {
-        None | Some(ArgKind::IntegerOrString | ArgKind::StringOrInteger) => value.clone(),
+        None
+        | Some(
+            ArgKind::IntegerOrString | ArgKind::StringOrInteger | ArgKind::StringIntegerOrBoolean,
+        ) => value.clone(),
         Some(ArgKind::String) => Value::String(php_text(value)),
         Some(ArgKind::Integer) => Value::Int(numeric(value).map_or(0, |n| n as i64)),
         Some(ArgKind::Number) => Value::Float(numeric(value).unwrap_or(0.0)),

@@ -12,7 +12,8 @@
 //! - [`capture_settings_sections`] is `legacySections` (`wp_admin_capture_settings_sections()`): what plugins add to a
 //!   settings screen, captured on the classic screen.
 //! - [`GeneralSettings`] is `settings/general`, with its plain routes [`GeneralPreview`] and
-//!   [`DismissPendingAdminEmail`]; [`MediaSettings`] is `settings/media`; [`WritingSettings`] is `settings/writing`.
+//!   [`DismissPendingAdminEmail`]; [`MediaSettings`] is `settings/media`; [`WritingSettings`] is `settings/writing`;
+//!   [`ReadingSettings`] is `settings/reading`; [`DiscussionSettings`] is `settings/discussion`.
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
 //!   and bind.
 //!
@@ -40,10 +41,12 @@ pub use notices::{SettingsNotice, notice, prepare_notice};
 pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
 pub use page::{SettingsPage, SubmittedValues};
 pub use pages::{
-    DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings, WritingSettings,
+    DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings,
+    ReadingSettings, WritingSettings,
 };
 pub use ports::{
-    SettingsHelpers, SettingsPorts, SettingsPortsFactory, TimezoneChoice, TimezoneTransition,
+    ActionPrinter, SettingsHelpers, SettingsPorts, SettingsPortsFactory, TagAttributes,
+    TimezoneChoice, TimezoneTransition,
 };
 pub use save::save_settings_page;
 pub use shown::{ShownChoice, shown_choice, unshown_checkboxes};
