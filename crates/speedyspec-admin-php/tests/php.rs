@@ -922,7 +922,7 @@ fn case_cannot_redeclare_after_release_prep(php: &Php, _: &AdminArea) -> Result<
                 "<?php\n{}",
                 function(&format!(
                     "kept_{}_{}",
-                    dir.replace('/', "_").replace('-', "_"),
+                    dir.replace(['/', '-'], "_"),
                     file.trim_end_matches(".php")
                 ))
             );
@@ -962,11 +962,7 @@ fn case_cannot_redeclare_after_release_prep(php: &Php, _: &AdminArea) -> Result<
         )?;
         let kept = format!(
             "kept_{}_{}",
-            file.rsplit_once('/')
-                .unwrap()
-                .0
-                .replace('/', "_")
-                .replace('-', "_"),
+            file.rsplit_once('/').unwrap().0.replace(['/', '-'], "_"),
             file.rsplit_once('/').unwrap().1.trim_end_matches(".php")
         );
         expect_php(
