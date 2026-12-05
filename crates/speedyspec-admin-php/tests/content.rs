@@ -1,0 +1,767 @@
+//! The content routes' PHP adapters, in a booted PHP: [`PhpAnswerBuilders`] (the
+//! `wp_admin_{post,term,comment}_answer_builders` filters and a plugin's builder), [`PhpDieCapture`]
+//! (`_wp_admin_die_as_error()`), [`PhpContentHelpers`] (the WordPress helpers the content routes still call, hook
+//! arguments loaded as WordPress objects) and `AdminArea::content_ports` (every area port resolved from the
+//! container, `None` where nothing is bound).
+//!
+//! The PHP runtime serves no content route yet (the area crates wire them), so these adapters are observed here, in a
+//! booted PHP, rather than through a worker.
+//!
+//! PHP boots once per process, so this file has its own `main()` (`harness = false`).
+
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use speedyspec_admin::text::TextHelpers;
+use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo};
+use speedyspec_admin_contracts::{
+    AdminError, AnswerBuilders, AnswerFamily, BuiltAnswer, CoreBuilder, DieCapture,
+};
+use speedyspec_admin_php::{
+    AdminArea, AdminHosting, PhpAnswerBuilders, PhpContentHelpers, PhpDieCapture, PhpOptions,
+    PhpShellHelpers, PhpShellHooks,
+};
+use speedyspec_admin_shell::{ShellFailure, ShellHooks};
+use speedyspec_container::Container;
+use speedyspec_hooks::Value;
+use speedyspec_hooks_memory::MemoryHooks;
+use speedyspec_operation_contracts::{Identity, Value as Neutral};
+use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_posts_contracts::{POST_LOCKS, PostError, PostLocks};
+use speedyspec_wp_users_contracts::{NONCES, Nonces};
+
+/// The WordPress functions the adapters call, as small stand-ins.
+const WORDPRESS: &str = r#"
+function __($text, $domain = 'default') { return $text === 'Hello' ? 'Bonjour' : $text; }
+function _x($text, $context, $domain = 'default') { return $text . '|' . $context; }
+function admin_url($path = '') { return apply_filters('admin_url', 'http://x.test/wp-admin/' . $path, $path); }
+function wp_validate_redirect($location, $fallback = '') { return str_starts_with($location, 'http://x.test/') ? $location : $fallback; }
+function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
+function get_current_user_id() { return 7; }
+function add_query_arg(...$args) {
+    if (is_array($args[0])) { $query = $args[0]; $url = $args[1] ?? ''; }
+    else { $query = [$args[0] => $args[1]]; $url = $args[2] ?? ''; }
+    return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query($query);
+}
+function remove_query_arg($keys, $url) {
+    [$path, $query] = array_pad(explode('?', $url, 2), 2, '');
+    parse_str($query, $vars);
+    foreach ((array) $keys as $key) { unset($vars[$key]); }
+    return $vars ? $path . '?' . http_build_query($vars) : $path;
+}
+function _default_wp_die_handler($message, $title = '', $args = array()) { echo 'died: ' . $message; }
+/* As WordPress: an integer `$args` or `$title` is the response. */
+function wp_die($message = '', $title = '', $args = array()) {
+    if (is_int($args)) { $args = array('response' => $args); }
+    elseif (is_int($title)) { $args = array('response' => $title); $title = ''; }
+    $handler = apply_filters('wp_die_handler', '_default_wp_die_handler');
+    call_user_func($handler, $message, $title, $args);
+    die();
+}
+function get_post($id) { return $id ? (object) ['ID' => $id, 'post_title' => "Post $id"] : null; }
+function get_comment($id) { return (object) ['comment_ID' => (string) $id]; }
+function get_term($id) { return (object) ['term_id' => $id, 'name' => "Term $id"]; }
+function get_taxonomy($name) { return (object) ['name' => $name]; }
+function get_current_screen() { return (object) ['id' => 'edit-post']; }
+function test_post_type($name, $label, $hierarchical) {
+    return (object) [
+        'name' => $name,
+        'label' => $label,
+        'labels' => (object) ['name' => $label, 'singular_name' => rtrim($label, 's')],
+        'public' => true,
+        'show_ui' => true,
+        'hierarchical' => $hierarchical,
+        'cap' => (object) ['edit_post' => 'edit_' . $name, 'edit_posts' => 'edit_' . $name . 's'],
+    ];
+}
+function get_post_types($args = array(), $output = 'names') {
+    return ['post' => test_post_type('post', 'Posts', false), 'page' => test_post_type('page', 'Pages', true)];
+}
+function get_post_type_object($name) { return get_post_types([], 'objects')[$name] ?? null; }
+function get_all_post_type_supports($name) {
+    return $name === 'page' ? ['title' => true, 'page-attributes' => true] : ['title' => true, 'editor' => true];
+}
+function acme_builder($args) { echo 'printed by the builder'; return ['id' => $args['id'], 'builder' => 'acme']; }
+function acme_object_builder($args) { return (object) ['seen' => $args['id']]; }
+function acme_dying_builder($args) { wp_die('<i>Builder</i> refused', '', 409); }
+/* Everything the adapters change and put back, as one comparable string. */
+function test_state() {
+    $filters = [];
+    foreach (['wp_die_handler', 'wp_die_ajax_handler', 'wp_die_json_handler', 'wp_redirect'] as $hook) {
+        $filters[$hook] = has_filter($hook);
+    }
+    return serialize([$_POST, $_REQUEST, ob_get_level(), $filters]);
+}
+"#;
+
+const POST_CORE: &[CoreBuilder] = &[CoreBuilder {
+    screen: "edit-posts",
+    function: "wp_admin_posts_list_answer",
+}];
+
+const TERM_CORE: &[CoreBuilder] = &[
+    CoreBuilder {
+        screen: "edit-tags",
+        function: "wp_admin_terms_list_answer",
+    },
+    CoreBuilder {
+        screen: "term",
+        function: "wp_admin_term_edit_answer",
+    },
+];
+
+struct Env {
+    container: Rc<Container>,
+    admin: AdminArea,
+}
+
+type Case = fn(&Php, &Env) -> Result<(), String>;
+
+fn run(php: &Php, code: &str) -> Result<Value, String> {
+    php.eval("case", code).map_err(|e| e.to_string())
+}
+
+fn check(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(why()) }
+}
+
+fn state(php: &Php) -> Result<Value, String> {
+    run(php, "return test_state();")
+}
+
+fn reset(php: &Php) -> Result<Value, String> {
+    php.restart_request().map_err(|e| e.to_string())?;
+    run(php, WORDPRESS)?;
+    state(php)
+}
+
+fn restored(php: &Php, before: &Value) -> Result<(), String> {
+    let after = state(php)?;
+    check(&after == before, || {
+        format!("not restored:\n before {before:?}\n after  {after:?}")
+    })
+}
+
+fn php_failed(e: impl std::fmt::Display) -> AdminError {
+    AdminError::Handler {
+        code: "probe_php_failed".into(),
+        message: e.to_string(),
+        status: 599,
+    }
+}
+
+fn args(id: i64) -> Neutral {
+    Neutral::map([("id", Neutral::Int(id)), ("list", Neutral::List(vec![]))])
+}
+
+fn handler(code: &str, message: &str, status: u16) -> AdminError {
+    AdminError::Handler {
+        code: code.into(),
+        message: message.into(),
+        status,
+    }
+}
+
+// ---- AnswerBuilders -------------------------------------------------------------------------------------------------
+
+fn case_answer_builders_core_kept(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    // The core builders are Rust: no PHP function of that name exists, and the entry is kept anyway.
+    let screens = PhpAnswerBuilders.screens(AnswerFamily::Post, POST_CORE);
+    check(screens == Ok(vec!["edit-posts".into()]), || {
+        format!("{screens:?}")
+    })?;
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "edit-posts",
+        "wp_admin_posts_list_answer",
+        &args(3),
+    );
+    check(
+        built == Ok(BuiltAnswer::Core("wp_admin_posts_list_answer")),
+        || format!("{built:?}"),
+    )?;
+    // A screen with no builder falls back to the route's own.
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Term,
+        TERM_CORE,
+        "nowhere",
+        "wp_admin_terms_list_answer",
+        &args(3),
+    );
+    check(
+        built == Ok(BuiltAnswer::Core("wp_admin_terms_list_answer")),
+        || format!("{built:?}"),
+    )?;
+    let screens = PhpAnswerBuilders.screens(AnswerFamily::Term, TERM_CORE);
+    check(
+        screens == Ok(vec!["edit-tags".into(), "term".into()]),
+        || format!("{screens:?}"),
+    )?;
+    restored(php, &before)
+}
+
+fn case_answer_builders_plugin_screen(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "add_filter('wp_admin_post_answer_builders', function ($builders) {
+            $builders['acme'] = 'acme_builder';
+            $builders['broken'] = 'no_such_function';
+            $builders['objects'] = 'acme_object_builder';
+            return $builders;
+        });",
+    )?;
+    let screens = PhpAnswerBuilders.screens(AnswerFamily::Post, POST_CORE);
+    check(
+        screens == Ok(vec!["edit-posts".into(), "acme".into(), "objects".into()]),
+        || format!("{screens:?}"),
+    )?;
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "acme",
+        "wp_admin_posts_list_answer",
+        &args(9),
+    );
+    check(
+        built
+            == Ok(BuiltAnswer::Plugin(Neutral::map([
+                ("id", Neutral::Int(9)),
+                ("builder", Neutral::String("acme".into())),
+            ]))),
+        || format!("{built:?}"),
+    )?;
+    // The non-callable entry is dropped: its screen falls back.
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "broken",
+        "wp_admin_posts_list_answer",
+        &args(9),
+    );
+    check(
+        built == Ok(BuiltAnswer::Core("wp_admin_posts_list_answer")),
+        || format!("{built:?}"),
+    )?;
+    // `(array)` of an object is its properties.
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "objects",
+        "wp_admin_posts_list_answer",
+        &args(4),
+    );
+    check(
+        built
+            == Ok(BuiltAnswer::Plugin(Neutral::map([(
+                "seen",
+                Neutral::Int(4),
+            )]))),
+        || format!("{built:?}"),
+    )?;
+    run(php, "remove_all_filters('wp_admin_post_answer_builders');")?;
+    restored(php, &before)
+}
+
+fn case_answer_builders_plugin_replaces_core(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "add_filter('wp_admin_post_answer_builders', function ($builders) {
+            $builders['edit-posts'] = 'acme_builder';
+            return $builders;
+        });",
+    )?;
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "edit-posts",
+        "wp_admin_posts_list_answer",
+        &args(5),
+    );
+    check(
+        built
+            == Ok(BuiltAnswer::Plugin(Neutral::map([
+                ("id", Neutral::Int(5)),
+                ("builder", Neutral::String("acme".into())),
+            ]))),
+        || format!("{built:?}"),
+    )?;
+    // A plugin may point a screen of its own at a core builder: it is the core builder.
+    run(
+        php,
+        "remove_all_filters('wp_admin_post_answer_builders');
+         add_filter('wp_admin_post_answer_builders', function ($builders) {
+            $builders['acme-list'] = 'wp_admin_posts_list_answer';
+            return $builders;
+        });",
+    )?;
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "acme-list",
+        "wp_admin_posts_list_answer",
+        &args(5),
+    );
+    check(
+        built == Ok(BuiltAnswer::Core("wp_admin_posts_list_answer")),
+        || format!("{built:?}"),
+    )?;
+    run(php, "remove_all_filters('wp_admin_post_answer_builders');")?;
+    restored(php, &before)
+}
+
+fn case_answer_builders_plugin_failures(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "add_filter('wp_admin_comment_answer_builders', function ($builders) {
+            $builders['dies'] = 'acme_dying_builder';
+            $builders['throws'] = function () { throw new RuntimeException('secret'); };
+            return $builders;
+        });",
+    )?;
+    let core: &[CoreBuilder] = &[CoreBuilder {
+        screen: "dashboard",
+        function: "_wp_admin_dashboard_comment_answer",
+    }];
+    // Outside a die capture: a die is WordPress's JSON die answer, a throw its fatal error.
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Comment,
+        core,
+        "dies",
+        "_wp_admin_dashboard_comment_answer",
+        &args(1),
+    );
+    check(
+        built == Err(handler("wp_die", "<i>Builder</i> refused", 409)),
+        || format!("{built:?}"),
+    )?;
+    let built = PhpAnswerBuilders.build(
+        AnswerFamily::Comment,
+        core,
+        "throws",
+        "_wp_admin_dashboard_comment_answer",
+        &args(1),
+    );
+    check(
+        built
+            == Err(handler(
+                "internal_server_error",
+                "There has been a critical error on this website.",
+                500,
+            )),
+        || format!("{built:?}"),
+    )?;
+    restored(php, &before)?;
+    // Inside the route's die capture, a die is the capture's error, as the reference's `_wp_admin_die_as_error()`.
+    let got = PhpDieCapture.run("admin_inline_save_refused", 400, &mut || {
+        PhpAnswerBuilders
+            .build(
+                AnswerFamily::Comment,
+                core,
+                "dies",
+                "_wp_admin_dashboard_comment_answer",
+                &args(1),
+            )
+            .map(|_| Neutral::Null)
+    });
+    check(
+        got == Err(handler("admin_inline_save_refused", "Builder refused", 409)),
+        || format!("{got:?}"),
+    )?;
+    run(
+        php,
+        "remove_all_filters('wp_admin_comment_answer_builders');",
+    )?;
+    restored(php, &before)
+}
+
+// ---- DieCapture -----------------------------------------------------------------------------------------------------
+
+fn case_die_capture_status(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    // Something the caller buffered is left alone; what the write prints is discarded.
+    run(php, "ob_start(); echo 'kept';")?;
+    let outer = state(php)?;
+    let got = PhpDieCapture.run("admin_inline_save_refused", 400, &mut || {
+        run(
+            php,
+            "echo 'noise'; ob_start(); wp_die('<b>No</b>', '', 403);",
+        )
+        .map_err(php_failed)?;
+        Ok(Neutral::Null)
+    });
+    check(
+        got == Err(handler("admin_inline_save_refused", "No", 403)),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &outer)?;
+    // No response (or one below 400) is the capture's status.
+    for (code, status) in [
+        ("wp_die('x');", 400),
+        ("wp_die('x', 302);", 400),
+        ("wp_die('x', '', ['response' => 404]);", 404),
+        ("wp_die('x', 410);", 410),
+    ] {
+        let got = PhpDieCapture.run("term_write_died", 400, &mut || {
+            run(php, code).map_err(php_failed)?;
+            Ok(Neutral::Null)
+        });
+        check(got == Err(handler("term_write_died", "x", status)), || {
+            format!("{code}: {got:?}")
+        })?;
+        restored(php, &outer).map_err(|e| format!("{code}: {e}"))?;
+    }
+    // A WP_Error's message is the die's; its own status is not the die's response (as the reference reads only
+    // `$args['response']`).
+    run(
+        php,
+        "if (!class_exists('WP_Error')) { class WP_Error {
+            public function __construct(private $code = '', private $message = '', private $data = '') {}
+            public function get_error_code() { return $this->code; }
+            public function get_error_message() { return $this->message; }
+            public function get_error_data() { return $this->data; }
+        } }",
+    )?;
+    let got = PhpDieCapture.run("link_write_died", 500, &mut || {
+        run(
+            php,
+            "wp_die(new WP_Error('acme', '<em>Gone</em>', ['status' => 410]));",
+        )
+        .map_err(php_failed)?;
+        Ok(Neutral::Null)
+    });
+    check(got == Err(handler("link_write_died", "Gone", 500)), || {
+        format!("{got:?}")
+    })?;
+    let printed = run(php, "return ob_get_contents();")?;
+    check(printed == Value::Str("kept".into()), || {
+        format!("{printed:?}")
+    })?;
+    run(php, "ob_end_clean();")?;
+    restored(php, &before)
+}
+
+fn case_die_capture_passes_the_rest_through(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let got = PhpDieCapture.run("x_died", 500, &mut || {
+        run(php, "echo 'printed';").map_err(php_failed)?;
+        Ok(Neutral::Int(4))
+    });
+    check(got == Ok(Neutral::Int(4)), || format!("{got:?}"))?;
+    restored(php, &before)?;
+    let refused = handler("post_refused", "No.", 403);
+    let got = PhpDieCapture.run("x_died", 500, &mut || Err(refused.clone()));
+    check(got == Err(refused.clone()), || format!("{got:?}"))?;
+    // An exception is not a die: the write's own error passes through.
+    let got = PhpDieCapture.run("x_died", 500, &mut || {
+        run(php, "throw new RuntimeException('own');").map_err(|_| php_failed("thrown"))?;
+        Ok(Neutral::Null)
+    });
+    check(got == Err(php_failed("thrown")), || format!("{got:?}"))?;
+    restored(php, &before)?;
+    // A die in a hook the write fires through the guarded hooks is the capture's too.
+    run(
+        php,
+        "add_action('acme_save', function () { echo 'x'; wp_die('Hooked', '', ['response' => 451]); });",
+    )?;
+    let got = PhpDieCapture.run("x_died", 500, &mut || {
+        PhpShellHooks
+            .do_action("acme_save", &[])
+            .map_err(|f| php_failed(format!("{f:?}")))?;
+        Ok(Neutral::Null)
+    });
+    check(got == Err(handler("x_died", "Hooked", 451)), || {
+        format!("{got:?}")
+    })?;
+    run(php, "remove_all_actions('acme_save');")?;
+    restored(php, &before)
+}
+
+// ---- ContentHelpers -------------------------------------------------------------------------------------------------
+
+fn ports(env: &Env) -> ContentPorts {
+    struct Nobody;
+    impl Identity for Nobody {
+        fn can(&self, _user: Option<u64>, _capability: &str, _args: &[Neutral]) -> bool {
+            false
+        }
+    }
+    env.admin.content_ports(
+        Rc::new(Nobody),
+        Rc::new(PhpOptions),
+        Rc::new(speedyspec_admin_php::PhpMetadata),
+    )
+}
+
+fn case_content_helpers_hook_args_loaded(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    run(
+        php,
+        "add_filter('acme_args', function (...$args) {
+            return implode(' ', array_map(function ($a) {
+                return is_object($a) ? 'o:' . array_values(get_object_vars($a))[0] : var_export($a, true);
+            }, $args));
+        }, 10, 9);
+        add_action('acme_did', function (...$args) { $GLOBALS['acme_did'] = count($args); }, 10, 9);",
+    )?;
+    let got = helpers.apply_filters_with(
+        "acme_args",
+        &[
+            HookArg::Value(Neutral::String("v".into())),
+            HookArg::Post(5),
+            HookArg::Comment(6),
+            HookArg::Term(7),
+            HookArg::Taxonomy("category".into()),
+            HookArg::PostType("page".into()),
+            HookArg::CurrentScreen,
+        ],
+    );
+    let want = "'v' o:5 o:6 o:7 o:category o:page o:edit-post";
+    check(got == Ok(Neutral::String(want.into())), || {
+        format!("{got:?}")
+    })?;
+    let did = helpers.do_action_with("acme_did", &[HookArg::Post(1), HookArg::CurrentScreen]);
+    check(did == Ok(()), || format!("{did:?}"))?;
+    let count = run(php, "return $GLOBALS['acme_did'];")?;
+    check(count == Value::Int(2), || format!("{count:?}"))?;
+    // A callback that dies fails the call.
+    run(
+        php,
+        "add_filter('acme_dies', function () { wp_die('Stop', '', 403); });",
+    )?;
+    let got = helpers.apply_filters_with("acme_dies", &[HookArg::Value(Neutral::Null)]);
+    check(
+        got == Err(ShellFailure::Died {
+            message: "Stop".into(),
+            status: 403,
+        }),
+        || format!("{got:?}"),
+    )?;
+    run(
+        php,
+        "remove_all_filters('acme_args'); remove_all_actions('acme_did'); remove_all_filters('acme_dies');",
+    )?;
+    restored(php, &before)
+}
+
+fn case_content_helpers_text_and_urls(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let got = (
+        helpers.translate("Hello"),
+        helpers.translate_with_context("Post", "noun"),
+        helpers.add_query_arg(
+            &[("a".into(), "1".into()), ("b".into(), "two".into())],
+            "http://x.test/wp-admin/edit.php?x=0",
+        ),
+        helpers.remove_query_arg(&["a", "x"], "http://x.test/wp-admin/edit.php?x=0&a=1&b=2"),
+        helpers.current_user_id(),
+        TextHelpers::admin_url(&helpers, "edit.php"),
+        TextHelpers::validate_redirect(&helpers, "http://evil.test/", "fallback"),
+        helpers.strip_all_tags("<b>x</b>"),
+    );
+    let want = (
+        "Bonjour".to_owned(),
+        "Post|noun".to_owned(),
+        "http://x.test/wp-admin/edit.php?x=0&a=1&b=two".to_owned(),
+        "http://x.test/wp-admin/edit.php?b=2".to_owned(),
+        7,
+        "http://x.test/wp-admin/edit.php".to_owned(),
+        "fallback".to_owned(),
+        "x".to_owned(),
+    );
+    check(got == want, || format!("{got:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    // A helper whose filters fail answers empty and keeps the first failure for the route.
+    run(
+        php,
+        "add_filter('admin_url', function () { throw new RuntimeException('x'); });",
+    )?;
+    let url = TextHelpers::admin_url(&helpers, "edit.php");
+    check(url.is_empty(), || url.clone())?;
+    let failure = helpers.take_failure();
+    check(matches!(failure, Some(ShellFailure::Thrown { .. })), || {
+        format!("{failure:?}")
+    })?;
+    check(helpers.take_failure().is_none(), || "taken twice".into())?;
+    run(php, "remove_all_filters('admin_url');")?;
+    restored(php, &before)
+}
+
+fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let page = helpers.post_type("page");
+    let want = PostTypeInfo {
+        name: "page".into(),
+        label: "Pages".into(),
+        singular_name: "Page".into(),
+        public: true,
+        show_ui: true,
+        hierarchical: true,
+        caps: [
+            ("edit_post".to_owned(), "edit_page".to_owned()),
+            ("edit_posts".to_owned(), "edit_pages".to_owned()),
+        ]
+        .into_iter()
+        .collect(),
+        supports: vec!["title".into(), "page-attributes".into()],
+    };
+    check(page.as_ref() == Some(&want), || format!("{page:?}"))?;
+    check(helpers.post_type("nope").is_none(), || "nope".into())?;
+    let names: Vec<String> = helpers.post_types().into_iter().map(|t| t.name).collect();
+    check(names == ["post", "page"], || format!("{names:?}"))?;
+    restored(php, &before)
+}
+
+// ---- content_ports --------------------------------------------------------------------------------------------------
+
+struct NoLocks;
+
+impl PostLocks for NoLocks {
+    fn check(&self, _post_id: i64) -> Result<Option<u64>, PostError> {
+        Ok(None)
+    }
+
+    fn set(&self, _post_id: i64) -> Result<Option<(i64, u64)>, PostError> {
+        Ok(None)
+    }
+}
+
+struct FixedNonces;
+
+impl Nonces for FixedNonces {
+    fn create(&self, _action: &str) -> String {
+        "n".into()
+    }
+
+    fn verify(&self, _nonce: &str, _action: &str) -> Option<u8> {
+        None
+    }
+}
+
+fn case_content_ports_unbound(php: &Php, env: &Env) -> Result<(), String> {
+    reset(php)?;
+    let p = ports(env);
+    let unbound = [
+        ("nonces", p.nonces.is_none()),
+        ("profiles", p.profiles.is_none()),
+        ("users", p.users.is_none()),
+        ("avatars", p.avatars.is_none()),
+        ("posts", p.posts.is_none()),
+        ("post_writes", p.post_writes.is_none()),
+        ("post_query", p.post_query.is_none()),
+        ("post_editing", p.post_editing.is_none()),
+        ("post_locks", p.post_locks.is_none()),
+        ("taxonomies", p.taxonomies.is_none()),
+        ("list_tables", p.list_tables.is_none()),
+    ];
+    check(unbound.iter().all(|(_, none)| *none), || {
+        format!("bound without a binding: {unbound:?}")
+    })?;
+    check(!p.multisite, || "multisite".into())?;
+    // Bound, a port resolves (at the contracts' keys); resolved per call, so a binding made later is seen.
+    let locks: Rc<dyn PostLocks> = Rc::new(NoLocks);
+    env.container
+        .singleton_port::<dyn PostLocks>(POST_LOCKS, move |_, _| Ok(locks.clone()));
+    let nonces: Rc<dyn Nonces> = Rc::new(FixedNonces);
+    env.container
+        .singleton_port::<dyn Nonces>(NONCES, move |_, _| Ok(nonces.clone()));
+    let p = ports(env);
+    check(p.post_locks.is_some() && p.nonces.is_some(), || {
+        "the bound ports did not resolve".into()
+    })?;
+    check(p.posts.is_none() && p.post_writes.is_none(), || {
+        "posts bound".into()
+    })?;
+    // The adapters behind the always-bound ports are the PHP ones: a die is captured, a filter fires.
+    let got = p.die_capture.run("x_died", 400, &mut || {
+        run(php, "wp_die('No');").map_err(php_failed)?;
+        Ok(Neutral::Null)
+    });
+    check(got == Err(handler("x_died", "No", 400)), || {
+        format!("{got:?}")
+    })?;
+    let screens = p.answers.screens(AnswerFamily::Post, POST_CORE);
+    check(screens == Ok(vec!["edit-posts".into()]), || {
+        format!("{screens:?}")
+    })?;
+    check(p.helpers.current_user_id() == 7, || "helpers".into())
+}
+
+const CASES: &[(&str, Case)] = &[
+    ("answer_builders_core_kept", case_answer_builders_core_kept),
+    (
+        "answer_builders_plugin_screen",
+        case_answer_builders_plugin_screen,
+    ),
+    (
+        "answer_builders_plugin_replaces_core",
+        case_answer_builders_plugin_replaces_core,
+    ),
+    (
+        "answer_builders_plugin_failures",
+        case_answer_builders_plugin_failures,
+    ),
+    ("die_capture_status", case_die_capture_status),
+    (
+        "die_capture_passes_the_rest_through",
+        case_die_capture_passes_the_rest_through,
+    ),
+    (
+        "content_helpers_hook_args_loaded",
+        case_content_helpers_hook_args_loaded,
+    ),
+    (
+        "content_helpers_text_and_urls",
+        case_content_helpers_text_and_urls,
+    ),
+    (
+        "content_helpers_post_types",
+        case_content_helpers_post_types,
+    ),
+    // Last: it binds ports in the shared container.
+    ("content_ports_unbound", case_content_ports_unbound),
+];
+
+fn main() -> ExitCode {
+    let container = Rc::new(Container::new());
+    let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
+    let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin.clone())];
+    let php = match Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    }) {
+        Ok(php) => php,
+        Err(err) => {
+            println!("FAILED: boot: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let env = Env { container, admin };
+    let mut failed = 0;
+    for (name, case) in CASES {
+        match case(&php, &env) {
+            Ok(()) => println!("ok: {name}"),
+            Err(why) => {
+                failed += 1;
+                println!("FAILED: {name}: {why}");
+            }
+        }
+    }
+    drop(php);
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

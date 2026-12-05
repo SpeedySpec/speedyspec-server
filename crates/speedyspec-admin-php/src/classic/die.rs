@@ -50,6 +50,8 @@ struct Slot {
     redirects: bool,
     /// The first interruption seen while this one was innermost.
     seen: Option<Interrupted>,
+    /// For a die in `seen`, the response the die gave (`_wp_admin_die_as_error()`'s `$response`; 0 for none).
+    response: i64,
 }
 
 thread_local! {
@@ -136,6 +138,7 @@ impl Interception {
                 id,
                 redirects,
                 seen: None,
+                response: 0,
             })
         });
         Ok(Interception { id, redirects })
@@ -148,6 +151,23 @@ impl Interception {
                 .iter_mut()
                 .find(|slot| slot.id == self.id)
                 .and_then(|slot| slot.seen.take())
+        })
+    }
+
+    /// The die that interrupted the code run under this interception, if one did: its raw message (a `WP_Error`'s
+    /// message, markup kept) and the response it gave, as `_wp_admin_die_as_error()` reads it (`$title` when it is
+    /// an integer, else `$args['response']`; 0 for none).
+    pub(crate) fn take_die(&self) -> Option<(String, i64)> {
+        SLOTS.with(|s| {
+            let mut s = s.borrow_mut();
+            let slot = s.iter_mut().find(|slot| slot.id == self.id)?;
+            match slot.seen.take()? {
+                Interrupted::Died { message, .. } => Some((message, slot.response)),
+                other => {
+                    slot.seen = Some(other);
+                    None
+                }
+            }
         })
     }
 }
@@ -177,13 +197,14 @@ impl Drop for Interception {
     }
 }
 
-/// Records `interrupted` into the innermost slot (`redirect`: only one that intercepts redirects), unless it already
-/// holds one. False when no slot takes it.
-fn record(interrupted: Interrupted, redirect: bool) -> bool {
+/// Records `interrupted` (and, for a die, the `response` it gave) into the innermost slot (`redirect`: only one that
+/// intercepts redirects), unless it already holds one. False when no slot takes it.
+fn record(interrupted: Interrupted, response: i64, redirect: bool) -> bool {
     SLOTS.with(|s| match s.borrow_mut().last_mut() {
         Some(slot) if !redirect || slot.redirects => {
             if slot.seen.is_none() {
                 slot.seen = Some(interrupted);
+                slot.response = response;
             }
             true
         }
@@ -235,10 +256,24 @@ fn die_status(message: &Value, die_args: &Value) -> u16 {
         .unwrap_or(500)
 }
 
+/// The response `_wp_admin_die_as_error()`'s handler reads: `$title` when it is an integer, else `$args['response']`
+/// (an integer `$args` too, which `wp_die()` makes `array( 'response' => $args )` before any handler sees it), else 0.
+fn reference_response(title: &Value, die_args: &Value) -> i64 {
+    if let Value::Int(title) = &*title.read() {
+        return *title;
+    }
+    match &*die_args.read() {
+        Value::Int(i) => *i,
+        Value::Array(items) => get(items, &Key::Str("response".into())).map_or(0, php_int),
+        _ => 0,
+    }
+}
+
 /// `_wp_admin_throw_die( $message, $title, $args )`: records the raw message (a `WP_Error`'s message, its markup
 /// kept) and the status, then throws a `RuntimeException` whose message is the die message as text.
 pub(crate) fn throw_die(args: &[Value]) -> Result<Value, NativeError> {
     let message = args.first().cloned().unwrap_or(Value::Null);
+    let title = args.get(1).cloned().unwrap_or(Value::Null);
     let die_args = args.get(2).cloned().unwrap_or(Value::Null);
     let wp_error = is_wp_error(&message);
     let raw = if wp_error {
@@ -252,6 +287,7 @@ pub(crate) fn throw_die(args: &[Value]) -> Result<Value, NativeError> {
             message: raw_text.clone(),
             status: die_status(&message, &die_args),
         },
+        reference_response(&title, &die_args),
         false,
     );
     let thrown = if wp_error {
@@ -301,6 +337,7 @@ pub(crate) fn redirect_filter(args: &[Value]) -> Result<Value, NativeError> {
             location: location_text(php_bytes(&location)),
             status,
         },
+        0,
         true,
     );
     if !taken {
@@ -321,6 +358,7 @@ pub(crate) fn soil(dirty: bool) -> bool {
                 id: 0,
                 redirects: true,
                 seen: None,
+                response: 0,
             })
         });
         REDIRECT_USERS.with(|u| u.set(1));

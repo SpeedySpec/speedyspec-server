@@ -10,20 +10,24 @@
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
 //! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports, and
-//! [`PhpShellHelpers`] behind `TextHelpers`; PHP callables behind the contracts' ports); Registry (the page and route
+//! [`PhpShellHelpers`] behind `TextHelpers`, [`PhpContentHelpers`], [`PhpAnswerBuilders`] and [`PhpDieCapture`]
+//! behind the content routes' ports; PHP callables behind the contracts' ports); Registry (the page and route
 //! registries in the container); Factory Method (the runtime's request-object builder for data callbacks); Memento
 //! (the screen globals the classic menu sets and puts back, everything entering a classic screen changes, and the
 //! posted body a write withholds).
 
 mod admin_init_guard;
+mod answers;
 mod auth;
 mod bulk_actions;
 mod callables;
 mod classic;
 mod classic_admin;
 mod classic_menu;
+mod content;
 mod convert;
 mod core_menu;
+mod die_capture;
 mod exit_answer;
 mod gate_dispatch;
 mod hosting;
@@ -54,12 +58,15 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use answers::PhpAnswerBuilders;
 pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
+pub use content::PhpContentHelpers;
+pub use die_capture::PhpDieCapture;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
@@ -299,6 +306,19 @@ impl AdminArea {
             runtime_version,
             database,
         }
+    }
+
+    /// The content routes' ports for the current request: every area resolved from the container at the contracts'
+    /// keys (`None` where nothing is bound), the PHP adapters behind the write-side ports ([`PhpWriteScope`],
+    /// [`PhpDieCapture`], [`PhpBulkActions`], [`PhpAnswerBuilders`]), the classic adapters, and the PHP helpers
+    /// ([`PhpContentHelpers`]) and hooks. `identity`, `options` and `meta` are as for [`AdminArea::shell_ports`].
+    pub fn content_ports(
+        &self,
+        identity: Rc<dyn Identity>,
+        options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+    ) -> speedyspec_admin_content::ContentPorts {
+        content::ports(self, identity, options, meta)
     }
 
     /// The PHP functions' declarations, for PHPStorm stubs.

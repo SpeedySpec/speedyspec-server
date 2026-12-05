@@ -18,6 +18,7 @@ indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
@@ -28,11 +29,14 @@ speedyspec-php-serialize.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
 speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-list-tables-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
@@ -51,4 +55,8 @@ harness = false
 
 [[test]]
 name = "writes"
+harness = false
+
+[[test]]
+name = "content"
 harness = false
