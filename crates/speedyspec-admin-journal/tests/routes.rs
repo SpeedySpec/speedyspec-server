@@ -198,8 +198,37 @@ fn post_answers_results_in_request_order() {
     assert_eq!(text(&out[0], "status"), "applied");
     assert_eq!(text(&out[1], "id"), id(2).as_str());
     assert_eq!(text(&out[1], "status"), "applied");
-    let runs: Vec<_> = w.note_route.runs.borrow().iter().map(|r| r.0).collect();
-    assert_eq!(runs.len(), 2);
+    // Entry 2 was made first, so it ran first (both edit note 7; the last write wins).
+    assert_eq!(w.note(7).title, "First");
+    assert_eq!(w.note_route.runs.borrow().len(), 2);
+    let order: Vec<String> = w
+        .runner
+        .calls
+        .borrow()
+        .iter()
+        .filter_map(|c| match c.body.get("title") {
+            Some(Value::String(t)) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, vec!["Second".to_string(), "First".to_string()]);
+}
+
+#[test]
+fn get_huge_page_is_empty() {
+    let w = Rc::new(World::new());
+    let routes = world_routes(&w);
+    hold(&w, &routes, 1);
+    for page in [Value::Int(u32::MAX as i64), Value::Int(1000)] {
+        let reply = get(
+            &routes,
+            ALICE,
+            &[("page", page), ("per_page", Value::Int(100))],
+        );
+        assert_eq!(reply.status, 200);
+        assert_eq!(list(&reply.body).len(), 0);
+        assert_eq!(header(&reply, "X-WP-Total"), Some("1"));
+    }
 }
 
 #[test]

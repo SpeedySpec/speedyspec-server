@@ -157,7 +157,8 @@ impl JournalStore for MemoryJournalStore {
             .collect();
         all.sort_by(|a, b| (a.as_of_ms, &a.entry.id).cmp(&(b.as_of_ms, &b.entry.id)));
         let total = all.len() as u64;
-        let skip = (page.saturating_sub(1) * per_page) as usize;
+        let skip = (u64::from(page.saturating_sub(1)) * u64::from(per_page)).min(usize::MAX as u64)
+            as usize;
         Ok((
             all.into_iter().skip(skip).take(per_page as usize).collect(),
             total,

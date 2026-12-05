@@ -193,7 +193,7 @@ fn resolve_failure(failed: &ResolveError) -> AdminReply {
                 [("area", Value::from(area.as_str()))],
             ),
         ),
-        ResolveError::Admin(other) => refusal(500, "ss_admin_journal_failed", &other.to_string()),
+        ResolveError::Admin(_) => refusal(500, "ss_admin_journal_failed", "The journal failed."),
     }
 }
 
@@ -229,6 +229,7 @@ fn submit(replay: &Replay, user: u64, call: &AdminCall, now_ms: i64) -> AdminRep
             Err(failed) => Slot::Answered(unparsed(value, &failed, now_ms)),
         })
         .collect();
+    let ids: Vec<String> = parsed.iter().map(|e| e.id.as_str().to_owned()).collect();
     let mut applied: Vec<Option<EntryResult>> = replay
         .apply(user, parsed, now_ms)
         .into_iter()
@@ -245,7 +246,7 @@ fn submit(replay: &Replay, user: u64, call: &AdminCall, now_ms: i64) -> AdminRep
                 .unwrap_or_else(|| {
                     // `apply` answers every entry it is given; this guards the contract.
                     Value::map([
-                        ("id", Value::Null),
+                        ("id", Value::from(ids[index].as_str())),
                         ("status", Value::from("failed")),
                         (
                             "error",
@@ -304,7 +305,18 @@ fn list(replay: &Replay, user: u64, call: &AdminCall) -> AdminReply {
         Ok(per_page) => per_page,
         Err(reply) => return reply,
     };
-    let (rows, total) = match replay.held(user, &statuses, page, per_page) {
+    // A page whose offset passes what a store can count answers empty, with the true total.
+    let offset = u64::from(page - 1) * u64::from(per_page);
+    let (page, per_page_asked) = if offset > u64::from(u32::MAX) {
+        (1, 1)
+    } else {
+        (page, per_page)
+    };
+    let (rows, total) = match replay.held(user, &statuses, page, per_page_asked) {
+        Ok((rows, total)) if offset > u64::from(u32::MAX) => {
+            let _ = rows;
+            (Vec::new(), total)
+        }
         Ok(held) => held,
         Err(failed) => return resolve_failure(&failed),
     };
