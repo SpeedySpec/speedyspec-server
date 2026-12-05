@@ -44,6 +44,8 @@ speedyspec-wp-upgrader-contracts.workspace = true
 
 [dev-dependencies]
 serde_json = "1"
+# `PluginFile::for_tests`, for the plugins stand-in of the extension edge.
+speedyspec-wp-plugins-contracts = { workspace = true, features = ["testing"] }
 speedyspec-hooks-memory.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-hooks-php.workspace = true

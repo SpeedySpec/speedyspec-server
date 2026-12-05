@@ -22,22 +22,37 @@ use speedyspec_operation_contracts::{
 
 use crate::ExtensionPortsFactory;
 use crate::routes::fs_credentials::FsCredentialsRoute;
+use crate::routes::plugins::ActivateRoute;
 
 /// The Connection Information form of the package pages (`GET filesystem-credentials`).
 pub const FILESYSTEM_CREDENTIALS: &str = "ss-admin-api/filesystem-credentials";
+
+/// Activate a plugin (`POST plugins/activate`).
+pub const PLUGINS_ACTIVATE: &str = "ss-admin-api/plugins-activate";
 
 /// The transport the extension operations are served on.
 const REST: &str = "rest";
 
 /// The extension routes' operations, answering through the ports `ports` builds.
 pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation> {
-    vec![operation(
-        FILESYSTEM_CREDENTIALS,
-        Kind::Query,
-        "Filesystem credentials form",
-        "The Connection Information form a package page asks with before a write: whether credentials are needed, and the fields it shows or locks.",
-        Rc::new(FsCredentialsRoute { ports }),
-    )]
+    vec![
+        operation(
+            FILESYSTEM_CREDENTIALS,
+            Kind::Query,
+            "Filesystem credentials form",
+            "The Connection Information form a package page asks with before a write: whether credentials are needed, and the fields it shows or locks.",
+            Rc::new(FsCredentialsRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            PLUGINS_ACTIVATE,
+            Kind::Command,
+            "Activate a plugin",
+            "Activates an installed plugin as the Plugins screen does, its code guarded, and answers where the screen goes next, or a card's status with the screen's part.",
+            Rc::new(ActivateRoute { ports }),
+        ),
+    ]
 }
 
 fn operation(

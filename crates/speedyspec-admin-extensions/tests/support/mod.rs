@@ -32,7 +32,7 @@ use speedyspec_wp_plugins_contracts::{
 use speedyspec_wp_themes_contracts::{ThemeData, ThemeDeleteOutcome, ThemeError, Themes};
 use speedyspec_wp_updates_contracts::{AutoUpdates, ExtensionKind, UpdateChecks, UpdateCounts};
 use speedyspec_wp_upgrader_contracts::UploadedFile;
-use speedyspec_wp_users_contracts::UserId;
+use speedyspec_wp_users_contracts::{Nonces, UserId};
 
 pub const ADMIN: &str = "https://site.test/wp-admin/";
 
@@ -579,28 +579,75 @@ impl WriteRunner for FakeWriteRunner {
     }
 }
 
-/// Runs the code as it is (nothing recorded, nothing caught); keeps the answers armed.
+/// How the scripted guard ends the code it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GuardScript {
+    /// The code runs and returns.
+    Run,
+    /// The code runs, then throws a PHP `Error`.
+    Fatal,
+    /// The code runs, then calls `exit` after redirecting to the address, if any.
+    Exit(Option<String>),
+}
+
+/// Runs the code as it is, or as a test scripted it (a fatal error, an exit); records each run's context and exit
+/// answer, and the answers armed. `redirected` is what [`ExtensionGuard::redirected`] gives.
 #[derive(Default)]
 pub struct FakeGuard {
     pub armed: RefCell<Vec<(u16, Value)>>,
+    pub script: RefCell<Option<GuardScript>>,
+    pub runs: RefCell<Vec<GuardContext>>,
+    pub exit_answers: RefCell<Vec<GuardExitAnswer>>,
+    pub redirected: RefCell<Option<String>>,
+    /// The guard's calls in order: `guard:run`, `guard:arm`.
+    pub log: RefCell<Vec<String>>,
 }
 
 impl ExtensionGuard for FakeGuard {
     fn run(
         &self,
-        _context: GuardContext,
-        _exit_answer: GuardExitAnswer,
+        context: GuardContext,
+        exit_answer: GuardExitAnswer,
         run: &mut dyn FnMut() -> Result<Value, ExtError>,
     ) -> Guarded<Result<Value, ExtError>> {
-        Guarded::Done(run())
+        self.runs.borrow_mut().push(context);
+        self.exit_answers.borrow_mut().push(exit_answer);
+        self.log.borrow_mut().push("guard:run".into());
+        let script = self.script.borrow().clone().unwrap_or(GuardScript::Run);
+        let result = run();
+        match script {
+            GuardScript::Run => Guarded::Done(result),
+            GuardScript::Fatal => Guarded::Fatal {
+                message: "Call to undefined function boom()".into(),
+                kind: 1,
+            },
+            GuardScript::Exit(redirected) => Guarded::Exited { redirected },
+        }
     }
 
     fn redirected(&self) -> Option<String> {
-        None
+        self.redirected.borrow().clone()
     }
 
     fn arm_answer(&self, status: u16, body: &Value) {
+        self.log.borrow_mut().push("guard:arm".into());
         self.armed.borrow_mut().push((status, body.clone()));
+    }
+}
+
+/// `wp_create_nonce()`: `nonce-{action}`.
+#[derive(Default)]
+pub struct FakeNonces {
+    pub created: RefCell<Vec<String>>,
+}
+
+impl Nonces for FakeNonces {
+    fn create(&self, action: &str) -> String {
+        self.created.borrow_mut().push(action.to_owned());
+        format!("nonce-{action}")
+    }
+    fn verify(&self, _: &str, _: &str) -> Option<u8> {
+        unimplemented!()
     }
 }
 
@@ -799,6 +846,10 @@ pub struct FakePlugins {
     pub plugins: RefCell<Vec<PluginData>>,
     pub active: RefCell<Vec<String>>,
     pub calls: RefCell<Vec<String>>,
+    /// What `activate()` and `resume()` answer (`Ok` when unset).
+    pub fails: RefCell<Option<PluginError>>,
+    /// The plugins whose `Network` header is set.
+    pub network_only: RefCell<Vec<String>>,
 }
 
 impl FakePlugins {
@@ -843,17 +894,33 @@ impl Plugins for FakePlugins {
     fn is_active_for_network(&self, _: &PluginFile) -> bool {
         false
     }
-    fn is_network_only(&self, _: &PluginFile) -> bool {
-        false
+    fn is_network_only(&self, file: &PluginFile) -> bool {
+        self.network_only
+            .borrow()
+            .iter()
+            .any(|n| n == file.as_str())
     }
-    fn activate(&self, _: &PluginFile, _: bool) -> Result<(), PluginError> {
-        unimplemented!()
+    fn activate(&self, file: &PluginFile, network_wide: bool) -> Result<(), PluginError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("activate {} {network_wide}", file.as_str()));
+        if let Some(error) = self.fails.borrow().clone() {
+            return Err(error);
+        }
+        self.active.borrow_mut().push(file.as_str().to_owned());
+        Ok(())
     }
     fn deactivate(&self, _: &[PluginFile], _: Option<bool>) {
         unimplemented!()
     }
-    fn resume(&self, _: &PluginFile) -> Result<(), PluginError> {
-        unimplemented!()
+    fn resume(&self, file: &PluginFile) -> Result<(), PluginError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("resume {}", file.as_str()));
+        match self.fails.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
     fn delete(&self, _: &[PluginFile], _: &Resolved) -> DeleteOutcome {
         unimplemented!()
@@ -878,6 +945,8 @@ pub struct FakeThemes {
     pub broken: RefCell<Vec<ThemeData>>,
     pub active: RefCell<String>,
     pub calls: RefCell<Vec<String>>,
+    /// What `resume()` answers (`Ok` when unset).
+    pub fails: RefCell<Option<ThemeError>>,
 }
 
 impl FakeThemes {
@@ -930,8 +999,14 @@ impl Themes for FakeThemes {
     fn switch(&self, _: &str) -> Result<(), ThemeError> {
         unimplemented!()
     }
-    fn resume(&self, _: &str, _: &str) -> Result<(), ThemeError> {
-        unimplemented!()
+    fn resume(&self, stylesheet: &str, redirect: &str) -> Result<(), ThemeError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("resume {stylesheet} {redirect}"));
+        match self.fails.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
     fn delete(&self, _: &str, _: &Resolved) -> ThemeDeleteOutcome {
         unimplemented!()
@@ -956,6 +1031,7 @@ pub struct World {
     pub builders: Rc<FakeAnswerBuilders>,
     pub helpers: Rc<FakeHelpers>,
     pub writes: Rc<FakeWriteRunner>,
+    pub guard: Rc<FakeGuard>,
     pub files: Rc<FakeFiles>,
     /// The classic screen; `None` is [`UnusedClassic`].
     pub classic: Option<Rc<FakeClassic>>,
@@ -971,6 +1047,7 @@ impl World {
             builders: Rc::new(FakeAnswerBuilders::default()),
             helpers: Rc::new(FakeHelpers::default()),
             writes: Rc::new(FakeWriteRunner::default()),
+            guard: Rc::new(FakeGuard::default()),
             files: Rc::new(FakeFiles::default()),
             classic: None,
             multisite: false,
@@ -987,7 +1064,7 @@ impl World {
             builders: self.builders.clone(),
             helpers: self.helpers.clone(),
             writes: self.writes.clone(),
-            guard: Rc::new(FakeGuard::default()),
+            guard: self.guard.clone(),
             files: self.files.clone(),
             classic: match &self.classic {
                 Some(classic) => classic.clone(),

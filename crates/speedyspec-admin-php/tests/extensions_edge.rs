@@ -5,16 +5,20 @@
 //!
 //! PHP boots once per process, so this file has its own `main()` (`harness = false`).
 
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use speedyspec_admin_contracts::{AdminCall, AdminReply, RouteName};
 use speedyspec_admin_extensions::{
     AnswerBuilders, BuilderEntry, BuilderFamily, ExtError, ExtensionGuard, ExtensionHelpers,
-    GuardContext, GuardEnding, GuardExitAnswer, Guarded, RequestFiles, WriteRunner,
+    ExtensionPorts, ExtensionPortsFactory, GuardContext, GuardEnding, GuardExitAnswer, Guarded,
+    PLUGINS_ACTIVATE, RequestFiles, WriteRunner, extensions_operations,
 };
 use speedyspec_admin_php::{
-    AdminArea, PhpAnswerBuilders, PhpExtensionGuard, PhpExtensionHelpers, PhpRequestFiles,
-    PhpWriteRunner, thrown_error,
+    AdminArea, PhpAnswerBuilders, PhpClassicEnvironment, PhpExtensionGuard, PhpExtensionHelpers,
+    PhpMetadata, PhpNetworkOptions, PhpOptions, PhpRequestFiles, PhpShellHooks, PhpWriteRunner,
+    thrown_error,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -22,8 +26,15 @@ use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_operation_contracts::Value as Neutral;
 use speedyspec_php::native::NativeError;
 use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_rest_contracts::RestMethod;
+use speedyspec_wp_filesystem_contracts::Resolved;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_plugins_contracts::{
+    DeleteOutcome, PluginData, PluginError, PluginFile, Plugins,
+};
+use speedyspec_wp_users_contracts::Nonces;
 
 /// The WordPress functions the edge calls, as small stand-ins.
 const WORDPRESS: &str = r#"
@@ -44,6 +55,11 @@ function wp_redirect($location, $status = 302) {
     header("Location: $location", true, $status);
     return true;
 }
+function admin_url($path = '') { return 'https://site.test/wp-admin/' . ltrim($path, '/'); }
+function wp_validate_redirect($location, $default = '') { return 0 === strpos($location, 'https://site.test/') ? $location : $default; }
+function wp_kses($html, $allowed) { return strip_tags($html, '<a><code><strong><em>'); }
+function get_option($name, $default = false) { return $GLOBALS['options'][$name] ?? $default; }
+function update_option($name, $value, $autoload = null) { $GLOBALS['options'][$name] = $value; return true; }
 /* Runs a case's PHP as extension code does (a port calls it). */
 function test_run($code) { return eval($code); }
 /* What every case puts back, as one comparable string. */
@@ -134,6 +150,10 @@ const CASES: &[(&str, Case)] = &[
         "answer_builders_keep_defaults_and_call_php_callables",
         case_answer_builders,
     ),
+    (
+        "activate_route_answers_a_thrown_error_as_its_fatal",
+        case_activate_thrown,
+    ),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "write_runner_drops_redirects_when_recording",
@@ -143,6 +163,14 @@ const CASES: &[(&str, Case)] = &[
     ("guard_exit_inside_a_write", case_guard_exit_in_write),
     ("armed_answer_answers_a_fatal_error", case_armed_answer),
     ("unarmed_fatal_error_is_left_alone", case_unarmed_fatal),
+    (
+        "activate_route_answers_an_exit_with_the_recorded_redirect",
+        case_activate_exit,
+    ),
+    (
+        "activate_route_answers_a_fatal_error_ending_the_script",
+        case_activate_fatal_ending,
+    ),
 ];
 
 fn case_empties_post(php: &Php) -> Result<(), String> {
@@ -676,6 +704,192 @@ fn case_unarmed_fatal(php: &Php) -> Result<(), String> {
     )
 }
 
+// ---- plugins/activate over the PHP edge -------------------------------------------------------------------------
+
+/// Everyone may do everything.
+struct Everyone;
+
+impl speedyspec_operation_contracts::Identity for Everyone {
+    fn can(&self, _: Option<u64>, _: &str, _: &[Neutral]) -> bool {
+        true
+    }
+}
+
+/// `wp_create_nonce()`: `n-{action}`.
+struct EdgeNonces;
+
+impl Nonces for EdgeNonces {
+    fn create(&self, action: &str) -> String {
+        format!("n-{action}")
+    }
+    fn verify(&self, _: &str, _: &str) -> Option<u8> {
+        None
+    }
+}
+
+/// `hello/hello.php`, whose activation runs `code` as plugin code: a PHP throwable that escapes is reported with the
+/// code [`thrown_error`] gives it.
+struct EdgePlugins {
+    code: String,
+}
+
+impl Plugins for EdgePlugins {
+    fn all(&self) -> Vec<PluginData> {
+        Vec::new()
+    }
+    fn in_folder(&self, _: &str) -> Vec<PluginData> {
+        Vec::new()
+    }
+    fn data(&self, _: &PluginFile) -> PluginData {
+        PluginData::default()
+    }
+    fn validate(&self, file: &str) -> Result<PluginFile, PluginError> {
+        Ok(PluginFile::for_tests(file))
+    }
+    fn is_active(&self, _: &PluginFile) -> bool {
+        false
+    }
+    fn is_active_for_network(&self, _: &PluginFile) -> bool {
+        false
+    }
+    fn is_network_only(&self, _: &PluginFile) -> bool {
+        false
+    }
+    fn activate(&self, _: &PluginFile, _: bool) -> Result<(), PluginError> {
+        extension_code(&self.code)
+            .map(drop)
+            .map_err(|error| PluginError {
+                code: error.code,
+                message: error.message,
+                data: PhpValue::Null,
+            })
+    }
+    fn deactivate(&self, _: &[PluginFile], _: Option<bool>) {}
+    fn resume(&self, _: &PluginFile) -> Result<(), PluginError> {
+        Ok(())
+    }
+    fn delete(&self, _: &[PluginFile], _: &Resolved) -> DeleteOutcome {
+        DeleteOutcome::Failed
+    }
+    fn clean_cache(&self, _: bool) {}
+    fn files(&self, _: &PluginFile) -> Vec<String> {
+        Vec::new()
+    }
+    fn editable_extensions(&self, _: &PluginFile) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// `POST plugins/activate` for `hello/hello.php`, as the operation's handler answers it, over the PHP adapters, the
+/// plugin's activation running `code`.
+fn activate_route(code: String) -> AdminReply {
+    let factory: ExtensionPortsFactory = Rc::new(move || ExtensionPorts {
+        identity: Rc::new(Everyone),
+        options: Rc::new(PhpOptions),
+        network_options: Rc::new(PhpNetworkOptions),
+        meta: Rc::new(PhpMetadata),
+        hooks: Rc::new(PhpShellHooks),
+        builders: Rc::new(PhpAnswerBuilders),
+        helpers: Rc::new(PhpExtensionHelpers::new()),
+        writes: Rc::new(PhpWriteRunner),
+        guard: Rc::new(PhpExtensionGuard::new()),
+        files: Rc::new(PhpRequestFiles),
+        classic: Rc::new(PhpClassicEnvironment::new(None, None, None)),
+        screens: None,
+        nonces: Some(Rc::new(EdgeNonces)),
+        plugins: Some(Rc::new(EdgePlugins { code: code.clone() })),
+        themes: None,
+        filesystem: None,
+        file_editor: None,
+        upgrader: None,
+        packages: None,
+        update_checks: None,
+        auto_updates: None,
+        directory: None,
+        multisite: false,
+    });
+    let operation = extensions_operations(factory)
+        .into_iter()
+        .find(|o| o.spec.name.as_str() == PLUGINS_ACTIVATE)
+        .expect("the activate operation");
+    let call = AdminCall {
+        route: RouteName::new(PLUGINS_ACTIVATE).expect("a route name"),
+        method: RestMethod::Post,
+        path_params: BTreeMap::new(),
+        query: BTreeMap::new(),
+        body: Neutral::map([("plugin", Neutral::from("hello/hello.php"))]),
+        user: Some(1),
+        headers: BTreeMap::new(),
+        raw_body: Vec::new(),
+    };
+    operation.handler.handle(&call).expect("an answer")
+}
+
+/// The fatal error's JSON, as the route and the shutdown function answer it.
+const ACTIVATION_FATAL: &str = r#"{"code":"plugin_activation_fatal","message":"Plugin could not be activated because it triggered a fatal error.","data":{"status":500,"redirect":"plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s=&_error_nonce=n-plugin-activation-error_hello\/hello.php","location":null}}"#;
+
+/// A plugin that redirects, prints and exits while it activates: the script ends, and the shutdown function answers
+/// the redirect's target as JSON (the list's without one), with no `Location` header and nothing the plugin printed.
+fn case_activate_exit(php: &Php) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "test_activate(\"wp_redirect('https://site.test/wp-admin/options-general.php?page=hi'); echo '<html>leaked</html>'; exit;\");
+             echo 'unreached';",
+        )?,
+        200,
+        r#"{"redirect":"options-general.php?page=hi","location":null}"#,
+    )?;
+    json_answer(
+        serve(php, "test_activate(\"echo 'x'; exit;\");")?,
+        200,
+        r#"{"redirect":"plugins.php?plugin_status=all&paged=1&s=","location":null}"#,
+    )
+}
+
+/// A plugin that ends the script on a fatal error while it activates: the shutdown function answers the fatal error.
+fn case_activate_fatal_ending(php: &Php) -> Result<(), String> {
+    json_answer(
+        serve_ending(
+            php,
+            "ini_set('log_errors', '0'); test_activate(\"echo 'printed'; eval('function test_state() {}');\"); echo 'unreached';",
+            Ending::Fatal,
+        )?,
+        500,
+        ACTIVATION_FATAL,
+    )
+}
+
+/// A plugin that throws an `Error` while it activates: the route answers the fatal error itself, the error's message
+/// never in it, and everything is put back but `display_errors`, which the armed answer guard turns off for the rest
+/// of the request (nothing may follow the JSON answer).
+fn case_activate_thrown(php: &Php) -> Result<(), String> {
+    php.restart_request().map_err(|e| e.to_string())?;
+    run(php, WORDPRESS)?;
+    run(php, "test_request();")?;
+    let state = "$s = unserialize(test_state()); unset($s[1]); return serialize($s);";
+    let before = run(php, state)?;
+    let reply = activate_route("echo 'printed'; throw new Error('boom');".into());
+    // The REST server echoes the answer: the answer guard closes.
+    run(php, "apply_filters('rest_pre_echo_response', []);")?;
+    let after = run(php, state)?;
+    check(before == after, || {
+        format!("not restored\n  before {before:?}\n  after  {after:?}")
+    })?;
+    let display = run(php, "return ini_get('display_errors');")?;
+    check(text(&display) == "0", || {
+        format!("display_errors {display:?}")
+    })?;
+    check(
+        reply.status == 500
+            && reply.body.get("code") == Some(&Neutral::from("plugin_activation_fatal")),
+        || format!("{reply:?}"),
+    )?;
+    check(!format!("{reply:?}").contains("boom"), || {
+        "the error's message leaked".into()
+    })
+}
+
 /// Runs the edge from native functions, as the admin API's REST callback does.
 struct Edge;
 
@@ -735,7 +949,11 @@ impl NativeArea for Edge {
             );
             Ok(Value::Null)
         });
-        vec![write_redirect, guard_exit, write_guard_exit, arm]
+        let activate = speedyspec_php::native::function("test_activate", |args| {
+            let reply = activate_route(arg_text(args, 0));
+            Ok(Value::Str(format!("{} {:?}", reply.status, reply.body)))
+        });
+        vec![write_redirect, guard_exit, write_guard_exit, arm, activate]
     }
 }
 

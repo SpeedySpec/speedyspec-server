@@ -14,7 +14,11 @@
 //! answer ([`php_value`], [`str_field`]).
 //!
 //! - [`extensions_registrar`] registers the routes: `filesystem-credentials` (`GET`, `ss-admin-api/filesystem-credentials`,
-//!   an operation: it fires `request_filesystem_credentials` and `fs_ftp_connection_types`).
+//!   an operation: it fires `request_filesystem_credentials` and `fs_ftp_connection_types`); `plugins/activate`
+//!   (`POST`, [`PLUGINS_ACTIVATE`], an operation: it fires `wp_admin_plugin_answer_builders`); `plugins/resume` and
+//!   `themes/resume` (`POST`, [`PLUGINS_RESUME`], [`THEMES_RESUME`], plain). The three run extension code under the
+//!   write runner and the extension guard; what the guard answers if the code ends the request is decided before it
+//!   runs.
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
@@ -56,7 +60,7 @@ pub use errors::{
     invalid_params, missing_params, not_logged_in, require,
 };
 pub use locations::plugin_list_location;
-pub use operations::{FILESYSTEM_CREDENTIALS, extensions_operations};
+pub use operations::{FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, extensions_operations};
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
     ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
@@ -65,9 +69,15 @@ pub use ports::{
 pub use skin::{PackageResult, RestUpgraderSkin, package_error};
 pub use value::php_value;
 
+/// Resume a paused plugin (`POST plugins/resume`), a plain route.
+pub const PLUGINS_RESUME: &str = "ss-admin-api/plugins-resume";
+
+/// Resume a paused theme (`POST themes/resume`), a plain route.
+pub const THEMES_RESUME: &str = "ss-admin-api/themes-resume";
+
 /// The extension routes, registered at the start of every request. The operation routes are answered by
-/// [`extensions_operations`]' handlers, which the runtime binds; `_ports` is for the plain routes' handlers.
-pub fn extensions_registrar(_ports: ExtensionPortsFactory) -> Registrar {
+/// [`extensions_operations`]' handlers, which the runtime binds; `ports` serves the plain routes' handlers.
+pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
     Rc::new(move |_pages, routes| {
         let filesystem_credentials = AdminRoute {
             name: route_name(FILESYSTEM_CREDENTIALS),
@@ -80,8 +90,43 @@ pub fn extensions_registrar(_ports: ExtensionPortsFactory) -> Registrar {
                 "fs_ftp_connection_types".into(),
             ],
         };
-        // The extension routes' own patterns always compile.
-        let _ = routes.register(filesystem_credentials);
+        let plugins_activate = AdminRoute {
+            name: route_name(PLUGINS_ACTIVATE),
+            route: "/plugins/activate".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(PLUGINS_ACTIVATE.into()),
+            capability: None,
+            hooks: vec!["wp_admin_plugin_answer_builders".into()],
+        };
+        let plugins_resume = AdminRoute {
+            name: route_name(PLUGINS_RESUME),
+            route: "/plugins/resume".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::plugins::ResumeRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let themes_resume = AdminRoute {
+            name: route_name(THEMES_RESUME),
+            route: "/themes/resume".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::themes::ResumeRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        for route in [
+            filesystem_credentials,
+            plugins_activate,
+            plugins_resume,
+            themes_resume,
+        ] {
+            // The extension routes' own patterns always compile.
+            let _ = routes.register(route);
+        }
     })
 }
 
