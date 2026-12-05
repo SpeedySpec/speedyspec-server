@@ -18,7 +18,7 @@ use speedyspec_wp_options_contracts::php_empty;
 use super::general_preview::{
     Preview, PreviewArgs, invalid_timezone_object, preview, timezone_value,
 };
-use super::{helpers_ok, option, php_float, php_int, text, unavailable_area};
+use super::{helpers_ok, option, php_float, php_int, text, unavailable_area, with_unavailable};
 use crate::legacy_args::php_text;
 use crate::save::checked;
 use crate::{
@@ -129,19 +129,16 @@ impl SettingsPage for GeneralSettings {
     }
 
     /// `wp_admin_general_settings_fields()`: without the network fields on a network.
-    fn fields(&self, p: &SettingsPorts) -> Vec<&'static str> {
-        FIELDS
-            .into_iter()
-            .filter(|field| !p.shell.multisite || !NETWORK_FIELDS.contains(field))
-            .collect()
+    fn fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        Ok(fields(p))
     }
 
-    fn unavailable_fields(&self, p: &SettingsPorts) -> Vec<&'static str> {
-        let fields = self.fields(p);
-        NETWORK_FIELDS
+    fn unavailable_fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        let fields = fields(p);
+        Ok(NETWORK_FIELDS
             .into_iter()
             .filter(|field| !fields.contains(field))
-            .collect()
+            .collect())
     }
 
     /// General's only checkbox posts `1`.
@@ -172,19 +169,33 @@ impl SettingsPage for GeneralSettings {
         p: &SettingsPorts,
         values: SubmittedValues,
     ) -> Result<Vec<SettingsError>, AdminError> {
-        let mut fields = self.fields(p);
+        let mut fields = fields(p);
         fields.extend(CUSTOM_FORMATS);
         save_settings_page(p, self.page(), &fields, values, self.checkbox_values())
     }
 
     /// The default, and the invalid timezone error of `_wp_update_options_page()`, which is about the timezone.
-    fn field_for_error(&self, p: &SettingsPorts, e: &SettingsError) -> Option<String> {
-        if self.fields(p).contains(&e.setting.as_str()) {
-            return Some(e.setting.clone());
+    fn field_for_error(
+        &self,
+        p: &SettingsPorts,
+        e: &SettingsError,
+    ) -> Result<Option<String>, AdminError> {
+        if fields(p).contains(&e.setting.as_str()) {
+            return Ok(Some(e.setting.clone()));
         }
-        (e.setting == "general" && e.message == p.shell.helpers.translate(INVALID_TIMEZONE))
-            .then(|| "timezone_string".to_owned())
+        Ok(
+            (e.setting == "general" && e.message == p.shell.helpers.translate(INVALID_TIMEZONE))
+                .then(|| "timezone_string".to_owned()),
+        )
     }
+}
+
+/// `wp_admin_general_settings_fields()`: without the network fields on a network (no read, so it cannot fail).
+fn fields(p: &SettingsPorts) -> Vec<&'static str> {
+    FIELDS
+        .into_iter()
+        .filter(|field| !p.shell.multisite || !NETWORK_FIELDS.contains(field))
+        .collect()
 }
 
 /// `wp_admin_get_general_settings()`.
@@ -197,7 +208,7 @@ fn general_settings(
     // `_wp_admin_general_settings_load()`: the menu, which fires `admin_init` once per request.
     p.shell.menu.entries(user)?;
 
-    let fields = page.fields(p);
+    let fields = fields(p);
     let new_admin_email = option(p, "new_admin_email")?;
     let languages = languages(p, user, &mut unavailable)?;
 
@@ -350,14 +361,8 @@ fn general_settings(
     }
     let (sections, areas) = capture_settings_sections(p, page.page(), &["default"], &[]);
     data.insert("legacySections".into(), sections.to_value());
-    for area in areas {
-        unavailable_area(&mut unavailable, area);
-    }
-    if !unavailable.is_empty() {
-        let areas = unavailable.into_iter().map(Value::from).collect();
-        data.insert("unavailable".into(), Value::List(areas));
-    }
-    Ok(data)
+    unavailable.extend(areas);
+    Ok(with_unavailable(data, &unavailable))
 }
 
 /// `$a === $b` for option values.

@@ -69,11 +69,11 @@ impl SettingsPage for FakePage {
     fn page(&self) -> &'static str {
         self.page
     }
-    fn fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
-        self.fields.clone()
+    fn fields(&self, _: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        Ok(self.fields.clone())
     }
-    fn unavailable_fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
-        self.unavailable.clone()
+    fn unavailable_fields(&self, _: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        Ok(self.unavailable.clone())
     }
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
         self.checkboxes
@@ -146,6 +146,10 @@ pub struct World {
     pub password: RefCell<Option<String>>,
     /// How many passwords were generated.
     pub passwords: std::cell::Cell<u32>,
+    /// How many times each option was read (`get_option`, its `option_{name}` filters included).
+    pub option_reads: RefCell<HashMap<String, u32>>,
+    /// The options whose `option_{name}` filter calls `wp_die()` (kept for `take_failure`).
+    pub dying_options: RefCell<HashSet<String>>,
 }
 
 impl World {
@@ -186,6 +190,8 @@ impl World {
             site_options: RefCell::default(),
             password: RefCell::default(),
             passwords: std::cell::Cell::new(0),
+            option_reads: RefCell::default(),
+            dying_options: RefCell::default(),
         })
     }
 
@@ -391,6 +397,18 @@ impl MenuSource for World {
 
 impl Options for World {
     fn get_option(&self, name: &str, _: Option<HookValue>) -> Result<HookValue, OptionsError> {
+        *self
+            .option_reads
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_default() += 1;
+        if self.dying_options.borrow().contains(name) {
+            *self.failure.borrow_mut() = Some(ShellFailure::Died {
+                message: format!("option_{name} died"),
+                status: 500,
+            });
+            return Ok(HookValue::Bool(false));
+        }
         if let Some((zone, offset)) = &*self.previewed.borrow() {
             match name {
                 "timezone_string" => return Ok(HookValue::Str(zone.clone())),

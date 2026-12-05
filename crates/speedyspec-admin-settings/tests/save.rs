@@ -517,11 +517,11 @@ impl SettingsPage for Saving {
     fn page(&self) -> &'static str {
         "general"
     }
-    fn fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
-        self.fields.clone()
+    fn fields(&self, _: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        Ok(self.fields.clone())
     }
-    fn unavailable_fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
-        Vec::new()
+    fn unavailable_fields(&self, _: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        Ok(Vec::new())
     }
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
         &[]

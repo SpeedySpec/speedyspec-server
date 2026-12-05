@@ -581,11 +581,11 @@ fn field_for_error_defaults_to_a_field_of_the_screen() {
     let ports = world.ports();
     assert_eq!(
         page.field_for_error(&ports, &settings_error("blogname", "c", "m", "error")),
-        Some("blogname".to_owned())
+        Ok(Some("blogname".to_owned()))
     );
     assert_eq!(
         page.field_for_error(&ports, &settings_error("general", "c", "m", "error")),
-        None
+        Ok(None)
     );
 }
 

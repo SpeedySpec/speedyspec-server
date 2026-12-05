@@ -93,7 +93,9 @@ impl SettingsController {
     /// option of the screen's group (a `register_setting()` sanitize callback may read `$_POST`, so one keeps the
     /// bridge on); the classic environment and the legacy bridge. Reading the group runs the `allowed_options` filter,
     /// so a save reads it only once the caller may save; a failure is the save's failure.
+    /// The screen's save conditions are computed for it ([`SettingsPage::begin_save`]) and ended after it.
     pub fn write_steps(&self, p: &SettingsPorts) -> Result<WriteSteps, AdminError> {
+        let _save = self.page.begin_save(p)?;
         write_steps(self.page.as_ref(), p)
     }
 }
@@ -110,7 +112,7 @@ fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps,
             .unwrap_or_default(),
         None => Vec::new(),
     };
-    let fields = page.fields(p).into_iter().map(str::to_owned);
+    let fields = page.fields(p)?.into_iter().map(str::to_owned);
     for option in fields.chain(group) {
         let hook = format!("sanitize_option_{}", option.trim());
         if !hooks.contains(&hook) {
@@ -138,22 +140,31 @@ fn invalid_args(
         .map(|(name, _)| *name)
         .chain(DECLARED_ARGS)
         .collect::<Vec<_>>();
-    let invalid = check_args(
-        p,
-        call,
-        &declared,
-        |name, value, translate| match properties.iter().find(|(property, _)| *property == name) {
+    // A plugin failure in `wp_sprintf()`: the arguments after it are not checked.
+    let died = RefCell::new(None);
+    let invalid = check_args(p, call, &declared, |name, value, translate| {
+        if died.borrow().is_some() {
+            return Ok(());
+        }
+        match properties.iter().find(|(property, _)| *property == name) {
             Some((_, schema)) => {
                 let plural =
                     |single: &str, many: &str, n: i64| p.helpers.translate_plural(single, many, n);
-                let sprintf = |format: &str, args: &[HookValue]| p.helpers.wp_sprintf(format, args);
+                // Checked right after the plugin code it runs: once it died, nothing more runs.
+                let sprintf = |format: &str, args: &[HookValue]| {
+                    let text = p.helpers.wp_sprintf(format, args);
+                    if let Some(failure) = p.shell.helpers.take_failure() {
+                        *died.borrow_mut() = Some(failure);
+                    }
+                    text
+                };
                 validate_value(value, schema, name, translate, &plural, &sprintf)
             }
             None if name == "legacy" => validate_legacy(value, translate),
             None => validate_legacy_names(value, translate),
-        },
-    );
-    if let Some(failure) = p.shell.helpers.take_failure() {
+        }
+    });
+    if let Some(failure) = died.take() {
         return Some(error_reply(failed(&p.shell, failure)));
     }
     (!invalid.is_empty()).then(|| invalid_param_details(&p.shell, &invalid))
@@ -227,14 +238,16 @@ struct SettingsStage<'a> {
 }
 
 impl SettingsStage<'_> {
-    /// `update_item()`'s first steps: refuse the unavailable fields given, keep the fields given and not null, parse
-    /// `legacy` and `legacyNames`.
-    fn submitted(&self, call: &AdminCall) -> Result<SubmittedValues, AdminReply> {
+    /// `update_item()`'s first steps: refuse the unavailable fields given, keep the fields given (of `available`) and
+    /// not null, parse `legacy` and `legacyNames`.
+    fn submitted(
+        &self,
+        call: &AdminCall,
+        available: &[&'static str],
+        unavailable: Vec<&'static str>,
+    ) -> Result<SubmittedValues, AdminReply> {
         let p = self.p;
-        let available = self.page.fields(p);
-        let invalid: Vec<&str> = self
-            .page
-            .unavailable_fields(p)
+        let invalid: Vec<&str> = unavailable
             .into_iter()
             .filter(|field| !available.contains(field) && has_param(call, field))
             .collect();
@@ -314,14 +327,16 @@ impl SettingsStage<'_> {
     }
 
     /// `prepare_settings_errors()`.
-    fn prepared(&self, errors: &[SettingsError]) -> Vec<PreparedError> {
+    fn prepared(&self, errors: &[SettingsError]) -> Result<Vec<PreparedError>, AdminError> {
         errors
             .iter()
-            .map(|e| PreparedError {
-                setting: e.setting.clone(),
-                code: e.code.clone(),
-                notice: notice(self.p, &e.message, &e.kind, true),
-                field: self.page.field_for_error(self.p, e),
+            .map(|e| {
+                Ok(PreparedError {
+                    setting: e.setting.clone(),
+                    code: e.code.clone(),
+                    notice: notice(self.p, &e.message, &e.kind, true),
+                    field: self.page.field_for_error(self.p, e)?,
+                })
             })
             .collect()
     }
@@ -353,7 +368,9 @@ impl WriteStage for SettingsStage<'_> {
             });
         }
         *self.save_state.borrow_mut() = self.page.begin_save(p)?;
-        match self.submitted(call) {
+        let available = self.page.fields(p)?;
+        let unavailable = self.page.unavailable_fields(p)?;
+        match self.submitted(call, &available, unavailable) {
             Ok(submitted) => {
                 *self.submitted.borrow_mut() = Some(submitted);
                 *self.hooks.borrow_mut() = write_steps(self.page, p)?.hooks;
@@ -405,7 +422,7 @@ impl WriteStage for SettingsStage<'_> {
             user: call.user,
         });
         let errors = self.page.save(p, submitted)?;
-        let items = self.prepared(&errors);
+        let items = self.prepared(&errors)?;
         let mut fresh = if p
             .shell
             .identity

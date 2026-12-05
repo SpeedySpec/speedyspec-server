@@ -105,7 +105,7 @@ impl Site {
 
     fn controller(self: &Rc<Self>) -> SettingsController {
         SettingsController {
-            page: Rc::new(MediaSettings),
+            page: Rc::new(MediaSettings::default()),
             ports: self.factory(),
         }
     }
@@ -424,7 +424,7 @@ fn checkboxes_over_other_values_are_unshown() {
     assert_eq!(
         site.stored("thumbnail_crop"),
         Some(HookValue::Null),
-        "stored as a classic save stores it: nothing posted"
+        "nothing posted (this pins the fake, which stores the null it is given; WordPress stores '')"
     );
 }
 
@@ -535,4 +535,55 @@ fn sizes_accept_an_integer_or_empty() {
     );
     assert_eq!(site.stored("medium_size_w"), Some(str("300")));
     assert!(site.written().is_empty());
+}
+
+#[test]
+fn a_dying_upload_path_filter_is_answered_on_a_save() {
+    for dying in ["upload_url_path", "upload_path"] {
+        let site = Site::new();
+        site.option("upload_path", "wp-content/files");
+        site.allow(true);
+        site.world.dying_options.borrow_mut().insert(dying.into());
+        let reply = site.save(map(&[
+            ("large_size_w", Value::Int(1111)),
+            ("upload_path", s("wp-content/elsewhere")),
+        ]));
+        assert_eq!(reply.status, 500, "{dying}: {:?}", reply.body);
+        assert_eq!(get(&reply.body, &["code"]), &s("wp_die"), "{dying}");
+        assert_eq!(
+            get(&reply.body, &["message"]),
+            &s(&format!("option_{dying} died"))
+        );
+        assert!(site.written().is_empty(), "{dying}: {:?}", site.written());
+        assert!(
+            !site.world.log().contains(&"fill_post".to_owned()),
+            "{dying}: the save stops where it died"
+        );
+    }
+}
+
+#[test]
+fn upload_path_filters_run_as_the_reference_runs_them() {
+    // With an upload URL path, each evaluation of the condition reads only `upload_url_path`.
+    let site = Site::new();
+    site.option("upload_url_path", "https://cdn.example.org/files");
+    site.allow(true);
+    let reads = |site: &Site| {
+        site.world
+            .option_reads
+            .borrow()
+            .get("upload_url_path")
+            .copied()
+            .unwrap_or(0)
+    };
+
+    // A read: its fields, its flags, its locked fields; then the value itself.
+    site.read();
+    assert_eq!(reads(&site), 4);
+
+    // A save: once for its checks (`update_item()`), once for the save; then the settings it returns.
+    site.world.option_reads.borrow_mut().clear();
+    let reply = site.save(map(&[("large_size_w", Value::Int(1111))]));
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    assert_eq!(reads(&site), 2 + 4);
 }

@@ -10,7 +10,11 @@ pub use general_preview::{DismissPendingAdminEmail, GeneralPreview};
 pub use media::MediaSettings;
 pub use writing::WritingSettings;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use indexmap::IndexMap;
+use speedyspec_admin::Restore;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_shell::errors::failed;
 use speedyspec_operation_contracts::Value;
@@ -103,6 +107,40 @@ fn leading_number(text: &str) -> f64 {
 fn php_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
 }
+
+/// What a screen keeps for the save running (the reference's controller properties, such as Writing's `$flags`):
+/// set when the save begins, cleared when its guard drops at the end of the save (Memento).
+struct SaveState<T>(Rc<RefCell<Option<T>>>);
+
+impl<T> Default for SaveState<T> {
+    fn default() -> Self {
+        SaveState(Rc::default())
+    }
+}
+
+impl<T: Copy + 'static> SaveState<T> {
+    /// What the save running keeps, if a save is running.
+    fn get(&self) -> Option<T> {
+        *self.0.borrow()
+    }
+
+    /// Keeps `value` until the guard drops.
+    fn begin(&self, value: T) -> Box<dyn Restore> {
+        *self.0.borrow_mut() = Some(value);
+        Box::new(EndSave(self.0.clone()))
+    }
+}
+
+/// Clears a [`SaveState`] when dropped.
+struct EndSave<T>(Rc<RefCell<Option<T>>>);
+
+impl<T> Drop for EndSave<T> {
+    fn drop(&mut self) {
+        self.0.borrow_mut().take();
+    }
+}
+
+impl<T> Restore for EndSave<T> {}
 
 /// PHP's `(bool)` cast of a filter's answer.
 fn truthy(value: &Value) -> bool {

@@ -5,21 +5,26 @@
 //! area, listed in `unavailable` when it is unbound.
 
 use indexmap::IndexMap;
+use speedyspec_admin::Restore;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_shell::SettingsError;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_options_contracts::php_empty;
 
-use super::{option, php_int, text, with_unavailable};
+use super::{SaveState, option, php_int, text, with_unavailable};
 use crate::legacy_args::ArgPattern;
 use crate::{
     ArgKind, ArgSchema, LegacySections, SettingsPage, SettingsPorts, SubmittedValues,
     capture_settings_sections, save_settings_page, unshown_checkboxes,
 };
 
-/// The Media Settings screen.
-pub struct MediaSettings;
+/// The Media Settings screen. While a save runs it keeps whether the upload paths are editable, computed once for the
+/// save's checks (the reference's `update_item()` reads its fields once).
+#[derive(Default)]
+pub struct MediaSettings {
+    saving: SaveState<bool>,
+}
 
 /// `wp_admin_media_settings_fields()` before the network and lock conditions, in screen order.
 const FIELDS: [&str; 10] = [
@@ -120,24 +125,27 @@ impl SettingsPage for MediaSettings {
         "media"
     }
 
-    /// `wp_admin_media_settings_fields()`. An upload path that cannot be read counts as unset (locked), as
-    /// [`unshown_checkboxes`] counts an unreadable option; the read answers the failure itself.
-    fn fields(&self, p: &SettingsPorts) -> Vec<&'static str> {
-        let editable = !p.shell.multisite && upload_paths_editable(p).unwrap_or(false);
-        fields(p, editable)
+    /// `wp_admin_media_settings_fields()`: the save's condition while a save runs, else read here (a plugin failure in
+    /// an upload path's filters is the caller's).
+    fn fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        let editable = match self.saving.get() {
+            Some(editable) => editable,
+            None => editable(p)?,
+        };
+        Ok(fields(p, editable))
     }
 
     /// On a network, the network fields; a locked upload path on a single site is not refused (it is ignored, as the
     /// classic screen ignores it).
-    fn unavailable_fields(&self, p: &SettingsPorts) -> Vec<&'static str> {
+    fn unavailable_fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
         if !p.shell.multisite {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        let fields = self.fields(p);
-        NETWORK_FIELDS
+        let fields = self.fields(p)?;
+        Ok(NETWORK_FIELDS
             .into_iter()
             .filter(|field| !fields.contains(field))
-            .collect()
+            .collect())
     }
 
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
@@ -146,6 +154,11 @@ impl SettingsPage for MediaSettings {
 
     fn value_properties(&self) -> &'static [(&'static str, ArgSchema)] {
         &VALUE_PROPERTIES
+    }
+
+    /// `update_item()`'s `get_fields()`: the upload paths' condition, once for the save's checks.
+    fn begin_save(&self, p: &SettingsPorts) -> Result<Option<Box<dyn Restore>>, AdminError> {
+        Ok(Some(self.saving.begin(editable(p)?)))
     }
 
     fn settings(
@@ -157,19 +170,15 @@ impl SettingsPage for MediaSettings {
     }
 
     /// `wp_admin_save_settings_page( 'media', wp_admin_media_settings_fields(), … )` (the pipeline loaded the menu
-    /// already): a locked upload path is not a field, so it is not saved.
+    /// already), the fields read again as the reference reads them: a locked upload path is not a field, so it is not
+    /// saved.
     fn save(
         &self,
         p: &SettingsPorts,
         values: SubmittedValues,
     ) -> Result<Vec<SettingsError>, AdminError> {
-        save_settings_page(
-            p,
-            self.page(),
-            &self.fields(p),
-            values,
-            self.checkbox_values(),
-        )
+        let fields = fields(p, editable(p)?);
+        save_settings_page(p, self.page(), &fields, values, self.checkbox_values())
     }
 }
 
@@ -186,6 +195,11 @@ fn upload_paths_editable(p: &SettingsPorts) -> Result<bool, AdminError> {
     // `'wp-content/uploads' !== get_option( 'upload_path' )`, read again as the reference reads it.
     let again = option(p, "upload_path")?;
     Ok(!matches!(&*again.read(), HookValue::Str(path) if path == "wp-content/uploads"))
+}
+
+/// Whether the upload paths are editable on this site: never on a network.
+fn editable(p: &SettingsPorts) -> Result<bool, AdminError> {
+    Ok(!p.shell.multisite && upload_paths_editable(p)?)
 }
 
 /// The fields, given whether the upload paths are editable (never on a network).
@@ -220,9 +234,6 @@ fn media_settings(
     // `_wp_admin_settings_page_load()`: the menu, which fires `admin_init` once per request.
     p.shell.menu.entries(user)?;
 
-    let editable = |p: &SettingsPorts| -> Result<bool, AdminError> {
-        Ok(!p.shell.multisite && upload_paths_editable(p)?)
-    };
     let fields = fields(p, editable(p)?);
 
     let mut values: Vec<(&str, Value)> = Vec::with_capacity(FIELDS.len());

@@ -6,9 +6,6 @@
 //! optional `taxonomy` area and the post formats through the optional `posts` area: an unbound one leaves its choices
 //! empty, its select's stored value as it is, and is listed in `unavailable`.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use indexmap::IndexMap;
 use speedyspec_admin::Restore;
 use speedyspec_admin_contracts::AdminError;
@@ -19,7 +16,8 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_options_contracts::php_empty;
 
 use super::{
-    helpers_ok, option, php_int, php_less_than, text, truthy, unavailable_area, with_unavailable,
+    SaveState, helpers_ok, option, php_int, php_less_than, text, truthy, unavailable_area,
+    with_unavailable,
 };
 use crate::save::checked;
 use crate::{
@@ -31,7 +29,7 @@ use crate::{
 /// save (the reference's `$flags` property).
 #[derive(Default)]
 pub struct WritingSettings {
-    saving: Rc<RefCell<Option<WritingFlags>>>,
+    saving: SaveState<WritingFlags>,
 }
 
 /// `wp_admin_writing_settings_flags()`: the conditions under which the screen shows its parts.
@@ -179,40 +177,28 @@ const VALUE_PROPERTIES: [(&str, ArgSchema); 11] = [
     ),
 ];
 
-/// Ends a save's conditions when dropped (Memento: the reference's `finally`).
-struct SaveFlags(Rc<RefCell<Option<WritingFlags>>>);
-
-impl Drop for SaveFlags {
-    fn drop(&mut self) {
-        self.0.borrow_mut().take();
-    }
-}
-
-impl Restore for SaveFlags {}
-
 impl SettingsPage for WritingSettings {
     fn page(&self) -> &'static str {
         "writing"
     }
 
-    /// `wp_admin_writing_settings_fields( $this->flags )`: the save's conditions while a save runs. Outside a save
-    /// they are computed here, and a plugin failure in their filters hides the parts (a read computes them itself
-    /// and answers the failure).
-    fn fields(&self, p: &SettingsPorts) -> Vec<&'static str> {
-        let flags = match *self.saving.borrow() {
+    /// `wp_admin_writing_settings_fields( $this->flags )`: the save's conditions while a save runs, else computed
+    /// here (a plugin failure in their filters is the caller's).
+    fn fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        let flags = match self.saving.get() {
             Some(flags) => flags,
-            None => flags(p).unwrap_or_default(),
+            None => flags(p)?,
         };
-        fields(p, flags)
+        Ok(fields(p, flags))
     }
 
     /// The fields of the parts the site does not show: a save that gives one is refused.
-    fn unavailable_fields(&self, p: &SettingsPorts) -> Vec<&'static str> {
-        let fields = self.fields(p);
-        ALL_FIELDS
+    fn unavailable_fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
+        let fields = self.fields(p)?;
+        Ok(ALL_FIELDS
             .into_iter()
             .filter(|field| !fields.contains(field))
-            .collect()
+            .collect())
     }
 
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
@@ -225,8 +211,7 @@ impl SettingsPage for WritingSettings {
 
     /// `update_item()`'s `$this->flags = wp_admin_writing_settings_flags()`: once for the checks and the save.
     fn begin_save(&self, p: &SettingsPorts) -> Result<Option<Box<dyn Restore>>, AdminError> {
-        *self.saving.borrow_mut() = Some(flags(p)?);
-        Ok(Some(Box::new(SaveFlags(self.saving.clone()))))
+        Ok(Some(self.saving.begin(flags(p)?)))
     }
 
     /// `wp_admin_get_writing_settings()`, which computes its own conditions (a save's fresh body included).
@@ -247,7 +232,7 @@ impl SettingsPage for WritingSettings {
         save_settings_page(
             p,
             self.page(),
-            &self.fields(p),
+            &self.fields(p)?,
             values,
             self.checkbox_values(),
         )

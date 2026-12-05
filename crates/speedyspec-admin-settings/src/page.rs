@@ -19,11 +19,12 @@ pub trait SettingsPage {
         "manage_options".into()
     }
 
-    /// `get_fields()`: the fields the site has, in screen order.
-    fn fields(&self, p: &SettingsPorts) -> Vec<&'static str>;
+    /// `get_fields()`: the fields the site has, in screen order. A screen whose fields follow options or filters reads
+    /// them, so a plugin failure there is the caller's failure.
+    fn fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError>;
 
     /// `get_unavailable_fields()`: the fields the site does not have; a save that gives one is refused.
-    fn unavailable_fields(&self, p: &SettingsPorts) -> Vec<&'static str>;
+    fn unavailable_fields(&self, p: &SettingsPorts) -> Result<Vec<&'static str>, AdminError>;
 
     /// `get_checkbox_values()`: each checkbox's on-value and off-value (`None`: it posts nothing). A checkbox not
     /// listed posts `1` or nothing.
@@ -42,8 +43,8 @@ pub trait SettingsPage {
     }
 
     /// The start of a save, once the caller may save (the capability, the `settings` area) and before anything reads
-    /// the fields: a screen whose fields follow filters computes them here, once for the save (Writing's
-    /// `update_item()`), until the guard drops at the end of the save. Default nothing.
+    /// the fields: a screen whose fields follow options or filters computes their conditions here, once for the save
+    /// (the reference's `update_item()`), until the guard drops at the end of the save. Default nothing.
     fn begin_save(&self, _p: &SettingsPorts) -> Result<Option<Box<dyn Restore>>, AdminError> {
         Ok(None)
     }
@@ -63,10 +64,15 @@ pub trait SettingsPage {
     ) -> Result<Vec<SettingsError>, AdminError>;
 
     /// `get_field_for_error()`: the field of the screen `e` is about, by default its setting when that is a field.
-    fn field_for_error(&self, p: &SettingsPorts, e: &SettingsError) -> Option<String> {
-        self.fields(p)
+    fn field_for_error(
+        &self,
+        p: &SettingsPorts,
+        e: &SettingsError,
+    ) -> Result<Option<String>, AdminError> {
+        Ok(self
+            .fields(p)?
             .contains(&e.setting.as_str())
-            .then(|| e.setting.clone())
+            .then(|| e.setting.clone()))
     }
 }
 

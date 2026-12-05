@@ -134,7 +134,7 @@ pub(crate) fn route_hooks(page: &str) -> Vec<String> {
 fn strategy(page: &str) -> Option<Rc<dyn SettingsPage>> {
     match page {
         "general" => Some(Rc::new(GeneralSettings)),
-        "media" => Some(Rc::new(MediaSettings)),
+        "media" => Some(Rc::new(MediaSettings::default())),
         "writing" => Some(Rc::new(WritingSettings::default())),
         _ => None,
     }
@@ -341,10 +341,10 @@ mod tests {
         fn page(&self) -> &'static str {
             "options"
         }
-        fn fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
+        fn fields(&self, _: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
             unreachable!()
         }
-        fn unavailable_fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
+        fn unavailable_fields(&self, _: &SettingsPorts) -> Result<Vec<&'static str>, AdminError> {
             unreachable!()
         }
         fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
