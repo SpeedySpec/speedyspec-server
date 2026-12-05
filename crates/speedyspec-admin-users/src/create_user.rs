@@ -16,13 +16,13 @@ use speedyspec_php_serialize::{PhpValue, from_hook_value};
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::errors::{
-    FormErrors, checked, failed, form_outcome, run_write, unavailable, write_failed,
+    FormErrors, checked, failed, form_outcome, form_write, invalid_type, unavailable, write_failed,
 };
 use crate::form::{FormFields, array_get, editable_role, user_field_names, wp_slash};
 use crate::permissions::check_capability;
 use crate::ports::FormFilter;
 use crate::save_user::save_user;
-use crate::{UsersPorts, UsersPortsFactory, param, php_text};
+use crate::{UsersPorts, UsersPortsFactory, blogname, is_object, param, php_text};
 
 /// The handler of `ss-admin-api/users-create`.
 pub(crate) struct UsersCreate {
@@ -32,6 +32,12 @@ pub(crate) struct UsersCreate {
 impl PlainRouteHandler for UsersCreate {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
+        // `fields` (an object), checked before the permission, as `WP_REST_Server` does.
+        if let Some(given) = param(call, "fields")
+            && !is_object(given)
+        {
+            return Ok(invalid_type(&p, "fields", "object"));
+        }
         let answer = create(&p, call);
         checked(&p, answer)
     }
@@ -62,10 +68,10 @@ fn create(p: &UsersPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
 
     let current = UserId(call.user.and_then(|u| i64::try_from(u).ok()).unwrap_or(0));
     let mut created = None;
-    let written = run_write(p, &mut || {
+    let written = form_write(p, &mut || {
         created = Some(create_user(p, current, &fields)?);
         Ok(Value::Bool(true))
-    });
+    })?;
     let location = match form_outcome(p, written, created)? {
         Ok(location) => location,
         Err(reply) => return Ok(reply),
@@ -241,18 +247,12 @@ Please click the following link to activate your user account:
 
 /// `_wp_admin_user_invitation_text( $role )`, for the role's `get_editable_roles()` entry.
 fn invitation_text(p: &UsersPorts, role: &PhpValue) -> String {
-    let blogname = p
-        .options
-        .get_option("blogname", None)
-        .ok()
-        .and_then(|v| from_hook_value(&v).ok())
-        .map(|v| php_text(&v))
-        .unwrap_or_default();
+    let blogname = blogname(p);
     let home = p.helpers.home_url("");
     let site_title = if blogname.is_empty() {
         url_host(&home)
     } else {
-        p.people.wp_specialchars_decode(&blogname)
+        p.people.wp_specialchars_decode_quotes(&blogname)
     };
     let name = array_get(role, "name").map(php_text).unwrap_or_default();
     let role_name = p

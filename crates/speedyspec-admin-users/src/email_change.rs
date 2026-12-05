@@ -17,7 +17,7 @@ use speedyspec_wp_users_contracts::UserId;
 use crate::errors::{FormErrors, checked, failed, run_write, unavailable, write_failed};
 use crate::form::php_truthy;
 use crate::permissions::check_user_edit;
-use crate::{UsersPorts, UsersPortsFactory, php_text, user_by_id, user_meta_type};
+use crate::{UsersPorts, UsersPortsFactory, blogname, user_by_id, user_meta_type};
 
 /// The handler of `ss-admin-api/users-email-change-dismiss`.
 pub(crate) struct EmailChangeDismiss {
@@ -144,14 +144,7 @@ pub(crate) fn request_email_change(
         .update(&user_meta_type(), object, &key, new_user_email, None)
         .map_err(|_| write_failed(p))?;
 
-    let blogname = p
-        .options
-        .get_option("blogname", None)
-        .ok()
-        .and_then(|v| from_hook_value(&v).ok())
-        .map(|v| php_text(&v))
-        .unwrap_or_default();
-    let sitename = p.people.wp_specialchars_decode(&blogname);
+    let sitename = p.people.wp_specialchars_decode_quotes(&blogname(p));
     let content = p
         .hooks
         .apply_filters(

@@ -284,6 +284,8 @@ pub struct FakeHelpers {
     pub sanitized: RefCell<Vec<String>>,
     /// A failure the `sanitize_key` filter meets (kept, and `''` answered, as the PHP helpers do).
     pub sanitize_key_fails: RefCell<Option<ShellFailure>>,
+    /// A failure the `sanitize_text_field` filter meets (kept, and `''` answered).
+    pub text_field_fails: RefCell<Option<ShellFailure>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -502,6 +504,10 @@ impl ShellHelpers for FakeHelpers {
         unimplemented!()
     }
     fn sanitize_text_field(&self, text: &str) -> String {
+        if let Some(failure) = self.text_field_fails.borrow_mut().take() {
+            self.failure.borrow_mut().get_or_insert(failure);
+            return String::new();
+        }
         text.trim().to_owned()
     }
     fn set_transient(&self, _: &str, _: HookValue, _: i64) -> bool {
@@ -565,7 +571,13 @@ impl PeopleHelpers for FakePeople {
         SITE.into()
     }
     fn wp_specialchars_decode(&self, s: &str) -> String {
-        s.into()
+        // ENT_NOQUOTES: quotes stay encoded.
+        s.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+    }
+    fn wp_specialchars_decode_quotes(&self, s: &str) -> String {
+        self.wp_specialchars_decode(&s.replace("&#039;", "'").replace("&quot;", "\""))
     }
     fn date_i18n(&self, format: &str, timestamp: i64) -> String {
         format!("{format}@{timestamp}")
@@ -746,9 +758,10 @@ impl WriteScope for FakeWriteScope {
             .as_ref()
             .and_then(|helpers| helpers.failure.borrow().clone());
         match failure {
+            // As `_wp_admin_die_as_error()`: the message's tags stripped (`wp_strip_all_tags()`), entities kept.
             Some(ShellFailure::Died { message, status }) => Err(AdminError::Handler {
                 code: format!("{prefix}_write_died"),
-                message,
+                message: strip_tags(&message),
                 status,
             }),
             Some(ShellFailure::Thrown { .. }) => Err(AdminError::Handler {
@@ -759,6 +772,20 @@ impl WriteScope for FakeWriteScope {
             None => answer,
         }
     }
+}
+
+fn strip_tags(html: &str) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text
 }
 
 /// `wp_admin_bulk_in_screen()`: each run, answering `outcome`.

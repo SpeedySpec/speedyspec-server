@@ -19,11 +19,14 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::email_change::request_email_change;
-use crate::errors::{checked, form_outcome, run_write, unavailable, write_failed};
+use crate::errors::{
+    checked, form_outcome, form_write, invalid_params, not_in_enum, not_of_type, unavailable,
+    write_failed,
+};
 use crate::form::{FormFields, user_field_names};
 use crate::permissions::check_user_edit;
 use crate::save_user::save_user;
-use crate::{UsersPorts, UsersPortsFactory, param, route_id, user_by_id};
+use crate::{UsersPorts, UsersPortsFactory, is_object, param, route_id, user_by_id};
 
 /// The handler of `ss-admin-api/users-update`.
 pub(crate) struct UsersUpdate {
@@ -33,9 +36,35 @@ pub(crate) struct UsersUpdate {
 impl PlainRouteHandler for UsersUpdate {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
+        if let Some(refused) = refused_args(&p, call) {
+            return Ok(refused);
+        }
         let answer = update(&p, call);
         checked(&p, answer)
     }
+}
+
+/// The route's arguments as `WP_REST_Request::has_valid_params()` checks them, before the permission: `fields` an
+/// object, `screen` one of `profile` and `user-edit`, `referer` a string (null is not given: its default). Every one
+/// refused is answered at once, in the order the route registers them.
+fn refused_args(p: &UsersPorts, call: &AdminCall) -> Option<AdminReply> {
+    let mut refused = Vec::new();
+    if let Some(given) = param(call, "fields")
+        && !is_object(given)
+    {
+        refused.push(not_of_type(p, "fields", "object"));
+    }
+    match param(call, "screen") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(screen)) if screen == "profile" || screen == "user-edit" => {}
+        Some(Value::String(_)) => refused.push(not_in_enum(p, "screen", &["profile", "user-edit"])),
+        Some(_) => refused.push(not_of_type(p, "screen", "string")),
+    }
+    match param(call, "referer") {
+        None | Some(Value::Null) | Some(Value::String(_)) => {}
+        Some(_) => refused.push(not_of_type(p, "referer", "string")),
+    }
+    (!refused.is_empty()).then(|| invalid_params(p, &refused))
 }
 
 /// `update_item_permissions_check()` (`check_user_edit()`), the users area (501 after the permission), then
@@ -73,7 +102,7 @@ fn update(p: &UsersPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
 
     let mut saved = None;
     let mut unavailable_areas = BTreeSet::new();
-    let written = run_write(p, &mut || {
+    let written = form_write(p, &mut || {
         let mut fields = fields.clone();
         if own {
             let email = fields.get("email").unwrap_or_default().to_owned();
@@ -98,7 +127,7 @@ fn update(p: &UsersPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
             &mut unavailable_areas,
         )?);
         Ok(Value::Bool(true))
-    });
+    })?;
     if let Err(reply) = form_outcome(p, written, saved)? {
         return Ok(reply);
     }

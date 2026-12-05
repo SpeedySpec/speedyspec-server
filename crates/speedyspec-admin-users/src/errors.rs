@@ -124,6 +124,22 @@ pub(crate) fn run_write(
     answer.map_err(|e| text_error(p, e))
 }
 
+/// `_wp_admin_rest_write( $write, 'user' )` as a user form runs it, for `form_error()`: a helper failure met before
+/// the write stops the route here (the outer error, answered bare as [`failed`] answers it: PHP never reached the
+/// write, nor `form_error()`); the write's own answer comes back as the scope gave it, its error's message still
+/// markup, for [`form_outcome`] to make text once.
+pub(crate) fn form_write(
+    p: &UsersPorts,
+    write: &mut dyn FnMut() -> Result<Value, AdminError>,
+) -> Result<Result<Value, AdminError>, AdminError> {
+    if let Some(failure) = p.helpers.take_failure() {
+        return Err(failed(p, failure));
+    }
+    let answer = p.writes_scope.run(WRITE_PREFIX, write);
+    let _inside_the_write = p.helpers.take_failure();
+    Ok(answer)
+}
+
 /// `rest_missing_callback_param`, 400: `Missing parameter(s): a, b`, with `data.params`.
 pub(crate) fn missing_params(p: &UsersPorts, params: &[&str]) -> AdminReply {
     let message =
@@ -144,38 +160,85 @@ pub(crate) fn missing_params(p: &UsersPorts, params: &[&str]) -> AdminReply {
     )
 }
 
-/// `rest_invalid_param`, 400, for one parameter not of `kind` (`rest_invalid_type`), as
-/// `WP_REST_Request::has_valid_params()` answers.
-pub(crate) fn invalid_type(p: &UsersPorts, name: &str, kind: &str) -> AdminReply {
-    let why = p
-        .helpers
-        .translate("%1$s is not of type %2$s.")
-        .replacen("%1$s", name, 1)
-        .replacen("%2$s", kind, 1);
-    let message = p
-        .helpers
-        .translate("Invalid parameter(s): %s")
-        .replacen("%s", name, 1);
+/// One parameter `WP_REST_Request::has_valid_params()` refused: its name, and its error's code, message and data.
+pub(crate) struct InvalidParam {
+    pub name: &'static str,
+    pub code: &'static str,
+    pub message: String,
+    pub data: Value,
+}
+
+/// `rest_invalid_type`: `name` is not of type `kind` (`data.param`).
+pub(crate) fn not_of_type(p: &UsersPorts, name: &'static str, kind: &str) -> InvalidParam {
+    InvalidParam {
+        name,
+        code: "rest_invalid_type",
+        message: p
+            .helpers
+            .translate("%1$s is not of type %2$s.")
+            .replacen("%1$s", name, 1)
+            .replacen("%2$s", kind, 1),
+        data: Value::map([("param", Value::from(name))]),
+    }
+}
+
+/// `rest_not_in_enum`: `name` is not one of `allowed` (`wp_sprintf()`'s `%l`; no data).
+pub(crate) fn not_in_enum(p: &UsersPorts, name: &'static str, allowed: &[&str]) -> InvalidParam {
+    let list = match allowed {
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    InvalidParam {
+        name,
+        code: "rest_not_in_enum",
+        message: p
+            .helpers
+            .translate("%1$s is not one of %2$l.")
+            .replacen("%1$s", name, 1)
+            .replacen("%2$l", &list, 1),
+        data: Value::Null,
+    }
+}
+
+/// `rest_invalid_param`, 400, for the parameters `WP_REST_Request::has_valid_params()` refused, in the order the
+/// route registers them: `data.params` each one's message, `data.details` each one's error.
+pub(crate) fn invalid_params(p: &UsersPorts, invalid: &[InvalidParam]) -> AdminReply {
+    let names: Vec<&str> = invalid.iter().map(|i| i.name).collect();
+    let message =
+        p.helpers
+            .translate("Invalid parameter(s): %s")
+            .replacen("%s", &names.join(", "), 1);
+    let params = Value::map(
+        invalid
+            .iter()
+            .map(|i| (i.name, Value::from(i.message.as_str()))),
+    );
+    let details = Value::map(invalid.iter().map(|i| {
+        (
+            i.name,
+            Value::map([
+                ("code", Value::from(i.code)),
+                ("message", Value::from(i.message.as_str())),
+                ("data", i.data.clone()),
+            ]),
+        )
+    }));
     reply(
         400,
         "rest_invalid_param",
         message,
         Value::map([
             ("status", Value::Int(400)),
-            ("params", Value::map([(name, Value::from(why.as_str()))])),
-            (
-                "details",
-                Value::map([(
-                    name,
-                    Value::map([
-                        ("code", Value::from("rest_invalid_type")),
-                        ("message", Value::from(why)),
-                        ("data", Value::map([("param", Value::from(name))])),
-                    ]),
-                )]),
-            ),
+            ("params", params),
+            ("details", details),
         ]),
     )
+}
+
+/// `rest_invalid_param`, 400, for one parameter not of `kind` (`rest_invalid_type`).
+pub(crate) fn invalid_type(p: &UsersPorts, name: &'static str, kind: &str) -> AdminReply {
+    invalid_params(p, &[not_of_type(p, name, kind)])
 }
 
 fn reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
@@ -287,10 +350,11 @@ impl FormErrors {
     }
 }
 
-/// What a user form's write ended with (`_wp_admin_rest_write()`'s answer, then `form_error()` on an error): what it
-/// computed (`outcome`), or the reply its errors answer: the form's errors all at once; any other error of the write
-/// (`role_forbidden`, `user_write_died`, a `WP_Error` of `wp_insert_user()`) as a form error of its own, with its
-/// status. An unavailable area passes through.
+/// What a user form's write ended with (`_wp_admin_rest_write()`'s answer from [`form_write`], then `form_error()` on
+/// an error): what it computed (`outcome`), or the reply its errors answer: the form's errors all at once; any other
+/// error of the write (`role_forbidden`, `user_write_died`, a `WP_Error` of `wp_insert_user()`) as a form error of its
+/// own, with its status, its raw message made text once for `message` and cut to the inline subset for
+/// `data.errors`. An unavailable area passes through.
 pub(crate) fn form_outcome<T>(
     p: &UsersPorts,
     written: Result<Value, AdminError>,

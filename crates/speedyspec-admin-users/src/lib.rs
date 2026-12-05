@@ -223,6 +223,25 @@ pub(crate) fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
     call.body.get(name).or_else(|| call.query.get(name))
 }
 
+/// `rest_is_object( $value )`: an object (a map), any array (a list), or the empty string; null is not given.
+pub(crate) fn is_object(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Map(_) | Value::List(_) => true,
+        Value::String(s) => s.is_empty(),
+        _ => false,
+    }
+}
+
+/// `get_option( 'blogname' )`, as stored (escaped by `sanitize_option()`): empty when it cannot be read.
+pub(crate) fn blogname(p: &UsersPorts) -> String {
+    p.options
+        .get_option("blogname", None)
+        .ok()
+        .and_then(|v| speedyspec_php_serialize::from_hook_value(&v).ok())
+        .map(|v| php_text(&v))
+        .unwrap_or_default()
+}
+
 /// PHP's `(string)` of a stored meta value, as `'admin-color-' . $previous` concatenates it.
 pub(crate) fn php_text(value: &PhpValue) -> String {
     match value {

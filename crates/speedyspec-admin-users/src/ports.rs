@@ -98,6 +98,8 @@ pub trait PeopleHelpers {
     fn site_url(&self) -> String;
     /// `wp_specialchars_decode( $s )`.
     fn wp_specialchars_decode(&self, s: &str) -> String;
+    /// `wp_specialchars_decode( $s, ENT_QUOTES )`: quotes decoded too (`&#039;`, `&quot;`), as a site name is.
+    fn wp_specialchars_decode_quotes(&self, s: &str) -> String;
     /// `date_i18n( $format, $timestamp )`.
     fn date_i18n(&self, format: &str, timestamp: i64) -> String;
     /// `wp_allowed_protocols()`.

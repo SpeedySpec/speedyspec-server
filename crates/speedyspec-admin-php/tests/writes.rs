@@ -746,7 +746,33 @@ fn case_form_hooks_filter_swaps(php: &Php, _env: &Env) -> Result<(), String> {
     })
 }
 
+/// `wp_specialchars_decode()` as formatting.php has it, for the cases below (no WordPress is loaded).
+const SPECIALCHARS_DECODE: &str = r#"
+if ( ! function_exists( 'wp_specialchars_decode' ) ) {
+    function wp_specialchars_decode( $text, $quote_style = ENT_NOQUOTES ) {
+        return htmlspecialchars_decode( (string) $text, ENT_QUOTES === $quote_style ? ENT_QUOTES : ENT_NOQUOTES );
+    }
+}
+"#;
+
+fn case_people_site_name_decodes_quotes(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_php::{AdminHosting, PhpPeopleHelpers, PhpShellHelpers};
+    use speedyspec_admin_users::PeopleHelpers;
+    reset(php)?;
+    run(php, SPECIALCHARS_DECODE)?;
+    let people = PhpPeopleHelpers::new(Rc::new(PhpShellHelpers::new(AdminHosting::default())));
+    let name = people.wp_specialchars_decode_quotes("Ann&#039;s &quot;Site&quot; &amp; Co");
+    check(name == "Ann's \"Site\" & Co", || format!("{name:?}"))?;
+    // Without ENT_QUOTES the quotes stay encoded (a role's name is decoded so).
+    let role = people.wp_specialchars_decode("Ann&#039;s &amp; Co");
+    check(role == "Ann&#039;s & Co", || format!("{role:?}"))
+}
+
 const CASES: &[(&str, Case)] = &[
+    (
+        "people_site_name_decodes_quotes",
+        case_people_site_name_decodes_quotes,
+    ),
     (
         "write_scope_empties_post_and_restores",
         case_write_scope_empties_post_and_restores,

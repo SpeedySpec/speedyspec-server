@@ -66,7 +66,7 @@ impl AdminArea {
             helpers: helpers.clone(),
             hooks: Rc::new(PhpShellHooks),
             text: helpers.clone(),
-            people: Rc::new(PhpPeopleHelpers { helpers }),
+            people: Rc::new(PhpPeopleHelpers::new(helpers)),
             form_hooks: Rc::new(crate::PhpFormHooks),
             writes_scope: Rc::new(PhpWriteScope),
             bulk: Rc::new(PhpBulkActions::new(Rc::new(classic))),
@@ -123,6 +123,16 @@ pub struct PhpPeopleHelpers {
     helpers: Rc<PhpShellHelpers>,
 }
 
+impl PhpPeopleHelpers {
+    /// The helpers, their failures kept by `helpers`.
+    pub fn new(helpers: Rc<PhpShellHelpers>) -> Self {
+        PhpPeopleHelpers { helpers }
+    }
+}
+
+/// PHP's `ENT_QUOTES`.
+const ENT_QUOTES: i64 = 3;
+
 fn s(text: &str) -> Php {
     Php::Str(text.to_owned())
 }
@@ -155,6 +165,11 @@ impl PeopleHelpers for PhpPeopleHelpers {
 
     fn wp_specialchars_decode(&self, text: &str) -> String {
         self.helpers.text("wp_specialchars_decode", &[s(text)])
+    }
+
+    fn wp_specialchars_decode_quotes(&self, text: &str) -> String {
+        self.helpers
+            .text("wp_specialchars_decode", &[s(text), Php::Int(ENT_QUOTES)])
     }
 
     fn date_i18n(&self, format: &str, timestamp: i64) -> String {

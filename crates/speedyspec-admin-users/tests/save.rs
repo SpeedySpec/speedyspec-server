@@ -533,11 +533,10 @@ fn multisite_create_signup_noconfirmation_activates() {
 #[test]
 fn multisite_invitation_text_names_the_role() {
     let world = network();
-    world
-        .options
-        .values
-        .borrow_mut()
-        .insert("blogname".into(), HookValue::Str("Team".into()));
+    world.options.values.borrow_mut().insert(
+        "blogname".into(),
+        HookValue::Str("Team&#039;s &amp; Hub".into()),
+    );
     world.form_hooks.hooked.borrow_mut().insert((
         "wpmu_signup_user_notification".into(),
         "__return_false".into(),
@@ -550,7 +549,7 @@ fn multisite_invitation_text_names_the_role() {
         (
             "wpmu_signup_user_notification_email".to_owned(),
             FormFilter::Text(
-                "Hi,\nYou've been invited to join 'Team' at\nhttps://site.test/ with the role of EDITOR.\nIf you do not want to join this site please ignore\nthis email. This invitation will expire in a few days.\n\nPlease click the following link to activate your user account:\n%s"
+                "Hi,\nYou've been invited to join 'Team's & Hub' at\nhttps://site.test/ with the role of EDITOR.\nIf you do not want to join this site please ignore\nthis email. This invitation will expire in a few days.\n\nPlease click the following link to activate your user account:\n%s"
                     .into()
             )
         )
@@ -681,7 +680,7 @@ fn update_own_email_never_written_mail_sent() {
         .options
         .values
         .borrow_mut()
-        .insert("blogname".into(), HookValue::Str("Site".into()));
+        .insert("blogname".into(), HookValue::Str("Ann&#039;s Site".into()));
     let reply = update(
         &world,
         Some(1),
@@ -713,7 +712,7 @@ fn update_own_email_never_written_mail_sent() {
         other => panic!("{other:?}"),
     };
     assert_eq!(mail_text(&sent[0].0), "me@new.test");
-    assert_eq!(mail_text(&sent[0].1), "[Site] Email Change Request");
+    assert_eq!(mail_text(&sent[0].1), "[Ann's Site] Email Change Request");
     let body = mail_text(&sent[0].2);
     assert!(body.starts_with("Howdy admin,"), "{body}");
     assert!(
@@ -934,4 +933,178 @@ fn writes_unbound_501_after_permission() {
     world.editable(&[2]);
     assert_eq!(area(&update(&world, Some(1), 2, &[], &[])), "users");
     assert!(world.scope.runs.borrow().is_empty());
+}
+
+// ---- The write's errors, made text once --------------------------------------------------------------------------
+
+#[test]
+fn die_inside_write_made_text_once_markup_kept_in_errors() {
+    use speedyspec_admin_shell::ShellFailure;
+    let world = Rc::new(World::new());
+    world.grant(&["exist"]);
+    world.editable(&[2]);
+    *world.helpers.text_field_fails.borrow_mut() = Some(ShellFailure::Died {
+        message: "<strong>Error:</strong> a &amp;lt; b".into(),
+        status: 418,
+    });
+    let reply = update(&world, Some(1), 2, &[("nickname", s("Ed"))], &[]);
+    // The scope strips the die's tags (`_wp_admin_die_as_error()`); `form_error()` decodes its entities once.
+    assert_eq!(
+        refusal(&reply),
+        (418, "user_write_died".into(), "Error: a &lt; b".into())
+    );
+    assert_eq!(
+        form_errors(&reply),
+        vec![("user_write_died".into(), "Error: a &amp;lt; b".into(), None)]
+    );
+    assert_eq!(data_field(&reply), None);
+}
+
+#[test]
+fn helper_failure_before_write_answered_bare() {
+    use speedyspec_admin_shell::ShellFailure;
+    let world = Rc::new(World::new());
+    world.grant(&["exist"]);
+    world.editable(&[2]);
+    *world.helpers.failure.borrow_mut() = Some(ShellFailure::Died {
+        message: "Stopped early.".into(),
+        status: 403,
+    });
+    let reply = update(&world, Some(1), 2, &[("nickname", s("Ed"))], &[]);
+    assert_eq!(
+        refusal(&reply),
+        (403, "wp_die".into(), "Stopped early.".into())
+    );
+    let data = reply.body.get("data").expect("data");
+    assert!(data.get("errors").is_none(), "{data:?}");
+    assert!(data.get("field").is_none(), "{data:?}");
+    assert_eq!(world.scope.runs.borrow().len(), 0, "the write never ran");
+    assert_eq!(writes(&world), 0);
+}
+
+// ---- The routes' arguments -----------------------------------------------------------------------------------------
+
+fn details(reply: &AdminReply) -> Vec<(String, String)> {
+    let Some(Value::Map(details)) = reply.body.get("data").and_then(|d| d.get("details")) else {
+        panic!("no data.details: {:?}", reply.body)
+    };
+    details
+        .iter()
+        .map(|(name, e)| match e.get("code") {
+            Some(Value::String(code)) => (name.clone(), code.clone()),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn update_args_invalid_400_before_permission() {
+    let world = Rc::new(World::new());
+    let reply = world.call(
+        USERS_UPDATE,
+        RestMethod::Post,
+        None,
+        &[("id", Value::Int(2))],
+        &[
+            ("fields", s("nope")),
+            ("screen", s("dashboard")),
+            ("referer", Value::Int(5)),
+        ],
+    );
+    assert_eq!(
+        refusal(&reply),
+        (
+            400,
+            "rest_invalid_param".into(),
+            "Invalid parameter(s): fields, screen, referer".into()
+        )
+    );
+    let mut got = details(&reply);
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("fields".into(), "rest_invalid_type".into()),
+            ("referer".into(), "rest_invalid_type".into()),
+            ("screen".into(), "rest_not_in_enum".into()),
+        ]
+    );
+    let why = |name: &str| match reply
+        .body
+        .get("data")
+        .and_then(|d| d.get("params"))
+        .and_then(|p| p.get(name))
+    {
+        Some(Value::String(s)) => s.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(why("screen"), "screen is not one of profile and user-edit.");
+    assert_eq!(why("fields"), "fields is not of type object.");
+    assert_eq!(why("referer"), "referer is not of type string.");
+    assert_eq!(writes(&world), 0);
+}
+
+#[test]
+fn update_screen_not_a_string_invalid_type() {
+    let world = Rc::new(World::new());
+    let reply = world.call(
+        USERS_UPDATE,
+        RestMethod::Post,
+        Some(1),
+        &[("id", Value::Int(2))],
+        &[("screen", Value::Int(1))],
+    );
+    assert_eq!(reply.status, 400, "{:?}", reply.body);
+    assert_eq!(
+        details(&reply),
+        vec![("screen".into(), "rest_invalid_type".into())]
+    );
+}
+
+#[test]
+fn update_valid_args_reach_the_save() {
+    let world = Rc::new(World::new());
+    world.grant(&["exist"]);
+    world.editable(&[2]);
+    let reply = update(
+        &world,
+        Some(1),
+        2,
+        &[("nickname", s("Ed"))],
+        &[("screen", s("profile")), ("referer", s(""))],
+    );
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+}
+
+#[test]
+fn create_fields_not_an_object_400_before_permission() {
+    let world = Rc::new(World::new());
+    let reply = world.call(
+        USERS_CREATE,
+        RestMethod::Post,
+        None,
+        &[],
+        &[("fields", Value::Int(3))],
+    );
+    assert_eq!(
+        refusal(&reply),
+        (
+            400,
+            "rest_invalid_param".into(),
+            "Invalid parameter(s): fields".into()
+        )
+    );
+    assert_eq!(
+        details(&reply),
+        vec![("fields".into(), "rest_invalid_type".into())]
+    );
+    // The empty string is an object to `rest_is_object()`: on to the permission.
+    let reply = world.call(
+        USERS_CREATE,
+        RestMethod::Post,
+        None,
+        &[],
+        &[("fields", s(""))],
+    );
+    assert_eq!(reply.status, 401, "{:?}", reply.body);
 }
