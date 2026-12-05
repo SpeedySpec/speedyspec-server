@@ -17,11 +17,16 @@ declare(strict_types=1);
  *  calls `__()` for the default phrase) and generates what no constant or option gives.
  *
  *  The clock is the scenario's; a step's `clock` context moves it by that many seconds for the step. What is random
- *  is normalised in every reported string: a key or salt WordPress generated (`random_password`) is `{generated}`,
- *  an imported one (an option the scenario preset) `{imported}`, the session token `{token}`, a nonce made with a
- *  generated key `{nonce}` (`{NONCE}` uppercased), and any 32 or more lowercase hex digits (an HMAC, such as an
- *  unknown scheme's salt) `{hmac}`. `wp_hash()` is reported as its first ten characters and its length, never in
- *  full, and as `{random}` when its key was generated.
+ *  is normalised in every reported string: a key or salt WordPress generated is `{generated}`, an imported one (an
+ *  option the scenario preset) `{imported}`, the session token `{token}`, a nonce made with a generated key `{nonce}`
+ *  (`{NONCE}` mutated), and any 32 or more lowercase hex digits (an HMAC, such as an unknown scheme's salt) `{hmac}`.
+ *  `wp_hash()` is reported as its first ten characters and its length, never in full, and as `{random}` when its key
+ *  was generated.
+ *
+ *  Generated keys are learned the same way on both sides, from what the `salt` filter is given (it runs on every
+ *  `wp_salt()` call): each answer is split into the known constants, imported values and earlier generated keys,
+ *  and a 64-character part none of them explains is a generated key. Nothing depends on `random_password`, which the
+ *  port never fires. An answer that cannot be split so is reported as `{unexplained}`, never as itself.
  *
  *  The step helper, `compat_users_keys()`, runs `wp_salt`, `wp_hash`, `wp_nonce_tick`, `wp_create_nonce`,
  *  `wp_verify_nonce`, `check_admin_referer` or `check_ajax_referer` and reports its answer (or what it threw, or the
@@ -448,8 +453,14 @@ const SPEEDYSPEC_COMPAT_KEYS_TOKEN = 'CompatSessionToken0123456789abcdefghijklmn
 /** @var list<array<string, mixed>> The hooks, notices and PHP errors raised since the last report. */
 $GLOBALS['speedyspec_compat_keys_log'] = [];
 
-/** @var list<string> The keys and salts `wp_generate_password()` made in this request. */
+/** @var list<string> The keys and salts WordPress generated in this request, learned from the `salt` filter. */
 $GLOBALS['speedyspec_compat_keys_generated'] = [];
+
+/** @var list<string> The truthy constant values the scenario defined, which a salt may be made of. */
+$GLOBALS['speedyspec_compat_keys_constants'] = [];
+
+/** @var list<string> The `salt` filter's values that could not be split into known and generated parts. */
+$GLOBALS['speedyspec_compat_keys_unexplained'] = [];
 
 /** @var list<string> The values the scenario preset as options to import. */
 $GLOBALS['speedyspec_compat_keys_imported'] = [];
@@ -540,6 +551,13 @@ function speedyspec_compat_keys_plain($value, int $depth = 0)
  */
 function speedyspec_compat_keys_text(string $text): string
 {
+    foreach ($GLOBALS['speedyspec_compat_keys_unexplained'] as $value)
+    {
+        if ('' !== $value)
+        {
+            $text = str_replace($value, '{unexplained}', $text);
+        }
+    }
     foreach ([['speedyspec_compat_keys_generated', '{generated}'], ['speedyspec_compat_keys_imported', '{imported}']]
         as [$list, $label])
     {
@@ -554,7 +572,7 @@ function speedyspec_compat_keys_text(string $text): string
     $text = str_replace(SPEEDYSPEC_COMPAT_KEYS_TOKEN, '{token}', $text);
     foreach ($GLOBALS['speedyspec_compat_keys_nonces'] as $nonce)
     {
-        $text = str_replace([$nonce, strtoupper($nonce)], ['{nonce}', '{NONCE}'], $text);
+        $text = str_replace([$nonce, speedyspec_compat_keys_mutate($nonce)], ['{nonce}', '{NONCE}'], $text);
     }
     return (string) preg_replace('/[0-9a-f]{32,}/', '{hmac}', $text);
 }
@@ -654,13 +672,106 @@ function speedyspec_compat_keys_php_error(int $errno, string $errstr): bool
 }
 
 /**
- * Keeps a key or salt `wp_generate_password()` made, so it is reported as `{generated}` (`random_password`, at the
- *  highest priority).
+ * The values a salt may be made of: the truthy constants, the imported values and the keys generated so far.
+ *
+ * @return list<string>
  */
-function speedyspec_compat_keys_generated($password)
+function speedyspec_compat_keys_known(): array
 {
-    $GLOBALS['speedyspec_compat_keys_generated'][] = $password;
-    return $password;
+    $known = [];
+    foreach (array_merge($GLOBALS['speedyspec_compat_keys_constants'], $GLOBALS['speedyspec_compat_keys_imported'],
+        $GLOBALS['speedyspec_compat_keys_generated']) as $value)
+    {
+        if (is_string($value) && '' !== $value && '0' !== $value)
+        {
+            $known[] = $value;
+        }
+    }
+    return $known;
+}
+
+/**
+ * Splits `wp_salt( $scheme )`'s answer into the parts it was made of, or `null` when it cannot be explained.
+ *
+ *  For `auth`, `secure_auth`, `logged_in` and `nonce` the answer is key then salt, each a known value or 64
+ *  characters. For any other scheme it is a key (known, or 64 characters) then `hash_hmac( 'md5', $scheme, $key )`.
+ *
+ * @param list<string> $known
+ * @return list<string>|null
+ */
+function speedyspec_compat_keys_split(string $salt, string $scheme, array $known): ?array
+{
+    $fits = static fn (string $part): bool => in_array($part, $known, true) || 64 === strlen($part);
+    if (!in_array($scheme, ['auth', 'secure_auth', 'logged_in', 'nonce'], true))
+    {
+        if (strlen($salt) <= 32)
+        {
+            return null;
+        }
+        $key = substr($salt, 0, -32);
+        return hash_equals(hash_hmac('md5', $scheme, $key), substr($salt, -32)) && $fits($key) ? [$key] : null;
+    }
+    $cuts = [];
+    foreach ($known as $value)
+    {
+        if (str_starts_with($salt, $value))
+        {
+            $cuts[] = strlen($value);
+        }
+    }
+    $cuts[] = 64;
+    foreach (array_unique($cuts) as $cut)
+    {
+        if (strlen($salt) <= $cut)
+        {
+            continue;
+        }
+        $key = substr($salt, 0, $cut);
+        $rest = substr($salt, $cut);
+        if ($fits($key) && $fits($rest))
+        {
+            return [$key, $rest];
+        }
+    }
+    return null;
+}
+
+/**
+ * Learns the keys and salts WordPress generated from what the `salt` filter is given (at the lowest priority, on
+ *  both sides): a part of the answer no known value explains is generated. An answer that cannot be split is kept
+ *  as unexplained, so it is never reported as itself.
+ */
+function speedyspec_compat_keys_learn($salt, $scheme)
+{
+    if (!is_string($salt))
+    {
+        return $salt;
+    }
+    $known = speedyspec_compat_keys_known();
+    $parts = speedyspec_compat_keys_split($salt, (string) $scheme, $known);
+    if (null === $parts)
+    {
+        $GLOBALS['speedyspec_compat_keys_unexplained'][] = $salt;
+        return $salt;
+    }
+    foreach ($parts as $part)
+    {
+        if (!in_array($part, $known, true))
+        {
+            $GLOBALS['speedyspec_compat_keys_generated'][] = $part;
+        }
+    }
+    return $salt;
+}
+
+/**
+ * A nonce changed so that it can never verify while keeping it recognisable: its letters uppercased, and, when it
+ *  has none (all digits, about 0.9% of random nonces), its last digit replaced by `A`.
+ */
+function speedyspec_compat_keys_mutate(string $nonce): string
+{
+    $upper = strtoupper($nonce);
+    return $upper === $nonce ? substr($nonce, 0, -1) . 'A' : $upper;
 }
 
 /**
@@ -880,8 +991,8 @@ function speedyspec_compat_keys_as($current, bool $cookie): void
 /**
  * Makes a nonce for a step's argument, outside the step's log: `{"make": action}` with `at` (clock offset, default
  *  0), `current` (a user label, default logged out), `cookie` (the administrator's logged-in cookie), `filters`
- *  (named, for the making only) and `upper` (answer it uppercased). A nonce made with a generated key is reported as
- *  `{nonce}`.
+ *  (named, for the making only) and `upper` (answer it mutated, `speedyspec_compat_keys_mutate()`). A nonce made
+ *  with a generated key is reported as `{nonce}`, and its mutation as `{NONCE}`.
  */
 function speedyspec_compat_keys_make(array $spec): string
 {
@@ -906,7 +1017,7 @@ function speedyspec_compat_keys_make(array $spec): string
     }
     speedyspec_compat_keys_clock(0);
     speedyspec_compat_keys_as(0, false);
-    return empty($spec['upper']) ? $nonce : strtoupper($nonce);
+    return empty($spec['upper']) ? $nonce : speedyspec_compat_keys_mutate($nonce);
 }
 
 /**
@@ -940,6 +1051,17 @@ function speedyspec_compat_keys_args($value)
  */
 function speedyspec_compat_keys_rows(): array
 {
+    return array_map('speedyspec_compat_keys_text', speedyspec_compat_keys_raw_rows());
+}
+
+/**
+ * The key and salt option rows as stored, not yet normalised (normalising waits until the step's generated keys
+ *  are known).
+ *
+ * @return array<string, string>
+ */
+function speedyspec_compat_keys_raw_rows(): array
+{
     global $wpdb;
     $names = [];
     foreach (['auth', 'secure_auth', 'logged_in', 'nonce'] as $scheme)
@@ -957,7 +1079,29 @@ function speedyspec_compat_keys_rows(): array
     $out = [];
     foreach ($rows as $row)
     {
-        $out[$row['name']] = speedyspec_compat_keys_text((string) $row['value']);
+        $out[$row['name']] = (string) $row['value'];
+    }
+    ksort($out);
+    return $out;
+}
+
+/**
+ * The key rows a step changed: each row whose value differs between `$before` and `$after`, as
+ *  `{"before": value or null, "after": value or null}` (null for a missing row).
+ *
+ * @param array<string, string> $before
+ * @param array<string, string> $after
+ * @return array<string, array{before: string|null, after: string|null}>
+ */
+function speedyspec_compat_keys_changed(array $before, array $after): array
+{
+    $out = [];
+    foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $name)
+    {
+        if (($before[$name] ?? null) !== ($after[$name] ?? null))
+        {
+            $out[$name] = ['before' => $before[$name] ?? null, 'after' => $after[$name] ?? null];
+        }
     }
     ksort($out);
     return $out;
@@ -988,6 +1132,7 @@ function compat_users_keys_begin(array $constants = [], array $options = []): ar
     foreach ($constants as $name => $value)
     {
         $defined[$name] = define($name, $value);
+        $GLOBALS['speedyspec_compat_keys_constants'][] = $value;
     }
     foreach ($options as $name => $value)
     {
@@ -1004,12 +1149,14 @@ function compat_users_keys_begin(array $constants = [], array $options = []): ar
 
 /**
  * Runs one call with the step's context, and reports:
- *  - `result`: its answer; `{"threw": class, "message": ..}` for a throwable; `{"stop": message, "status": ..}` for a
- *    `wp_die()`. `wp_salt()`'s string is normalised, with `salt` (its length, whether it is in the 92-character
- *    alphabet, and whether a second call answers the same); `wp_hash()`'s is `{"hmac": first ten characters or
- *    "{random}", "length": ..}`;
+ *  - `result`: its answer; `{"threw": class, "message": ..}` for a throwable (for `wp_hash()`'s unsupported
+ *    algorithm, the running PHP's algorithm list is `{algos}` and `algos` says the message ended with it);
+ *    `{"stop": message, "status": ..}` for a `wp_die()`. `wp_salt()`'s string is normalised, with `salt` (its
+ *    length, whether it is in the 92-character alphabet, whether a second call answers the same, and for an unknown
+ *    scheme with a key that was not generated, `hmac`, the first eight characters of its salt); `wp_hash()`'s is
+ *    `{"hmac": first ten characters or "{random}", "length": ..}`;
  *  - `generated`: the length and alphabet of each key or salt generated during the step;
- *  - `options`: the `{scheme}_{type}` and `secret_key` rows after it;
+ *  - `options`: the `{scheme}_{type}` and `secret_key` rows the step changed, each `{"before", "after"}`;
  *  - `log`: every watched hook (`salt`, `nonce_life`, `nonce_user_logged_out`, `wp_verify_nonce_failed`,
  *    `check_admin_referer`, `check_ajax_referer`, `random_password`, `gettext`), `_doing_it_wrong()` notice and PHP
  *    error, with its arguments, in order.
@@ -1047,6 +1194,7 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
         add_filter('wp_doing_ajax', 'speedyspec_compat_keys_doing_ajax');
     }
     $generated = count($GLOBALS['speedyspec_compat_keys_generated']);
+    $rows = speedyspec_compat_keys_raw_rows();
     $watched = speedyspec_compat_keys_hooks();
     foreach ($watched as $hook => $accepted)
     {
@@ -1076,6 +1224,13 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
     catch (Throwable $e)
     {
         $result = ['threw' => get_class($e), 'message' => $e->getMessage()];
+        if ($e instanceof InvalidArgumentException && 'wp_hash' === $op)
+        {
+            // The algorithm list is the running PHP's: recorded as `{algos}`, with whether it is that list.
+            $algos = implode(', ', hash_hmac_algos());
+            $result['algos'] = str_ends_with($result['message'], $algos);
+            $result['message'] = str_replace($algos, '{algos}', $result['message']);
+        }
         $op = 'threw';
     }
     finally
@@ -1094,6 +1249,14 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
         $again = wp_salt(...$args);
         $report['salt'] = (is_string($result) ? speedyspec_compat_keys_shape($result) : [])
             + ['same' => $again === $result];
+        $scheme = (string) ($args[0] ?? 'auth');
+        if (is_string($result) && !in_array($scheme, ['auth', 'secure_auth', 'logged_in', 'nonce'], true)
+            && empty($filters) && strlen($result) > 32 && !speedyspec_compat_keys_random($result))
+        {
+            // An unknown scheme's salt, hash_hmac( 'md5', $scheme, $key ), made with a fixed or imported key: its
+            // first eight characters.
+            $report['salt']['hmac'] = substr($result, -32, 8);
+        }
     }
     if ('wp_hash' === $op && is_string($result))
     {
@@ -1117,7 +1280,7 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
     }
     return speedyspec_compat_keys_normalised(['result' => $result] + $report + [
         'generated' => $made,
-        'options' => speedyspec_compat_keys_rows(),
+        'options' => speedyspec_compat_keys_changed($rows, speedyspec_compat_keys_raw_rows()),
         'log' => $log,
     ]);
 }
@@ -1164,13 +1327,15 @@ function speedyspec_compat_area_setup(): void
     }
     $GLOBALS['wp_actions']['plugins_loaded'] = 1;
     $GLOBALS['speedyspec_compat_keys_generated'] = [];
+    $GLOBALS['speedyspec_compat_keys_constants'] = [];
+    $GLOBALS['speedyspec_compat_keys_unexplained'] = [];
     $GLOBALS['speedyspec_compat_keys_imported'] = [];
     $GLOBALS['speedyspec_compat_keys_nonces'] = [];
     $GLOBALS['speedyspec_compat_keys_ids'] = [];
     $GLOBALS['speedyspec_compat_keys_cookie'] = null;
     $GLOBALS['speedyspec_compat_keys_base'] = (int) ($GLOBALS['speedyspec_compat_clock'] ?? time());
-    remove_filter('random_password', 'speedyspec_compat_keys_generated', PHP_INT_MAX);
-    add_filter('random_password', 'speedyspec_compat_keys_generated', PHP_INT_MAX);
+    remove_filter('salt', 'speedyspec_compat_keys_learn', PHP_INT_MIN);
+    add_filter('salt', 'speedyspec_compat_keys_learn', PHP_INT_MIN, 2);
     populate_roles();
     update_option('home', 'http://example.org');
     update_option('siteurl', 'http://example.org');

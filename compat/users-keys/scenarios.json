@@ -1815,6 +1815,397 @@
      "args": [
       {
        "AUTH_KEY": "put your unique phrase here",
+       "SECURE_AUTH_KEY": "compat-secure-auth-key",
+       "LOGGED_IN_KEY": "compat-logged-in-key",
+       "NONCE_KEY": "compat-nonce-key",
+       "AUTH_SALT": "compat-auth-salt",
+       "SECURE_AUTH_SALT": "compat-secure-auth-salt",
+       "LOGGED_IN_SALT": "compat-logged-in-salt",
+       "NONCE_SALT": "compat-nonce-salt"
+      },
+      {}
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ],
+      {
+       "filters": [
+        "gettext_phrase"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_hash",
+      [
+       "compat data",
+       "nonce"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_create_nonce",
+      [
+       "compat-action"
+      ],
+      {
+       "current": "admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin"
+       },
+       "compat-action"
+      ],
+      {
+       "current": "admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin"
+       },
+       "compat-action"
+      ],
+      {
+       "current": "admin",
+       "clock": 43200
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin",
+        "upper": true
+       },
+       "compat-action"
+      ],
+      {
+       "current": "admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin"
+       },
+       "compat-action"
+      ],
+      {
+       "current": "sub"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "keys_default_phrase_all",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_keys_begin",
+     "args": [
+      {
+       "AUTH_KEY": "put your unique phrase here",
        "SECURE_AUTH_KEY": "put your unique phrase here",
        "LOGGED_IN_KEY": "put your unique phrase here",
        "NONCE_KEY": "put your unique phrase here",
@@ -2866,6 +3257,26 @@
         "salt_fixed"
        ]
       }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_hash",
+      [
+       "compat data",
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_hash",
+      [
+       "compat data",
+       ""
+      ]
      ]
     },
     {
@@ -4114,11 +4525,11 @@
      "args": [
       {
        "AUTH_KEY": "",
-       "SECURE_AUTH_KEY": "0",
+       "SECURE_AUTH_KEY": "compat-secure-auth-key",
        "LOGGED_IN_KEY": "compat-logged-in-key",
        "NONCE_KEY": "compat-nonce-key",
-       "AUTH_SALT": "0",
-       "SECURE_AUTH_SALT": "",
+       "AUTH_SALT": "compat-auth-salt",
+       "SECURE_AUTH_SALT": "0",
        "LOGGED_IN_SALT": "compat-logged-in-salt",
        "NONCE_SALT": "compat-nonce-salt",
        "SECRET_KEY": "compat-secret-key",
@@ -6911,6 +7322,398 @@
      "args": [
       {
        "AUTH_KEY": "put your unique phrase here",
+       "SECURE_AUTH_KEY": "compat-secure-auth-key",
+       "LOGGED_IN_KEY": "compat-logged-in-key",
+       "NONCE_KEY": "compat-nonce-key",
+       "AUTH_SALT": "compat-auth-salt",
+       "SECURE_AUTH_SALT": "compat-secure-auth-salt",
+       "LOGGED_IN_SALT": "compat-logged-in-salt",
+       "NONCE_SALT": "compat-nonce-salt"
+      },
+      {}
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ],
+      {
+       "filters": [
+        "gettext_phrase"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "secure_auth"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "logged_in"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "nonce"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       "foo"
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_salt",
+      [
+       ""
+      ],
+      {
+       "filters": [
+        "salt_fixed"
+       ]
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_hash",
+      [
+       "compat data",
+       "nonce"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_create_nonce",
+      [
+       "compat-action"
+      ],
+      {
+       "current": "admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin"
+       },
+       "compat-action"
+      ],
+      {
+       "current": "admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin"
+       },
+       "compat-action"
+      ],
+      {
+       "current": "admin",
+       "clock": 43200
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin",
+        "upper": true
+       },
+       "compat-action"
+      ],
+      {
+       "current": "admin"
+      }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_verify_nonce",
+      [
+       {
+        "make": "compat-action",
+        "current": "admin"
+       },
+       "compat-action"
+      ],
+      {
+       "current": "sub"
+      }
+     ]
+    }
+   ],
+   "multisite": true
+  },
+  {
+   "name": "keys_default_phrase_all_multisite",
+   "clock": 1767225600,
+   "steps": [
+    {
+     "call": "compat_users_keys_begin",
+     "args": [
+      {
+       "AUTH_KEY": "put your unique phrase here",
        "SECURE_AUTH_KEY": "put your unique phrase here",
        "LOGGED_IN_KEY": "put your unique phrase here",
        "NONCE_KEY": "put your unique phrase here",
@@ -7964,6 +8767,26 @@
         "salt_fixed"
        ]
       }
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_hash",
+      [
+       "compat data",
+       "foo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_users_keys",
+     "args": [
+      "wp_hash",
+      [
+       "compat data",
+       ""
+      ]
      ]
     },
     {
@@ -9216,11 +10039,11 @@
      "args": [
       {
        "AUTH_KEY": "",
-       "SECURE_AUTH_KEY": "0",
+       "SECURE_AUTH_KEY": "compat-secure-auth-key",
        "LOGGED_IN_KEY": "compat-logged-in-key",
        "NONCE_KEY": "compat-nonce-key",
-       "AUTH_SALT": "0",
-       "SECURE_AUTH_SALT": "",
+       "AUTH_SALT": "compat-auth-salt",
+       "SECURE_AUTH_SALT": "0",
        "LOGGED_IN_SALT": "compat-logged-in-salt",
        "NONCE_SALT": "compat-nonce-salt",
        "SECRET_KEY": "compat-secret-key",
