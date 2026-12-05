@@ -9,11 +9,15 @@ mod meta_support;
 #[path = "support/post.rs"]
 mod post_support;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use post_support::{Callback, World, list, take_log, text};
 use speedyspec_admin_contracts::FormPost;
-use speedyspec_admin_shell::{SettingsError, form_values, update_options_page};
+use speedyspec_admin_shell::{
+    OptionsPageArgs, OptionsPageSettings, SettingsError, ShellPorts, form_values,
+    update_options_page,
+};
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 
@@ -94,8 +98,9 @@ fn options_target_saves_registered_setting_and_redirects() {
     assert!(at("filter option_page_capability_acme") < at("can manage_options"));
     assert!(at("can manage_options") < at("verify nonce-acme-options acme-options"));
     assert!(at("verify") < at("fire check_admin_referer"));
-    assert!(at("fire check_admin_referer") < at("wp_get_allowed_options"));
-    assert!(at("wp_get_allowed_options") < at("update_option acme_color"));
+    // The allowed options are read through the settings area, after the nonce and before the save.
+    assert!(at("fire check_admin_referer") < at("allowed_options"));
+    assert!(at("allowed_options") < at("update_option acme_color"));
     assert!(at("update_option acme_list") < at("set_transient settings_errors 30"));
     assert!(
         log.contains(&"fire check_admin_referer [String(\"acme-options\"), Int(1)]".to_owned())
@@ -366,6 +371,33 @@ fn form_values_nest_like_parse_str() {
     assert!(form_values(&deep(65)).is_empty());
 }
 
+/// `_wp_update_options_page()`'s arguments over the world's settings area, as `options.php` passes them.
+fn update(
+    world: &World,
+    ports: &ShellPorts,
+    options: Option<&[String]>,
+    values: &mut Vec<(String, HookValue)>,
+) -> Vec<SettingsError> {
+    let skipped = RefCell::new(Vec::new());
+    let no_zones = Vec::new;
+    let settings = OptionsPageSettings {
+        errors: world.settings.as_ref(),
+        timezone_ids: &no_zones,
+        skipped: &skipped,
+    };
+    let errors = update_options_page(
+        ports,
+        &settings,
+        "acme",
+        options,
+        values,
+        OptionsPageArgs::default(),
+    )
+    .unwrap();
+    assert!(skipped.borrow().is_empty());
+    errors
+}
+
 #[test]
 fn update_options_page_saves_and_reports() {
     let world = World::new();
@@ -380,8 +412,7 @@ fn update_options_page_saves_and_reports() {
         "WPLANG".to_owned(),
         "gone".to_owned(),
     ];
-    let errors =
-        update_options_page(&ports, "acme", Some(&options[..]), &mut values, false).unwrap();
+    let errors = update(&world, &ports, Some(&options[..]), &mut values);
     assert_eq!(errors, [saved("Settings saved.", "success")]);
     assert_eq!(
         world.options.stored("acme_color"),
@@ -397,19 +428,75 @@ fn update_options_page_saves_and_reports() {
     assert!(!log.iter().any(|l| l.starts_with("_deprecated_argument")));
 
     // No options: "Settings save failed." alone.
-    world.helpers.settings_errors.borrow_mut().clear();
-    let errors = update_options_page(&ports, "acme", Some(&[][..]), &mut values, false).unwrap();
+    world.settings.errors.borrow_mut().clear();
+    let errors = update(&world, &ports, Some(&[][..]), &mut values);
     assert_eq!(errors, [saved("Settings save failed.", "error")]);
-    world.helpers.settings_errors.borrow_mut().clear();
-    let errors = update_options_page(&ports, "acme", None, &mut values, false).unwrap();
+    world.settings.errors.borrow_mut().clear();
+    let errors = update(&world, &ports, None, &mut values);
     assert_eq!(errors, [saved("Settings save failed.", "error")]);
 
     // The same locale: nothing reloaded.
-    world.helpers.settings_errors.borrow_mut().clear();
-    update_options_page(&ports, "acme", Some(&options[..]), &mut values, false).unwrap();
+    world.settings.errors.borrow_mut().clear();
+    update(&world, &ports, Some(&options[..]), &mut values);
     assert!(
         !take_log()
             .iter()
             .any(|l| l.starts_with("load_default_textdomain"))
+    );
+}
+
+#[test]
+fn options_target_settings_unbound_501() {
+    let world = World::new();
+    world.settings_bound.set(false);
+    world.on("admin_init", vec![Callback::Prints("")]);
+    let reply = world.post(
+        "acme",
+        Some(7),
+        Some("options.php"),
+        &[],
+        &acme_form("acme_color=%23fff"),
+    );
+    assert_eq!(reply.status, 501, "{:?}", reply.body);
+    assert_eq!(text(&reply.body, "code"), "ss_admin_unavailable");
+    assert_eq!(text(reply.body.get("data").unwrap(), "area"), "settings");
+    // Nothing ran, nothing was written.
+    assert!(world.classic.entered.borrow().is_empty());
+    assert!(World::fired(&take_log()).is_empty());
+    assert!(world.options.stored.borrow().is_empty());
+}
+
+#[test]
+fn options_target_unchanged_otherwise() {
+    let world = World::new();
+    world
+        .settings
+        .errors
+        .borrow_mut()
+        .push(saved("Earlier.", "warning"));
+    world.on("admin_init", vec![Callback::Prints("")]);
+    let reply = world.post(
+        "acme",
+        Some(7),
+        Some("options.php"),
+        &[],
+        &acme_form("acme_color=%23abc"),
+    );
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    assert_eq!(
+        world.options.stored("acme_color"),
+        Some(HookValue::Str("#abc".into()))
+    );
+    // An option the form did not post is saved as null (options.php has no absent_unchanged).
+    assert_eq!(world.options.stored("acme_list"), Some(HookValue::Null));
+    // The errors are the settings area's: the earlier one kept, no "Settings saved." after it.
+    let transient = world.helpers.transients.borrow()["settings_errors"].clone();
+    let HookValue::Array(entries) = transient else {
+        panic!("an array");
+    };
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        world.settings.errors.borrow().clone(),
+        [saved("Earlier.", "warning")]
     );
 }

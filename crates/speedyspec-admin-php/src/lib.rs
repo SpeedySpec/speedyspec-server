@@ -241,6 +241,8 @@ impl AdminArea {
         use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
         use speedyspec_wp_scripts_contracts::keys::{SCRIPT_MODULES, SCRIPTS, STYLES};
         use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+        use speedyspec_wp_settings_contracts::keys::{ALLOWED_OPTIONS, SETTINGS_ERRORS};
+        use speedyspec_wp_settings_contracts::{AllowedOptions, SettingsErrors};
         use speedyspec_wp_sites_contracts::{MySites, keys::MY_SITES};
         use speedyspec_wp_users_contracts as users;
 
@@ -272,6 +274,8 @@ impl AdminArea {
             changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
             nonces: port!(dyn users::Nonces, users::NONCES),
             sites: port!(dyn MySites, MY_SITES),
+            settings_allowed: port!(dyn AllowedOptions, ALLOWED_OPTIONS),
+            settings_errors: port!(dyn SettingsErrors, SETTINGS_ERRORS),
             text_domains: port!(dyn TextDomainDirectories, TEXT_DOMAIN_DIRECTORIES),
             translation_files,
             screens: screens.clone(),

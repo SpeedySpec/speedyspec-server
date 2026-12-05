@@ -74,7 +74,9 @@ pub use screens::{
     AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,
 };
 pub use session::carrier_cookie_name;
-pub use settings::{SettingsError, form_values, update_options_page};
+pub use settings::{
+    OptionsPageArgs, OptionsPageSettings, SettingsError, form_values, update_options_page,
+};
 pub use sign_in::{admin_email_due, sign_in_destination};
 
 /// Builds the ports for one call (they are resolved per request: what is bound can change between requests).

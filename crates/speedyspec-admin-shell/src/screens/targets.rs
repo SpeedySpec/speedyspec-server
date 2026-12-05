@@ -8,6 +8,7 @@
 //! the script answers `204` (or the page's parts printed before it, for the page), and nothing calls PHP after it.
 //! `admin-post.php` sets no screen, so it runs without the screen area; the page and `options.php` need it (501).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
@@ -22,7 +23,9 @@ use crate::ShellPorts;
 use crate::errors::{error, error_reply, failed, internal, not_logged_in};
 use crate::native_screen::ExitAnswerGuard;
 use crate::settings::form_values::value_of;
-use crate::settings::{SettingsError, esc_html, form_values, update_options_page};
+use crate::settings::{
+    OptionsPageArgs, OptionsPageSettings, SettingsError, esc_html, form_values, update_options_page,
+};
 
 /// What a form posted to a plugin screen is handed to (Strategy).
 pub trait PostTarget {
@@ -77,6 +80,12 @@ impl PostTarget for OptionsTarget {
         if ports.screens.is_none() {
             return error_reply(AdminError::Unavailable {
                 area: "screen".into(),
+            });
+        }
+        // The save needs the settings area (the allowed options, the settings errors): 501 before anything runs.
+        if ports.settings_allowed.is_none() || ports.settings_errors.is_none() {
+            return error_reply(AdminError::Unavailable {
+                area: "settings".into(),
             });
         }
         in_scope(
@@ -287,8 +296,14 @@ fn options_update(
         return Ok(refused);
     }
 
-    let allowed = helpers.wp_get_allowed_options();
-    stop_on_failure(ports)?;
+    // Checked bound before the scope was entered (`OptionsTarget::post`).
+    let (Some(allowed), Some(settings_errors)) = (&ports.settings_allowed, &ports.settings_errors)
+    else {
+        return Err(AdminError::Unavailable {
+            area: "settings".into(),
+        });
+    };
+    let allowed = allowed.allowed_options().map_err(|_| internal(ports))?;
     let Some((_, group)) = allowed.into_iter().find(|(name, _)| *name == option_page) else {
         let message = helpers
             .translate(
@@ -316,12 +331,24 @@ fn options_update(
         Some(group)
     };
 
+    // `options.php` never saves the `general` group (a core group, refused above): no timezone is asked for.
+    let no_zones = Vec::new;
+    let skipped = RefCell::new(Vec::new());
+    let settings = OptionsPageSettings {
+        errors: settings_errors.as_ref(),
+        timezone_ids: &no_zones,
+        skipped: &skipped,
+    };
     let errors = update_options_page(
         ports,
+        &settings,
         &option_page,
         options.as_deref(),
         &mut values,
-        unregistered,
+        OptionsPageArgs {
+            unregistered,
+            absent_unchanged: false,
+        },
     )
     .map_err(|_| internal(ports))?;
     stop_on_failure(ports)?;

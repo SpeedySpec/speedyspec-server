@@ -28,6 +28,9 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_scripts_contracts::{Dependencies, Dependency, DependencyKind};
+use speedyspec_wp_settings_contracts::{
+    AllowedGroups, AllowedOptions, SettingsApiError, SettingsErrors,
+};
 
 /// The WordPress functions the environment calls, as small stand-ins.
 const WORDPRESS: &str = r#"
@@ -1128,6 +1131,8 @@ impl ScreenRoute {
             changes: None,
             nonces: None,
             sites: None,
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(Unreached),
             screens: Some(self.screens.clone()),
@@ -1160,6 +1165,86 @@ impl speedyspec_operation_contracts::Identity for Manager {
     }
 }
 
+/// The `settings` area over the harness's PHP Settings API functions (`wp_get_allowed_options()`,
+/// `add_settings_error()`, `get_settings_errors()`), called natively.
+struct HarnessSettings;
+
+/// `name( ...args )` in PHP.
+fn php_call(name: &str, args: &[Value]) -> Value {
+    speedyspec_php::call(&Value::Str(name.into()), args).expect("the harness function runs")
+}
+
+/// A PHP array's entries.
+fn entries(value: &Value) -> Vec<(speedyspec_hooks::Key, Value)> {
+    match &*value.read() {
+        Value::Array(items) => items.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// A PHP string, or an array key, as text.
+fn php_text(value: &Value) -> String {
+    match &*value.read() {
+        Value::Str(text) => text.clone(),
+        Value::Int(i) => i.to_string(),
+        _ => String::new(),
+    }
+}
+
+impl AllowedOptions for HarnessSettings {
+    fn allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        Ok(entries(&php_call("wp_get_allowed_options", &[]))
+            .into_iter()
+            .map(|(group, names)| {
+                let group = match group {
+                    speedyspec_hooks::Key::Str(group) => group,
+                    speedyspec_hooks::Key::Int(i) => i.to_string(),
+                };
+                let names = entries(&names).iter().map(|(_, n)| php_text(n)).collect();
+                (group, names)
+            })
+            .collect())
+    }
+    fn classic_allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        self.allowed_options()
+    }
+}
+
+impl SettingsErrors for HarnessSettings {
+    fn add(&self, e: SettingsError) {
+        php_call(
+            "add_settings_error",
+            &[
+                Value::Str(e.setting),
+                Value::Str(e.code),
+                Value::Str(e.message),
+                Value::Str(e.kind),
+            ],
+        );
+    }
+    fn all(&self) -> Vec<SettingsError> {
+        entries(&php_call("get_settings_errors", &[]))
+            .iter()
+            .map(|(_, e)| {
+                let fields = entries(e);
+                let field = |name: &str| {
+                    fields
+                        .iter()
+                        .find(|(k, _)| *k == speedyspec_hooks::Key::Str(name.into()))
+                        .map(|(_, v)| php_text(v))
+                        .unwrap_or_default()
+                };
+                SettingsError {
+                    setting: field("setting"),
+                    code: field("code"),
+                    message: field("message"),
+                    kind: field("type"),
+                }
+            })
+            .collect()
+    }
+}
+
 /// The nonces area: a nonce is valid for its action when it is `nonce-{action}`.
 struct HarnessNonces;
 
@@ -1180,6 +1265,8 @@ impl ScreenRoute {
         ports.identity = Rc::new(Manager);
         ports.nonces =
             nonces.then(|| Rc::new(HarnessNonces) as Rc<dyn speedyspec_wp_users_contracts::Nonces>);
+        ports.settings_allowed = Some(Rc::new(HarnessSettings));
+        ports.settings_errors = Some(Rc::new(HarnessSettings));
         if !screens {
             ports.screens = None;
             ports.classic = Rc::new(PhpClassicEnvironment::new(
@@ -2303,7 +2390,9 @@ fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
          add_settings_error('acme', 'bad', 'Bad <b>value</b>.', 'warning');",
     )?;
     let helpers = env.helpers.as_ref();
-    let allowed = helpers.wp_get_allowed_options();
+    let allowed = HarnessSettings
+        .allowed_options()
+        .map_err(|e| e.to_string())?;
     let want = [
         ("general", vec!["blogname"]),
         ("options", vec![]),
@@ -2318,7 +2407,7 @@ fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
         )
     });
     check(allowed == want, || format!("{allowed:?}"))?;
-    let errors = helpers.get_settings_errors();
+    let errors = HarnessSettings.all();
     check(
         errors
             == [SettingsError {

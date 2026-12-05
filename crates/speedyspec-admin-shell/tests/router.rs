@@ -644,6 +644,8 @@ impl World {
             changes: None,
             nonces: None,
             sites: None,
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,

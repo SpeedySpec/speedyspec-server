@@ -21,6 +21,7 @@ use crate::legacy_args::{
 };
 use crate::notices::{SettingsNotice, notice};
 use crate::operations::route_hooks;
+use crate::save::internal;
 use crate::{
     SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues, parse_legacy_names,
     parse_legacy_values,
@@ -102,15 +103,7 @@ fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps,
     let group = match &p.allowed {
         Some(allowed) => allowed
             .allowed_options()
-            .map_err(|_| {
-                error(
-                    "ss_admin_error",
-                    p.shell
-                        .helpers
-                        .translate("The request could not be processed."),
-                    500,
-                )
-            })?
+            .map_err(|_| internal(p))?
             .into_iter()
             .find(|(name, _)| name == group_name)
             .map(|(_, options)| options)
@@ -391,6 +384,21 @@ impl WriteStage for SettingsStage<'_> {
                 first.notice.message.clone(),
                 Value::map(data),
             ));
+        }
+        // A partial write (spec): the areas the save skipped, as a read lists them.
+        let skipped = p.skipped.borrow().clone();
+        if !skipped.is_empty() {
+            // Kept in place when the body lists some already, else added last.
+            let unavailable = fresh
+                .entry("unavailable".to_owned())
+                .or_insert_with(|| Value::List(Vec::new()));
+            if let Value::List(areas) = unavailable {
+                for area in skipped {
+                    if !areas.contains(&Value::from(area)) {
+                        areas.push(Value::from(area));
+                    }
+                }
+            }
         }
         // `prepare_save_notices()`: each item's type, message and markup.
         let notices = items.iter().map(|item| item.notice.to_value()).collect();

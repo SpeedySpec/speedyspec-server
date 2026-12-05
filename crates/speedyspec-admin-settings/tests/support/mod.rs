@@ -100,6 +100,12 @@ pub struct World {
     /// The hooks with a callback (`has_action`).
     pub hooked: RefCell<HashSet<String>>,
     pub options: RefCell<HashMap<String, HookValue>>,
+    /// Each `update_option()`, in order: the name and the value.
+    pub written: RefCell<Vec<(String, HookValue)>>,
+    /// `$wp_settings_errors`.
+    pub settings_errors: RefCell<Vec<SettingsError>>,
+    /// `timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`.
+    pub zones: Vec<String>,
     /// The allowed options and settings errors are bound (the `settings` area).
     pub settings_bound: bool,
     pub allowed: RefCell<AllowedGroups>,
@@ -119,6 +125,13 @@ impl World {
             filters: RefCell::default(),
             hooked: RefCell::new(HashSet::from(["admin_init".to_owned()])),
             options: RefCell::default(),
+            written: RefCell::default(),
+            settings_errors: RefCell::default(),
+            zones: vec![
+                "America/New_York".into(),
+                "Europe/Paris".into(),
+                "UTC".into(),
+            ],
             settings_bound: true,
             allowed: RefCell::new(vec![(
                 "general".into(),
@@ -177,6 +190,8 @@ impl World {
             changes: None,
             nonces: None,
             sites: None,
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(Unused),
             screens: None,
@@ -211,6 +226,7 @@ impl World {
             user_writes: None,
             locales: None,
             post_writes: None,
+            skipped: Rc::default(),
         }
     }
 
@@ -308,8 +324,17 @@ impl Options for World {
     ) -> Result<bool, OptionsError> {
         unimplemented!()
     }
-    fn update_option(&self, name: &str, _: HookValue, _: HookValue) -> Result<bool, OptionsError> {
+    fn update_option(
+        &self,
+        name: &str,
+        value: HookValue,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
         self.note(&format!("update_option {name}"));
+        self.written
+            .borrow_mut()
+            .push((name.to_owned(), value.clone()));
+        self.options.borrow_mut().insert(name.to_owned(), value);
         Ok(true)
     }
     fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
@@ -326,16 +351,20 @@ impl AllowedOptions for World {
         Ok(self.allowed.borrow().clone())
     }
     fn classic_allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        self.note("classic_allowed_options");
+        if self.allowed_fails.get() {
+            return Err(SettingsApiError::Hook("allowed_options died".into()));
+        }
         Ok(self.allowed.borrow().clone())
     }
 }
 
 impl SettingsErrors for World {
-    fn add(&self, _: SettingsError) {
-        unimplemented!()
+    fn add(&self, error: SettingsError) {
+        self.settings_errors.borrow_mut().push(error);
     }
     fn all(&self) -> Vec<SettingsError> {
-        unimplemented!()
+        self.settings_errors.borrow().clone()
     }
 }
 
@@ -368,6 +397,10 @@ impl SettingsHelpers for World {
     }
     fn html_tag_values(&self, _: &str, _: &str, _: &str) -> Vec<String> {
         unimplemented!()
+    }
+    fn timezone_identifiers_list(&self) -> Vec<String> {
+        self.note("timezone_identifiers_list");
+        self.zones.clone()
     }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");
@@ -603,23 +636,15 @@ impl ShellHelpers for World {
     fn set_transient(&self, _: &str, _: HookValue, _: i64) -> bool {
         unimplemented!()
     }
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        unimplemented!()
-    }
-    fn add_settings_error(&self, _: &str, _: &str, _: &str, _: &str) {
-        unimplemented!()
-    }
-    fn get_settings_errors(&self) -> Vec<SettingsError> {
-        unimplemented!()
-    }
-    fn load_default_textdomain(&self, _: &str) -> bool {
-        unimplemented!()
+    fn load_default_textdomain(&self, locale: &str) -> bool {
+        self.note(&format!("load_default_textdomain {locale}"));
+        true
     }
     fn wp_get_referer(&self) -> Option<String> {
         unimplemented!()
     }
-    fn deprecated_argument(&self, _: &str, _: &str, _: &str) {
-        unimplemented!()
+    fn deprecated_argument(&self, function: &str, _: &str, _: &str) {
+        self.note(&format!("_deprecated_argument {function}"));
     }
     fn sanitize_url(&self, _: &str) -> String {
         unimplemented!()

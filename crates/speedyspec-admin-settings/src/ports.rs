@@ -2,6 +2,7 @@
 //! ([`SettingsHelpers`]) and the area ports (Service Locator, optional: an unbound area is `None`, and the screen shows
 //! it as unavailable).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_admin::Restore;
@@ -41,6 +42,9 @@ pub struct SettingsPorts {
     pub locales: Option<Rc<dyn Locales>>,
     /// The privacy screen's page insert.
     pub post_writes: Option<Rc<dyn PostWrites>>,
+    /// The areas a save skipped because they are unbound (a partial write: the rest was saved), which the answer
+    /// lists as `unavailable` (Collecting Parameter, one per request).
+    pub skipped: Rc<RefCell<Vec<&'static str>>>,
 }
 
 /// Builds the ports for one call (what is bound can change between requests).
@@ -61,6 +65,8 @@ pub trait SettingsHelpers {
     fn wp_date(&self, format: &str, timestamp: Option<i64>) -> String;
     /// The values of `attribute` on each `tag` of `html` that has it, as `WP_HTML_Tag_Processor` reads them.
     fn html_tag_values(&self, html: &str, tag: &str, attribute: &str) -> Vec<String>;
+    /// `timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`.
+    fn timezone_identifiers_list(&self) -> Vec<String>;
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;

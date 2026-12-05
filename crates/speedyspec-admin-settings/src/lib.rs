@@ -5,6 +5,8 @@
 //! - [`SettingsController`] is the reference's base controller (Template Method): the permission checks, `get_item`,
 //!   and `update_item` run in `speedyspec_admin::WritePipeline` (authorize, the legacy bridge, the menu and
 //!   `admin_init`, the save, its answer).
+//! - [`save_settings_page`] is the screens' save (`wp_admin_save_settings_page()`), through the shell's
+//!   `update_options_page()`.
 //! - [`prepare_notice`], [`shown_choice`], [`unshown_checkboxes`], [`parse_legacy_values`] and [`parse_legacy_names`]
 //!   are the helpers the screens share.
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
@@ -21,6 +23,7 @@ mod notices;
 mod operations;
 mod page;
 mod ports;
+mod save;
 mod shown;
 
 pub use controller::SettingsController;
@@ -29,4 +32,5 @@ pub use notices::{SettingsNotice, notice, prepare_notice};
 pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
 pub use page::{SettingsPage, SubmittedValues};
 pub use ports::{SettingsHelpers, SettingsPorts, SettingsPortsFactory};
+pub use save::save_settings_page;
 pub use shown::{ShownChoice, shown_choice, unshown_checkboxes};
