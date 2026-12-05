@@ -3,7 +3,8 @@
 //! as they are.
 //!
 //! The recording site loads `fixtures/mu-plugins/parity-recorder.php`, which writes each request's watched hooks,
-//! option changes and rendered screen to the trace directory; without one, those record empty.
+//! option changes, rendered screen and watched tables' rows (before and after) to the trace directory; without one,
+//! those record empty.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

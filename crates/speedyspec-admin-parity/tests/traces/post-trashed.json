@@ -1,0 +1,39 @@
+{
+  "hooks": [],
+  "db_changes": [],
+  "rows": [
+    {
+      "table": "posts",
+      "key": "ID",
+      "before": [
+        {"ID": "5", "post_title": "Hello", "post_status": "publish", "post_modified": "2026-12-01 10:00:00", "post_modified_gmt": "2026-12-01 10:00:00"},
+        {"ID": "12", "post_title": "Draft", "post_status": "draft", "post_modified": "2026-12-01 10:00:00", "post_modified_gmt": "2026-12-01 10:00:00"}
+      ],
+      "after": [
+        {"ID": "5", "post_title": "Hello", "post_status": "trash", "post_modified": "2026-12-05 09:30:12", "post_modified_gmt": "2026-12-05 09:30:12"},
+        {"ID": "12", "post_title": "Draft", "post_status": "draft", "post_modified": "2026-12-01 10:00:00", "post_modified_gmt": "2026-12-01 10:00:00"}
+      ]
+    },
+    {
+      "table": "postmeta",
+      "key": "meta_id",
+      "before": [
+        {"meta_id": "3", "post_id": "5", "meta_key": "_edit_lock", "meta_value": "1764900000:1"}
+      ],
+      "after": [
+        {"meta_id": "41", "post_id": "5", "meta_key": "_wp_trash_meta_status", "meta_value": "publish"},
+        {"meta_id": "42", "post_id": "5", "meta_key": "_wp_trash_meta_time", "meta_value": "1764927012"}
+      ]
+    },
+    {
+      "table": "comments",
+      "key": "comment_ID",
+      "before": [
+        {"comment_ID": "7", "comment_approved": "1", "comment_date_gmt": "2026-12-01 10:00:00"}
+      ],
+      "after": [
+        {"comment_ID": "7", "comment_approved": "post-trashed", "comment_date_gmt": "2026-12-05 09:30:12"}
+      ]
+    }
+  ]
+}
