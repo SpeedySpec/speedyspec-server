@@ -304,7 +304,7 @@ impl NoSqlStore for RedbStore {
         let now = now_ms();
         self.read(keyspace, Vec::new(), |table| {
             let mut out = Vec::new();
-            for entry in table.range::<&[u8]>((start, end))? {
+            for entry in table.range((start, end))? {
                 if out.len() >= limit.unwrap_or(usize::MAX) {
                     break;
                 }
