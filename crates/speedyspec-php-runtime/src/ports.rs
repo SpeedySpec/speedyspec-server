@@ -16,8 +16,9 @@
 //!   `SESSION_TOKENS`, bound as each request starts and only for that request, only when an
 //!   `Authentication` is bound (none is until the users area implements it), keyed by `wp_salt( 'auth' )` and issued
 //!   as `home_url( '/' )`.
-//! - [`serve_members`]: connected installations in the admin API app: the members tables over the worker's wpdb, their
-//!   connection secrets in the Secrets API's network scope.
+//! - [`serve_members`]: connected installations: in the admin API app the members tables over the worker's wpdb and
+//!   their connection secrets in the Secrets API's network scope; in every worker with a database, a deleted user's
+//!   grants and links removed.
 
 use std::rc::Rc;
 
@@ -155,9 +156,10 @@ pub fn rewrite_area(
     RewriteArea::new(container.clone(), hooks.clone(), options)
 }
 
-/// Connected installations, served only by the admin API app (`admin.serve_members` decides from `env`): the members
-/// repositories over the worker's wpdb (none without a database, so every members route answers 501), the connection
-/// secrets over `secrets`, and the current network and multisite from PHP.
+/// Connected installations (`admin.serve_members` decides from `env`). In every worker with a database, a deleted
+/// user's grants and links are removed. Only the admin API app binds the members repositories over the worker's wpdb
+/// (none without a database, so every members route answers 501), the connection secrets over `secrets`, and the
+/// current network and multisite from PHP, and serves the routes.
 ///
 /// # Errors
 ///

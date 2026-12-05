@@ -2,7 +2,8 @@
 //! secrets kept by the Secrets API under the network scope, and a deleted hub user's grants and links removed.
 //!
 //! The repositories run over a `NativeWpdb` on in-memory SQLite. PHP boots once per process, so this file has its own
-//! `main()` (`harness = false`).
+//! `main()` (`harness = false`): it runs the admin API worker's cases, then itself again as a public worker
+//! (`SPEEDYSPEC_MEMBERS_TEST_ROLE=public`), where only the user-deletion cleanup runs.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -10,12 +11,15 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use speedyspec_admin_contracts::{AdminCall, RouteHandler, unavailable_reply};
 use speedyspec_admin_members_contracts::{
     Access, CONNECTION_SECRETS, Connection, ConnectionSecrets, DatabaseConnection, Grant,
     InstallationId, Link, MEMBER_GRANTS, MEMBER_LINKS, MEMBER_REGISTRY, MemberGrants, MemberId,
     MemberLinks, MemberRegistry, NewMember, SecretRef,
 };
-use speedyspec_admin_members_sql::BlogSequence;
+use speedyspec_admin_members_sql::{
+    BlogSequence, MembersSchema, SqlMemberGrants, SqlMemberLinks, SqlMemberRegistry,
+};
 use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices, SecretsApiSource};
 use speedyspec_container::Container;
 use speedyspec_data::EngineConfig;
@@ -180,10 +184,18 @@ fn secrets(storage: Rc<MemorySecretStorage>) -> SecretsApiSource {
 }
 
 fn services(storage: Rc<MemorySecretStorage>) -> MembersServices {
+    services_over(wpdb(), Rc::new(MapOptions::default()), storage)
+}
+
+fn services_over(
+    db: Rc<NativeWpdb>,
+    options: Rc<MapOptions>,
+    storage: Rc<MemorySecretStorage>,
+) -> MembersServices {
     MembersServices {
         database: Some(MembersDatabase {
-            wpdb: wpdb(),
-            network_options: Rc::new(MapOptions::default()),
+            wpdb: db,
+            network_options: options,
             engine: BlogSequence::Sqlite,
         }),
         secrets: secrets(storage),
@@ -199,6 +211,8 @@ struct Hub {
     container: Rc<Container>,
     area: AdminArea,
     storage: Rc<MemorySecretStorage>,
+    db: Rc<NativeWpdb>,
+    options: Rc<MapOptions>,
 }
 
 impl Hub {
@@ -372,7 +386,7 @@ fn case_public_worker(_: &Php, _: &Hub) -> Result<(), String> {
     Ok(())
 }
 
-fn case_no_database(_: &Php, _: &Hub) -> Result<(), String> {
+fn case_no_database(php: &Php, _: &Hub) -> Result<(), String> {
     let container = Rc::new(Container::new());
     let area = area(&container);
     let mut services = services(Rc::new(MemorySecretStorage::new()));
@@ -385,6 +399,38 @@ fn case_no_database(_: &Php, _: &Hub) -> Result<(), String> {
     }
     check(area.hub_installation().is_none(), || {
         "no SPEEDYSPEC_INSTALLATION_ID, no hub installation".into()
+    })?;
+    // The routes are registered as a request starts, and answer 501 area `members` (Ruling P22).
+    request(php, false)?;
+    run(
+        php,
+        "if (!function_exists('is_super_admin')) { function is_super_admin($user) { return 1 === $user; } }",
+    )?;
+    NativeArea::request_start(&area);
+    let reply = area
+        .routes()
+        .routes()
+        .into_iter()
+        .find(|r| r.name.as_str() == "ss-admin-api/members")
+        .map(|route| match route.handler {
+            RouteHandler::Plain(handler) => handler
+                .handle(&AdminCall {
+                    route: route.name.clone(),
+                    method: route.methods[0],
+                    path_params: BTreeMap::new(),
+                    query: BTreeMap::new(),
+                    body: speedyspec_operation_contracts::Value::Null,
+                    user: Some(1),
+                    headers: BTreeMap::new(),
+                    raw_body: Vec::new(),
+                })
+                .map_err(|e| format!("{e:?}")),
+            RouteHandler::Operation(name) => Err(format!("an operation route: {name}")),
+        });
+    area.request_end();
+    let reply = reply.ok_or("ss-admin-api/members not registered")??;
+    check(reply == unavailable_reply("members"), || {
+        format!("not 501 members: {reply:?}")
     })
 }
 
@@ -547,12 +593,144 @@ fn case_wpmu_delete_user(php: &Php, hub: &Hub) -> Result<(), String> {
     })
 }
 
+/// The worker role variable: this binary runs the admin API cases, then itself again as a public worker.
+const ROLE: &str = "SPEEDYSPEC_MEMBERS_TEST_ROLE";
+
+const PUBLIC_CASES: &[(&str, Case)] = &[
+    (
+        "public_worker_binds_no_key_and_no_route",
+        case_public_no_keys_no_routes,
+    ),
+    (
+        "public_worker_adds_the_cleanup_callbacks",
+        case_public_has_action,
+    ),
+    (
+        "no_members_tables_deletion_does_nothing",
+        case_public_no_tables,
+    ),
+    (
+        "public_worker_deletion_drops_grants_and_links",
+        case_public_deleted_user,
+    ),
+];
+
+fn case_public_no_keys_no_routes(php: &Php, hub: &Hub) -> Result<(), String> {
+    for key in KEYS {
+        check(!hub.container.has(key), || format!("{key} bound"))?;
+    }
+    request(php, false)?;
+    let routes = hub.area.routes().routes();
+    check(routes.is_empty(), || format!("{} routes", routes.len()))?;
+    check(hub.area.hub_installation().is_none(), || {
+        "a public worker has no hub installation".into()
+    })
+}
+
+fn case_public_has_action(php: &Php, _: &Hub) -> Result<(), String> {
+    request(php, false)?;
+    for (hook, callback) in [
+        ("deleted_user", "_ss_admin_members_deleted_user"),
+        ("wpmu_delete_user", "_ss_admin_members_wpmu_delete_user"),
+    ] {
+        let got = run(php, &format!("return has_action('{hook}', '{callback}');"))?;
+        check(got == Value::Int(10), || format!("{hook}: {got:?}"))?;
+    }
+    Ok(())
+}
+
+const TABLES: [&str; 3] = [
+    "wp_speedyspec_members",
+    "wp_speedyspec_member_grants",
+    "wp_speedyspec_member_links",
+];
+
+fn case_public_no_tables(php: &Php, hub: &Hub) -> Result<(), String> {
+    for multisite in [false, true] {
+        request(php, multisite)?;
+        run(
+            php,
+            "do_action('deleted_user', 5, null, null); do_action('wpmu_delete_user', 5, null);",
+        )?;
+    }
+    for table in TABLES {
+        let read = hub
+            .db
+            .query_bytes(format!("SELECT 1 FROM {table} LIMIT 1").as_bytes());
+        check(read.is_err(), || format!("{table} was created"))?;
+    }
+    check(hub.options.0.borrow().is_empty(), || {
+        format!("options written: {:?}", hub.options.0.borrow().keys())
+    })
+}
+
+fn case_public_deleted_user(php: &Php, hub: &Hub) -> Result<(), String> {
+    let db: Rc<dyn speedyspec_wp_db_contracts::Wpdb> = hub.db.clone();
+    MembersSchema::ensure_for(db.as_ref(), hub.options.as_ref(), BlogSequence::Sqlite)
+        .map_err(|e| e.to_string())?;
+    let registry = SqlMemberRegistry::new(db.clone(), false, BlogSequence::Sqlite);
+    let grants = SqlMemberGrants::new(db.clone());
+    let links = SqlMemberLinks::new(db);
+    let id = registry.add(&member(7)).map_err(|e| e.to_string())?;
+    for user in [5, 6] {
+        grants.put(&grant(user, id)).map_err(|e| e.to_string())?;
+        links
+            .put(&Link {
+                user,
+                member: id,
+                local_user: 40 + i64::try_from(user).unwrap(),
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    request(php, false)?;
+    run(php, "do_action('deleted_user', 5, null, null);")?;
+    let held = |user| -> Result<(bool, bool), String> {
+        Ok((
+            grants.get(user, id).map_err(|e| e.to_string())?.is_some(),
+            links.get(user, id).map_err(|e| e.to_string())?.is_some(),
+        ))
+    };
+    check(held(5)? == (false, false), || {
+        "user 5 kept a grant or link".into()
+    })?;
+    check(held(6)? == (true, true), || {
+        "user 6 lost a grant or link".into()
+    })
+}
+
+/// Runs this binary again as a public worker; whether its cases passed.
+fn run_as_public_worker() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        println!("FAILED: public worker: no test binary path");
+        return false;
+    };
+    match std::process::Command::new(exe).env(ROLE, "public").status() {
+        Ok(status) => status.success(),
+        Err(err) => {
+            println!("FAILED: public worker: {err}");
+            false
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    let public = std::env::var(ROLE).is_ok_and(|role| role == "public");
+    let role_env = if public {
+        env(&[
+            ("SPEEDYSPEC_APP_ROLE", "public"),
+            ("SPEEDYSPEC_INSTALLATION_ID", HUB),
+        ])
+    } else {
+        admin_api_env()
+    };
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = area(&container);
     let storage = Rc::new(MemorySecretStorage::new());
-    if let Err(err) = admin.serve_members(&admin_api_env(), services(storage.clone())) {
+    let db = wpdb();
+    let options = Rc::new(MapOptions::default());
+    let services = services_over(db.clone(), options.clone(), storage.clone());
+    if let Err(err) = admin.serve_members(&role_env, services) {
         println!("FAILED: serve_members: {err}");
         return ExitCode::FAILURE;
     }
@@ -572,9 +750,11 @@ fn main() -> ExitCode {
         container,
         area: admin,
         storage,
+        db,
+        options,
     };
     let mut failed = 0;
-    for (name, case) in CASES {
+    for (name, case) in if public { PUBLIC_CASES } else { CASES } {
         match case(&php, &hub) {
             Ok(()) => println!("ok: {name}"),
             Err(why) => {
@@ -584,6 +764,9 @@ fn main() -> ExitCode {
         }
     }
     drop(php);
+    if !public && !run_as_public_worker() {
+        failed += 1;
+    }
     if failed == 0 {
         ExitCode::SUCCESS
     } else {

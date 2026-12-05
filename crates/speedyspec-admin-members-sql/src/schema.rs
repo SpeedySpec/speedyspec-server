@@ -80,6 +80,21 @@ impl MembersSchema {
     }
 }
 
+impl MembersSchema {
+    /// Whether the tables exist: the network option `speedyspec_members_db_version` records any version. It only
+    /// reads that option; it never creates anything.
+    pub fn is_installed(options: &dyn NetworkOptions) -> Result<bool, MembersError> {
+        let version = options
+            .get_network_option(None, VERSION_OPTION, Some(WpValue::Int(0)))
+            .map_err(|_| MembersError::Storage(STORAGE))?;
+        Ok(match version {
+            WpValue::Int(n) => n > 0,
+            WpValue::Str(s) => s.parse::<i64>().is_ok_and(|n| n > 0),
+            _ => false,
+        })
+    }
+}
+
 /// Options come back as stored: the number, or its text.
 fn is_current(value: &WpValue) -> bool {
     match value {

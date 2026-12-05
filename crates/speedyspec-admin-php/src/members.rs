@@ -1,9 +1,13 @@
 //! Connected installations at the hub's PHP edge: the members ports bound in the admin API worker, the connection
 //! secrets kept by the Secrets API, and the cleanup when a hub user is deleted.
 //!
-//! Only the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) binds anything here ([`AdminArea::serve_members`]): its
-//! `members` and `members/{member}/grants` routes are the only callers, and a public worker leaves every key unbound.
-//! Without a database the routes still register and answer 501 area `members`.
+//! Only the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) binds the ports and registers the routes
+//! ([`AdminArea::serve_members`]): its `members` and `members/{member}/grants` routes are the only callers, and a public
+//! worker leaves every key unbound. Without a database the routes still register and answer 501 area `members`.
+//!
+//! The cleanup when a hub user is deleted runs in every worker with a database (Ruling P24), since WP-CLI and plugins
+//! delete users through any worker. It holds its own repositories, not the container's keys, and does nothing while
+//! the members tables do not exist: it never creates them.
 //!
 //! Patterns: Adapter ([`SecretsConnectionSecrets`]: the contracts' `ConnectionSecrets` over the Secrets API's Service
 //! Layer); Decorator (the hub's repositories run the schema's one-time `ensure` before the SQL repositories they
@@ -142,7 +146,7 @@ impl ConnectionSecrets for SecretsConnectionSecrets {
 
 /// The members tables, created once per worker before the first call that needs them.
 struct Schema {
-    db: MembersDatabase,
+    db: Rc<MembersDatabase>,
     ready: Cell<bool>,
 }
 
@@ -272,10 +276,12 @@ impl MemberLinks for HubLinks {
 /// Binds the members ports in `container`: the repositories over the hub's database (when there is one) and the
 /// connection secrets over the Secrets API. Without a database nothing is bound, so the store is unavailable as a
 /// whole (Ruling P22).
-pub(crate) fn bind(container: &Container, services: MembersServices) {
-    let Some(database) = services.database else {
-        return;
-    };
+pub(crate) fn bind(
+    container: &Container,
+    database: Rc<MembersDatabase>,
+    secrets: SecretsApiSource,
+    scope: Rc<dyn CurrentScope>,
+) {
     let wpdb = database.wpdb.clone();
     let schema = Rc::new(Schema {
         db: database,
@@ -283,7 +289,7 @@ pub(crate) fn bind(container: &Container, services: MembersServices) {
     });
     let registry: Rc<dyn MemberRegistry> = Rc::new(HubRegistry {
         schema: schema.clone(),
-        scope: services.scope.clone(),
+        scope: scope.clone(),
     });
     let grants: Rc<dyn MemberGrants> = Rc::new(HubGrants {
         schema: schema.clone(),
@@ -293,10 +299,7 @@ pub(crate) fn bind(container: &Container, services: MembersServices) {
         schema,
         links: SqlMemberLinks::new(wpdb),
     });
-    let secrets: Rc<dyn ConnectionSecrets> = Rc::new(SecretsConnectionSecrets::new(
-        services.secrets,
-        services.scope,
-    ));
+    let secrets: Rc<dyn ConnectionSecrets> = Rc::new(SecretsConnectionSecrets::new(secrets, scope));
     container.bind_port::<dyn MemberRegistry>(MEMBER_REGISTRY, move |_, _| Ok(registry.clone()));
     container.bind_port::<dyn MemberGrants>(MEMBER_GRANTS, move |_, _| Ok(grants.clone()));
     container.bind_port::<dyn MemberLinks>(MEMBER_LINKS, move |_, _| Ok(links.clone()));
@@ -363,51 +366,72 @@ pub(crate) fn request_start() {
     }
 }
 
+/// A deleted hub user's grants and links, removed over the worker's own repositories (not the container's keys, which
+/// only the admin API app binds).
+pub(crate) struct Cleanup {
+    options: Rc<dyn NetworkOptions>,
+    grants: SqlMemberGrants,
+    links: SqlMemberLinks,
+}
+
+impl Cleanup {
+    pub(crate) fn new(database: &MembersDatabase) -> Self {
+        Self {
+            options: database.network_options.clone(),
+            grants: SqlMemberGrants::new(database.wpdb.clone()),
+            links: SqlMemberLinks::new(database.wpdb.clone()),
+        }
+    }
+
+    /// Removes every grant and link `user` holds. Nothing while the tables do not exist. Every grant is tried; the
+    /// first failure is returned.
+    fn forget(&self, user: u64) -> Result<(), MembersError> {
+        if !MembersSchema::is_installed(self.options.as_ref())? {
+            return Ok(());
+        }
+        let mut result = Ok(());
+        for grant in self.grants.for_user(user)? {
+            if let Err(e) = self.grants.remove(user, grant.member) {
+                result = result.and(Err(e));
+            }
+        }
+        let links = self.links.remove_user(user);
+        result.and(links)
+    }
+}
+
 /// `deleted_user`: on a single site the user is gone, so their grants and links go too. On a multisite the action
 /// also fires when a user is only removed from one site; there `wpmu_delete_user` cleans up instead.
-pub(crate) fn deleted_user(container: &Container, args: &[Value]) -> Result<Value, NativeError> {
+pub(crate) fn deleted_user(
+    cleanup: Option<&Cleanup>,
+    args: &[Value],
+) -> Result<Value, NativeError> {
     let multisite = call("is_multisite", &[]).is_ok_and(|v| truthy(&v));
     if !multisite {
-        forget_user(container, args);
+        forget_user(cleanup, args);
     }
     Ok(Value::Null)
 }
 
 /// `wpmu_delete_user`: the user is being deleted from the network, so their grants and links go.
 pub(crate) fn wpmu_delete_user(
-    container: &Container,
+    cleanup: Option<&Cleanup>,
     args: &[Value],
 ) -> Result<Value, NativeError> {
-    forget_user(container, args);
+    forget_user(cleanup, args);
     Ok(Value::Null)
 }
 
-/// Removes every grant and link the hub user in `args[0]` holds. Unbound ports do nothing; a failure is logged with a
-/// fixed message, never stopping the user's deletion.
-fn forget_user(container: &Container, args: &[Value]) {
+/// Removes every grant and link the hub user in `args[0]` holds. Without a database nothing happens; a failure is
+/// logged with a fixed message, never stopping the user's deletion.
+fn forget_user(cleanup: Option<&Cleanup>, args: &[Value]) {
+    let Some(cleanup) = cleanup else {
+        return;
+    };
     let Ok(user) = u64::try_from(args.first().map_or(0, php_int)) else {
         return;
     };
-    if user == 0 {
-        return;
-    }
-    let grants = optional_port::<dyn MemberGrants>(container, MEMBER_GRANTS)
-        .ok()
-        .flatten();
-    let links = optional_port::<dyn MemberLinks>(container, MEMBER_LINKS)
-        .ok()
-        .flatten();
-    let mut result = Ok(());
-    if let Some(grants) = grants {
-        result = grants.for_user(user).and_then(|held| {
-            held.iter()
-                .try_for_each(|grant| grants.remove(user, grant.member).map(|_| ()))
-        });
-    }
-    if let Some(links) = links {
-        result = result.and(links.remove_user(user));
-    }
-    if result.is_err() {
+    if user != 0 && cleanup.forget(user).is_err() {
         error_log(
             "SpeedySpec: the connected-site grants or links of a deleted user could not be removed.",
         );

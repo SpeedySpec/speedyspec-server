@@ -92,8 +92,8 @@ struct State {
     container: Rc<Container>,
     /// The shell's ports for the gate's dispatch, when this app serves the gate.
     gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
-    /// Whether this app serves the members routes (the admin API app only).
-    members: Cell<bool>,
+    /// A deleted hub user's grants and links cleanup, in every worker with a database (Ruling P24).
+    members_cleanup: RefCell<Option<Rc<members::Cleanup>>>,
     /// The hub's own installation id, when the worker's environment names one.
     hub_installation: Cell<Option<speedyspec_admin_members_contracts::InstallationId>>,
 }
@@ -180,7 +180,7 @@ impl AdminArea {
                 hosting: RefCell::new(AdminHosting::default()),
                 container,
                 gate: RefCell::new(None),
-                members: Cell::new(false),
+                members_cleanup: RefCell::new(None),
                 hub_installation: Cell::new(None),
             }),
         }
@@ -204,11 +204,12 @@ impl AdminArea {
         *self.state.gate.borrow_mut() = Some(ports);
     }
 
-    /// Serves the connected installations' management routes when `env` names the admin API app
-    /// (`SPEEDYSPEC_APP_ROLE=admin-api`), and only then: binds the members ports over `services` (none without a
-    /// database, so every route answers 501 area `members`), registers the routes, and removes a deleted hub user's
-    /// grants and links (`deleted_user`, `wpmu_delete_user`). The hub's installation id is read from
-    /// [`INSTALLATION_ID_ENV`]; without it the routes still work, and admitting a viewer to a member cannot.
+    /// Connected installations. In every worker with a database, a deleted hub user's grants and links are removed
+    /// (`deleted_user`, `wpmu_delete_user`; nothing while the members tables do not exist). Only when `env` names the
+    /// admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none without a
+    /// database, so every route answers 501 area `members`) and the management routes registered. The hub's
+    /// installation id is read from [`INSTALLATION_ID_ENV`] there; without it the routes still work, and admitting a
+    /// viewer to a member cannot.
     ///
     /// # Errors
     ///
@@ -218,14 +219,28 @@ impl AdminArea {
         env: &[(String, String)],
         services: MembersServices,
     ) -> Result<(), String> {
-        if !speedyspec_admin_rest::serves_admin(env) {
-            return Ok(());
+        let serves = speedyspec_admin_rest::serves_admin(env);
+        let installation = if serves {
+            installation_from_env(env)?
+        } else {
+            None
+        };
+        if let Some(database) = services.database {
+            *self.state.members_cleanup.borrow_mut() =
+                Some(Rc::new(members::Cleanup::new(&database)));
+            if serves {
+                members::bind(
+                    &self.state.container,
+                    Rc::new(database),
+                    services.secrets,
+                    services.scope,
+                );
+            }
         }
-        let installation = installation_from_env(env)?;
-        members::bind(&self.state.container, services);
-        self.add_registrar(members::registrar(self.state.container.clone()));
-        self.state.hub_installation.set(installation);
-        self.state.members.set(true);
+        if serves {
+            self.add_registrar(members::registrar(self.state.container.clone()));
+            self.state.hub_installation.set(installation);
+        }
         Ok(())
     }
 
@@ -415,10 +430,12 @@ impl AdminArea {
                 }
             }),
             (members::DELETED_USER, |s, a| {
-                members::deleted_user(&s.container, a)
+                let cleanup = s.members_cleanup.borrow().clone();
+                members::deleted_user(cleanup.as_deref(), a)
             }),
             (members::WPMU_DELETE_USER, |s, a| {
-                members::wpmu_delete_user(&s.container, a)
+                let cleanup = s.members_cleanup.borrow().clone();
+                members::wpmu_delete_user(cleanup.as_deref(), a)
             }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
@@ -504,7 +521,7 @@ impl NativeArea for AdminArea {
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }
-        if self.state.members.get() {
+        if self.state.members_cleanup.borrow().is_some() {
             members::request_start();
         }
         for registrar in self.state.registrars.borrow().iter() {
