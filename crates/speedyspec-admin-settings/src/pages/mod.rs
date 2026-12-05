@@ -107,7 +107,9 @@ fn leading_number(text: &str) -> f64 {
     text[..end].parse().unwrap_or(0.0)
 }
 
-/// A choice's label as text: `html_entity_decode( wp_strip_all_tags( $label ), ENT_QUOTES | ENT_HTML5, 'UTF-8' )`.
+/// A choice's label as text, as the reference's `html_entity_decode( wp_strip_all_tags( $label ), ENT_QUOTES |
+/// ENT_HTML5, 'UTF-8' )`, but decoded with `ENT_QUOTES` only (`ShellHelpers::html_entity_decode`): a known drift for
+/// the named references only HTML5 defines.
 fn label(p: &SettingsPorts, html: &str) -> String {
     p.shell
         .helpers

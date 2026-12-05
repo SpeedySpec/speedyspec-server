@@ -14,8 +14,10 @@ use super::World;
 /// (kept for `take_failure`, as the helpers keep it).
 pub struct Images {
     pub world: Rc<World>,
-    /// The default whose avatar filter calls `wp_die()`.
+    /// The default whose avatar filters call `wp_die()` (`get_avatar_url()` and `get_avatar()`).
     pub dies_on: RefCell<Option<String>>,
+    /// The default whose `get_avatar()` filter alone calls `wp_die()`.
+    pub html_dies_on: RefCell<Option<String>>,
 }
 
 impl Images {
@@ -23,6 +25,7 @@ impl Images {
         Images {
             world,
             dies_on: RefCell::default(),
+            html_dies_on: RefCell::default(),
         }
     }
 
@@ -46,6 +49,12 @@ impl Avatars for Images {
 
     fn avatar_html(&self, email: &str, size: u32, default: &str, force_default: bool) -> String {
         self.world.note(&format!("avatar_html {default}"));
+        if self.html_dies_on.borrow().as_deref() == Some(default) {
+            *self.world.failure.borrow_mut() = Some(ShellFailure::Died {
+                message: format!("get_avatar {default} died"),
+                status: 500,
+            });
+        }
         let url = self.url(email, size, default, force_default);
         format!("<img alt='' src='{url}' class='avatar avatar-{size} photo avatar-default' />")
     }

@@ -479,7 +479,7 @@ fn failing_avatar_list_keeps_the_default_avatar() {
     assert!(!unshown(&data).contains(&"avatar_default"));
     assert!(site.world.printers.borrow().is_empty());
 
-    // An avatar's own filter dying stops the list too.
+    // Over a value no avatar has, with the list printed, the default avatar is unshown.
     let site = Site::new();
     site.option("avatar_default", str("gone"));
     site.hook("default_avatar_select");
@@ -488,8 +488,32 @@ fn failing_avatar_list_keeps_the_default_avatar() {
         unshown(&data).contains(&"avatar_default"),
         "over a value no avatar has"
     );
+
+    // A `get_avatar` filter dying in the list stops the list where it died: the read answers, the list is an error.
+    *site.images.html_dies_on.borrow_mut() = Some("blank".into());
+    let printed = site.count("avatar_html gravatar_default");
+    let reply = site.read();
+    assert_eq!(reply.status, 200);
+    let data = reply.body;
+    assert_eq!(
+        get(&data, &["legacySections", "actions", AVATAR_LIST, "error"]),
+        &Value::Bool(true)
+    );
+    assert_eq!(get(&data, &["avatarHtml"]), &s(""));
+    assert!(!unshown(&data).contains(&"avatar_default"));
+    assert_eq!(
+        site.count("avatar_html gravatar_default"),
+        printed,
+        "nothing after the die"
+    );
+    assert_eq!(
+        site.count("filter default_avatar_select"),
+        1,
+        "the earlier read's only"
+    );
+
+    // The same filter dying while the choices are read fails the read.
     *site.images.dies_on.borrow_mut() = Some("blank".into());
-    // The choices read first: the failure there is the read's.
     assert_eq!(site.read().status, 500);
 }
 

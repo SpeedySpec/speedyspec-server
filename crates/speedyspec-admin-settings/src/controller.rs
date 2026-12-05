@@ -96,12 +96,19 @@ impl SettingsController {
     /// The screen's save conditions are computed for it ([`SettingsPage::begin_save`]) and ended after it.
     pub fn write_steps(&self, p: &SettingsPorts) -> Result<WriteSteps, AdminError> {
         let _save = self.page.begin_save(p)?;
-        write_steps(self.page.as_ref(), p)
+        let fields = self.page.fields(p)?;
+        write_steps(self.page.as_ref(), p, &fields)
     }
 }
 
-/// See [`SettingsController::write_steps`].
-fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps, AdminError> {
+/// See [`SettingsController::write_steps`]: `fields` are the page's fields as the save's authorization read them, so
+/// a save reads its fields no more often than the reference's `update_item()` (directly, through
+/// `get_unavailable_fields()` and through `save()`).
+fn write_steps(
+    page: &dyn SettingsPage,
+    p: &SettingsPorts,
+    fields: &[&'static str],
+) -> Result<WriteSteps, AdminError> {
     let group_name = page.page();
     let mut hooks = route_hooks(group_name);
     let group = match &p.allowed {
@@ -112,7 +119,7 @@ fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps,
             .unwrap_or_default(),
         None => Vec::new(),
     };
-    let fields = page.fields(p)?.into_iter().map(str::to_owned);
+    let fields = fields.iter().map(|field| (*field).to_owned());
     for option in fields.chain(group) {
         let hook = format!("sanitize_option_{}", option.trim());
         if !hooks.contains(&hook) {
@@ -373,7 +380,7 @@ impl WriteStage for SettingsStage<'_> {
         match self.submitted(call, &available, unavailable) {
             Ok(submitted) => {
                 *self.submitted.borrow_mut() = Some(submitted);
-                *self.hooks.borrow_mut() = write_steps(self.page, p)?.hooks;
+                *self.hooks.borrow_mut() = write_steps(self.page, p, &available)?.hooks;
                 Ok(())
             }
             Err(refusal) => {

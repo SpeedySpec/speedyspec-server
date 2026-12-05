@@ -663,11 +663,13 @@ fn privacy_selector_output_and_plugin_radio() {
         "<input type=\"RADIO\" name=\"blog_public\" />",
         "<input type=\"checkbox\" name=\"blog_public\" value=\"-3\" />",
         "<input type=\"radio\" name=\"other\" value=\"-4\" />",
+        "<inputx type=\"radio\" name=\"blog_public\" value=\"-5\" />",
     ));
     for (stored, shown) in [
         ("on", s("on")),
         ("-3", Value::Bool(false)),
         ("-4", Value::Bool(false)),
+        ("-5", Value::Bool(false)),
         ("0", s("0")),
     ] {
         site.option("blog_public", stored);
@@ -710,6 +712,15 @@ fn blog_charset_only_without_utf8() {
     let reply = site.save(map(&[("blog_charset", s("UTF-8"))]));
     assert_eq!(reply.status, 200, "{:?}", reply.body);
     assert_eq!(site.writes("blog_charset"), [str("UTF-8")]);
+
+    // A save reads the fields as the reference's `update_item()` does: directly, through `get_unavailable_fields()`
+    // and through `save()`; then `get_field_for_error()` for the save's one notice ("Settings saved."), and the fresh
+    // body. The save's hooks reuse the fields authorization read.
+    let site = Site::new();
+    let reply = site.save(map(&[("posts_per_rss", Value::Int(2))]));
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    assert!(matches!(get(&reply.body, &["notices"]), Value::List(notices) if notices.len() == 1));
+    assert_eq!(site.count("is_utf8_charset"), 5);
 
     // A plugin failure in the charset's option filters is answered as it failed.
     let site = Site::new();

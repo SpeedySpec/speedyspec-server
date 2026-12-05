@@ -800,6 +800,15 @@ pub fn tag_attributes(html: &str, tag: &str) -> Vec<TagAttributes> {
     let mut from = 0;
     while let Some(start) = lower[from..].find(&open) {
         let start = from + start + open.len();
+        // A whole tag name: `<inputx` is not `<input`.
+        if lower[start..]
+            .chars()
+            .next()
+            .is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | '/' | '>'))
+        {
+            from = start;
+            continue;
+        }
         let end = lower[start..].find('>').map_or(html.len(), |e| start + e);
         let mut rest = html[start..end].trim_end_matches('/');
         let mut attributes: TagAttributes = Vec::new();

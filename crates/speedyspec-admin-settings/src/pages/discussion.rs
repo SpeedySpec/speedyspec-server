@@ -403,9 +403,10 @@ fn print_avatar_list(p: &SettingsPorts, email: &str) -> Result<String, ShellFail
         } else {
             ""
         };
+        let value = p.helpers.esc_attr(&key);
+        kept(p)?;
         list.push_str(&format!(
-            "\n\t<label><input type='radio' name='avatar_default' id='avatar_{key}' value='{}' {selected}/> ",
-            p.helpers.esc_attr(&key)
+            "\n\t<label><input type='radio' name='avatar_default' id='avatar_{key}' value='{value}' {selected}/> "
         ));
         list.push_str(&avatars.avatar_html(email, AVATAR_SIZE, &key, true));
         kept(p)?;
