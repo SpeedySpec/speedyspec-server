@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-query-php"
-version = "0.6.1"
+version = "0.7.0"
 publish = false
 description = "WordPress's WP_Query, query.php's functions, post.php's get_posts() family, WP_Meta_Query and WP_Date_Query as native PHP over the Rust query rules."
 edition.workspace = true
