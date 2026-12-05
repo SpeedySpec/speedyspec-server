@@ -61,12 +61,18 @@ impl BlogSequence {
         let blogs = table(db, "blogs");
         match self {
             Self::None => Ok(1),
-            Self::MySql => scalar(
-                db,
-                "SELECT COALESCE(MAX(AUTO_INCREMENT), 1) AS n FROM information_schema.TABLES \
+            Self::MySql => {
+                // MySQL 8 serves information_schema.TABLES.AUTO_INCREMENT from a cache (24h by default). A stale
+                // value is lower than the true counter, which would let a deleted blog's id be reused, so ask for
+                // fresh statistics first. MySQL 5.7 and MariaDB lack the variable: the error is ignored.
+                let _ = run(db, "SET SESSION information_schema_stats_expiry = 0", &[]);
+                scalar(
+                    db,
+                    "SELECT COALESCE(MAX(AUTO_INCREMENT), 1) AS n FROM information_schema.TABLES \
                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s",
-                &[WpValue::Str(blogs)],
-            ),
+                    &[WpValue::Str(blogs)],
+                )
+            }
             Self::Sqlite => scalar(
                 db,
                 "SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM sqlite_sequence WHERE name = %s",

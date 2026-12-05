@@ -366,6 +366,8 @@ fn a_failed_insert_never_lowers_the_counter() {
 
 #[test]
 fn mysql_never_reuses_a_deleted_blog_id_and_the_counter_only_rises() {
+    // Note: a cold information_schema cache cannot show a stale-counter regression here; the fresh-statistics
+    // `SET SESSION` is guarded by review, not by this test.
     let Some(rig) = ready(Engine::MySql) else {
         println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
         return;
