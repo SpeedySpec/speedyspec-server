@@ -2,6 +2,8 @@
 //! change action and a storage twin. PHP boots once per process (`harness = false`); each check runs in a fresh
 //! request, as user 1 (an administrator) unless it says otherwise.
 
+use speedyspec_secrets_contracts::{SECRETS_STORE, Scope, SecretName, SecretsStore, Zeroizing};
+
 mod support;
 
 fn main() {
@@ -196,5 +198,36 @@ fn main() {
         "return null === get_secret('twin.key');",
     );
 
+    ok &= store_is_bound(&site);
+
     support::finish(ok);
+}
+
+/// The `SecretsStore` is bound at its key: it creates a secret, then reads it back, over the bound storage.
+fn store_is_bound(site: &support::Site) -> bool {
+    site.php.restart_request().expect("a new request");
+    let store = match site.container.make_port::<dyn SecretsStore>(SECRETS_STORE) {
+        Ok(store) => store,
+        Err(err) => {
+            eprintln!("FAIL: store_is_bound: {err}");
+            return false;
+        }
+    };
+    let scope = Scope::Site {
+        network: 1,
+        blog: 1,
+    };
+    let name = SecretName::new("store.bound").unwrap();
+    let created = store.get_or_create(&scope, &name, &|| {
+        Ok(Zeroizing::new(b"made-in-rust".to_vec()))
+    });
+    let read = store.get(&scope, &name);
+    let ok = matches!((&created, &read), (Ok(c), Ok(Some(r)))
+        if c.reveal() == b"made-in-rust" && r.reveal() == b"made-in-rust" && c.fingerprint() == r.fingerprint());
+    if ok {
+        println!("ok: store_is_bound");
+    } else {
+        eprintln!("FAIL: store_is_bound: {created:?} {read:?}");
+    }
+    ok
 }

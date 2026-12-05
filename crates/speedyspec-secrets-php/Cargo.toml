@@ -20,7 +20,7 @@ speedyspec-hooks.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-ext.workspace = true
 speedyspec-secrets = { path = "../speedyspec-secrets" }
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.1.1"
 speedyspec-wp-hooks.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 

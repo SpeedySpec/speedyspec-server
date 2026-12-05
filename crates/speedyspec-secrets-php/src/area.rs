@@ -6,13 +6,14 @@ use speedyspec_container::Container;
 use speedyspec_container_php::ContainerArea;
 use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_secrets_contracts::{Cipher, Keyring, SecretStorage};
+use speedyspec_secrets_contracts::{Cipher, Keyring, SECRETS_STORE, SecretStorage, SecretsStore};
 use speedyspec_wp_hooks::WpHookApi;
 
 use crate::adapters::{PhpCurrentScope, PhpKeyring, PhpSecretStorage};
 use crate::caps;
 use crate::natives::{self, Natives};
 use crate::secret_class;
+use crate::store::ResolvedSecretsStore;
 
 /// The storage port's container key, and its PHP twin interface.
 pub const SECRET_STORAGE: &str = "SpeedySpec\\Secrets\\SecretStorage";
@@ -66,11 +67,14 @@ impl SecretsArea {
         self
     }
 
-    /// Binds `storage` and `keyring` under their ports, for the life of the worker.
+    /// Binds `storage` and `keyring` under their ports, and the [`SecretsStore`] over them at [`SECRETS_STORE`], for
+    /// the life of the worker.
     pub fn bind_defaults(&self, storage: Rc<dyn SecretStorage>, keyring: Rc<dyn Keyring>) {
         let container = &self.natives.container;
         container.bind_port::<dyn SecretStorage>(SECRET_STORAGE, move |_, _| Ok(storage.clone()));
         container.bind_port::<dyn Keyring>(KEYRING, move |_, _| Ok(keyring.clone()));
+        let store: Rc<dyn SecretsStore> = Rc::new(ResolvedSecretsStore::new(self.natives.clone()));
+        container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(store.clone()));
     }
 
     /// `area` with the storage and keyring ports registered, so a PHP object bound to one reaches Rust callers as a
