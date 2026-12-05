@@ -1,0 +1,137 @@
+//! What the content routes read through: the area ports (contracts; `None` is an area not converted yet), the
+//! write-side ports of the admin contracts, and the WordPress helpers they still call in PHP ([`ContentHelpers`]).
+//!
+//! Pattern: Ports and Adapters. `speedyspec-admin-php` builds [`ContentPorts`] per request from the container and
+//! adapts PHP to [`ContentHelpers`].
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use speedyspec_admin::RedirectHelpers;
+use speedyspec_admin::text::TextHelpers;
+use speedyspec_admin_contracts::{
+    AnswerBuilders, BulkActions, ClassicAdmin, ClassicEnvironment, DieCapture, PageRegistry,
+    WriteScope,
+};
+use speedyspec_admin_shell::{ShellFailure, ShellHooks};
+use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_list_tables_contracts::ListTables;
+use speedyspec_wp_meta_contracts::Metadata;
+use speedyspec_wp_options_contracts::Options;
+use speedyspec_wp_posts_contracts::{PostEditing, PostLocks, PostQuery, PostWrites, Posts};
+use speedyspec_wp_taxonomy_contracts::Taxonomies;
+use speedyspec_wp_users_contracts::{Avatars, Nonces, UserProfiles, Users};
+
+/// One argument of a hook a content route fires through [`ContentHelpers`]: a value, or a WordPress object the PHP
+/// side loads (`get_post()`, `get_comment()`, `get_term()`, `get_taxonomy()`, `get_post_type_object()`,
+/// `get_current_screen()`) and passes in its place.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HookArg {
+    Value(Value),
+    Post(u64),
+    Comment(u64),
+    Term(u64),
+    Taxonomy(String),
+    PostType(String),
+    CurrentScreen,
+}
+
+/// What a content route reads of a registered post type (`get_post_type_object()`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PostTypeInfo {
+    pub name: String,
+    /// `$labels->name`.
+    pub label: String,
+    /// `$labels->singular_name`.
+    pub singular_name: String,
+    pub public: bool,
+    pub show_ui: bool,
+    pub hierarchical: bool,
+    /// `$cap`: each meta or primitive capability's name for this type (`edit_post` => `edit_page`, ...).
+    pub caps: BTreeMap<String, String>,
+    /// `get_all_post_type_supports()`'s features, in order.
+    pub supports: Vec<String>,
+}
+
+/// The WordPress helpers the content routes still call in PHP. Each area task adds the methods it uses.
+///
+/// Only [`TextHelpers`] is a supertrait: `RedirectHelpers` names `admin_url` and `validate_redirect` with other
+/// arities, so a redirect target goes through [`TextRedirects`].
+pub trait ContentHelpers: TextHelpers {
+    /// `apply_filters( $hook, ...$args )`, each [`HookArg`] loaded in order. A callback that throws or dies fails
+    /// the call.
+    fn apply_filters_with(&self, hook: &str, args: &[HookArg]) -> Result<Value, ShellFailure>;
+    /// `do_action( $hook, ...$args )`, each [`HookArg`] loaded in order.
+    fn do_action_with(&self, hook: &str, args: &[HookArg]) -> Result<(), ShellFailure>;
+    /// `__( $text )`.
+    fn translate(&self, text: &str) -> String;
+    /// `_x( $text, $context )`.
+    fn translate_with_context(&self, text: &str, context: &str) -> String;
+    /// `add_query_arg( $args, $url )`: `args` as given (the caller encodes them, as `rawurlencode_deep()` does).
+    fn add_query_arg(&self, args: &[(String, String)], url: &str) -> String;
+    /// `remove_query_arg( $keys, $url )`.
+    fn remove_query_arg(&self, keys: &[&str], url: &str) -> String;
+    /// `get_current_user_id()`.
+    fn current_user_id(&self) -> u64;
+    /// `get_post_type_object( $name )`, `None` when it is not registered.
+    fn post_type(&self, name: &str) -> Option<PostTypeInfo>;
+    /// `get_post_types( array(), 'objects' )`, in registration order.
+    fn post_types(&self) -> Vec<PostTypeInfo>;
+    /// The first failure a helper met since the last call (its own answer was then empty or false): the route
+    /// answers it instead of what it computed.
+    fn take_failure(&self) -> Option<ShellFailure>;
+}
+
+/// The content helpers as `speedyspec_admin`'s redirect helpers, for `speedyspec_admin::redirect_target( url,
+/// fallback, &TextRedirects( h ) )`: `admin_url()` is `admin_url( '' )`, `wp_validate_redirect( $url )` falls back
+/// to `''`.
+pub struct TextRedirects<'a>(pub &'a dyn ContentHelpers);
+
+impl RedirectHelpers for TextRedirects<'_> {
+    fn admin_url(&self) -> String {
+        TextHelpers::admin_url(self.0, "")
+    }
+
+    fn validate_redirect(&self, url: &str) -> String {
+        TextHelpers::validate_redirect(self.0, url, "")
+    }
+}
+
+/// Everything a content route reads through, resolved for one request.
+#[derive(Clone)]
+pub struct ContentPorts {
+    pub identity: Rc<dyn Identity>,
+    /// Always bound: the admin API app requires a database.
+    pub options: Rc<dyn Options>,
+    /// The metadata API; always bound, as the options are.
+    pub meta: Rc<dyn Metadata>,
+    pub hooks: Rc<dyn ShellHooks>,
+    pub helpers: Rc<dyn ContentHelpers>,
+    /// `_wp_admin_rest_write()` and `_wp_admin_without_posted_body()`.
+    pub write_scope: Rc<dyn WriteScope>,
+    /// `_wp_admin_die_as_error()`.
+    pub die_capture: Rc<dyn DieCapture>,
+    /// The classic `handle_bulk_actions-{screen}` filter, run in its screen.
+    pub bulk: Rc<dyn BulkActions>,
+    /// The `wp_admin_{post,term,comment}_answer_builders` filters.
+    pub answers: Rc<dyn AnswerBuilders>,
+    pub pages: Rc<dyn PageRegistry>,
+    pub classic: Rc<dyn ClassicEnvironment>,
+    pub classic_admin: Rc<dyn ClassicAdmin>,
+    pub multisite: bool,
+    pub nonces: Option<Rc<dyn Nonces>>,
+    pub profiles: Option<Rc<dyn UserProfiles>>,
+    pub users: Option<Rc<dyn Users>>,
+    pub avatars: Option<Rc<dyn Avatars>>,
+    pub posts: Option<Rc<dyn Posts>>,
+    pub post_writes: Option<Rc<dyn PostWrites>>,
+    pub post_query: Option<Rc<dyn PostQuery>>,
+    pub post_editing: Option<Rc<dyn PostEditing>>,
+    pub post_locks: Option<Rc<dyn PostLocks>>,
+    pub taxonomies: Option<Rc<dyn Taxonomies>>,
+    pub list_tables: Option<Rc<dyn ListTables>>,
+    // Each area adds its own ports here in its crate task (attachments, terms, comments, links, dashboard).
+}
+
+/// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
+pub type ContentPortsFactory = Rc<dyn Fn() -> ContentPorts>;
