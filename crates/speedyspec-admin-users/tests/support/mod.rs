@@ -19,10 +19,11 @@ use speedyspec_admin_shell::{
     ShellHooks,
 };
 use speedyspec_admin_users::{
-    ColorSchemes, PeopleHelpers, ProfilePage, UsersPorts, users_operations, users_registrar,
+    ColorSchemes, FormError, FormErrors, FormFilter, FormHooks, PeopleHelpers, ProfilePage,
+    UsersPorts, users_operations, users_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Value};
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_meta_contracts::{
@@ -354,8 +355,19 @@ impl ShellHelpers for FakeHelpers {
         let glue = if url.contains('?') { '&' } else { '?' };
         format!("{url}{glue}{key}={value}")
     }
-    fn remove_query_args(&self, _: &[&str], _: &str) -> String {
-        unimplemented!()
+    fn remove_query_args(&self, keys: &[&str], url: &str) -> String {
+        let Some((base, query)) = url.split_once('?') else {
+            return url.to_owned();
+        };
+        let kept: Vec<&str> = query
+            .split('&')
+            .filter(|pair| !keys.contains(&pair.split('=').next().unwrap_or_default()))
+            .collect();
+        if kept.is_empty() {
+            base.to_owned()
+        } else {
+            format!("{base}?{}", kept.join("&"))
+        }
     }
     fn kses_post(&self, _: &str) -> String {
         unimplemented!()
@@ -527,9 +539,11 @@ impl ShellHelpers for FakeHelpers {
     }
 }
 
-/// The users routes' own helpers.
+/// The users routes' own helpers; `languages` are the installed locales.
 #[derive(Default)]
-pub struct FakePeople;
+pub struct FakePeople {
+    pub languages: RefCell<Vec<String>>,
+}
 
 impl PeopleHelpers for FakePeople {
     fn get_edit_user_link(&self, user: UserId) -> String {
@@ -568,6 +582,9 @@ impl PeopleHelpers for FakePeople {
     fn now(&self) -> i64 {
         1_700_000_000
     }
+    fn available_languages(&self) -> Vec<String> {
+        self.languages.borrow().clone()
+    }
 }
 
 // ---- Hooks ------------------------------------------------------------------------------------------------------
@@ -577,6 +594,8 @@ pub struct FakeHooks {
     pub fired: RefCell<Vec<(String, Vec<Value>)>>,
     pub edit_any: Cell<bool>,
     pub fail: RefCell<Option<ShellFailure>>,
+    /// What a filter answers instead of its first argument.
+    pub answers: RefCell<HashMap<String, Value>>,
 }
 
 impl Default for FakeHooks {
@@ -585,6 +604,7 @@ impl Default for FakeHooks {
             fired: RefCell::new(Vec::new()),
             edit_any: Cell::new(true),
             fail: RefCell::new(None),
+            answers: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -607,6 +627,9 @@ impl ShellHooks for FakeHooks {
         if let Some(failure) = self.fail.borrow_mut().take() {
             return Err(failure);
         }
+        if let Some(answer) = self.answers.borrow().get(hook) {
+            return Ok(answer.clone());
+        }
         match hook {
             "enable_edit_any_user_configuration" => Ok(Value::Bool(self.edit_any.get())),
             _ => Ok(args.first().cloned().unwrap_or(Value::Null)),
@@ -625,6 +648,76 @@ impl ShellHooks for FakeHooks {
         _: UserId,
     ) -> Result<Value, ShellFailure> {
         self.apply_filters(hook, args)
+    }
+}
+
+/// The user forms' by-reference hooks and filter swaps: `check_passwords` callbacks replace the passwords with
+/// `passwords`; `user_profile_update_errors` callbacks add `add_error`; `filters` are the swapped filters in place,
+/// `log` every call in order; `hooked` the (hook, callback) pairs `has_filter` finds.
+#[derive(Default)]
+pub struct FakeFormHooks {
+    pub passwords: RefCell<Option<(String, String)>>,
+    pub checked: RefCell<Vec<String>>,
+    pub add_error: RefCell<Option<FormError>>,
+    pub update_errors: RefCell<Vec<(Vec<FormError>, bool)>>,
+    pub filters: RefCell<Vec<(String, FormFilter)>>,
+    pub added: RefCell<Vec<(String, FormFilter)>>,
+    pub log: RefCell<Vec<String>>,
+    pub hooked: RefCell<BTreeSet<(String, String)>>,
+}
+
+impl FormHooks for FakeFormHooks {
+    fn check_passwords(
+        &self,
+        login: &str,
+        pass1: &Redacted,
+        pass2: &Redacted,
+    ) -> Result<(Redacted, Redacted), ShellFailure> {
+        self.checked.borrow_mut().push(login.to_owned());
+        self.log.borrow_mut().push("check_passwords".into());
+        Ok(match &*self.passwords.borrow() {
+            Some((one, two)) => (Redacted::new(one.as_str()), Redacted::new(two.as_str())),
+            None => (pass1.clone(), pass2.clone()),
+        })
+    }
+    fn profile_update_errors(
+        &self,
+        errors: &FormErrors,
+        update: bool,
+        user: &PhpValue,
+    ) -> Result<(FormErrors, PhpValue), ShellFailure> {
+        self.log
+            .borrow_mut()
+            .push("user_profile_update_errors".into());
+        self.update_errors
+            .borrow_mut()
+            .push((errors.0.clone(), update));
+        let mut errors = errors.clone();
+        if let Some(extra) = self.add_error.borrow().clone() {
+            errors.0.push(extra);
+        }
+        Ok((FormErrors(errors.grouped()), user.clone()))
+    }
+    fn has_filter(&self, hook: &str, callback: &str) -> bool {
+        self.hooked
+            .borrow()
+            .contains(&(hook.to_owned(), callback.to_owned()))
+    }
+    fn add_filter(&self, hook: &str, filter: &FormFilter) {
+        self.log.borrow_mut().push(format!("add {hook}"));
+        self.added
+            .borrow_mut()
+            .push((hook.to_owned(), filter.clone()));
+        self.filters
+            .borrow_mut()
+            .push((hook.to_owned(), filter.clone()));
+    }
+    fn remove_filter(&self, hook: &str, filter: &FormFilter) {
+        self.log.borrow_mut().push(format!("remove {hook}"));
+        let mut filters = self.filters.borrow_mut();
+        if let Some(at) = filters.iter().position(|(h, f)| h == hook && f == filter) {
+            filters.remove(at);
+        }
     }
 }
 
@@ -806,15 +899,79 @@ impl Passwords for FakePasswords {
     }
 }
 
-#[derive(Default)]
-pub struct FakeUserWrites;
+/// `wp_insert_user()` and `wp_update_user()`, counting every write: `inserted` and `updated` hold each `userdata`
+/// given; an insert answers `next_id`. `roles` is `get_editable_roles()` (role => capabilities); `emails` the emails
+/// taken (email => owner); `logins` the logins taken; `invalid_logins` those `validate_username()` refuses.
+pub struct FakeUserWrites {
+    pub inserted: RefCell<Vec<PhpValue>>,
+    pub updated: RefCell<Vec<PhpValue>>,
+    pub next_id: Cell<i64>,
+    pub roles: RefCell<Vec<(String, Vec<String>)>>,
+    pub emails: RefCell<HashMap<String, i64>>,
+    pub logins: RefCell<BTreeSet<String>>,
+    pub invalid_logins: RefCell<BTreeSet<String>>,
+}
+
+impl Default for FakeUserWrites {
+    fn default() -> Self {
+        FakeUserWrites {
+            inserted: RefCell::new(Vec::new()),
+            updated: RefCell::new(Vec::new()),
+            next_id: Cell::new(7),
+            roles: RefCell::new(vec![
+                (
+                    "administrator".into(),
+                    vec!["promote_users".into(), "edit_users".into()],
+                ),
+                ("editor".into(), vec!["edit_posts".into()]),
+                ("subscriber".into(), vec!["read".into()]),
+            ]),
+            emails: RefCell::new(HashMap::from([
+                ("admin@site.test".to_owned(), 1),
+                ("editor@site.test".to_owned(), 2),
+            ])),
+            logins: RefCell::new(BTreeSet::from(["admin".to_owned(), "editor".to_owned()])),
+            invalid_logins: RefCell::new(BTreeSet::new()),
+        }
+    }
+}
+
+impl FakeUserWrites {
+    /// Every write, inserts and updates.
+    pub fn writes(&self) -> usize {
+        self.inserted.borrow().len() + self.updated.borrow().len()
+    }
+}
+
+/// `$userdata[ $name ]` as text, `None` when it is not set.
+pub fn field(userdata: &PhpValue, name: &str) -> Option<String> {
+    let PhpValue::Array(entries) = userdata else {
+        panic!("userdata is an array: {userdata:?}")
+    };
+    entries.iter().find_map(|(k, v)| match (k, v) {
+        (PhpKey::Str(k), PhpValue::Str(v)) if k == name.as_bytes() => {
+            Some(String::from_utf8_lossy(v).into_owned())
+        }
+        (PhpKey::Str(k), PhpValue::Int(v)) if k == name.as_bytes() => Some(v.to_string()),
+        _ => None,
+    })
+}
+
+fn php_text(value: &PhpValue) -> String {
+    match value {
+        PhpValue::Str(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        other => panic!("a string: {other:?}"),
+    }
+}
 
 impl UserWrites for FakeUserWrites {
-    fn insert_user(&self, _: &PhpValue) -> Result<UserWriteResult, UserError> {
-        unimplemented!()
+    fn insert_user(&self, userdata: &PhpValue) -> Result<UserWriteResult, UserError> {
+        self.inserted.borrow_mut().push(userdata.clone());
+        Ok(Ok(self.next_id.get()))
     }
-    fn update_user(&self, _: &PhpValue) -> Result<UserWriteResult, UserError> {
-        unimplemented!()
+    fn update_user(&self, userdata: &PhpValue) -> Result<UserWriteResult, UserError> {
+        self.updated.borrow_mut().push(userdata.clone());
+        Ok(Ok(field(userdata, "ID").unwrap().parse().unwrap()))
     }
     fn create_user(
         &self,
@@ -828,16 +985,42 @@ impl UserWrites for FakeUserWrites {
         unimplemented!()
     }
     fn editable_roles(&self) -> Result<HookValue, UserError> {
-        unimplemented!()
+        use speedyspec_wp_hooks_contracts::{HookValue as Php, Key};
+        Ok(Php::Array(
+            self.roles
+                .borrow()
+                .iter()
+                .map(|(name, caps)| {
+                    let caps = caps
+                        .iter()
+                        .map(|c| (Key::Str(c.clone()), Php::Bool(true)))
+                        .collect();
+                    (
+                        Key::Str(name.clone()),
+                        Php::Array(vec![
+                            (Key::Str("name".into()), Php::Str(name.to_uppercase())),
+                            (Key::Str("capabilities".into()), Php::Array(caps)),
+                        ]),
+                    )
+                })
+                .collect(),
+        ))
     }
-    fn username_exists(&self, _: &PhpValue) -> Result<HookValue, UserError> {
-        unimplemented!()
+    fn username_exists(&self, login: &PhpValue) -> Result<HookValue, UserError> {
+        Ok(HookValue::Bool(
+            self.logins.borrow().contains(&php_text(login)),
+        ))
     }
-    fn email_exists(&self, _: &PhpValue) -> Result<HookValue, UserError> {
-        unimplemented!()
+    fn email_exists(&self, email: &PhpValue) -> Result<HookValue, UserError> {
+        Ok(match self.emails.borrow().get(&php_text(email)) {
+            Some(owner) => HookValue::Int(*owner),
+            None => HookValue::Bool(false),
+        })
     }
-    fn validate_username(&self, _: &PhpValue) -> Result<HookValue, UserError> {
-        unimplemented!()
+    fn validate_username(&self, login: &PhpValue) -> Result<HookValue, UserError> {
+        Ok(HookValue::Bool(
+            !self.invalid_logins.borrow().contains(&php_text(login)),
+        ))
     }
     fn register_new_user(&self, _: &PhpValue, _: &PhpValue) -> Result<HookValue, UserError> {
         unimplemented!()
@@ -1178,33 +1361,82 @@ impl SiteMembership for FakeMembership {
     }
 }
 
-#[derive(Default)]
-pub struct FakeSignups;
+/// Network signups: `errors` is what `wpmu_validate_user_signup()` finds; each signup (login, email, blog, role) and
+/// activation key are recorded; an activation answers `activated` (the new user); `fail` makes the signup fail as a
+/// database would.
+pub struct FakeSignups {
+    pub errors: RefCell<Vec<SiteError>>,
+    pub validated: RefCell<Vec<(String, String)>>,
+    pub signed_up: RefCell<Vec<(String, String, u64, String)>>,
+    pub activated: RefCell<Vec<String>>,
+    pub activates: Cell<i64>,
+    pub fail: Cell<bool>,
+}
 
-impl Signups for FakeSignups {
-    fn validate_user(&self, _: &str, _: &str) -> Result<SignupCheck, UserError> {
-        unimplemented!()
-    }
-    fn signup_user(&self, _: &str, _: &str, _: u64, _: &str) -> Result<(), UserError> {
-        unimplemented!()
-    }
-    fn activation_key(&self, _: &str, _: &str) -> Result<Option<String>, UserError> {
-        unimplemented!()
-    }
-    fn activate(&self, _: &str) -> Result<Result<UserId, SiteError>, UserError> {
-        unimplemented!()
+impl Default for FakeSignups {
+    fn default() -> Self {
+        FakeSignups {
+            errors: RefCell::new(Vec::new()),
+            validated: RefCell::new(Vec::new()),
+            signed_up: RefCell::new(Vec::new()),
+            activated: RefCell::new(Vec::new()),
+            activates: Cell::new(9),
+            fail: Cell::new(false),
+        }
     }
 }
 
+impl Signups for FakeSignups {
+    fn validate_user(&self, login: &str, email: &str) -> Result<SignupCheck, UserError> {
+        self.validated
+            .borrow_mut()
+            .push((login.to_owned(), email.to_owned()));
+        Ok(SignupCheck {
+            login: login.to_owned(),
+            email: email.to_owned(),
+            errors: self.errors.borrow().clone(),
+        })
+    }
+    fn signup_user(
+        &self,
+        login: &str,
+        email: &str,
+        blog: u64,
+        role: &str,
+    ) -> Result<(), UserError> {
+        if self.fail.get() {
+            return Err(UserError::Database("gone".into()));
+        }
+        self.signed_up.borrow_mut().push((
+            login.to_owned(),
+            email.to_owned(),
+            blog,
+            role.to_owned(),
+        ));
+        Ok(())
+    }
+    fn activation_key(&self, login: &str, _: &str) -> Result<Option<String>, UserError> {
+        Ok(Some(format!("key-{login}")))
+    }
+    fn activate(&self, key: &str) -> Result<Result<UserId, SiteError>, UserError> {
+        self.activated.borrow_mut().push(key.to_owned());
+        Ok(Ok(UserId(self.activates.get())))
+    }
+}
+
+/// Language packs: each download, answering the locale.
 #[derive(Default)]
-pub struct FakeLanguagePacks;
+pub struct FakeLanguagePacks {
+    pub downloads: RefCell<Vec<String>>,
+}
 
 impl LanguagePacks for FakeLanguagePacks {
     fn can_install(&self) -> Result<bool, UserError> {
-        unimplemented!()
+        Ok(true)
     }
-    fn download(&self, _: &str) -> Result<Option<String>, UserError> {
-        unimplemented!()
+    fn download(&self, locale: &str) -> Result<Option<String>, UserError> {
+        self.downloads.borrow_mut().push(locale.to_owned());
+        Ok(Some(locale.to_owned()))
     }
 }
 
@@ -1219,6 +1451,7 @@ pub struct World {
     pub helpers: Rc<FakeHelpers>,
     pub hooks: Rc<FakeHooks>,
     pub people: Rc<FakePeople>,
+    pub form_hooks: Rc<FakeFormHooks>,
     pub scope: Rc<FakeWriteScope>,
     pub bulk: Rc<FakeBulk>,
     pub color_schemes: Rc<FakeColorSchemes>,
@@ -1249,13 +1482,20 @@ impl World {
         let helpers: Rc<FakeHelpers> = Rc::default();
         let scope: Rc<FakeWriteScope> = Rc::default();
         *scope.watch.borrow_mut() = Some(helpers.clone());
+        // A site installed after 3.6: no contact methods of core's.
+        let options: Rc<FakeOptions> = Rc::default();
+        options
+            .values
+            .borrow_mut()
+            .insert("initial_db_version".into(), HookValue::Int(60421));
         World {
             identity: Rc::default(),
             meta: Rc::default(),
-            options: Rc::default(),
+            options,
             helpers,
             hooks: Rc::default(),
             people: Rc::default(),
+            form_hooks: Rc::default(),
             scope,
             bulk: Rc::default(),
             color_schemes: Rc::default(),
@@ -1301,6 +1541,7 @@ impl World {
             hooks: self.hooks.clone(),
             text: self.helpers.clone(),
             people: self.people.clone(),
+            form_hooks: self.form_hooks.clone(),
             writes_scope: self.scope.clone(),
             bulk: self.bulk.clone(),
             color_schemes: self.color_schemes.clone(),

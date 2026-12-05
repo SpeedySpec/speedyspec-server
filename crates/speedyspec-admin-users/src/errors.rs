@@ -1,7 +1,10 @@
 //! The users routes' errors, as WordPress's REST server and the reference controller answer them. The shapes are the
 //! shell's ([`speedyspec_admin_shell::errors`]); these read their words through [`UsersPorts`].
 
-use speedyspec_admin::text::{WRITE_FAILED_MESSAGE, rest_text_error, write_failed as failed_write};
+use speedyspec_admin::text::{
+    TextHelpers, WRITE_FAILED_MESSAGE, inline_markup, list_table_text, rest_text_error,
+    write_failed as failed_write,
+};
 use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_admin_shell::errors::error;
@@ -184,5 +187,130 @@ fn reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
             ("data", data),
         ]),
         headers: Vec::new(),
+    }
+}
+
+/// One error of a user form: a `WP_Error` entry, with its `form-field`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormError {
+    pub code: String,
+    /// The message, markup kept (`<strong>Error:</strong> …`).
+    pub message: String,
+    /// The form field it belongs to (its data's `form-field`), when it names one.
+    pub field: Option<String>,
+}
+
+/// A user form's errors, every one of them (Notification): the `WP_Error` `wp_admin_save_user()` collects, in the
+/// order they were added.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FormErrors(pub Vec<FormError>);
+
+impl FormErrors {
+    /// `$errors->add( $code, $message, $field ? array( 'form-field' => $field ) : '' )`.
+    pub fn add(&mut self, code: &str, message: String, field: Option<&str>) {
+        self.0.push(FormError {
+            code: code.to_owned(),
+            message,
+            field: field.map(str::to_owned),
+        });
+    }
+
+    /// `$errors->has_errors()`.
+    pub fn has_errors(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    /// The errors as `WP_Error` keeps them: by code, the codes in the order first added, each code's messages in
+    /// order, and each code's field the last one given for it (`add()` with data replaces the code's data).
+    pub fn grouped(&self) -> Vec<FormError> {
+        let mut codes: Vec<&str> = Vec::new();
+        for error in &self.0 {
+            if !codes.contains(&error.code.as_str()) {
+                codes.push(&error.code);
+            }
+        }
+        let mut out = Vec::with_capacity(self.0.len());
+        for code in codes {
+            let field = self
+                .0
+                .iter()
+                .rev()
+                .filter(|e| e.code == code)
+                .find_map(|e| e.field.clone());
+            out.extend(self.0.iter().filter(|e| e.code == code).map(|e| FormError {
+                code: e.code.clone(),
+                message: e.message.clone(),
+                field: field.clone(),
+            }));
+        }
+        out
+    }
+
+    /// `form_error( $error )`: the first error's `code` and `message` (made text), its status (`status`, else 400),
+    /// and `data.field` (the first error's field, or null) and `data.errors`: every error, grouped as
+    /// [`FormErrors::grouped`], each `code`, `message` (cut to the inline subset, `_wp_admin_inline_markup()`) and
+    /// `field`.
+    pub fn to_reply(&self, text: &dyn TextHelpers, status: Option<u16>) -> AdminReply {
+        let errors = self.grouped();
+        let status = status.unwrap_or(400);
+        let (code, message) = errors
+            .first()
+            .map(|e| (e.code.clone(), list_table_text(text, &e.message)))
+            .unwrap_or_default();
+        let field = |f: &Option<String>| f.as_deref().map_or(Value::Null, Value::from);
+        let list = errors
+            .iter()
+            .map(|e| {
+                Value::map([
+                    ("code", Value::from(e.code.as_str())),
+                    (
+                        "message",
+                        Value::from(inline_markup(text, Some(&e.message))),
+                    ),
+                    ("field", field(&e.field)),
+                ])
+            })
+            .collect();
+        reply(
+            status,
+            &code,
+            message,
+            Value::map([
+                ("status", Value::Int(i64::from(status))),
+                (
+                    "field",
+                    errors.first().map_or(Value::Null, |e| field(&e.field)),
+                ),
+                ("errors", Value::List(list)),
+            ]),
+        )
+    }
+}
+
+/// What a user form's write ended with (`_wp_admin_rest_write()`'s answer, then `form_error()` on an error): what it
+/// computed (`outcome`), or the reply its errors answer: the form's errors all at once; any other error of the write
+/// (`role_forbidden`, `user_write_died`, a `WP_Error` of `wp_insert_user()`) as a form error of its own, with its
+/// status. An unavailable area passes through.
+pub(crate) fn form_outcome<T>(
+    p: &UsersPorts,
+    written: Result<Value, AdminError>,
+    outcome: Option<Result<T, FormErrors>>,
+) -> Result<Result<T, AdminReply>, AdminError> {
+    match written {
+        Err(AdminError::Handler {
+            code,
+            message,
+            status,
+        }) => {
+            let mut errors = FormErrors::default();
+            errors.add(&code, message, None);
+            Ok(Err(errors.to_reply(p.text.as_ref(), Some(status))))
+        }
+        Err(other) => Err(other),
+        Ok(_) => match outcome {
+            Some(Ok(value)) => Ok(Ok(value)),
+            Some(Err(errors)) => Ok(Err(errors.to_reply(p.text.as_ref(), None))),
+            None => Err(write_failed(p)),
+        },
     }
 }

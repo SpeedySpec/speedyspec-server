@@ -23,6 +23,8 @@ speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+# A pure utility, not a seam member: `md5()` for the email change's hash.
+md5 = { package = "md-5", version = "0.11.0" }
 
 [dev-dependencies]
 speedyspec-wp-hooks-contracts.workspace = true

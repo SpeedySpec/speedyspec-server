@@ -14,9 +14,11 @@ use speedyspec_operation_contracts::Kind;
 
 use crate::UsersPortsFactory;
 use crate::application_passwords::ApplicationPasswordRows;
+use crate::create_user::UsersCreate;
 use crate::email_change::EmailChangeDismiss;
 use crate::password_reset::PasswordResetSend;
 use crate::sessions::SessionsDestroy;
+use crate::update_user::UsersUpdate;
 
 /// The Add User form (`POST users`).
 pub const USERS_CREATE: &str = "ss-admin-api/users-create";
@@ -45,7 +47,9 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Add a user",
             "Adds a user from the Add User form, or on a network signs them up.",
-            Rc::new(Pending),
+            Rc::new(UsersCreate {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_BULK,
@@ -73,7 +77,9 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Save a profile",
             "Saves the Profile or Edit User form.",
-            Rc::new(Pending),
+            Rc::new(UsersUpdate {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_SESSIONS_DESTROY,

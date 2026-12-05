@@ -444,13 +444,11 @@ fn routes_before_their_task_answer_501_users() {
     let world = Rc::new(World::new());
     world.grant(&["exist", "list_users", "create_users"]);
     for (name, method) in [
-        (USERS_CREATE, RestMethod::Post),
         (USERS_BULK, RestMethod::Post),
         (USERS_DELETE, RestMethod::Post),
         (USERS_REMOVE, RestMethod::Post),
         (USERS_ADD_EXISTING, RestMethod::Post),
         (USERS_SUGGEST, RestMethod::Get),
-        (USERS_UPDATE, RestMethod::Post),
     ] {
         let reply = world.call(name, method, Some(1), &[("id", Value::Int(1))], &[]);
         assert_eq!(area(&reply), "users", "{name}");

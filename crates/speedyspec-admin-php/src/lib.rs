@@ -33,6 +33,7 @@ mod menu_functions;
 mod metadata;
 mod pages;
 mod people;
+mod people_form;
 mod php_array;
 mod privacy_step;
 mod redirect_class;
@@ -67,6 +68,7 @@ pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
 pub use people::{PhpColorSchemes, PhpPeopleHelpers, PhpProfilePage};
+pub use people_form::PhpFormHooks;
 pub use privacy_step::PhpPrivacyStep;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
@@ -373,6 +375,7 @@ impl AdminArea {
             }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
+            (people_form::TEXT_FILTER, |_, a| people_form::filter_text(a)),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
                 let ports = s.gate.borrow().clone();
                 let cors = s.hosting.borrow().cors();

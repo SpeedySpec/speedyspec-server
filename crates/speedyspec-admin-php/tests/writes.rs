@@ -1,6 +1,7 @@
 //! The write-side adapters, in a booted PHP: [`PhpWriteScope`] (`_wp_admin_rest_write()`), [`PhpBulkActions`]
 //! (`wp_admin_bulk_in_screen()`) and [`PhpPrivacyStep`] (`_wp_admin_privacy_rest_step()`), and the users routes'
-//! `PhpColorSchemes` (`$_wp_admin_css_colors`) and `PhpProfilePage` (`IS_PROFILE_PAGE`). Whatever the plugin code
+//! `PhpColorSchemes` (`$_wp_admin_css_colors`), `PhpProfilePage` (`IS_PROFILE_PAGE`) and `PhpFormHooks` (the user
+//! forms' by-reference actions and filter swaps). Whatever the plugin code
 //! inside does (die, redirect, throw, print, leave buffers open), the superglobals, filters, output buffers and the
 //! current screen are as they were afterwards.
 //!
@@ -591,6 +592,160 @@ fn case_profile_page_conflict_false(php: &Php, _env: &Env) -> Result<(), String>
     check(!page.define(true), || "conflicts the other way".into())
 }
 
+// ---- The user forms' hooks ------------------------------------------------------------------------------------------
+
+/// A `WP_Error` as small as the snippet needs, and a plugin's callbacks of the user forms' hooks.
+const FORM_PLUGIN: &str = r#"
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public $errors = array();
+        public $error_data = array();
+        public function add($code, $message, $data = '') {
+            $this->errors[$code][] = $message;
+            if (!empty($data)) { $this->error_data[$code] = $data; }
+        }
+        public function get_error_codes() { return array_keys($this->errors); }
+        public function get_error_messages($code) { return $this->errors[$code] ?? array(); }
+        public function get_error_data($code) { return $this->error_data[$code] ?? null; }
+    }
+    function is_wp_error($thing) { return $thing instanceof WP_Error; }
+}
+if (!function_exists('__return_false')) { function __return_false() { return false; } }
+function test_check_passwords($login, &$pass1, &$pass2) { $pass2 = $pass1 . '-' . $login; }
+function test_profile_errors(&$errors, $update, &$user) {
+    $errors->add('plugin', 'No <em>way</em>', array('form-field' => 'nickname'));
+    $user->nickname = 'changed-' . ($update ? 'update' : 'insert');
+}
+"#;
+
+/// The adapter reads the passwords back as PHP's own `do_action_ref_array()` leaves them for a caller. (With the
+/// Hook API port this workspace locks, a scalar passed by reference is not written back even for PHP code; the
+/// adapter must answer exactly what PHP code would see.)
+fn case_form_hooks_check_passwords_by_reference(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::FormHooks;
+    use speedyspec_wp_users_contracts::Redacted;
+    reset(php)?;
+    run(php, FORM_PLUGIN)?;
+    run(
+        php,
+        "add_action('check_passwords', 'test_check_passwords', 10, 3);",
+    )?;
+    let direct = run(
+        php,
+        "$p1 = 's3cret'; $p2 = 's3cret'; do_action_ref_array('check_passwords', array('bob', &$p1, &$p2)); return array($p1, $p2);",
+    )?;
+    let hooks = speedyspec_admin_php::PhpFormHooks;
+    let (one, two) = hooks
+        .check_passwords("bob", &Redacted::new("s3cret"), &Redacted::new("s3cret"))
+        .map_err(|f| format!("{f:?}"))?;
+    run(
+        php,
+        "remove_action('check_passwords', 'test_check_passwords', 10);",
+    )?;
+    let text = |r: &Redacted| Value::Str(String::from_utf8_lossy(r.expose()).into_owned());
+    let adapter = Value::Array(vec![
+        (speedyspec_hooks::Key::Int(0), text(&one)),
+        (speedyspec_hooks::Key::Int(1), text(&two)),
+    ]);
+    check(adapter == direct, || {
+        format!("the adapter read back {adapter:?}, PHP code sees {direct:?}")
+    })?;
+    let left = run(php, "return isset($GLOBALS['_ss_admin_form_hook']);")?;
+    check(left == Value::Bool(false), || {
+        "the input global is unset".into()
+    })
+}
+
+fn case_form_hooks_profile_update_errors_by_reference(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::{FormErrors, FormHooks};
+    use speedyspec_php_serialize::{PhpKey, PhpValue};
+    reset(php)?;
+    run(php, FORM_PLUGIN)?;
+    run(
+        php,
+        "add_action('user_profile_update_errors', 'test_profile_errors', 10, 3);",
+    )?;
+    let mut errors = FormErrors::default();
+    errors.add("pass", "<strong>Error:</strong> One".into(), Some("pass1"));
+    errors.add("user_login", "Two".into(), None);
+    errors.add("pass", "Three".into(), None);
+    let user = PhpValue::Array(vec![
+        (PhpKey::Str(b"ID".to_vec()), PhpValue::Int(2)),
+        (
+            PhpKey::Str(b"nickname".to_vec()),
+            PhpValue::Str(b"Ed".to_vec()),
+        ),
+    ]);
+    let hooks = speedyspec_admin_php::PhpFormHooks;
+    let (back, user) = hooks
+        .profile_update_errors(&errors, true, &user)
+        .map_err(|f| format!("{f:?}"))?;
+    run(
+        php,
+        "remove_action('user_profile_update_errors', 'test_profile_errors', 10);",
+    )?;
+    let codes: Vec<(String, Option<String>)> = back
+        .0
+        .iter()
+        .map(|e| (e.code.clone(), e.field.clone()))
+        .collect();
+    check(
+        codes
+            == vec![
+                ("pass".into(), Some("pass1".into())),
+                ("pass".into(), Some("pass1".into())),
+                ("user_login".into(), None),
+                ("plugin".into(), Some("nickname".into())),
+            ],
+        || format!("errors grouped by code, the plugin's added: {codes:?}"),
+    )?;
+    let PhpValue::Array(fields) = &user else {
+        return Err(format!("the user: {user:?}"));
+    };
+    let nickname = fields
+        .iter()
+        .find(|(k, _)| *k == PhpKey::Str(b"nickname".to_vec()))
+        .map(|(_, v)| v.clone());
+    check(
+        matches!(&nickname, Some(PhpValue::Str(n)) if n == b"changed-update"),
+        || format!("the user read back: {nickname:?}"),
+    )
+}
+
+fn case_form_hooks_filter_swaps(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::{FormFilter, FormHooks};
+    reset(php)?;
+    run(php, FORM_PLUGIN)?;
+    let hooks = speedyspec_admin_php::PhpFormHooks;
+    let email = "wpmu_signup_user_notification_email";
+    let text = FormFilter::Text("You are invited".into());
+    hooks.add_filter(email, &text);
+    let swapped = run(php, &format!("return apply_filters('{email}', 'core');"))?;
+    check(swapped == Value::Str("You are invited".into()), || {
+        format!("the text filter: {swapped:?}")
+    })?;
+    hooks.remove_filter(email, &text);
+    let back = run(php, &format!("return apply_filters('{email}', 'core');"))?;
+    check(back == Value::Str("core".into()), || {
+        format!("removed: {back:?}")
+    })?;
+
+    let signup = "wpmu_signup_user_notification";
+    check(!hooks.has_filter(signup, "__return_false"), || {
+        "not hooked yet".into()
+    })?;
+    hooks.add_filter(signup, &FormFilter::ReturnFalse);
+    check(hooks.has_filter(signup, "__return_false"), || {
+        "hooked".into()
+    })?;
+    let muted = run(php, &format!("return apply_filters('{signup}', true);"))?;
+    check(muted == Value::Bool(false), || format!("muted: {muted:?}"))?;
+    hooks.remove_filter(signup, &FormFilter::ReturnFalse);
+    check(!hooks.has_filter(signup, "__return_false"), || {
+        "removed".into()
+    })
+}
+
 const CASES: &[(&str, Case)] = &[
     (
         "write_scope_empties_post_and_restores",
@@ -637,6 +792,15 @@ const CASES: &[(&str, Case)] = &[
         "profile_page_conflict_false",
         case_profile_page_conflict_false,
     ),
+    (
+        "form_hooks_check_passwords_by_reference",
+        case_form_hooks_check_passwords_by_reference,
+    ),
+    (
+        "form_hooks_profile_update_errors_by_reference",
+        case_form_hooks_profile_update_errors_by_reference,
+    ),
+    ("form_hooks_filter_swaps", case_form_hooks_filter_swaps),
 ];
 
 fn main() -> ExitCode {

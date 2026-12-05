@@ -16,20 +16,26 @@
 //!
 //! Patterns: Ports and Adapters (every dependency is a port; the PHP adapters live in `speedyspec-admin-php`);
 //! Service Locator, optional (the ports are resolved per request by the factory the registrar is given); Transaction
-//! Script (one function per reference function: `wp_admin_save_color_scheme()`, `wp_admin_dismiss_email_change()`);
+//! Script (one function per reference function: `wp_admin_save_user()`, `wp_admin_create_user()`,
+//! `wp_admin_save_color_scheme()`, `wp_admin_dismiss_email_change()`); Notification (a form's errors are collected
+//! and answered together, [`FormErrors`]);
 //! Template Method (`WriteScope::run`, the fixed bracket around every write).
 
 mod application_passwords;
 mod authorize;
 mod color_scheme;
+mod create_user;
 mod email_change;
 mod errors;
+mod form;
 mod generate_password;
 mod operations;
 mod password_reset;
 pub mod permissions;
 mod ports;
+mod save_user;
 mod sessions;
+mod update_user;
 
 use std::rc::Rc;
 
@@ -43,12 +49,14 @@ use speedyspec_wp_meta_contracts::MetaType;
 use speedyspec_wp_users_contracts::{User, UserField};
 
 pub use authorize::AuthorizeAnswer;
+pub use errors::{FormError, FormErrors};
+pub use form::{FormFields, user_field_names};
 pub use operations::{
     USERS_ADD_EXISTING, USERS_APPLICATION_PASSWORDS, USERS_BULK, USERS_CREATE,
     USERS_EMAIL_CHANGE_DISMISS, USERS_PASSWORD_RESET, USERS_SESSIONS_DESTROY, USERS_SUGGEST,
     USERS_UPDATE, users_operations,
 };
-pub use ports::{ColorSchemes, PeopleHelpers, ProfilePage, UsersPorts};
+pub use ports::{ColorSchemes, FormFilter, FormHooks, PeopleHelpers, ProfilePage, UsersPorts};
 
 /// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
 pub type UsersPortsFactory = Rc<dyn Fn() -> UsersPorts>;
@@ -97,12 +105,15 @@ pub fn users_registrar(ports: UsersPortsFactory) -> Registrar {
                 "/users",
                 RestMethod::Post,
                 &[
+                    "user_contactmethods",
                     "check_passwords",
                     "illegal_user_logins",
                     "user_profile_update_errors",
                     "edit_user_created_user",
-                    "user_contactmethods",
                     "pre_user_login",
+                    "wpmu_signup_user_notification_email",
+                    "wpmu_signup_user_notification",
+                    "wpmu_welcome_user_notification",
                 ],
             ),
             operation(
@@ -148,11 +159,12 @@ pub fn users_registrar(ports: UsersPortsFactory) -> Registrar {
                 &id(""),
                 RestMethod::Post,
                 &[
-                    "check_passwords",
-                    "user_profile_update_errors",
-                    "user_contactmethods",
                     EDIT_ANY,
+                    "user_contactmethods",
                     "new_user_email_content",
+                    "check_passwords",
+                    "illegal_user_logins",
+                    "user_profile_update_errors",
                 ],
             ),
             operation(

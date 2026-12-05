@@ -67,6 +67,7 @@ impl AdminArea {
             hooks: Rc::new(PhpShellHooks),
             text: helpers.clone(),
             people: Rc::new(PhpPeopleHelpers { helpers }),
+            form_hooks: Rc::new(crate::PhpFormHooks),
             writes_scope: Rc::new(PhpWriteScope),
             bulk: Rc::new(PhpBulkActions::new(Rc::new(classic))),
             color_schemes: Rc::new(PhpColorSchemes),
@@ -185,6 +186,18 @@ impl PeopleHelpers for PhpPeopleHelpers {
 
     fn now(&self) -> i64 {
         call("time", &[]).map(|v| php_int(&v)).unwrap_or(0)
+    }
+
+    fn available_languages(&self) -> Vec<String> {
+        // Its `get_available_languages` filter is plugin code: guarded, as the other helpers.
+        match self
+            .helpers
+            .run("get_available_languages", &[])
+            .map(|v| v.read().into_owned())
+        {
+            Some(Php::Array(items)) => items.iter().map(|(_, v)| text_of(v)).collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
