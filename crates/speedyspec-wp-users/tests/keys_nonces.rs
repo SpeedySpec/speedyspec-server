@@ -276,6 +276,9 @@ impl Microtime for World {
     }
 }
 
+/// A secret's place in the memory store: its scope and name.
+type Slot = (Scope, String);
+
 /// Where the memory store fails, when it does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum At {
@@ -290,6 +293,8 @@ struct Store {
     gets: RefCell<Vec<(Scope, String)>>,
     creates: RefCell<Vec<(Scope, String)>>,
     fault: RefCell<Option<(At, SecretsError)>>,
+    /// A record another replica stores between this one's `get` and its `get_or_create`.
+    race: RefCell<Option<(Slot, Vec<u8>)>>,
 }
 
 impl Store {
@@ -347,6 +352,9 @@ impl SecretsStore for Store {
             .borrow_mut()
             .push((*scope, name.as_str().to_owned()));
         self.fail(At::Create)?;
+        if let Some((key, value)) = self.race.borrow_mut().take() {
+            self.records.borrow_mut().insert(key, value);
+        }
         let key = (*scope, name.as_str().to_owned());
         if let Some(v) = self.records.borrow().get(&key) {
             return Ok(secret(v));
@@ -1065,4 +1073,52 @@ fn hash_calls_the_salt_port() {
         store.gets.borrow().is_empty(),
         "no secret is read: the port answers"
     );
+}
+
+/// A stored salt PHP finds falsy (`''` or `'0'`) is never a key: RC2 regenerates one (`! $values[ $type ]`), and
+/// the port, which can't replace a stored record, fails closed. Whether `get` answers it or the record
+/// `get_or_create` finds (another replica's) does.
+#[test]
+fn falsy_secret_fails_closed() {
+    for falsy in ["", "0"] {
+        for raced in [false, true] {
+            let world = World::new();
+            let store = Store::default();
+            let name = (SITE, "speedyspec.salt.nonce_key".to_owned());
+            if raced {
+                *store.race.borrow_mut() = Some((name, falsy.as_bytes().to_vec()));
+            } else {
+                store.seed(SITE, "speedyspec.salt.nonce_key", falsy);
+            }
+            store.seed(SITE, "speedyspec.salt.nonce_salt", "S:nonce_salt");
+            let request = Request::new(&world, &store);
+
+            let (value, stand_in) = request.salt_of(&s("nonce"));
+            assert!(stand_in, "{falsy:?} (raced: {raced}) is a stand-in");
+            assert_eq!(
+                value.len(),
+                64 + "S:nonce_salt".len(),
+                "{falsy:?}: never ''"
+            );
+            let key = &value[..64];
+            assert!(in_alphabet(key));
+            assert!(value.ends_with("S:nonce_salt"));
+            assert_eq!(request.salt_of(&s("nonce")), (value.clone(), true));
+
+            let log = request.log.borrow();
+            assert_eq!(log.len(), 1, "logged once");
+            assert_eq!(log[0].0, "users_keys_unavailable");
+            assert!(!log[0].1.contains(key) && !log[0].1.contains("S:nonce_salt"));
+            assert_eq!(
+                store.stored(SITE, "speedyspec.salt.nonce_key").as_deref(),
+                Some(falsy),
+                "the stored record is left alone"
+            );
+
+            // Another request answers another stand-in.
+            let (again, stand_in) = Request::new(&world, &store).salt_of(&s("nonce"));
+            assert!(stand_in);
+            assert_ne!(again, value);
+        }
+    }
 }

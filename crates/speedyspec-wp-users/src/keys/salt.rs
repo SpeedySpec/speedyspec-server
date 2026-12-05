@@ -225,7 +225,7 @@ fn read_or_create(
     };
     let scope = scope(ports)?;
     match ports.secrets.get(&scope, &name) {
-        Ok(Some(secret)) => return Ok(Ok(Zeroizing::new(secret.reveal().to_vec()))),
+        Ok(Some(secret)) => return Ok(usable_secret(secret.reveal())),
         Ok(None) => {}
         Err(e) => return Ok(Err(e)),
     }
@@ -249,7 +249,19 @@ fn read_or_create(
     Ok(ports
         .secrets
         .get_or_create(&scope, &name, &generate)
-        .map(|secret| Zeroizing::new(secret.reveal().to_vec())))
+        .and_then(|secret| usable_secret(secret.reveal())))
+}
+
+/// A stored secret as a key, unless PHP finds it falsy (`''` or `'0'`): RC2 never keeps such a key
+/// (`! $values[ $type ]`, L2685-L2698), and get_or_create can't replace a stored record, so a falsy one fails
+/// closed like any other Secrets API failure. The error names the rule, never the value.
+fn usable_secret(value: &[u8]) -> Result<Zeroizing<Vec<u8>>, SecretsError> {
+    if matches!(value, [] | [b'0']) {
+        return Err(SecretsError::Invalid(
+            "a stored salt is empty or '0', which WordPress never uses as a key".into(),
+        ));
+    }
+    Ok(Zeroizing::new(value.to_vec()))
 }
 
 /// The secret's scope: the current network on multisite, else the current site.
