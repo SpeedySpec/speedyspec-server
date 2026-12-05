@@ -4,6 +4,7 @@
 use speedyspec_wp_filesystem_contracts::FsConstants;
 
 use super::Submitted;
+use crate::ExtensionHelpers;
 
 /// Removes the secret credential values from `text`: the password and the keys `submitted`, and the `FTP_PASS`,
 /// `FTP_PUBKEY` and `FTP_PRIKEY` constants, each as it is and as `esc_html()` escapes it.
@@ -13,10 +14,15 @@ use super::Submitted;
 /// short password does not garble the message. The longest variant goes first, so a secret inside another goes with
 /// it.
 ///
-/// The escaped variant is `esc_html()`'s escaping done here (`&`, `<`, `>`, `"` and `'`, an existing character
-/// reference kept); the `esc_html` filter does not run on it. A letter or digit is Rust's `char::is_alphanumeric()`
+/// The escaped variant is `helpers.esc_html( $secret )`, WordPress's own (its entity normalization and the `esc_html`
+/// filter included), so it is the form an escaped error message carries. A letter or digit is Rust's `char::is_alphanumeric()`
 /// (PCRE's `\p{L}` and `\p{N}`, with the few combining marks Unicode also calls alphabetic).
-pub fn redact(text: &str, submitted: &Submitted, constants: &FsConstants) -> String {
+pub fn redact(
+    helpers: &dyn ExtensionHelpers,
+    text: &str,
+    submitted: &Submitted,
+    constants: &FsConstants,
+) -> String {
     let mut secrets: Vec<&str> = ["password", "public_key", "private_key"]
         .iter()
         .filter_map(|field| submitted.get(field))
@@ -36,7 +42,7 @@ pub fn redact(text: &str, submitted: &Submitted, constants: &FsConstants) -> Str
     let mut variants: Vec<(String, bool)> = Vec::new();
     for secret in secrets.into_iter().filter(|s| !s.is_empty()) {
         let anywhere = secret.chars().count() >= 8;
-        for variant in [secret.to_owned(), esc_html(secret)] {
+        for variant in [secret.to_owned(), helpers.esc_html(secret)] {
             match variants.iter_mut().find(|(v, _)| *v == variant) {
                 Some((_, goes_anywhere)) => *goes_anywhere |= anywhere,
                 None => variants.push((variant, anywhere)),
@@ -89,40 +95,6 @@ fn redact_token(text: &str, secret: &str) -> String {
     out
 }
 
-/// `esc_html()`'s escaping: `&` (unless it starts a character reference), `<`, `>`, `"` and `'` as `&#039;`.
-fn esc_html(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (i, c) in text.char_indices() {
-        match c {
-            '&' if starts_reference(&text[i..]) => out.push('&'),
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#039;"),
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-/// Whether `text` (starting at a `&`) starts a character reference: `&name;`, `&#123;` or `&#x7B;`.
-fn starts_reference(text: &str) -> bool {
-    let body = &text[1..];
-    let Some(end) = body.find(';') else {
-        return false;
-    };
-    let name = &body[..end];
-    if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
-        return !hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit());
-    }
-    if let Some(decimal) = name.strip_prefix('#') {
-        return !decimal.is_empty() && decimal.chars().all(|c| c.is_ascii_digit());
-    }
-    name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-        && name.chars().all(|c| c.is_ascii_alphanumeric())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,14 +107,5 @@ mod tests {
         assert_eq!(redact_token("a-b a-bc", "a-b"), " a-bc");
         // Once one is taken out, the scan goes on after it.
         assert_eq!(redact_token("abcabc", "abc"), "abcabc");
-    }
-
-    #[test]
-    fn escapes_as_esc_html() {
-        assert_eq!(esc_html("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;&#039;");
-        assert_eq!(
-            esc_html("&amp; &#38; &#x26; &x"),
-            "&amp; &#38; &#x26; &amp;x"
-        );
     }
 }

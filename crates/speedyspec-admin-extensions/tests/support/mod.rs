@@ -395,9 +395,7 @@ impl ExtensionHelpers for FakeHelpers {
         html.to_owned()
     }
     fn esc_html(&self, text: &str) -> String {
-        text.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
+        esc_html(text)
     }
     fn esc_url_raw(&self, url: &str, _: &[&str]) -> String {
         url.to_owned()
@@ -596,4 +594,54 @@ impl World {
 
 pub fn s(text: &str) -> Value {
     Value::from(text)
+}
+
+/// `esc_html()` as WordPress computes it (no filter): `wp_kses_normalize_entities()` (an `&` that starts no valid
+/// reference becomes `&amp;`; a decimal reference is padded to three digits; a hexadecimal one is kept), then
+/// `htmlspecialchars( ENT_QUOTES, double_encode = false )` (`<`, `>`, `"`, `'` as `&#039;`).
+pub fn esc_html(text: &str) -> String {
+    const NAMED: [&str; 6] = ["amp", "lt", "gt", "quot", "apos", "nbsp"];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let len = c.len_utf8();
+        match c {
+            '&' => {
+                let body = &rest[1..];
+                let reference = body.find(';').map(|end| &body[..end]);
+                let kept = reference.and_then(|name| {
+                    if let Some(digits) = name.strip_prefix('#')
+                        && !digits.is_empty()
+                        && digits.chars().all(|d| d.is_ascii_digit())
+                    {
+                        return Some(format!("&#{digits:0>3};"));
+                    }
+                    if let Some(hex) = name.strip_prefix("#x")
+                        && !hex.is_empty()
+                        && hex.chars().all(|d| d.is_ascii_hexdigit())
+                    {
+                        return Some(format!("&#x{hex};"));
+                    }
+                    NAMED.contains(&name).then(|| format!("&{name};"))
+                });
+                match kept {
+                    Some(reference) => {
+                        // The reference (its digits padded) replaces what it spans, `&` to `;`.
+                        let spanned = body.find(';').expect("a reference ends with ;") + 2;
+                        out.push_str(&reference);
+                        rest = &rest[spanned..];
+                        continue;
+                    }
+                    None => out.push_str("&amp;"),
+                }
+            }
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#039;"),
+            _ => out.push(c),
+        }
+        rest = &rest[len..];
+    }
+    out
 }

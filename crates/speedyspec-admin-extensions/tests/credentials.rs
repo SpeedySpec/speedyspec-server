@@ -365,9 +365,12 @@ fn ssh_needs_both_keys() {
 
 #[test]
 fn redacts_long_secrets_anywhere_and_short_ones_as_tokens() {
+    let world = World::new();
+    let h = world.helpers.as_ref();
     let none = FsConstants::default();
     assert_eq!(
         redact(
+            h,
             "login hunter2-long failed",
             &submitted(&[("password", "hunter2-long")]),
             &none
@@ -376,6 +379,7 @@ fn redacts_long_secrets_anywhere_and_short_ones_as_tokens() {
     );
     assert_eq!(
         redact(
+            h,
             "xhunter2-longx",
             &submitted(&[("password", "hunter2-long")]),
             &none
@@ -383,17 +387,18 @@ fn redacts_long_secrets_anywhere_and_short_ones_as_tokens() {
         "xx"
     );
     assert_eq!(
-        redact("abcdef abc.", &submitted(&[("password", "abc")]), &none),
+        redact(h, "abcdef abc.", &submitted(&[("password", "abc")]), &none),
         "abcdef ."
     );
     // A short secret that starts and ends with punctuation goes wherever it is.
     assert_eq!(
-        redact("x#!#y", &submitted(&[("password", "#!#")]), &none),
+        redact(h, "x#!#y", &submitted(&[("password", "#!#")]), &none),
         "xy"
     );
     // The esc_html()'d form goes too.
     assert_eq!(
         redact(
+            h,
             "bad p&lt;ss&amp;word&quot; here; raw p<ss&word\" too",
             &submitted(&[("password", "p<ss&word\"")]),
             &none
@@ -408,6 +413,7 @@ fn redacts_long_secrets_anywhere_and_short_ones_as_tokens() {
     };
     assert_eq!(
         redact(
+            h,
             "a const-pass-long b PRIVKEYDATA c pub-key-text",
             &submitted(&[("public_key", "pub-key-text")]),
             &constants
@@ -415,7 +421,51 @@ fn redacts_long_secrets_anywhere_and_short_ones_as_tokens() {
         "a  b  c "
     );
     // Nothing to redact: unchanged.
-    assert_eq!(redact("plain", &submitted(&[]), &none), "plain");
+    assert_eq!(redact(h, "plain", &submitted(&[]), &none), "plain");
+}
+
+#[test]
+fn an_unknown_reference_in_a_secret_is_redacted_as_esc_html_escapes_it() {
+    let world = World::new();
+    let h = world.helpers.as_ref();
+    // wp_kses_normalize_entities() makes `&foo;` (no such entity) `&amp;foo;`.
+    let none = FsConstants::default();
+    assert_eq!(
+        redact(
+            h,
+            "Could not log in: pw&amp;foo;secret was refused",
+            &submitted(&[("password", "pw&foo;secret")]),
+            &none
+        ),
+        "Could not log in:  was refused"
+    );
+    // Short: as a whole token only, where it starts or ends with a word character.
+    assert_eq!(
+        redact(
+            h,
+            "bad a&amp;b. x a&amp;bc",
+            &submitted(&[("password", "a&b")]),
+            &none
+        ),
+        "bad . x a&amp;bc"
+    );
+}
+
+#[test]
+fn a_numeric_reference_in_a_secret_is_redacted_as_esc_html_escapes_it() {
+    let world = World::new();
+    let h = world.helpers.as_ref();
+    // wp_kses_normalize_entities() pads a decimal reference to three digits: `&#38;` is `&#038;`.
+    let none = FsConstants::default();
+    assert_eq!(
+        redact(
+            h,
+            "denied for pass&#038;word-long, and pass&#38;word-long",
+            &submitted(&[("password", "pass&#38;word-long")]),
+            &none
+        ),
+        "denied for , and "
+    );
 }
 
 #[test]
