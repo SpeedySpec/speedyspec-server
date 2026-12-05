@@ -12,8 +12,9 @@ use speedyspec_admin_contracts::{
     ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_extensions::{
-    AnswerBuilders, BuilderEntry, BuilderFamily, ExtError, ExtensionGuard, ExtensionHelpers,
-    ExtensionPorts, GuardContext, GuardExitAnswer, Guarded, KsesList, RequestFiles, WriteRunner,
+    AnswerBuilders, BuilderEntry, BuilderFamily, BulkActions, BulkOutcome, ExtError,
+    ExtensionGuard, ExtensionHelpers, ExtensionPorts, GuardContext, GuardExitAnswer, Guarded,
+    KsesList, RequestFiles, WriteRunner,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
@@ -29,6 +30,7 @@ use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins_contracts::{
     DeleteOutcome, PluginData, PluginError, PluginFile, Plugins,
 };
+use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_themes_contracts::{ThemeData, ThemeDeleteOutcome, ThemeError, Themes};
 use speedyspec_wp_updates_contracts::{AutoUpdates, ExtensionKind, UpdateChecks, UpdateCounts};
 use speedyspec_wp_upgrader_contracts::UploadedFile;
@@ -616,6 +618,16 @@ impl ExtensionGuard for FakeGuard {
         let script = self.script.borrow().clone().unwrap_or(GuardScript::Run);
         let result = run();
         match script {
+            // As the PHP guard: a PHP `Error` the code threw is a fatal one, except while deactivating.
+            GuardScript::Run
+                if context != GuardContext::Deactivate
+                    && result.as_ref().is_err_and(ExtError::is_php_error) =>
+            {
+                Guarded::Fatal {
+                    message: "Call to undefined function boom()".into(),
+                    kind: 1,
+                }
+            }
             GuardScript::Run => Guarded::Done(result),
             GuardScript::Fatal => Guarded::Fatal {
                 message: "Call to undefined function boom()".into(),
@@ -671,6 +683,8 @@ pub struct FakeClassic {
     pub hooks: Rc<FakeHooks>,
     pub unbound: bool,
     pub entered: RefCell<Vec<String>>,
+    /// Each entry as it was given.
+    pub entries: RefCell<Vec<ScreenEntry>>,
     pub printed: RefCell<HashMap<String, String>>,
 }
 
@@ -680,6 +694,7 @@ impl FakeClassic {
             hooks,
             unbound: false,
             entered: RefCell::new(Vec::new()),
+            entries: RefCell::new(Vec::new()),
             printed: RefCell::new(HashMap::new()),
         }
     }
@@ -697,6 +712,7 @@ impl ClassicEnvironment for FakeClassic {
             });
         }
         self.entered.borrow_mut().push(entry.screen_id.clone());
+        self.entries.borrow_mut().push(entry.clone());
         Ok(Box::new(FakeScope {
             hooks: self.hooks.clone(),
             printed: self.printed.borrow().clone(),
@@ -746,6 +762,98 @@ impl ScreenScope for FakeScope {
     }
     fn exited(&self) -> bool {
         false
+    }
+}
+
+/// The `screen` area bound: [`FakeClassic`] never calls it.
+pub struct FakeScreens;
+
+impl Screens for FakeScreens {
+    fn set_current(
+        &self,
+        _: &str,
+        _: &std::collections::BTreeMap<String, String>,
+        _: &str,
+    ) -> Result<ScreenInfo, String> {
+        unimplemented!()
+    }
+    fn current(&self) -> Option<ScreenInfo> {
+        unimplemented!()
+    }
+    fn restore(&self, _: Option<ScreenInfo>) {
+        unimplemented!()
+    }
+    fn id_for_hook(&self, _: &str) -> String {
+        unimplemented!()
+    }
+}
+
+/// What a scripted bulk handler does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BulkHandler {
+    /// Returns the location with this appended.
+    Append(String),
+    /// Returns something that is not a string.
+    NotAString,
+    /// Throws, or calls `wp_die()`: it fails alone, the location passes on unchanged.
+    Fails,
+    /// Calls `wp_redirect()` to the address: it stops there, the location passes on unchanged.
+    Redirects(String),
+    /// Calls `exit`.
+    Exits,
+}
+
+/// The bulk handlers as the PHP adapter runs them, each isolated: every run is recorded in the hooks' firing order as
+/// `handle_bulk_actions-plugins` with `(location, action, plugins)`, with the exit answer it was given.
+#[derive(Default)]
+pub struct FakeBulk {
+    pub hooks: Rc<FakeHooks>,
+    pub handlers: RefCell<Vec<BulkHandler>>,
+    pub exit_answers: RefCell<Vec<GuardExitAnswer>>,
+}
+
+impl BulkActions for FakeBulk {
+    fn run(
+        &self,
+        _: &dyn ScreenScope,
+        location: &str,
+        action: &str,
+        plugins: &[String],
+        exit_answer: GuardExitAnswer,
+    ) -> BulkOutcome {
+        self.hooks.fired.borrow_mut().push((
+            "handle_bulk_actions-plugins".into(),
+            vec![
+                Value::from(location),
+                Value::from(action),
+                Value::List(plugins.iter().map(|p| Value::from(p.as_str())).collect()),
+            ],
+        ));
+        self.exit_answers.borrow_mut().push(exit_answer);
+        let mut outcome = BulkOutcome {
+            location: Some(location.to_owned()),
+            redirect: None,
+            exited: false,
+        };
+        for handler in self.handlers.borrow().iter() {
+            match handler {
+                BulkHandler::Append(suffix) => {
+                    if let Some(location) = &mut outcome.location {
+                        location.push_str(suffix);
+                    }
+                }
+                BulkHandler::NotAString => outcome.location = None,
+                BulkHandler::Fails => {}
+                BulkHandler::Redirects(to) => {
+                    outcome.redirect.get_or_insert_with(|| to.clone());
+                }
+                BulkHandler::Exits => {
+                    outcome.exited = true;
+                    return outcome;
+                }
+            }
+        }
+        outcome
     }
 }
 
@@ -850,6 +958,12 @@ pub struct FakePlugins {
     pub fails: RefCell<Option<PluginError>>,
     /// The plugins whose `Network` header is set.
     pub network_only: RefCell<Vec<String>>,
+    /// The plugins active for the whole network.
+    pub network_active: RefCell<Vec<String>>,
+    /// The plugins whose activation fails, by file (`fails` answers for every other one).
+    pub fails_for: RefCell<Vec<(String, PluginError)>>,
+    /// The plugins whose activation the guard ends on a fatal error (see [`FakeGuard`]'s script by plugin).
+    pub fatal_for: RefCell<Vec<String>>,
 }
 
 impl FakePlugins {
@@ -891,8 +1005,11 @@ impl Plugins for FakePlugins {
     fn is_active(&self, file: &PluginFile) -> bool {
         self.active.borrow().iter().any(|a| a == file.as_str())
     }
-    fn is_active_for_network(&self, _: &PluginFile) -> bool {
-        false
+    fn is_active_for_network(&self, file: &PluginFile) -> bool {
+        self.network_active
+            .borrow()
+            .iter()
+            .any(|n| n == file.as_str())
     }
     fn is_network_only(&self, file: &PluginFile) -> bool {
         self.network_only
@@ -904,14 +1021,36 @@ impl Plugins for FakePlugins {
         self.calls
             .borrow_mut()
             .push(format!("activate {} {network_wide}", file.as_str()));
+        if let Some((_, error)) = self
+            .fails_for
+            .borrow()
+            .iter()
+            .find(|(f, _)| f == file.as_str())
+        {
+            return Err(error.clone());
+        }
+        if self.fatal_for.borrow().iter().any(|f| f == file.as_str()) {
+            // As an adapter reports a PHP `Error` the plugin threw.
+            return Err(PluginError {
+                code: speedyspec_admin_extensions::PHP_ERROR_CODE.into(),
+                message: "Call to undefined function boom()".into(),
+                data: PhpValue::Null,
+            });
+        }
         if let Some(error) = self.fails.borrow().clone() {
             return Err(error);
         }
         self.active.borrow_mut().push(file.as_str().to_owned());
         Ok(())
     }
-    fn deactivate(&self, _: &[PluginFile], _: Option<bool>) {
-        unimplemented!()
+    fn deactivate(&self, files: &[PluginFile], network_wide: Option<bool>) {
+        let names: Vec<&str> = files.iter().map(PluginFile::as_str).collect();
+        self.calls
+            .borrow_mut()
+            .push(format!("deactivate {} {network_wide:?}", names.join(",")));
+        self.active
+            .borrow_mut()
+            .retain(|a| !names.contains(&a.as_str()));
     }
     fn resume(&self, file: &PluginFile) -> Result<(), PluginError> {
         self.calls
@@ -1033,6 +1172,7 @@ pub struct World {
     pub writes: Rc<FakeWriteRunner>,
     pub guard: Rc<FakeGuard>,
     pub files: Rc<FakeFiles>,
+    pub bulk: Rc<FakeBulk>,
     /// The classic screen; `None` is [`UnusedClassic`].
     pub classic: Option<Rc<FakeClassic>>,
     pub multisite: bool,
@@ -1040,10 +1180,15 @@ pub struct World {
 
 impl World {
     pub fn new() -> World {
+        let hooks = Rc::new(FakeHooks::default());
         World {
             identity: Rc::new(FakeIdentity::default()),
             options: Rc::new(FakeOptions::default()),
-            hooks: Rc::new(FakeHooks::default()),
+            bulk: Rc::new(FakeBulk {
+                hooks: hooks.clone(),
+                ..FakeBulk::default()
+            }),
+            hooks,
             builders: Rc::new(FakeAnswerBuilders::default()),
             helpers: Rc::new(FakeHelpers::default()),
             writes: Rc::new(FakeWriteRunner::default()),
@@ -1066,6 +1211,7 @@ impl World {
             writes: self.writes.clone(),
             guard: self.guard.clone(),
             files: self.files.clone(),
+            bulk: self.bulk.clone(),
             classic: match &self.classic {
                 Some(classic) => classic.clone(),
                 None => Rc::new(UnusedClassic),

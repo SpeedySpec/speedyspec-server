@@ -26,6 +26,7 @@ use crate::{ExtError, ExtensionPorts, failed};
 
 pub use importer::import_part;
 pub use plugins_list::{PluginsList, plugins_list, plugins_part};
+pub(crate) use plugins_list::{as_map, header};
 pub use theme_card::theme_card;
 pub(crate) use theme_card::{INLINE_MARKUP, add_query_arg, list_table_text};
 pub use theme_install::theme_install_part;

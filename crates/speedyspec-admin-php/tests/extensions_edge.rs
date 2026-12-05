@@ -9,16 +9,19 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use speedyspec_admin_contracts::{AdminCall, AdminReply, RouteName};
+use speedyspec_admin_contracts::{
+    AdminCall, AdminReply, ClassicEnvironment, RouteName, ScreenEntry,
+};
 use speedyspec_admin_extensions::{
-    AnswerBuilders, BuilderEntry, BuilderFamily, ExtError, ExtensionGuard, ExtensionHelpers,
-    ExtensionPorts, ExtensionPortsFactory, GuardContext, GuardEnding, GuardExitAnswer, Guarded,
-    PLUGINS_ACTIVATE, RequestFiles, WriteRunner, extensions_operations,
+    AnswerBuilders, BuilderEntry, BuilderFamily, BulkActions, BulkOutcome, ExtError,
+    ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
+    GuardEnding, GuardExitAnswer, Guarded, PLUGINS_ACTIVATE, RequestFiles, WriteRunner,
+    extensions_operations,
 };
 use speedyspec_admin_php::{
-    AdminArea, PhpAnswerBuilders, PhpClassicEnvironment, PhpExtensionGuard, PhpExtensionHelpers,
-    PhpMetadata, PhpNetworkOptions, PhpOptions, PhpRequestFiles, PhpShellHooks, PhpWriteRunner,
-    thrown_error,
+    AdminArea, PhpAnswerBuilders, PhpBulkActions, PhpClassicEnvironment, PhpExtensionGuard,
+    PhpExtensionHelpers, PhpMetadata, PhpNetworkOptions, PhpOptions, PhpRequestFiles,
+    PhpShellHooks, PhpWriteRunner, thrown_error,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -56,6 +59,7 @@ function wp_redirect($location, $status = 302) {
     return true;
 }
 function admin_url($path = '') { return 'https://site.test/wp-admin/' . ltrim($path, '/'); }
+function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function wp_validate_redirect($location, $default = '') { return 0 === strpos($location, 'https://site.test/') ? $location : $default; }
 function wp_kses($html, $allowed) { return strip_tags($html, '<a><code><strong><em>'); }
 function get_option($name, $default = false) { return $GLOBALS['options'][$name] ?? $default; }
@@ -154,6 +158,10 @@ const CASES: &[(&str, Case)] = &[
         "activate_route_answers_a_thrown_error_as_its_fatal",
         case_activate_thrown,
     ),
+    (
+        "bulk_handlers_run_isolated_in_the_plugins_screen",
+        case_bulk_isolated,
+    ),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "write_runner_drops_redirects_when_recording",
@@ -171,6 +179,7 @@ const CASES: &[(&str, Case)] = &[
         "activate_route_answers_a_fatal_error_ending_the_script",
         case_activate_fatal_ending,
     ),
+    ("bulk_handler_exit_answers_at_shutdown", case_bulk_exit),
 ];
 
 fn case_empties_post(php: &Php) -> Result<(), String> {
@@ -794,6 +803,7 @@ fn activate_route(code: String) -> AdminReply {
         writes: Rc::new(PhpWriteRunner),
         guard: Rc::new(PhpExtensionGuard::new()),
         files: Rc::new(PhpRequestFiles),
+        bulk: Rc::new(PhpBulkActions),
         classic: Rc::new(PhpClassicEnvironment::new(None, None, None)),
         screens: None,
         nonces: Some(Rc::new(EdgeNonces)),
@@ -890,6 +900,110 @@ fn case_activate_thrown(php: &Php) -> Result<(), String> {
     })
 }
 
+// ---- The plugins' bulk handlers ------------------------------------------------------------------------------------
+
+/// The classic `plugins` screen, as `plugins/bulk` enters it, its query the list's.
+fn plugins_entry() -> ScreenEntry {
+    ScreenEntry {
+        screen_id: "plugins".into(),
+        query: BTreeMap::from([("plugin_status".to_owned(), "active".to_owned())]),
+        pagenow: Some("plugins.php".into()),
+        hook_suffix: Some("plugins.php".into()),
+        plugin_page: None,
+        title: None,
+        parent_file: None,
+        submenu_file: None,
+        typenow: None,
+        page_hook: None,
+    }
+}
+
+/// Runs the bulk handlers in the classic `plugins` screen (entered without a screen area: the handlers need none).
+fn run_bulk(action: &str) -> Result<BulkOutcome, String> {
+    let classic = PhpClassicEnvironment::new(None, None, None);
+    let scope = classic
+        .enter(&plugins_entry(), None)
+        .map_err(|e| e.to_string())?;
+    Ok(PhpBulkActions.run(
+        scope.as_ref(),
+        "https://site.test/wp-admin/plugins.php?x=1",
+        action,
+        &["a/a.php".into(), "b/b.php".into()],
+        exit_answer(),
+    ))
+}
+
+/// Each handler runs on its own, in the screen's request: what it returns passes on; one that throws or dies passes
+/// the value on unchanged; the first redirect is kept and stops its handler, nothing is sent; what they print is
+/// discarded; and the filters, the buffers, `$_POST`, `$_REQUEST` and the request URI are put back.
+fn case_bulk_isolated(php: &Php) -> Result<(), String> {
+    let (outcome, uri) = restored(php, || {
+        run(
+            php,
+            r#"
+            $_SERVER['REQUEST_URI'] = '/wp-json/ss-admin-api/v1/plugins/bulk';
+            add_filter('handle_bulk_actions-plugins', function ($url, $action, $plugins) {
+                echo 'printed';
+                return $url . '&a=' . $action . '&n=' . count($plugins) . '&uri=' . urlencode($_SERVER['REQUEST_URI']);
+            }, 10, 3);
+            add_filter('handle_bulk_actions-plugins', function ($url) { ob_start(); echo 'x'; throw new Error('boom'); }, 11);
+            add_filter('handle_bulk_actions-plugins', function ($url) { wp_die('no'); }, 12);
+            add_filter('handle_bulk_actions-plugins', function ($url) { wp_redirect('https://site.test/wp-admin/admin.php?page=mine'); exit; }, 13);
+            add_filter('handle_bulk_actions-plugins', function ($url) { wp_redirect('/second'); return 'never'; }, 14);
+            add_filter('handle_bulk_actions-plugins', function ($url) { return $url . '&last=1'; }, 15);
+            "#,
+        )?;
+        let outcome = run_bulk("mine")?;
+        let uri = run(php, "return $_SERVER['REQUEST_URI'];")?;
+        Ok((outcome, text(&uri)))
+    })?;
+    let want = BulkOutcome {
+        location: Some(
+            "https://site.test/wp-admin/plugins.php?x=1&a=mine&n=2&uri=%2Fwp-admin%2Fplugins.php%3Fplugin_status%3Dactive&last=1"
+                .into(),
+        ),
+        redirect: Some("https://site.test/wp-admin/admin.php?page=mine".into()),
+        exited: false,
+    };
+    check(outcome == want, || format!("{outcome:?}"))?;
+    check(uri == "/wp-json/ss-admin-api/v1/plugins/bulk", || {
+        format!("request URI {uri}")
+    })?;
+    let sent = run(php, "return serialize($GLOBALS['redirected'] ?? null);")?;
+    check(text(&sent) == "N;", || format!("sent {sent:?}"))?;
+    // A handler that leaves no string, and no handler at all.
+    let outcome = restored(php, || {
+        run(
+            php,
+            "add_filter('handle_bulk_actions-plugins', function () { return false; });",
+        )?;
+        run_bulk("mine")
+    })?;
+    check(
+        outcome.location.is_none() && outcome.redirect.is_none(),
+        || format!("{outcome:?}"),
+    )?;
+    let outcome = restored(php, || run_bulk("mine"))?;
+    check(
+        outcome.location.as_deref() == Some("https://site.test/wp-admin/plugins.php?x=1"),
+        || format!("{outcome:?}"),
+    )
+}
+
+/// A handler that prints and exits under the native callback: the script ends, and the shutdown function answers the
+/// exit answer as JSON, with nothing the handler printed.
+fn case_bulk_exit(php: &Php) -> Result<(), String> {
+    json_answer(
+        serve(
+            php,
+            "add_filter('handle_bulk_actions-plugins', function ($url) { echo '<html>leaked</html>'; exit; });
+             test_bulk(); echo 'unreached';",
+        )?,
+        200,
+        r#"{"ending":"exited","redirected":null}"#,
+    )
+}
+
 /// Runs the edge from native functions, as the admin API's REST callback does.
 struct Edge;
 
@@ -953,7 +1067,18 @@ impl NativeArea for Edge {
             let reply = activate_route(arg_text(args, 0));
             Ok(Value::Str(format!("{} {:?}", reply.status, reply.body)))
         });
-        vec![write_redirect, guard_exit, write_guard_exit, arm, activate]
+        let bulk = speedyspec_php::native::function("test_bulk", |_| {
+            let outcome = run_bulk("mine").map_err(|e| NativeError::throw("Error", e))?;
+            Ok(Value::Str(format!("{outcome:?}")))
+        });
+        vec![
+            write_redirect,
+            guard_exit,
+            write_guard_exit,
+            arm,
+            activate,
+            bulk,
+        ]
     }
 }
 

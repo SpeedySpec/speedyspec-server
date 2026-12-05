@@ -197,7 +197,7 @@ pub(crate) fn callback_name(callback: &Value) -> Vec<u8> {
 }
 
 /// The hook global `$GLOBALS[$global][$name]` (an array entry, or an `ArrayAccess` proxy's), if set.
-fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
+pub(crate) fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
     let key = Value::Str(name.to_owned());
     match speedyspec_php::global(global)? {
         Value::Array(entries) => get(&entries, &Key::Str(name.to_owned())).cloned(),

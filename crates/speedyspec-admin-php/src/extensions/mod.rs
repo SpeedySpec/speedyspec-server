@@ -1,5 +1,6 @@
 //! The extension routes' PHP edge (`speedyspec-admin-extensions`' ports, adapted to PHP): [`PhpWriteRunner`]
 //! (`_wp_admin_rest_write()`), [`PhpExtensionGuard`] (`_wp_admin_code_guarded()` and the answer guard),
+//! [`PhpBulkActions`] (the plugins' bulk handlers, `wp_admin_bulk_in_screen()`),
 //! [`PhpRequestFiles`] (`$_FILES`), [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet) and
 //! [`PhpAnswerBuilders`] (the answer builders filters, a plugin's callable adapted by [`PhpCallableBuilder`]).
 //!
@@ -9,12 +10,14 @@
 //! Patterns: Adapter (each port over PHP, a plugin's builder callable as a `ScreenPartBuilder`); Memento (the write
 //! runner's `$_POST`/`$_REQUEST` and buffer level, put back by a guard's `Drop`).
 
+mod bulk;
 mod callable_builder;
 mod files;
 mod guard;
 mod helpers;
 mod write_runner;
 
+pub use bulk::PhpBulkActions;
 pub use callable_builder::{PhpAnswerBuilders, PhpCallableBuilder};
 pub use files::PhpRequestFiles;
 pub use guard::PhpExtensionGuard;

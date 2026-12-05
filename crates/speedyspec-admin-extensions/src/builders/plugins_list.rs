@@ -307,7 +307,7 @@ fn filter(p: &ExtensionPorts, hook: &str, args: &[Value]) -> Result<Value, ExtEr
 }
 
 /// `(array) $value`: a map as it is, a list with its indexes as keys, `null` empty, a scalar as `[0 => $value]`.
-fn as_map(value: Value) -> IndexMap<String, Value> {
+pub(crate) fn as_map(value: Value) -> IndexMap<String, Value> {
     match value {
         Value::Map(map) => map,
         Value::List(items) => items
@@ -350,7 +350,7 @@ fn transient_field(transient: &Option<Value>, field: &str, file: &str) -> Option
 }
 
 /// A plugin's header as `get_plugins()` keys it.
-fn header(data: &PluginData) -> Value {
+pub(crate) fn header(data: &PluginData) -> Value {
     Value::map([
         ("Name", Value::from(data.name.as_str())),
         ("PluginURI", Value::from(data.plugin_uri.as_str())),

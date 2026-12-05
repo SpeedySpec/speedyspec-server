@@ -25,7 +25,7 @@ pub(crate) const UNAVAILABLE_HEADER: &str = "X-SS-Admin-Unavailable";
 
 /// The code [`GuardedRun::code`] stops the write with after an `exit`: the write runner answers it (the script is
 /// ending), and [`GuardedRun::answer`] never shows it.
-const EXITED: &str = "ss_admin_exited";
+pub(crate) const EXITED: &str = "ss_admin_exited";
 
 /// The fatal errors whose answer keeps the classic error location.
 const FATAL_CODES: [&str; 2] = ["plugin_activation_fatal", "theme_resume_fatal"];
@@ -199,6 +199,27 @@ impl<'a> GuardedRun<'a> {
         }
         reply
     }
+}
+
+/// What the shutdown function answers when code run outside an activation's fatal capture ends the request (the
+/// deactivation hooks, `_wp_admin_plugin_activation_answer()` for `deactivate`; a plugin's bulk handler): on an `exit`,
+/// the target of the first redirect it made, else of `location`, against `admin_url()`; on a fatal error nothing, so
+/// WordPress's fatal error handler answers, as on the classic screen. Only the redirect's target is computed at
+/// shutdown.
+pub(crate) fn exit_answer_without_fatal(p: &ExtensionPorts, location: &str) -> GuardExitAnswer {
+    let fallback = p.helpers.admin_url();
+    let unredirected = redirect_target(location, &fallback, p.helpers.as_ref()).to_value();
+    let helpers = p.helpers.clone();
+    Rc::new(move |ending| match ending {
+        GuardEnding::Fatal => None,
+        GuardEnding::Exited { redirected: None } => Some((200, unredirected.clone())),
+        GuardEnding::Exited {
+            redirected: Some(location),
+        } => Some((
+            200,
+            redirect_target(location, &fallback, helpers.as_ref()).to_value(),
+        )),
+    })
 }
 
 /// `WP_REST_Admin_Package_Controller::error()`: a fatal error keeps its location (`redirect`, `location`), its

@@ -4,17 +4,22 @@
 //!   `activate` (`wp_admin_activate_plugin()`), answering where it redirects; for another screen, the card's
 //!   activation (`wp_admin_activate_plugin_for_card()`) with the screen's part (its builder, [`builder_for`]).
 //! - `POST plugins/resume`: `plugins.php`'s `resume` (`wp_admin_resume_plugin()`).
+//! - `POST plugins/deactivate`: `plugins.php`'s `deactivate` (`wp_admin_deactivate_plugin()`), the deactivation hooks
+//!   under the guard without its fatal capture.
+//! - `DELETE plugins/recent`: `plugins.php`'s `clear-recent-list` (`wp_admin_clear_recent_plugins()`).
 //!
 //! Each runs the plugin under the write runner and the extension guard ([`GuardedRun`]). The checks come in this
 //! order: the arguments, as the REST server checks them; the signed-in user and the route's capabilities; the path
 //! ([`validate_file`], no area needed) and the meta capability for it; the screen's builder; then the `plugins` area
 //! and `validate_plugin()`. `nonces` is needed only for the `_error_nonce` of an error location (R9).
 //!
-//! Also here, shared with the theme routes: the request's arguments ([`check_args`]) and the plugin checks
-//! ([`check_plugin`], [`fatal_error`]).
+//! Also here, shared with the theme and bulk routes: the request's arguments ([`check_args`]), the plugin checks
+//! ([`check_screen`], [`check_plugin`], [`fatal_error`]), the deactivation under the guard ([`deactivate_guarded`]),
+//! the `recently_activated` writes and a write's answer ([`location`]).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use indexmap::IndexMap;
 use speedyspec_admin::redirect_target;
@@ -26,17 +31,17 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_plugins_contracts::{PluginError, PluginFile, Plugins};
 
-use super::guarded::GuardedRun;
+use super::guarded::{EXITED, GuardedRun, exit_answer_without_fatal, route_error};
 use crate::builders::{BuilderFamily, INLINE_MARKUP, add_query_arg, builder_for};
 use crate::value::scalar_string;
 use crate::{
-    ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, check_capability, checked,
-    invalid_params, list_query, missing_params, php_value, plugin_list_location, require,
+    ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, Guarded, check_capability,
+    checked, invalid_params, list_query, missing_params, php_value, plugin_list_location, require,
     scalar_query, validate_file,
 };
 
 /// The prefix of the Plugins routes' own error codes.
-const PREFIX: &str = "plugin";
+pub(crate) const PREFIX: &str = "plugin";
 
 /// An argument's type, as its schema gives it.
 #[derive(Clone, Copy)]
@@ -45,6 +50,8 @@ pub(crate) enum ArgKind {
     Object,
     /// A string, one of these.
     Enum(&'static [&'static str]),
+    /// An array of strings.
+    StringList,
 }
 
 /// An argument a route registers: its name, type and whether it is required.
@@ -124,7 +131,67 @@ fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<(&'static str
                 .replacen("%2$l", &sprintf_l(p, allowed), 1),
         )),
         (ArgKind::String, _) => None,
+        (ArgKind::StringList, value) => list_refusal(p, arg.name, value),
     }
+}
+
+/// Why `rest_validate_value_from_schema()` refuses `value` for an array of strings: not an array
+/// (`rest_is_array()`: a list, a map with numeric keys, or a scalar it parses as a list), or the first item that is
+/// not a string (`{name}[{index}] is not of type string.`).
+fn list_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<(&'static str, String)> {
+    let not_of_type = |name: &str, kind: &str| {
+        p.helpers
+            .translate("%1$s is not of type %2$s.", None)
+            .replacen("%1$s", name, 1)
+            .replacen("%2$s", kind, 1)
+    };
+    let items: Vec<&Value> = match value {
+        Value::List(items) => items.iter().collect(),
+        Value::Map(map) if map.keys().all(|key| key.parse::<i64>().is_ok()) => {
+            map.values().collect()
+        }
+        Value::Map(_) => return Some(("rest_invalid_type", not_of_type(name, "array"))),
+        // A scalar is parsed as a comma or space separated list: its items are strings.
+        _ => return None,
+    };
+    items
+        .iter()
+        .position(|item| !matches!(item, Value::String(_)))
+        .map(|at| {
+            (
+                "rest_invalid_type",
+                not_of_type(&format!("{name}[{at}]"), "string"),
+            )
+        })
+}
+
+/// An array-of-strings argument as the REST server hands it over (`(array)`, after `rest_sanitize_array()`): a list's
+/// or numeric map's items, a scalar parsed as a list (`wp_parse_list()`); empty when not set.
+pub(crate) fn list_param(call: &AdminCall, name: &str) -> Vec<String> {
+    match param(call, name) {
+        None => Vec::new(),
+        Some(Value::List(items)) => items.iter().filter_map(scalar_string).collect(),
+        Some(Value::Map(map)) => map.values().filter_map(scalar_string).collect(),
+        Some(scalar) => scalar_string(scalar)
+            .unwrap_or_default()
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+/// What `plugins.php` checks first (`WP_REST_Admin_Plugins_Controller::check_screen()`): a signed-in user with
+/// `activate_plugins`.
+pub(crate) fn check_screen(p: &ExtensionPorts, user: Option<u64>) -> Result<(), ExtError> {
+    check_capability(
+        p,
+        user,
+        "activate_plugins",
+        &[],
+        "Sorry, you are not allowed to manage plugins for this site.",
+        "plugin_forbidden",
+    )
 }
 
 /// `wp_sprintf_l()`'s list (without its `wp_sprintf_l` filter): `a`, `a and b`, `a, b, and c`.
@@ -255,7 +322,7 @@ fn fatal_error_with(
 }
 
 /// A `WP_Error` of the plugin API as a route error: its data (an array) kept, its `status` read.
-fn plugin_error(error: PluginError) -> ExtError {
+pub(crate) fn plugin_error(error: PluginError) -> ExtError {
     let data = match php_value(&error.data) {
         Value::Map(map) => map,
         _ => IndexMap::new(),
@@ -272,26 +339,43 @@ fn strlen(value: &PhpValue) -> usize {
 }
 
 /// A failed option read or write inside a write: answered as a failed write, its message never shown.
-fn option_failed(_: impl std::fmt::Debug) -> ExtError {
+pub(crate) fn option_failed(_: impl std::fmt::Debug) -> ExtError {
     ExtError::php_exception("The option could not be stored.")
 }
 
-/// `unset( $recent[ $plugin ] )` on `(array) get_option( 'recently_activated' )`, then
-/// `update_option( 'recently_activated', $recent, false )`.
-fn forget_recently_activated(p: &ExtensionPorts, file: &str) -> Result<(), ExtError> {
-    let stored = p
-        .options
-        .get_option("recently_activated", None)
-        .map_err(option_failed)?;
-    let mut recent = match stored {
+/// `(array) $value`: an array as it is, `null` empty, a scalar as `[0 => $value]`.
+pub(crate) fn php_array(value: HookValue) -> Vec<(Key, HookValue)> {
+    match value {
         HookValue::Array(entries) => entries,
         HookValue::Null => Vec::new(),
         other => vec![(Key::Int(0), other)],
-    };
-    recent.retain(|(key, _)| match key {
-        Key::Str(name) => name != file,
-        Key::Int(i) => i.to_string() != file,
-    });
+    }
+}
+
+/// Whether an array key is the plugin file `file`.
+fn is_key(key: &Key, file: &str) -> bool {
+    match key {
+        Key::Str(name) => name == file,
+        Key::Int(i) => i.to_string() == file,
+    }
+}
+
+/// `(array) get_option( 'recently_activated' )`.
+fn recently_activated(p: &ExtensionPorts) -> Result<Vec<(Key, HookValue)>, ExtError> {
+    p.options
+        .get_option("recently_activated", None)
+        .map(php_array)
+        .map_err(option_failed)
+}
+
+/// `unset( $recent[ $plugin ] )` for each of `files` on `(array) get_option( 'recently_activated' )`, then
+/// `update_option( 'recently_activated', $recent, false )`.
+pub(crate) fn forget_recently_activated(
+    p: &ExtensionPorts,
+    files: &[&str],
+) -> Result<(), ExtError> {
+    let mut recent = recently_activated(p)?;
+    recent.retain(|(key, _)| !files.iter().any(|file| is_key(key, file)));
     p.options
         .update_option(
             "recently_activated",
@@ -300,6 +384,86 @@ fn forget_recently_activated(p: &ExtensionPorts, file: &str) -> Result<(), ExtEr
         )
         .map(drop)
         .map_err(option_failed)
+}
+
+/// `$deactivated + (array) get_option( 'recently_activated' )`, each of `files` at `time()`, then
+/// `update_option( 'recently_activated', …, false )`: the deactivated plugins first, an older entry of theirs gone.
+pub(crate) fn remember_deactivated(p: &ExtensionPorts, files: &[&str]) -> Result<(), ExtError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let now = i64::try_from(now).unwrap_or(i64::MAX);
+    let mut recent: Vec<(Key, HookValue)> = Vec::with_capacity(files.len());
+    for file in files {
+        if !recent.iter().any(|(key, _)| is_key(key, file)) {
+            recent.push((Key::Str((*file).to_owned()), HookValue::Int(now)));
+        }
+    }
+    for (key, value) in recently_activated(p)? {
+        if !recent.iter().any(|(kept, _)| *kept == key) {
+            recent.push((key, value));
+        }
+    }
+    p.options
+        .update_option(
+            "recently_activated",
+            HookValue::Array(recent),
+            HookValue::Bool(false),
+        )
+        .map(drop)
+        .map_err(option_failed)
+}
+
+/// `_wp_admin_plugin_deactivate( $plugins, $list_query, true )`: `deactivate_plugins( $plugins, false, false )` under
+/// the guard, without its fatal capture (a PHP `Error` passes on as the write's error); an `exit` answers at shutdown
+/// the target of the redirect the hooks made, else of `list_location`. `exited` is set after an `exit`: the write
+/// stops at once and calls nothing more.
+pub(crate) fn deactivate_guarded(
+    p: &ExtensionPorts,
+    plugins: &dyn Plugins,
+    files: &[PluginFile],
+    list_location: &str,
+    exited: &Cell<bool>,
+) -> Result<(), ExtError> {
+    let answer = exit_answer_without_fatal(p, list_location);
+    let ran = p.guard.run(GuardContext::Deactivate, answer, &mut || {
+        plugins.deactivate(files, Some(false));
+        Ok(Value::Null)
+    });
+    match ran {
+        Guarded::Done(result) => result.map(drop),
+        Guarded::Fatal { message, .. } => Err(ExtError::php_error(message)),
+        Guarded::Exited { .. } => {
+            exited.set(true);
+            Err(ExtError::new(EXITED, "", 500))
+        }
+    }
+}
+
+/// `WP_REST_Admin_Plugins_Controller::location()`: a write's location as the target of where it goes (against the
+/// list), or its error as a route answers it.
+pub(crate) fn location(
+    p: &ExtensionPorts,
+    result: Result<Value, ExtError>,
+    list_location: &str,
+) -> Result<AdminReply, ExtError> {
+    match result {
+        Ok(location) => Ok(AdminReply::ok(
+            redirect_target(
+                &scalar_string(&location).unwrap_or_default(),
+                list_location,
+                p.helpers.as_ref(),
+            )
+            .to_value(),
+        )),
+        Err(error) => Err(route_error(p, error)),
+    }
+}
+
+/// The list's target (`wp_admin_redirect_target( $list, $list )`): where a write that runs nothing goes. It is also the
+/// reply of a write whose code called `exit`, which is never sent (the shutdown function answers): it calls no PHP.
+pub(crate) fn list_target(p: &ExtensionPorts, list_location: &str) -> AdminReply {
+    AdminReply::ok(redirect_target(list_location, list_location, p.helpers.as_ref()).to_value())
 }
 
 /// PHP's `dirname()` of a relative path: what comes before the last `/`, else `.`.
@@ -320,6 +484,30 @@ impl PlainRouteHandler for ActivateRoute {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let ports = (self.ports)();
         Ok(answered(&ports, activate_item(&ports, call)))
+    }
+}
+
+/// The handler of `ss-admin-api/plugins-deactivate`.
+pub(crate) struct DeactivateRoute {
+    pub ports: ExtensionPortsFactory,
+}
+
+impl PlainRouteHandler for DeactivateRoute {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let ports = (self.ports)();
+        Ok(answered(&ports, deactivate_item(&ports, call)))
+    }
+}
+
+/// The handler of `ss-admin-api/plugins-recent`.
+pub(crate) struct RecentRoute {
+    pub ports: ExtensionPortsFactory,
+}
+
+impl PlainRouteHandler for RecentRoute {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let ports = (self.ports)();
+        Ok(answered(&ports, clear_recent(&ports, call)))
     }
 }
 
@@ -376,8 +564,8 @@ const ACTIVATE_ARGS: [Arg; 4] = [
     },
 ];
 
-/// `plugins/resume`'s arguments.
-const RESUME_ARGS: [Arg; 2] = [
+/// `plugins/resume`'s and `plugins/deactivate`'s arguments.
+const PLUGIN_LIST_ARGS: [Arg; 2] = [
     Arg {
         name: "plugin",
         kind: ArgKind::String,
@@ -513,7 +701,7 @@ fn activate_on_list(
             activated => activated?,
         };
         // Only now that the plugin activated.
-        forget_recently_activated(p, file.as_str())?;
+        forget_recently_activated(p, &[file.as_str()])?;
         Ok(Value::from(match from {
             // The Imports page, stripping the -importer suffix.
             "import" => h.admin_url_to(&format!(
@@ -624,16 +812,9 @@ fn activate_card(
 /// `resume_permissions_check()` then `resume_item()`.
 fn resume_item(p: &ExtensionPorts, call: &AdminCall) -> Given {
     let ready = (|| {
-        check_args(p, call, &RESUME_ARGS)?;
+        check_args(p, call, &PLUGIN_LIST_ARGS)?;
         let user = call.user.filter(|u| *u > 0);
-        check_capability(
-            p,
-            user,
-            "activate_plugins",
-            &[],
-            "Sorry, you are not allowed to manage plugins for this site.",
-            "plugin_forbidden",
-        )?;
+        check_screen(p, user)?;
         let refused = "Sorry, you are not allowed to resume this plugin.";
         check_capability(p, user, "resume_plugins", &[], refused, "plugin_forbidden")?;
         if p.multisite {
@@ -689,6 +870,98 @@ fn resume_item(p: &ExtensionPorts, call: &AdminCall) -> Given {
         .to_value()
     });
     Given::Checked(Ok(run.answer(answer)))
+}
+
+/// `plugins/recent`'s arguments.
+const LIST_ARGS: [Arg; 1] = [Arg {
+    name: "list",
+    kind: ArgKind::Object,
+    required: false,
+}];
+
+/// `deactivate_permissions_check()` then `deactivate_item()` (`wp_admin_deactivate_plugin()`): a network-active
+/// plugin is left as it is (the list); else its deactivation hooks run under the guard, it goes first in
+/// `recently_activated`, and the location is the list with `deactivate=true`.
+fn deactivate_item(p: &ExtensionPorts, call: &AdminCall) -> Given {
+    let ready = (|| {
+        check_args(p, call, &PLUGIN_LIST_ARGS)?;
+        let user = call.user.filter(|u| *u > 0);
+        check_screen(p, user)?;
+        check_capability(
+            p,
+            user,
+            "deactivate_plugins",
+            &[],
+            "Sorry, you are not allowed to deactivate plugins for this site.",
+            "plugin_forbidden",
+        )?;
+        let file = string_param(call, "plugin", "");
+        let file = check_plugin(
+            p,
+            user,
+            &file,
+            Some((
+                "deactivate_plugin",
+                "Sorry, you are not allowed to deactivate this plugin.",
+            )),
+        )?;
+        let plugins = require(&p.plugins, "plugins")?.clone();
+        Ok((file, plugins))
+    })();
+    let (file, plugins) = match ready {
+        Ok(checked) => checked,
+        Err(error) => return Given::Checked(Err(error)),
+    };
+    let h = p.helpers.as_ref();
+    let list = list_query(param(call, "list"));
+    let list_location = plugin_list_location(h, &list, &[]);
+    let exited = Cell::new(false);
+    let result = p.writes.run(PREFIX, true, &mut || {
+        // From a site, a network-active plugin stays active.
+        if plugins.is_active_for_network(&file) {
+            return Ok(Value::from(list_location.as_str()));
+        }
+        deactivate_guarded(
+            p,
+            plugins.as_ref(),
+            std::slice::from_ref(&file),
+            &list_location,
+            &exited,
+        )?;
+        remember_deactivated(p, &[file.as_str()])?;
+        Ok(Value::from(plugin_list_location(
+            h,
+            &list,
+            &[("deactivate", "true")],
+        )))
+    });
+    if exited.get() {
+        return Given::Guarded(list_target(p, &list_location));
+    }
+    Given::Checked(location(p, result, &list_location))
+}
+
+/// `recent_permissions_check()` then `clear_recent()`: `update_option( 'recently_activated', array(), false )`, and
+/// the list. No area is needed (the options are always bound).
+fn clear_recent(p: &ExtensionPorts, call: &AdminCall) -> Given {
+    let ready = check_args(p, call, &LIST_ARGS)
+        .and_then(|()| check_screen(p, call.user.filter(|u| *u > 0)));
+    if let Err(error) = ready {
+        return Given::Checked(Err(error));
+    }
+    let list = list_query(param(call, "list"));
+    let list_location = plugin_list_location(p.helpers.as_ref(), &list, &[]);
+    let result = p.writes.run(PREFIX, true, &mut || {
+        p.options
+            .update_option(
+                "recently_activated",
+                HookValue::Array(Vec::new()),
+                HookValue::Bool(false),
+            )
+            .map_err(option_failed)?;
+        Ok(Value::from(list_location.as_str()))
+    });
+    Given::Checked(location(p, result, &list_location))
 }
 
 #[cfg(test)]

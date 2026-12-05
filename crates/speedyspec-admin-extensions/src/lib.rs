@@ -16,9 +16,11 @@
 //! - [`extensions_registrar`] registers the routes: `filesystem-credentials` (`GET`, `ss-admin-api/filesystem-credentials`,
 //!   an operation: it fires `request_filesystem_credentials` and `fs_ftp_connection_types`); `plugins/activate`
 //!   (`POST`, [`PLUGINS_ACTIVATE`], an operation: it fires `wp_admin_plugin_answer_builders`); `plugins/resume` and
-//!   `themes/resume` (`POST`, [`PLUGINS_RESUME`], [`THEMES_RESUME`], plain). The three run extension code under the
-//!   write runner and the extension guard; what the guard answers if the code ends the request is decided before it
-//!   runs.
+//!   `themes/resume` (`POST`, [`PLUGINS_RESUME`], [`THEMES_RESUME`], plain); `plugins/deactivate` (`POST`,
+//!   [`PLUGINS_DEACTIVATE`], plain); `plugins/bulk` (`POST`, [`PLUGINS_BULK`], an operation: it fires `all_plugins` and
+//!   `handle_bulk_actions-plugins`, the latter through [`BulkActions`] in the classic `plugins` screen); and
+//!   `plugins/recent` (`DELETE`, [`PLUGINS_RECENT`], plain). Those that run extension code run it under the write
+//!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
@@ -60,14 +62,23 @@ pub use errors::{
     invalid_params, missing_params, not_logged_in, require,
 };
 pub use locations::plugin_list_location;
-pub use operations::{FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, extensions_operations};
+pub use operations::{
+    FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_BULK, extensions_operations,
+};
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
-    ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
-    GuardEnding, GuardExitAnswer, Guarded, KsesList, RequestFiles, WriteRunner,
+    BulkActions, BulkOutcome, ExtensionGuard, ExtensionHelpers, ExtensionPorts,
+    ExtensionPortsFactory, GuardContext, GuardEnding, GuardExitAnswer, Guarded, KsesList,
+    RequestFiles, WriteRunner,
 };
 pub use skin::{PackageResult, RestUpgraderSkin, package_error};
 pub use value::php_value;
+
+/// Deactivate a plugin (`POST plugins/deactivate`), a plain route.
+pub const PLUGINS_DEACTIVATE: &str = "ss-admin-api/plugins-deactivate";
+
+/// Empty the recently active plugins (`DELETE plugins/recent`), a plain route.
+pub const PLUGINS_RECENT: &str = "ss-admin-api/plugins-recent";
 
 /// Resume a paused plugin (`POST plugins/resume`), a plain route.
 pub const PLUGINS_RESUME: &str = "ss-admin-api/plugins-resume";
@@ -98,6 +109,34 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             capability: None,
             hooks: vec!["wp_admin_plugin_answer_builders".into()],
         };
+        let plugins_deactivate = AdminRoute {
+            name: route_name(PLUGINS_DEACTIVATE),
+            route: "/plugins/deactivate".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::plugins::DeactivateRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let plugins_bulk = AdminRoute {
+            name: route_name(PLUGINS_BULK),
+            route: "/plugins/bulk".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(PLUGINS_BULK.into()),
+            capability: None,
+            hooks: vec!["all_plugins".into(), "handle_bulk_actions-plugins".into()],
+        };
+        let plugins_recent = AdminRoute {
+            name: route_name(PLUGINS_RECENT),
+            route: "/plugins/recent".into(),
+            methods: vec![RestMethod::Delete],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::plugins::RecentRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
         let plugins_resume = AdminRoute {
             name: route_name(PLUGINS_RESUME),
             route: "/plugins/resume".into(),
@@ -121,7 +160,10 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
         for route in [
             filesystem_credentials,
             plugins_activate,
+            plugins_deactivate,
             plugins_resume,
+            plugins_bulk,
+            plugins_recent,
             themes_resume,
         ] {
             // The extension routes' own patterns always compile.

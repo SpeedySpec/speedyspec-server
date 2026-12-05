@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use speedyspec_admin::RedirectHelpers;
-use speedyspec_admin_contracts::ClassicEnvironment;
+use speedyspec_admin_contracts::{ClassicEnvironment, ScreenScope};
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_extension_directory_contracts::ExtensionDirectory;
@@ -45,6 +45,9 @@ pub struct ExtensionPorts {
     pub files: Rc<dyn RequestFiles>,
     /// Phase 2's classic screen entry (R8: bulk handlers run in it); always bound, as in the shell.
     pub classic: Rc<dyn ClassicEnvironment>,
+    /// The plugins' bulk handlers (`handle_bulk_actions-plugins`), run in the classic screen; always bound, as the
+    /// hooks are (a filter whose callbacks are each isolated cannot run through [`ShellHooks::apply_filters`]).
+    pub bulk: Rc<dyn BulkActions>,
     /// The `screen` area: `None` makes a route that enters a classic screen answer `501` `screen` before entering.
     pub screens: Option<Rc<dyn Screens>>,
     pub nonces: Option<Rc<dyn Nonces>>,
@@ -236,6 +239,35 @@ pub trait ExtensionGuard {
     /// answers `status` with `body` as JSON instead, and PHP's own error display is off for the rest of the request. A
     /// later call replaces the answer.
     fn arm_answer(&self, status: u16, body: &Value);
+}
+
+/// What the plugins' bulk handlers gave.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct BulkOutcome {
+    /// The filtered location, when the last handler left a string (`$done['result']`); `None` for anything else.
+    pub location: Option<String>,
+    /// The first location a handler redirected to (`wp_redirect()`, `wp_safe_redirect()`), which stopped it.
+    pub redirect: Option<String>,
+    /// A handler called `exit` (or ended the script on a fatal error): only a signal. The script is ending, so the
+    /// route calls no PHP after it; the request is answered at shutdown by the [`GuardExitAnswer`] the run was given.
+    pub exited: bool,
+}
+
+/// Runs the plugins' bulk handlers as `wp_admin_bulk_in_screen( 'plugins', … )` runs them, in a classic `plugins`
+/// screen the caller entered: `apply_filters( 'handle_bulk_actions-plugins', $location, $action, $plugins )` with
+/// each callback isolated. A callback that throws or calls `wp_die()` fails alone (the location passes on unchanged);
+/// what the callbacks print is discarded; a callback's `wp_redirect()` stops it and its location is kept as
+/// [`BulkOutcome::redirect`] instead of being sent. A callback's `exit` is [`BulkOutcome::exited`], answered at
+/// shutdown by `exit_answer`.
+pub trait BulkActions {
+    fn run(
+        &self,
+        scope: &dyn ScreenScope,
+        location: &str,
+        action: &str,
+        plugins: &[String],
+        exit_answer: GuardExitAnswer,
+    ) -> BulkOutcome;
 }
 
 /// The multipart files PHP already parsed for this request.
