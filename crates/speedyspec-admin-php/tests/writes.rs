@@ -1,5 +1,6 @@
 //! The write-side adapters, in a booted PHP: [`PhpWriteScope`] (`_wp_admin_rest_write()`), [`PhpBulkActions`]
-//! (`wp_admin_bulk_in_screen()`) and [`PhpPrivacyStep`] (`_wp_admin_privacy_rest_step()`). Whatever the plugin code
+//! (`wp_admin_bulk_in_screen()`) and [`PhpPrivacyStep`] (`_wp_admin_privacy_rest_step()`), and the users routes'
+//! `PhpColorSchemes` (`$_wp_admin_css_colors`) and `PhpProfilePage` (`IS_PROFILE_PAGE`). Whatever the plugin code
 //! inside does (die, redirect, throw, print, leave buffers open), the superglobals, filters, output buffers and the
 //! current screen are as they were afterwards.
 //!
@@ -522,6 +523,74 @@ fn case_ob_level_and_doing_ajax_restored(php: &Php, _env: &Env) -> Result<(), St
     Ok(())
 }
 
+// ---- The users routes' adapters (Task 6) ----------------------------------------------------------------------------
+
+/// WordPress's `wp_admin_css_color()` and `register_admin_color_schemes()` (general-template.php), shortened to what
+/// the adapter relies on: each scheme is a key of `$_wp_admin_css_colors`; core's are `fresh` and the others.
+const COLOR_SCHEMES: &str = r#"
+function wp_admin_css_color($key, $name, $url, $colors = array(), $icons = array()) {
+    global $_wp_admin_css_colors;
+    if (!isset($_wp_admin_css_colors)) { $_wp_admin_css_colors = array(); }
+    $_wp_admin_css_colors[$key] = (object) array('name' => $name, 'url' => $url, 'colors' => $colors, 'icon_colors' => $icons);
+}
+function register_admin_color_schemes() {
+    $GLOBALS['core_registered'] = ($GLOBALS['core_registered'] ?? 0) + 1;
+    wp_admin_css_color('fresh', 'Default', false);
+    foreach (['light', 'modern', 'blue', 'coffee', 'ectoplasm', 'midnight', 'ocean', 'sunrise'] as $key) {
+        wp_admin_css_color($key, ucfirst($key), "http://x.test/wp-admin/css/colors/$key/colors.css");
+    }
+}
+"#;
+
+fn case_color_schemes_include_core_and_plugin(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::ColorSchemes;
+    reset(php)?;
+    run(php, COLOR_SCHEMES)?;
+    // A plugin registers its scheme on `init`, before any route runs: core's are still registered.
+    run(
+        php,
+        "wp_admin_css_color('acme', 'Acme', 'http://x.test/acme.css');",
+    )?;
+    let schemes = speedyspec_admin_php::PhpColorSchemes.registered();
+    check(schemes.first().map(String::as_str) == Some("acme"), || {
+        format!("{schemes:?}")
+    })?;
+    for key in ["fresh", "light", "midnight", "acme"] {
+        check(schemes.iter().any(|s| s == key), || {
+            format!("{key} missing: {schemes:?}")
+        })?;
+    }
+    // Registered once: with `fresh` there, core's are not registered again.
+    let again = speedyspec_admin_php::PhpColorSchemes.registered();
+    check(again == schemes, || format!("{again:?}"))?;
+    let count = run(php, "return $GLOBALS['core_registered'];")?;
+    check(count == Value::Int(1), || {
+        format!("registered {count:?} times")
+    })?;
+    // No scheme at all before: core's.
+    reset(php)?;
+    run(php, COLOR_SCHEMES)?;
+    let core = speedyspec_admin_php::PhpColorSchemes.registered();
+    check(core.len() == 9 && core[0] == "fresh", || {
+        format!("{core:?}")
+    })
+}
+
+fn case_profile_page_conflict_false(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::ProfilePage;
+    reset(php)?;
+    let page = speedyspec_admin_php::PhpProfilePage;
+    check(page.define(true), || "the first definition".into())?;
+    check(page.define(true), || "the same value agrees".into())?;
+    check(!page.define(false), || "the other value conflicts".into())?;
+    let defined = run(php, "return IS_PROFILE_PAGE;")?;
+    check(defined == Value::Bool(true), || format!("{defined:?}"))?;
+    // A new request decides again.
+    reset(php)?;
+    check(page.define(false), || "a new request".into())?;
+    check(!page.define(true), || "conflicts the other way".into())
+}
+
 const CASES: &[(&str, Case)] = &[
     (
         "write_scope_empties_post_and_restores",
@@ -559,6 +628,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "ob_level_and_doing_ajax_restored",
         case_ob_level_and_doing_ajax_restored,
+    ),
+    (
+        "color_schemes_include_core_and_plugin",
+        case_color_schemes_include_core_and_plugin,
+    ),
+    (
+        "profile_page_conflict_false",
+        case_profile_page_conflict_false,
     ),
 ];
 

@@ -1,0 +1,145 @@
+//! The users routes' errors, as WordPress's REST server and the reference controller answer them. The shapes are the
+//! shell's ([`speedyspec_admin_shell::errors`]); these read their words through [`UsersPorts`].
+
+use speedyspec_admin::text::{WRITE_FAILED_MESSAGE, rest_text_error, write_failed as failed_write};
+use speedyspec_admin_contracts::{AdminError, AdminReply};
+use speedyspec_admin_shell::ShellFailure;
+use speedyspec_admin_shell::errors::error;
+use speedyspec_operation_contracts::Value;
+
+use crate::UsersPorts;
+
+/// The prefix of the users writes' errors (`user_write_died`, `user_write_failed`).
+pub(crate) const WRITE_PREFIX: &str = "user";
+
+/// `rest_not_logged_in`, 401.
+pub(crate) fn not_logged_in(p: &UsersPorts) -> AdminError {
+    error(
+        "rest_not_logged_in",
+        p.helpers.translate("You are not currently logged in."),
+        401,
+    )
+}
+
+/// A failure WordPress would not show: 500, in generic words.
+pub(crate) fn internal(p: &UsersPorts) -> AdminError {
+    error(
+        "ss_admin_error",
+        p.helpers.translate("The request could not be processed."),
+        500,
+    )
+}
+
+/// `user_write_failed`, 500: what a port's infrastructure error inside a write answers, as the reference's
+/// `catch ( Throwable )` in `_wp_admin_rest_write()`.
+pub(crate) fn write_failed(p: &UsersPorts) -> AdminError {
+    failed_write(WRITE_PREFIX, &p.helpers.translate(WRITE_FAILED_MESSAGE))
+}
+
+/// `_wp_admin_rest_text_error( $error )`: a write's error as the route answers it, its message made text. Errors that
+/// are not WordPress errors (an unavailable area) pass through.
+pub(crate) fn text_error(p: &UsersPorts, error: AdminError) -> AdminError {
+    match error {
+        AdminError::Handler {
+            code,
+            message,
+            status,
+        } => rest_text_error(p.text.as_ref(), &code, &message, Some(status)),
+        other => other,
+    }
+}
+
+/// An area not converted yet: 501 `ss_admin_unavailable` with `data.area`.
+pub(crate) fn unavailable(area: &str) -> AdminError {
+    AdminError::Unavailable {
+        area: area.to_owned(),
+    }
+}
+
+/// What plugin code's failure answers: a `wp_die()` as WordPress's JSON die handler answers it, an exception as
+/// WordPress's fatal error handler does (500 `internal_server_error`).
+pub(crate) fn failed(p: &UsersPorts, failure: ShellFailure) -> AdminError {
+    match failure {
+        ShellFailure::Died { message, status } => error("wp_die", message, status),
+        ShellFailure::Thrown { .. } => error(
+            "internal_server_error",
+            p.helpers
+                .translate("There has been a critical error on this website."),
+            500,
+        ),
+    }
+}
+
+/// `result`, unless a helper failed while it was computed.
+pub(crate) fn checked<T>(p: &UsersPorts, result: Result<T, AdminError>) -> Result<T, AdminError> {
+    match p.helpers.take_failure() {
+        Some(failure) => Err(failed(p, failure)),
+        None => result,
+    }
+}
+
+/// `rest_missing_callback_param`, 400: `Missing parameter(s): a, b`, with `data.params`.
+pub(crate) fn missing_params(p: &UsersPorts, params: &[&str]) -> AdminReply {
+    let message =
+        p.helpers
+            .translate("Missing parameter(s): %s")
+            .replacen("%s", &params.join(", "), 1);
+    reply(
+        400,
+        "rest_missing_callback_param",
+        message,
+        Value::map([
+            ("status", Value::Int(400)),
+            (
+                "params",
+                Value::List(params.iter().map(|p| Value::from(*p)).collect()),
+            ),
+        ]),
+    )
+}
+
+/// `rest_invalid_param`, 400, for one parameter not of `kind` (`rest_invalid_type`), as
+/// `WP_REST_Request::has_valid_params()` answers.
+pub(crate) fn invalid_type(p: &UsersPorts, name: &str, kind: &str) -> AdminReply {
+    let why = p
+        .helpers
+        .translate("%1$s is not of type %2$s.")
+        .replacen("%1$s", name, 1)
+        .replacen("%2$s", kind, 1);
+    let message = p
+        .helpers
+        .translate("Invalid parameter(s): %s")
+        .replacen("%s", name, 1);
+    reply(
+        400,
+        "rest_invalid_param",
+        message,
+        Value::map([
+            ("status", Value::Int(400)),
+            ("params", Value::map([(name, Value::from(why.as_str()))])),
+            (
+                "details",
+                Value::map([(
+                    name,
+                    Value::map([
+                        ("code", Value::from("rest_invalid_type")),
+                        ("message", Value::from(why)),
+                        ("data", Value::map([("param", Value::from(name))])),
+                    ]),
+                )]),
+            ),
+        ]),
+    )
+}
+
+fn reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
+    AdminReply {
+        status,
+        body: Value::map([
+            ("code", Value::from(code)),
+            ("message", Value::from(message)),
+            ("data", data),
+        ]),
+        headers: Vec::new(),
+    }
+}

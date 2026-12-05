@@ -9,11 +9,12 @@
 //!
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
-//! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports, and
-//! [`PhpShellHelpers`] behind `TextHelpers`; PHP callables behind the contracts' ports); Registry (the page and route
-//! registries in the container); Factory Method (the runtime's request-object builder for data callbacks); Memento
-//! (the screen globals the classic menu sets and puts back, everything entering a classic screen changes, and the
-//! posted body a write withholds).
+//! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports,
+//! [`PhpShellHelpers`] behind `TextHelpers`, and [`PhpPeopleHelpers`], [`PhpColorSchemes`] and [`PhpProfilePage`]
+//! behind the users routes' ports, which [`AdminArea::users_ports`] builds; PHP callables behind the contracts'
+//! ports); Registry (the page and route registries in the container); Factory Method (the runtime's request-object
+//! builder for data callbacks); Memento (the screen globals the classic menu sets and puts back, everything entering
+//! a classic screen changes, and the posted body a write withholds).
 
 mod admin_init_guard;
 mod auth;
@@ -31,6 +32,7 @@ mod keys;
 mod menu_functions;
 mod metadata;
 mod pages;
+mod people;
 mod php_array;
 mod privacy_step;
 mod redirect_class;
@@ -64,6 +66,7 @@ pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
+pub use people::{PhpColorSchemes, PhpPeopleHelpers, PhpProfilePage};
 pub use privacy_step::PhpPrivacyStep;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{

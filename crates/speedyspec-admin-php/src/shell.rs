@@ -55,7 +55,7 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
 /// Either is also reported to the write or privacy step running it ([`crate::write_scope::report`]).
-fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
+pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
     let die = Interception::begin(false).ok();
     let result = call(name, args);
     let died = die.as_ref().and_then(Interception::take);
@@ -140,7 +140,7 @@ impl PhpShellHelpers {
         self
     }
 
-    fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
+    pub(crate) fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
         match guarded(name, args) {
             Ok(value) => Some(value),
             Err(failure) => {
@@ -150,13 +150,13 @@ impl PhpShellHelpers {
         }
     }
 
-    fn text(&self, name: &str, args: &[Php]) -> String {
+    pub(crate) fn text(&self, name: &str, args: &[Php]) -> String {
         self.run(name, args)
             .map(|v| text_of(&v))
             .unwrap_or_default()
     }
 
-    fn yes(&self, name: &str, args: &[Php]) -> bool {
+    pub(crate) fn yes(&self, name: &str, args: &[Php]) -> bool {
         self.run(name, args).is_some_and(|v| truthy(&v))
     }
 
