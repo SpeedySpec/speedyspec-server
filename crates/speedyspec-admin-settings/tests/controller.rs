@@ -92,6 +92,41 @@ fn update_uses_option_page_capability_filter() {
 
     let signed_out = update(&controller, None, map(&[("blogname", s("New"))]));
     assert_eq!(signed_out.status, 401);
+    // Nothing else runs before the capability check: not the `allowed_options` filter either.
+    assert_eq!(
+        world.log(),
+        [
+            "filter option_page_capability_general",
+            "filter option_page_capability_general"
+        ]
+    );
+}
+
+#[test]
+fn forbidden_user_runs_no_filter_but_the_capability() {
+    let world = World::new();
+    let (controller, page) = screen(&world, world.page(&["blogname"]));
+    let reply = update(&controller, Some(2), map(&[("blogname", s("New"))]));
+    assert_eq!(reply.status, 403);
+    assert_eq!(world.log(), ["filter option_page_capability_general"]);
+    assert!(page.saved.borrow().is_empty());
+}
+
+#[test]
+fn allowed_options_failure_answers_an_error_not_a_save() {
+    let world = World::new();
+    // No callbacks anywhere: an empty group would have taken the fast path and saved.
+    world.hooked.borrow_mut().clear();
+    world.allowed_fails.set(true);
+    let (controller, page) = screen(&world, world.page(&["blogname"]));
+    let reply = update(&controller, Some(1), map(&[("blogname", s("New"))]));
+    assert_eq!(reply.status, 500);
+    assert_eq!(code(&reply), Some(&s("ss_admin_error")));
+    assert!(page.saved.borrow().is_empty());
+    assert_eq!(
+        world.log(),
+        ["filter option_page_capability_general", "allowed_options"]
+    );
 }
 
 #[test]
@@ -355,6 +390,7 @@ fn update_runs_fill_post_then_enter_classic() {
         world.log(),
         [
             "filter option_page_capability_general",
+            "allowed_options",
             "fill_post",
             "menu Some(1)",
             "save",
@@ -414,7 +450,12 @@ fn no_callbacks_takes_the_fast_path() {
     assert_eq!(reply.status, 200);
     assert_eq!(
         world.log(),
-        ["filter option_page_capability_general", "save", "settings"]
+        [
+            "filter option_page_capability_general",
+            "allowed_options",
+            "save",
+            "settings"
+        ]
     );
     assert_eq!(page.saved.borrow().len(), 1);
 }
@@ -438,7 +479,7 @@ fn write_steps_list_sanitize_option_for_every_option_of_the_group() {
     let world = World::new();
     let (controller, _) = screen(&world, world.page(&["blogname", "date_format"]));
 
-    let steps = controller.write_steps(&world.ports());
+    let steps = controller.write_steps(&world.ports()).expect("the group");
     assert!(steps.classic && steps.legacy);
     for hook in [
         "admin_init",
@@ -546,4 +587,210 @@ fn field_for_error_defaults_to_a_field_of_the_screen() {
         page.field_for_error(&ports, &settings_error("general", "c", "m", "error")),
         None
     );
+}
+
+/// The 400 `WP_REST_Request::sanitize_params()` answers for one refused argument: its message in `params`, its error
+/// (code, message, data) in `details`.
+fn invalid_arg(reply: &AdminReply, arg: &str, error: &str, message: &str, error_data: Value) {
+    assert_eq!(reply.status, 400, "{:?}", reply.body);
+    assert_eq!(code(reply), Some(&s("rest_invalid_param")));
+    assert_eq!(
+        reply.body.get("message"),
+        Some(&s(&format!("Invalid parameter(s): {arg}")))
+    );
+    assert_eq!(
+        reply.body.get("data"),
+        Some(&map(&[
+            ("status", Value::Int(400)),
+            ("params", map(&[(arg, s(message))])),
+            (
+                "details",
+                map(&[(
+                    arg,
+                    map(&[
+                        ("code", s(error)),
+                        ("message", s(message)),
+                        ("data", error_data)
+                    ])
+                )])
+            ),
+        ]))
+    );
+}
+
+fn param_data(param: &str) -> Value {
+    map(&[("param", s(param))])
+}
+
+#[test]
+fn malformed_legacy_items_answer_rest_invalid_param() {
+    let pair = |entries: &[(&str, Value)]| map(entries);
+    let cases: Vec<(Value, &str, &str, Value)> = vec![
+        (
+            Value::List(vec![pair(&[("name", s("x")), ("value", Value::Int(5))])]),
+            "rest_invalid_type",
+            "legacy[0][value] is not of type string.",
+            param_data("legacy[0][value]"),
+        ),
+        (
+            Value::List(vec![pair(&[("name", Value::Int(1)), ("value", s("y"))])]),
+            "rest_invalid_type",
+            "legacy[0][name] is not of type string.",
+            param_data("legacy[0][name]"),
+        ),
+        (
+            Value::List(vec![pair(&[("name", s("x")), ("value", Value::Null)])]),
+            "rest_invalid_type",
+            "legacy[0][value] is not of type string.",
+            param_data("legacy[0][value]"),
+        ),
+        (
+            Value::List(vec![s("a=b")]),
+            "rest_invalid_type",
+            "legacy[0] is not of type object.",
+            param_data("legacy[0]"),
+        ),
+        (
+            Value::List(vec![
+                pair(&[("name", s("ok")), ("value", s("1"))]),
+                pair(&[("name", s("x"))]),
+            ]),
+            "rest_property_required",
+            "value is a required property of legacy[1].",
+            Value::Null,
+        ),
+        (
+            Value::List(vec![pair(&[("value", s("y"))])]),
+            "rest_property_required",
+            "name is a required property of legacy[0].",
+            Value::Null,
+        ),
+        (
+            Value::List(vec![pair(&[
+                ("name", s("x")),
+                ("value", s("y")),
+                ("extra", s("z")),
+            ])]),
+            "rest_additional_properties_forbidden",
+            "extra is not a valid property of Object.",
+            Value::Null,
+        ),
+        (
+            map(&[("name", s("x")), ("value", s("y"))]),
+            "rest_invalid_type",
+            "legacy is not of type array.",
+            param_data("legacy"),
+        ),
+        (
+            Value::Null,
+            "rest_invalid_type",
+            "legacy is not of type array.",
+            param_data("legacy"),
+        ),
+        // A string is a list (`wp_parse_list()`): its item is no object.
+        (
+            s("a=b"),
+            "rest_invalid_type",
+            "legacy[0] is not of type object.",
+            param_data("legacy[0]"),
+        ),
+    ];
+    for (legacy, error, message, error_data) in cases {
+        let world = World::new();
+        let (controller, page) = screen(&world, world.page(&["blogname"]));
+        let reply = update(&controller, Some(1), map(&[("legacy", legacy)]));
+        invalid_arg(&reply, "legacy", error, message, error_data);
+        assert!(page.saved.borrow().is_empty());
+        // Refused as the REST server refuses arguments: before the permission check.
+        assert!(world.log().is_empty(), "{:?}", world.log());
+    }
+}
+
+#[test]
+fn malformed_legacy_names_answer_rest_invalid_param() {
+    for (names, message, param) in [
+        (
+            Value::List(vec![s("a"), Value::Int(3)]),
+            "legacyNames[1] is not of type string.",
+            "legacyNames[1]",
+        ),
+        (
+            map(&[("a", s("b"))]),
+            "legacyNames is not of type array.",
+            "legacyNames",
+        ),
+        (
+            Value::Null,
+            "legacyNames is not of type array.",
+            "legacyNames",
+        ),
+    ] {
+        let world = World::new();
+        let (controller, _) = screen(&world, world.page(&["blogname"]));
+        let reply = update(&controller, Some(1), map(&[("legacyNames", names)]));
+        invalid_arg(
+            &reply,
+            "legacyNames",
+            "rest_invalid_type",
+            message,
+            param_data(param),
+        );
+    }
+}
+
+#[test]
+fn every_refused_argument_is_listed_in_request_order() {
+    let world = World::new();
+    let (controller, _) = screen(&world, world.page(&["blogname"]));
+    let reply = update(
+        &controller,
+        None,
+        map(&[
+            ("legacyNames", Value::List(vec![Value::Int(1)])),
+            ("legacy", Value::List(vec![s("x")])),
+        ]),
+    );
+    assert_eq!(reply.status, 400);
+    assert_eq!(
+        reply.body.get("message"),
+        Some(&s("Invalid parameter(s): legacyNames, legacy"))
+    );
+}
+
+#[test]
+fn well_formed_legacy_arguments_are_saved() {
+    let world = World::new();
+    let (controller, page) = screen(&world, world.page(&["blogname"]));
+    let reply = update(
+        &controller,
+        Some(1),
+        map(&[
+            (
+                "legacy",
+                Value::List(vec![
+                    map(&[("name", s("acme[a]")), ("value", s("1"))]),
+                    map(&[("value", s("2")), ("name", s("acme[b]"))]),
+                ]),
+            ),
+            // A string is a list, split on commas and spaces.
+            ("legacyNames", s("acme[a], acme[b] other")),
+        ]),
+    );
+    assert_eq!(reply.status, 200);
+    let saved = page.saved.borrow();
+    assert_eq!(
+        saved[0].legacy,
+        Some(IndexMap::from([(
+            "acme".to_owned(),
+            map(&[("a", s("1")), ("b", s("2"))])
+        )]))
+    );
+    assert_eq!(saved[0].legacy_names, ["acme", "other"]);
+
+    // An empty string is an empty list.
+    let world = World::new();
+    let (controller, page) = screen(&world, world.page(&["blogname"]));
+    let reply = update(&controller, Some(1), map(&[("legacy", s(""))]));
+    assert_eq!(reply.status, 200);
+    assert_eq!(page.saved.borrow()[0].legacy, Some(IndexMap::new()));
 }

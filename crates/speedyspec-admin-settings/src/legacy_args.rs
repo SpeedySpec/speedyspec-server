@@ -45,6 +45,123 @@ pub fn parse_legacy_names(names: &[Value]) -> Vec<String> {
     parsed(fields).into_iter().map(|(name, _)| name).collect()
 }
 
+/// Why an argument fails its schema, as `rest_validate_value_from_schema()` reports it: the error's code, message and
+/// data (`null` when it has none).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SchemaError {
+    pub code: &'static str,
+    pub message: String,
+    pub data: Value,
+}
+
+/// `legacy` against the reference's schema: an array of objects with the string properties `name` and `value`, both
+/// required, and no other. `translate` is `__()`.
+pub(crate) fn validate_legacy(
+    value: &Value,
+    translate: &dyn Fn(&str) -> String,
+) -> Result<(), SchemaError> {
+    let param = "legacy";
+    let items = rest_list(value).ok_or_else(|| not_of_type(param, "array", translate))?;
+    for (index, item) in items.iter().enumerate() {
+        let param = format!("{param}[{index}]");
+        let properties: Vec<(String, &Value)> = match item {
+            Value::Map(entries) => entries.iter().map(|(k, v)| (k.clone(), v)).collect(),
+            Value::List(entries) => entries
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v))
+                .collect(),
+            // `rest_is_object( '' )`: an empty object.
+            Value::String(s) if s.is_empty() => Vec::new(),
+            _ => return Err(not_of_type(&param, "object", translate)),
+        };
+        for required in ["name", "value"] {
+            if !properties.iter().any(|(name, _)| name == required) {
+                return Err(SchemaError {
+                    code: "rest_property_required",
+                    message: translate("%1$s is a required property of %2$s.")
+                        .replace("%1$s", required)
+                        .replace("%2$s", &param),
+                    data: Value::Null,
+                });
+            }
+        }
+        for (name, value) in properties {
+            if name != "name" && name != "value" {
+                return Err(SchemaError {
+                    code: "rest_additional_properties_forbidden",
+                    message: translate("%1$s is not a valid property of Object.")
+                        .replace("%1$s", &name),
+                    data: Value::Null,
+                });
+            }
+            if !matches!(value, Value::String(_)) {
+                return Err(not_of_type(
+                    &format!("{param}[{name}]"),
+                    "string",
+                    translate,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `legacyNames` against the reference's schema: an array of strings.
+pub(crate) fn validate_legacy_names(
+    value: &Value,
+    translate: &dyn Fn(&str) -> String,
+) -> Result<(), SchemaError> {
+    let param = "legacyNames";
+    let items = rest_list(value).ok_or_else(|| not_of_type(param, "array", translate))?;
+    match items
+        .iter()
+        .position(|item| !matches!(item, Value::String(_)))
+    {
+        Some(index) => Err(not_of_type(
+            &format!("{param}[{index}]"),
+            "string",
+            translate,
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `rest_invalid_type`: `{param} is not of type {kind}.`, with `data.param`.
+fn not_of_type(param: &str, kind: &str, translate: &dyn Fn(&str) -> String) -> SchemaError {
+    SchemaError {
+        code: "rest_invalid_type",
+        message: translate("%1$s is not of type %2$s.")
+            .replace("%1$s", param)
+            .replace("%2$s", kind),
+        data: Value::map([("param", Value::from(param))]),
+    }
+}
+
+/// `rest_is_array()` then `rest_sanitize_array()`: a list, a map with integer keys (its values), or a scalar split as
+/// `wp_parse_list()` splits it (on commas and whitespace); `None` for anything else.
+pub(crate) fn rest_list(value: &Value) -> Option<Vec<Value>> {
+    let split = |text: &str| {
+        text.split([',', ' ', '\t', '\n', '\x0b', '\x0c', '\r'])
+            .filter(|part| !part.is_empty())
+            .map(Value::from)
+            .collect()
+    };
+    match value {
+        Value::List(items) => Some(items.clone()),
+        Value::Map(entries) => entries
+            .keys()
+            .all(|key| matches!(key_of(key), Key::Int(_)))
+            .then(|| entries.values().cloned().collect()),
+        // `wp_parse_list( $int )` keeps the integer's string whole.
+        Value::Int(i) => Some(vec![Value::from(i.to_string())]),
+        Value::Bool(_) | Value::Float(_) | Value::String(_) | Value::Binary(_) => {
+            Some(split(&php_text(value)))
+        }
+        Value::Null | Value::DateTime(_) => None,
+    }
+}
+
 /// `parse_str()` over `name=value` pairs whose parts were `rawurlencode`d: the names as PHP registers them.
 fn parsed(fields: Vec<(String, String)>) -> Vec<(String, HookValue)> {
     form_values(&FormPost {

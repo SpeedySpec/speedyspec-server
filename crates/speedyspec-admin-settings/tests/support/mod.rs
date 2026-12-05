@@ -103,6 +103,8 @@ pub struct World {
     /// The allowed options and settings errors are bound (the `settings` area).
     pub settings_bound: bool,
     pub allowed: RefCell<AllowedGroups>,
+    /// `allowed_options()` fails (a plugin's `allowed_options` filter died).
+    pub allowed_fails: std::cell::Cell<bool>,
     /// What `fill_post` was given: the values and the option page.
     pub filled: RefCell<Vec<Filled>>,
     /// What `kses` was asked to allow.
@@ -122,6 +124,7 @@ impl World {
                 "general".into(),
                 vec!["blogname".into(), "acme_extra".into()],
             )]),
+            allowed_fails: std::cell::Cell::new(false),
             filled: RefCell::default(),
             kses_allowed: RefCell::default(),
         })
@@ -316,6 +319,10 @@ impl Options for World {
 
 impl AllowedOptions for World {
     fn allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        self.note("allowed_options");
+        if self.allowed_fails.get() {
+            return Err(SettingsApiError::Hook("allowed_options died".into()));
+        }
         Ok(self.allowed.borrow().clone())
     }
     fn classic_allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {

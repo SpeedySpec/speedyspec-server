@@ -12,17 +12,22 @@ use speedyspec_admin::{
 };
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, ScreenScope};
 use speedyspec_admin_shell::SettingsError;
-use speedyspec_admin_shell::errors::{error, failed};
+use speedyspec_admin_shell::errors::{InvalidParam, error, failed, invalid_param_details};
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::HookValue;
 
-use crate::legacy_args::hook_value;
+use crate::legacy_args::{
+    SchemaError, hook_value, rest_list, validate_legacy, validate_legacy_names,
+};
 use crate::notices::{SettingsNotice, notice};
 use crate::operations::route_hooks;
 use crate::{
     SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues, parse_legacy_names,
     parse_legacy_values,
 };
+
+/// The arguments a save declares with a schema (the page's field properties join in each screen's task).
+const DECLARED_ARGS: [&str; 2] = ["legacy", "legacyNames"];
 
 /// The refusal of a read or a save the user may not do.
 const FORBIDDEN: &str = "Sorry, you are not allowed to manage options for this site.";
@@ -51,15 +56,26 @@ impl SettingsController {
         Ok(answer.unwrap_or_else(error_reply))
     }
 
-    /// `update_item_permissions_check()` and `update_item()`, in the write pipeline.
+    /// The arguments checked against their schema (`WP_REST_Request::sanitize_params()`, which the REST server runs
+    /// before the permission check), then `update_item_permissions_check()` and `update_item()`, in the write
+    /// pipeline.
     pub fn update(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        let steps = self.write_steps(&p);
+        if let Some(refusal) = invalid_args(&p, call) {
+            return Ok(refusal);
+        }
+        // The group's `sanitize_option_*` hooks are learned while authorizing (`authorized_hooks`).
+        let steps = WriteSteps {
+            hooks: route_hooks(self.page.page()),
+            classic: true,
+            legacy: true,
+        };
         let stage = SettingsStage {
             page: self.page.as_ref(),
             p: &p,
             submitted: RefCell::new(None),
             refusal: RefCell::new(None),
+            hooks: RefCell::new(Vec::new()),
         };
         let has_callbacks = |hook: &str| p.shell.helpers.has_action(hook);
         let reply = WritePipeline {
@@ -72,30 +88,92 @@ impl SettingsController {
 
     /// What a save of this screen declares: the route's hooks, then `sanitize_option_{option}` for each field and each
     /// option of the screen's group (a `register_setting()` sanitize callback may read `$_POST`, so one keeps the
-    /// bridge on); the classic environment and the legacy bridge.
-    pub fn write_steps(&self, p: &SettingsPorts) -> WriteSteps {
-        let page = self.page.page();
-        let mut hooks = route_hooks(page);
-        let group = p
-            .allowed
-            .as_ref()
-            .and_then(|allowed| allowed.allowed_options().ok())
-            .and_then(|groups| groups.into_iter().find(|(name, _)| name == page))
+    /// bridge on); the classic environment and the legacy bridge. Reading the group runs the `allowed_options` filter,
+    /// so a save reads it only once the caller may save; a failure is the save's failure.
+    pub fn write_steps(&self, p: &SettingsPorts) -> Result<WriteSteps, AdminError> {
+        write_steps(self.page.as_ref(), p)
+    }
+}
+
+/// See [`SettingsController::write_steps`].
+fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps, AdminError> {
+    let group_name = page.page();
+    let mut hooks = route_hooks(group_name);
+    let group = match &p.allowed {
+        Some(allowed) => allowed
+            .allowed_options()
+            .map_err(|_| {
+                error(
+                    "ss_admin_error",
+                    p.shell
+                        .helpers
+                        .translate("The request could not be processed."),
+                    500,
+                )
+            })?
+            .into_iter()
+            .find(|(name, _)| name == group_name)
             .map(|(_, options)| options)
-            .unwrap_or_default();
-        let fields = self.page.fields(p).into_iter().map(str::to_owned);
-        for option in fields.chain(group) {
-            let hook = format!("sanitize_option_{}", option.trim());
-            if !hooks.contains(&hook) {
-                hooks.push(hook);
-            }
-        }
-        WriteSteps {
-            hooks,
-            classic: true,
-            legacy: true,
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let fields = page.fields(p).into_iter().map(str::to_owned);
+    for option in fields.chain(group) {
+        let hook = format!("sanitize_option_{}", option.trim());
+        if !hooks.contains(&hook) {
+            hooks.push(hook);
         }
     }
+    Ok(WriteSteps {
+        hooks,
+        classic: true,
+        legacy: true,
+    })
+}
+
+/// `WP_REST_Request::sanitize_params()` over the arguments the route declares (`legacy`, `legacyNames`), in the
+/// request's order: 400 `rest_invalid_param` listing each refused one, or `None`.
+fn invalid_args(p: &SettingsPorts, call: &AdminCall) -> Option<AdminReply> {
+    let translate = |text: &str| p.shell.helpers.translate(text);
+    let body_keys = match &call.body {
+        Value::Map(entries) => entries.keys().map(String::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let mut names: Vec<&str> = Vec::new();
+    for key in body_keys
+        .into_iter()
+        .chain(call.query.keys().map(String::as_str))
+    {
+        if let Some(arg) = DECLARED_ARGS.iter().find(|arg| **arg == key)
+            && !names.contains(arg)
+        {
+            names.push(arg);
+        }
+    }
+    let invalid: Vec<InvalidParam> = names
+        .into_iter()
+        .filter_map(|name| {
+            let value = param(call, name)?;
+            let checked = if name == "legacy" {
+                validate_legacy(value, &translate)
+            } else {
+                validate_legacy_names(value, &translate)
+            };
+            checked.err().map(
+                |SchemaError {
+                     code,
+                     message,
+                     data,
+                 }| InvalidParam {
+                    name: name.to_owned(),
+                    code: code.to_owned(),
+                    message,
+                    data,
+                },
+            )
+        })
+        .collect();
+    (!invalid.is_empty()).then(|| invalid_param_details(&p.shell, &invalid))
 }
 
 /// `rest_forbidden` with `rest_authorization_required_code()`: 401 signed out, 403 signed in.
@@ -115,6 +193,8 @@ struct SettingsStage<'a> {
     p: &'a SettingsPorts,
     submitted: RefCell<Option<SubmittedValues>>,
     refusal: RefCell<Option<AdminReply>>,
+    /// The save's hooks, its group's included, read once the caller may save.
+    hooks: RefCell<Vec<String>>,
 }
 
 impl SettingsStage<'_> {
@@ -154,9 +234,11 @@ impl SettingsStage<'_> {
                 Some(value) => Some(((*field).to_owned(), value.clone())),
             })
             .collect();
-        let legacy = param(call, "legacy").map(|pairs| parse_legacy_values(&as_list(pairs)));
+        // Checked against their schema already: lists (`rest_sanitize_array()`).
+        let legacy = param(call, "legacy")
+            .map(|pairs| parse_legacy_values(&rest_list(pairs).unwrap_or_default()));
         let legacy_names = param(call, "legacyNames")
-            .map(|names| parse_legacy_names(&as_list(names)))
+            .map(|names| parse_legacy_names(&rest_list(names).unwrap_or_default()))
             .unwrap_or_default();
         Ok(SubmittedValues {
             values,
@@ -234,6 +316,7 @@ impl WriteStage for SettingsStage<'_> {
         match self.submitted(call) {
             Ok(submitted) => {
                 *self.submitted.borrow_mut() = Some(submitted);
+                *self.hooks.borrow_mut() = write_steps(self.page, p)?.hooks;
                 Ok(())
             }
             Err(refusal) => {
@@ -246,6 +329,10 @@ impl WriteStage for SettingsStage<'_> {
                 Err(error)
             }
         }
+    }
+
+    fn authorized_hooks(&self) -> Vec<String> {
+        self.hooks.borrow().clone()
     }
 
     /// The menu, which fires the guarded `admin_init` once per request (a redirect or an exit there answers 409
@@ -352,14 +439,4 @@ fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
 /// `$request->has_param( $name )`.
 fn has_param(call: &AdminCall, name: &str) -> bool {
     param(call, name).is_some()
-}
-
-/// `(array) $value`: a list as it is, a map's values, anything else (but null) as a list of itself.
-fn as_list(value: &Value) -> Vec<Value> {
-    match value {
-        Value::List(items) => items.clone(),
-        Value::Map(entries) => entries.values().cloned().collect(),
-        Value::Null => Vec::new(),
-        other => vec![other.clone()],
-    }
 }

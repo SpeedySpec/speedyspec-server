@@ -69,6 +69,8 @@ struct Recorder {
     fail_classic: bool,
     fail_hooks: bool,
     panic_handle: bool,
+    /// Hooks learned while authorizing.
+    learned: Vec<String>,
 }
 impl Recorder {
     fn note(&self, what: &str) {
@@ -114,6 +116,12 @@ impl WriteStage for Recorder {
             Some(e) => Err(e.clone()),
             None => Ok(AdminReply::ok(Value::from("saved"))),
         }
+    }
+    fn authorized_hooks(&self) -> Vec<String> {
+        if !self.learned.is_empty() {
+            self.note("authorized_hooks");
+        }
+        self.learned.clone()
     }
     fn screen_hooks(&self, _: &AdminCall, reply: &mut AdminReply) -> Result<(), AdminError> {
         self.note("screen_hooks");
@@ -328,4 +336,41 @@ fn a_panic_in_handle_still_restores() {
     assert_eq!(stage.drops.get(), 2);
     let log = stage.log.borrow();
     assert_eq!(log[log.len() - 2..], ["drop classic", "drop legacy"]);
+}
+
+#[test]
+fn hooks_learned_while_authorizing_keep_the_slow_path() {
+    let stage = Recorder {
+        learned: vec!["sanitize_option_acme".into()],
+        ..Recorder::default()
+    };
+    let undeclared = WriteSteps {
+        hooks: Vec::new(),
+        ..steps()
+    };
+    run(&stage, &undeclared, &|hook| hook == "sanitize_option_acme");
+    assert_eq!(
+        *stage.log.borrow(),
+        [
+            "authorize",
+            "authorized_hooks",
+            "fill_legacy",
+            "enter_classic",
+            "handle",
+            "screen_hooks",
+            "drop classic",
+            "drop legacy"
+        ]
+    );
+}
+
+#[test]
+fn learned_hooks_are_asked_for_only_after_authorize() {
+    let stage = Recorder {
+        deny: true,
+        learned: vec!["sanitize_option_acme".into()],
+        ..Recorder::default()
+    };
+    run(&stage, &steps(), &|_| true);
+    assert_eq!(*stage.log.borrow(), ["authorize"]);
 }
