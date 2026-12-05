@@ -17,10 +17,13 @@ speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-operation-contracts.workspace = true
+# `get_available_languages()` answers a PHP array.
+speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 # `WP_HTML_Decoder`: a link's `href` as the Tag Processor reads it, in a notice's markup.
 speedyspec-wp-html-syntax.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-media-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-posts-contracts.workspace = true
@@ -29,7 +32,6 @@ speedyspec-wp-taxonomy-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
-speedyspec-php-serialize.workspace = true
-speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true

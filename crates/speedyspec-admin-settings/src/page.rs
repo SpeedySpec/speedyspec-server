@@ -6,7 +6,7 @@ use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_shell::SettingsError;
 use speedyspec_operation_contracts::Value;
 
-use crate::SettingsPorts;
+use crate::{ArgSchema, SettingsPorts};
 
 /// A settings screen (`WP_REST_Admin_Settings_Controller`'s abstract methods).
 pub trait SettingsPage {
@@ -28,8 +28,24 @@ pub trait SettingsPage {
     /// listed posts `1` or nothing.
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)];
 
-    /// `get_settings()`: the read body, in the reference's key order.
-    fn settings(&self, p: &SettingsPorts) -> Result<IndexMap<String, Value>, AdminError>;
+    /// `get_value_properties()`: the schema of each argument a save checks (`rest_validate_value_from_schema()`) and
+    /// sanitizes before anything else, by name. Default none.
+    fn value_properties(&self) -> &'static [(&'static str, ArgSchema)] {
+        &[]
+    }
+
+    /// The arguments of a save that are not fields but reach the save as the classic form posts them (General's
+    /// custom formats). Default none.
+    fn extra_values(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// `get_settings()`: the read body for `user` (the current user), in the reference's key order.
+    fn settings(
+        &self,
+        p: &SettingsPorts,
+        user: Option<u64>,
+    ) -> Result<IndexMap<String, Value>, AdminError>;
 
     /// `save()`: saves `values`, answering the settings errors the save raised.
     fn save(
@@ -49,7 +65,7 @@ pub trait SettingsPage {
 /// What a save gives the page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubmittedValues {
-    /// The fields given (present and not null), in screen order, unslashed.
+    /// The fields given (present and not null), in screen order, then the page's extra values given, unslashed.
     pub values: Vec<(String, Value)>,
     /// The plugins' controls by option name, parsed as PHP parses a form (`None`: the request has no `legacy`).
     pub legacy: Option<IndexMap<String, Value>>,

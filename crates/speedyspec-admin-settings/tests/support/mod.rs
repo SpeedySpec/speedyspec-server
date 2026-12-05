@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod classic;
+pub mod general;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -18,6 +19,7 @@ use speedyspec_admin_contracts::{
 };
 use speedyspec_admin_settings::{
     SettingsHelpers, SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues,
+    TimezoneChoice, TimezoneTransition,
 };
 use speedyspec_admin_shell::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
@@ -75,7 +77,11 @@ impl SettingsPage for FakePage {
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
         self.checkboxes
     }
-    fn settings(&self, _: &SettingsPorts) -> Result<IndexMap<String, Value>, AdminError> {
+    fn settings(
+        &self,
+        _: &SettingsPorts,
+        _: Option<u64>,
+    ) -> Result<IndexMap<String, Value>, AdminError> {
         self.log.borrow_mut().push("settings".into());
         Ok(self.body.clone())
     }
@@ -119,6 +125,20 @@ pub struct World {
     pub filled: RefCell<Vec<Filled>>,
     /// What `kses` was asked to allow.
     pub kses_allowed: RefCell<Vec<KsesAllowed>>,
+    /// The constants defined, with their values.
+    pub constants: RefCell<HashMap<String, HookValue>>,
+    /// `get_locale()`.
+    pub locale: RefCell<String>,
+    /// Whether each zone is in daylight saving time now (a zone absent is one PHP refuses).
+    pub dst: RefCell<HashMap<String, bool>>,
+    /// The next transition of each zone (none when absent).
+    pub transitions: RefCell<HashMap<String, TimezoneTransition>>,
+    /// The timezone a preview applies (`pre_option_timezone_string`, `pre_option_gmt_offset`) while its guard lives.
+    pub previewed: Rc<RefCell<Option<(String, HookValue)>>>,
+    /// The filters whose callback calls `wp_die()`.
+    pub dying_filters: RefCell<HashSet<String>>,
+    /// The helper in which a plugin callback calls `wp_die()` (kept for `take_failure`).
+    pub dying_helper: RefCell<Option<&'static str>>,
 }
 
 impl World {
@@ -145,7 +165,36 @@ impl World {
             allowed_fails: std::cell::Cell::new(false),
             filled: RefCell::default(),
             kses_allowed: RefCell::default(),
+            constants: RefCell::default(),
+            locale: RefCell::new("en_US".into()),
+            dst: RefCell::new(HashMap::from([
+                ("America/New_York".to_owned(), false),
+                ("Europe/Paris".to_owned(), false),
+                ("UTC".to_owned(), false),
+            ])),
+            transitions: RefCell::default(),
+            previewed: Rc::default(),
+            dying_filters: RefCell::default(),
+            dying_helper: RefCell::default(),
         })
+    }
+
+    /// The timezone in effect: the previewed one, else the options (as `UTC+n` without a timezone string).
+    pub fn zone(&self) -> String {
+        let option = |name: &str| {
+            Options::get_option(self, name, None).map_or(String::new(), |v| match v {
+                HookValue::Str(s) => s,
+                HookValue::Int(i) => i.to_string(),
+                HookValue::Float(f) => f.to_string(),
+                _ => String::new(),
+            })
+        };
+        let zone = option("timezone_string");
+        if zone.is_empty() {
+            format!("UTC+{}", option("gmt_offset"))
+        } else {
+            zone
+        }
     }
 
     pub fn unbound() -> Rc<World> {
@@ -230,6 +279,7 @@ impl World {
             avatars: None,
             user_writes: None,
             locales: None,
+            translations: None,
             post_writes: None,
             skipped: Rc::default(),
         }
@@ -274,6 +324,18 @@ pub fn settings_error(setting: &str, code: &str, message: &str, kind: &str) -> S
 
 // ---- The ports the world answers --------------------------------------------------------------------------------
 
+impl World {
+    /// A plugin callback of `helper` calls `wp_die()`, when the test says so: kept for `take_failure`.
+    fn dies_in(&self, helper: &str) {
+        if *self.dying_helper.borrow() == Some(helper) {
+            *self.failure.borrow_mut() = Some(ShellFailure::Died {
+                message: format!("{helper} died"),
+                status: 500,
+            });
+        }
+    }
+}
+
 impl Identity for World {
     fn can(&self, user: Option<u64>, capability: &str, _: &[Value]) -> bool {
         user == Some(1) && self.caps.borrow().iter().any(|c| c == capability)
@@ -283,6 +345,12 @@ impl Identity for World {
 impl ShellHooks for World {
     fn apply_filters(&self, hook: &str, args: &[Value]) -> Result<Value, ShellFailure> {
         self.note(&format!("filter {hook}"));
+        if self.dying_filters.borrow().contains(hook) {
+            return Err(ShellFailure::Died {
+                message: format!("{hook} died"),
+                status: 500,
+            });
+        }
         Ok(self
             .filters
             .borrow()
@@ -313,6 +381,18 @@ impl MenuSource for World {
 
 impl Options for World {
     fn get_option(&self, name: &str, _: Option<HookValue>) -> Result<HookValue, OptionsError> {
+        if let Some((zone, offset)) = &*self.previewed.borrow() {
+            match name {
+                "timezone_string" => return Ok(HookValue::Str(zone.clone())),
+                // `wp_timezone_override_offset()` for a zone: its offset now.
+                "gmt_offset" if !zone.is_empty() => {
+                    let hours = if zone == "Asia/Tokyo" { 9 } else { 0 };
+                    return Ok(HookValue::Int(hours));
+                }
+                "gmt_offset" => return Ok(offset.clone()),
+                _ => {}
+            }
+        }
         Ok(self
             .options
             .borrow()
@@ -329,6 +409,8 @@ impl Options for World {
     ) -> Result<bool, OptionsError> {
         unimplemented!()
     }
+    /// `new_admin_email` as WordPress saves it: an address that is not one is refused with its settings error and
+    /// not written; a valid one is stored beside an `adminhash` (the confirmation), `admin_email` unchanged.
     fn update_option(
         &self,
         name: &str,
@@ -336,14 +418,36 @@ impl Options for World {
         _: HookValue,
     ) -> Result<bool, OptionsError> {
         self.note(&format!("update_option {name}"));
+        if name == "new_admin_email" {
+            let HookValue::Str(address) = &value else {
+                return Ok(false);
+            };
+            if !address.contains('@') {
+                self.settings_errors.borrow_mut().push(settings_error(
+                    "new_admin_email",
+                    "invalid_new_admin_email",
+                    "The email address entered did not appear to be a valid email address. Please enter a valid email address.",
+                    "error",
+                ));
+                return Ok(false);
+            }
+            self.options.borrow_mut().insert(
+                "adminhash".into(),
+                HookValue::Array(vec![(
+                    speedyspec_wp_hooks_contracts::Key::Str("newemail".into()),
+                    value.clone(),
+                )]),
+            );
+        }
         self.written
             .borrow_mut()
             .push((name.to_owned(), value.clone()));
         self.options.borrow_mut().insert(name.to_owned(), value);
         Ok(true)
     }
-    fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
-        unimplemented!()
+    fn delete_option(&self, name: &str) -> Result<bool, OptionsError> {
+        self.note(&format!("delete_option {name}"));
+        Ok(self.options.borrow_mut().remove(name).is_some())
     }
 }
 
@@ -373,6 +477,18 @@ impl SettingsErrors for World {
     }
 }
 
+/// Takes the previewed timezone away and logs `unpreview` when dropped: the preview's Memento.
+struct Previewed(Rc<RefCell<Option<(String, HookValue)>>>, Log);
+
+impl Drop for Previewed {
+    fn drop(&mut self) {
+        self.0.borrow_mut().take();
+        self.1.borrow_mut().push("unpreview".into());
+    }
+}
+
+impl Restore for Previewed {}
+
 /// Logs `restore` when dropped: the bridge's Memento.
 struct Bridge(Log);
 
@@ -392,13 +508,18 @@ impl SettingsHelpers for World {
         unimplemented!()
     }
     fn get_locale(&self) -> String {
-        unimplemented!()
+        self.locale.borrow().clone()
     }
-    fn date_i18n(&self, _: &str, _: bool) -> String {
-        unimplemented!()
+    /// `{format}@{zone}`, or `{format}@UTC` in GMT.
+    fn date_i18n(&self, format: &str, gmt: bool) -> String {
+        self.dies_in("date_i18n");
+        let zone = if gmt { "UTC".to_owned() } else { self.zone() };
+        format!("{format}@{zone}")
     }
-    fn wp_date(&self, _: &str, _: Option<i64>) -> String {
-        unimplemented!()
+    /// `wp_date({format},{timestamp})@{zone}`.
+    fn wp_date(&self, format: &str, timestamp: Option<i64>) -> String {
+        let when = timestamp.map_or("now".to_owned(), |t| t.to_string());
+        format!("wp_date({format},{when})@{}", self.zone())
     }
     fn html_tag_values(&self, _: &str, _: &str, _: &str) -> Vec<String> {
         unimplemented!()
@@ -425,6 +546,102 @@ impl SettingsHelpers for World {
     }
     fn error_log(&self, message: &str) {
         self.note(&format!("error_log {message}"));
+    }
+    fn translate_with_context(&self, text: &str, _: &str) -> String {
+        text.to_owned()
+    }
+    fn translate_plural(&self, single: &str, plural: &str, number: i64) -> String {
+        if number == 1 { single } else { plural }.to_owned()
+    }
+    fn weekday(&self, day: i64) -> String {
+        [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ][day as usize]
+            .to_owned()
+    }
+    fn translate_user_role(&self, name: &str) -> String {
+        format!("{name} (translated)")
+    }
+    /// The zones by continent, `UTC`, and a few manual offsets.
+    fn timezone_choices(&self) -> Vec<TimezoneChoice> {
+        self.note("timezone_choices");
+        let options = |values: &[&str]| {
+            values
+                .iter()
+                .map(|v| {
+                    (
+                        (*v).to_owned(),
+                        v.rsplit('/').next().unwrap().replace('_', " "),
+                    )
+                })
+                .collect()
+        };
+        vec![
+            TimezoneChoice {
+                group: "America".into(),
+                options: options(&["America/New_York"]),
+            },
+            TimezoneChoice {
+                group: "Asia".into(),
+                options: options(&["Asia/Tokyo"]),
+            },
+            TimezoneChoice {
+                group: "Europe".into(),
+                options: options(&["Europe/Lisbon", "Europe/Paris"]),
+            },
+            TimezoneChoice {
+                group: "UTC".into(),
+                options: options(&["UTC"]),
+            },
+            TimezoneChoice {
+                group: "Manual Offsets".into(),
+                options: ["UTC-3.5", "UTC+0", "UTC+2", "UTC+14"]
+                    .iter()
+                    .map(|v| ((*v).to_owned(), (*v).replace(".5", ":30")))
+                    .collect(),
+            },
+        ]
+    }
+    /// The zones of `timezone_identifiers_list( ALL_WITH_BC )` but `US/Eastern`, which is deprecated.
+    fn canonical_timezone_identifiers(&self) -> Vec<String> {
+        self.zones
+            .iter()
+            .filter(|zone| *zone != "US/Eastern")
+            .cloned()
+            .collect()
+    }
+    fn timezone_in_dst(&self, zone: &str) -> Option<bool> {
+        self.note(&format!("timezone_in_dst {zone}"));
+        self.dst.borrow().get(zone).copied()
+    }
+    fn next_timezone_transition(&self, zone: &str) -> Option<TimezoneTransition> {
+        self.transitions.borrow().get(zone).copied()
+    }
+    /// The formats' tags stripped; anything else as it is.
+    fn sanitize_option(&self, name: &str, value: HookValue) -> HookValue {
+        self.note(&format!("sanitize_option {name}"));
+        match (name, value) {
+            ("date_format" | "time_format", HookValue::Str(format)) => {
+                HookValue::Str(strip_tags(&format))
+            }
+            (_, value) => value,
+        }
+    }
+    fn constant(&self, name: &str) -> Option<HookValue> {
+        self.constants.borrow().get(name).cloned()
+    }
+    fn preview_timezone(&self, timezone_string: &str, gmt_offset: HookValue) -> Box<dyn Restore> {
+        self.note(&format!(
+            "preview_timezone {timezone_string:?} {gmt_offset:?}"
+        ));
+        *self.previewed.borrow_mut() = Some((timezone_string.to_owned(), gmt_offset));
+        Box::new(Previewed(self.previewed.clone(), self.log.clone()))
     }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");
@@ -551,8 +768,13 @@ impl ShellHelpers for World {
     fn post_type_meta_caps(&self) -> Vec<String> {
         unimplemented!()
     }
-    fn html_entity_decode(&self, _: &str) -> String {
-        unimplemented!()
+    /// A stand-in for `html_entity_decode()`: `&amp;`, `&quot;`, `&#039;`, `&lt;` and `&gt;`.
+    fn html_entity_decode(&self, s: &str) -> String {
+        s.replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
     }
     fn admin_url_to(&self, _: &str) -> String {
         unimplemented!()

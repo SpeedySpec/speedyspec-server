@@ -11,13 +11,16 @@
 //!   are the helpers the screens share.
 //! - [`capture_settings_sections`] is `legacySections` (`wp_admin_capture_settings_sections()`): what plugins add to a
 //!   settings screen, captured on the classic screen.
+//! - [`GeneralSettings`] is `settings/general`, with its plain routes [`GeneralPreview`] and
+//!   [`DismissPendingAdminEmail`].
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
 //!   and bind.
 //!
 //! Patterns: Ports and Adapters (every dependency is a port: [`SettingsPorts`], [`SettingsHelpers`], implemented over
 //! PHP by `speedyspec-admin-php`); Strategy ([`SettingsPage`]); Template Method ([`SettingsController`] in the write
 //! pipeline); Service Locator, optional (an unbound area port is `None`); Memento (the bridge's guard restores
-//! `$_POST`); Value Objects ([`LegacySections`], [`ShownChoice`], [`SettingsNotice`], [`SubmittedValues`]).
+//! `$_POST`); Value Objects ([`LegacySections`], [`ShownChoice`], [`SettingsNotice`], [`SubmittedValues`],
+//! [`ArgSchema`], [`TimezoneChoice`], [`TimezoneTransition`]).
 
 mod capture;
 mod controller;
@@ -25,16 +28,20 @@ mod legacy_args;
 mod notices;
 mod operations;
 mod page;
+mod pages;
 mod ports;
 mod save;
 mod shown;
 
 pub use capture::{LegacySections, capture_settings_sections};
 pub use controller::SettingsController;
-pub use legacy_args::{parse_legacy_names, parse_legacy_values};
+pub use legacy_args::{ArgKind, ArgSchema, parse_legacy_names, parse_legacy_values};
 pub use notices::{SettingsNotice, notice, prepare_notice};
 pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
 pub use page::{SettingsPage, SubmittedValues};
-pub use ports::{SettingsHelpers, SettingsPorts, SettingsPortsFactory};
+pub use pages::{DismissPendingAdminEmail, GeneralPreview, GeneralSettings};
+pub use ports::{
+    SettingsHelpers, SettingsPorts, SettingsPortsFactory, TimezoneChoice, TimezoneTransition,
+};
 pub use save::save_settings_page;
 pub use shown::{ShownChoice, shown_choice, unshown_checkboxes};

@@ -127,6 +127,199 @@ pub(crate) fn validate_legacy_names(
     }
 }
 
+/// The type of a scalar argument (`type` in its schema).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArgKind {
+    String,
+    Integer,
+    Number,
+    Boolean,
+}
+
+impl ArgKind {
+    fn name(self) -> &'static str {
+        match self {
+            ArgKind::String => "string",
+            ArgKind::Integer => "integer",
+            ArgKind::Number => "number",
+            ArgKind::Boolean => "boolean",
+        }
+    }
+}
+
+/// A scalar argument's schema, as a route's `args` declare it (Value Object): its type and the keywords the settings
+/// routes use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArgSchema {
+    pub kind: ArgKind,
+    /// `description`, untranslated.
+    pub description: &'static str,
+    /// `maxLength` (strings).
+    pub max_length: Option<usize>,
+    /// `minimum` (numbers and integers).
+    pub minimum: Option<i64>,
+    /// `maximum` (numbers and integers).
+    pub maximum: Option<i64>,
+}
+
+impl ArgSchema {
+    /// A schema of `kind` with no keyword but its description.
+    pub const fn of(kind: ArgKind, description: &'static str) -> ArgSchema {
+        ArgSchema {
+            kind,
+            description,
+            max_length: None,
+            minimum: None,
+            maximum: None,
+        }
+    }
+}
+
+/// `rest_validate_value_from_schema( $value, $schema, $param )` for a scalar schema: the type (`rest_is_boolean()`,
+/// `is_numeric()` and `rest_is_integer()`, `is_string()`), then `minimum`/`maximum` and `maxLength`, with the
+/// reference's codes and messages. `translate` is `__()`, `plural` is `_n()`.
+pub(crate) fn validate_value(
+    value: &Value,
+    schema: &ArgSchema,
+    param: &str,
+    translate: &dyn Fn(&str) -> String,
+    plural: &dyn Fn(&str, &str, i64) -> String,
+) -> Result<(), SchemaError> {
+    let invalid_type = || not_of_type(param, schema.kind.name(), translate);
+    match schema.kind {
+        ArgKind::Boolean => {
+            if !is_rest_boolean(value) {
+                return Err(invalid_type());
+            }
+        }
+        ArgKind::String => {
+            let Value::String(text) = value else {
+                return Err(invalid_type());
+            };
+            if let Some(max) = schema.max_length
+                && text.chars().count() > max
+            {
+                let max = max as i64;
+                // `number_format_i18n()` of the settings routes' bounds (under 1000) is the number itself.
+                return Err(SchemaError {
+                    code: "rest_too_long",
+                    message: plural(
+                        "%1$s must be at most %2$s character long.",
+                        "%1$s must be at most %2$s characters long.",
+                        max,
+                    )
+                    .replacen("%1$s", param, 1)
+                    .replacen("%2$s", &max.to_string(), 1),
+                    data: Value::Null,
+                });
+            }
+        }
+        ArgKind::Number | ArgKind::Integer => {
+            let Some(number) = numeric(value) else {
+                return Err(invalid_type());
+            };
+            if let Some(message) = out_of_bounds(number, schema, param, translate) {
+                return Err(SchemaError {
+                    code: "rest_out_of_bounds",
+                    message,
+                    data: Value::Null,
+                });
+            }
+            if schema.kind == ArgKind::Integer && !is_rest_integer(value, number) {
+                return Err(invalid_type());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `rest_sanitize_value_from_schema()` for a valid scalar: `(string)`, `(int)`, `(float)` or
+/// `rest_sanitize_boolean()`.
+pub(crate) fn sanitize_value(value: &Value, schema: &ArgSchema) -> Value {
+    match schema.kind {
+        ArgKind::String => Value::String(php_text(value)),
+        ArgKind::Integer => Value::Int(numeric(value).map_or(0, |n| n as i64)),
+        ArgKind::Number => Value::Float(numeric(value).unwrap_or(0.0)),
+        ArgKind::Boolean => Value::Bool(match value {
+            Value::Bool(b) => *b,
+            Value::String(s) if s.eq_ignore_ascii_case("false") => false,
+            Value::String(s) => !s.is_empty() && s != "0",
+            other => numeric(other).is_some_and(|n| n != 0.0),
+        }),
+    }
+}
+
+/// The `minimum`/`maximum` refusal of `rest_validate_number_value_from_schema()` (the settings routes declare no
+/// exclusive bound).
+fn out_of_bounds(
+    number: f64,
+    schema: &ArgSchema,
+    param: &str,
+    translate: &dyn Fn(&str) -> String,
+) -> Option<String> {
+    let format = |text: &str, bounds: &[i64]| {
+        let mut message = translate(text).replacen("%1$s", param, 1);
+        for (i, bound) in bounds.iter().enumerate() {
+            message = message.replacen(&format!("%{}$d", i + 2), &bound.to_string(), 1);
+        }
+        message
+    };
+    match (schema.minimum, schema.maximum) {
+        (Some(min), None) if number < min as f64 => {
+            Some(format("%1$s must be greater than or equal to %2$d", &[min]))
+        }
+        (None, Some(max)) if number > max as f64 => {
+            Some(format("%1$s must be less than or equal to %2$d", &[max]))
+        }
+        (Some(min), Some(max)) if number < min as f64 || number > max as f64 => Some(format(
+            "%1$s must be between %2$d (inclusive) and %3$d (inclusive)",
+            &[min, max],
+        )),
+        _ => None,
+    }
+}
+
+/// `rest_is_boolean()`: a boolean, `true`/`false`/`1`/`0` in any case, or the integers 0 and 1.
+fn is_rest_boolean(value: &Value) -> bool {
+    match value {
+        Value::Bool(_) => true,
+        Value::String(s) => ["false", "true", "0", "1"].contains(&s.to_ascii_lowercase().as_str()),
+        Value::Int(i) => *i == 0 || *i == 1,
+        _ => false,
+    }
+}
+
+/// `is_numeric()`, as the number: an integer, a float, or a numeric string (surrounding whitespace allowed).
+fn numeric(value: &Value) -> Option<f64> {
+    match value {
+        Value::Int(i) => Some(*i as f64),
+        Value::Float(f) => Some(*f),
+        Value::String(s) => {
+            let trimmed = s.trim_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
+            let numeric = trimmed.bytes().any(|b| b.is_ascii_digit())
+                && trimmed
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'));
+            numeric.then(|| trimmed.parse::<f64>().ok()).flatten()
+        }
+        _ => None,
+    }
+}
+
+/// `rest_is_integer()`: an integer, a canonical integer string, or a numeric value with no fraction.
+fn is_rest_integer(value: &Value, number: f64) -> bool {
+    match value {
+        Value::Int(_) => true,
+        Value::String(s) => {
+            let t = s.trim_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
+            let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                || number == number.floor()
+        }
+        _ => number == number.floor(),
+    }
+}
+
 /// `rest_invalid_type`: `{param} is not of type {kind}.`, with `data.param`.
 fn not_of_type(param: &str, kind: &str, translate: &dyn Fn(&str) -> String) -> SchemaError {
     SchemaError {

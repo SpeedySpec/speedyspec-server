@@ -17,7 +17,8 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::HookValue;
 
 use crate::legacy_args::{
-    SchemaError, hook_value, rest_list, validate_legacy, validate_legacy_names,
+    SchemaError, hook_value, rest_list, sanitize_value, validate_legacy, validate_legacy_names,
+    validate_value,
 };
 use crate::notices::{SettingsNotice, notice};
 use crate::operations::route_hooks;
@@ -27,7 +28,7 @@ use crate::{
     parse_legacy_values,
 };
 
-/// The arguments a save declares with a schema (the page's field properties join in each screen's task).
+/// The arguments every save declares with a schema; the page's value properties join them.
 const DECLARED_ARGS: [&str; 2] = ["legacy", "legacyNames"];
 
 /// The refusal of a read or a save the user may not do.
@@ -49,7 +50,7 @@ impl SettingsController {
             .can(call.user, &self.page.read_capability(&p), &[])
         {
             self.page
-                .settings(&p)
+                .settings(&p, call.user)
                 .map(|settings| AdminReply::ok(Value::Map(settings)))
         } else {
             Err(forbidden(&p, call))
@@ -62,7 +63,7 @@ impl SettingsController {
     /// pipeline.
     pub fn update(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        if let Some(refusal) = invalid_args(&p, call) {
+        if let Some(refusal) = invalid_args(self.page.as_ref(), &p, call) {
             return Ok(refusal);
         }
         // The group's `sanitize_option_*` hooks are learned while authorizing (`authorized_hooks`).
@@ -122,9 +123,44 @@ fn write_steps(page: &dyn SettingsPage, p: &SettingsPorts) -> Result<WriteSteps,
     })
 }
 
-/// `WP_REST_Request::sanitize_params()` over the arguments the route declares (`legacy`, `legacyNames`), in the
-/// request's order: 400 `rest_invalid_param` listing each refused one, or `None`.
-fn invalid_args(p: &SettingsPorts, call: &AdminCall) -> Option<AdminReply> {
+/// `WP_REST_Request::sanitize_params()` over the arguments the route declares (the page's value properties, `legacy`,
+/// `legacyNames`), in the request's order: 400 `rest_invalid_param` listing each refused one, or `None`.
+fn invalid_args(
+    page: &dyn SettingsPage,
+    p: &SettingsPorts,
+    call: &AdminCall,
+) -> Option<AdminReply> {
+    let properties = page.value_properties();
+    let declared = properties
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(DECLARED_ARGS)
+        .collect::<Vec<_>>();
+    let invalid = check_args(
+        p,
+        call,
+        &declared,
+        |name, value, translate| match properties.iter().find(|(property, _)| *property == name) {
+            Some((_, schema)) => {
+                let plural =
+                    |single: &str, many: &str, n: i64| p.helpers.translate_plural(single, many, n);
+                validate_value(value, schema, name, translate, &plural)
+            }
+            None if name == "legacy" => validate_legacy(value, translate),
+            None => validate_legacy_names(value, translate),
+        },
+    );
+    (!invalid.is_empty()).then(|| invalid_param_details(&p.shell, &invalid))
+}
+
+/// Each of `declared` the request gives (the body's keys, then the query's, in order), checked by `check`: the refused
+/// ones.
+pub(crate) fn check_args(
+    p: &SettingsPorts,
+    call: &AdminCall,
+    declared: &[&str],
+    check: impl Fn(&str, &Value, &dyn Fn(&str) -> String) -> Result<(), SchemaError>,
+) -> Vec<InvalidParam> {
     let translate = |text: &str| p.shell.helpers.translate(text);
     let body_keys = match &call.body {
         Value::Map(entries) => entries.keys().map(String::as_str).collect(),
@@ -135,22 +171,17 @@ fn invalid_args(p: &SettingsPorts, call: &AdminCall) -> Option<AdminReply> {
         .into_iter()
         .chain(call.query.keys().map(String::as_str))
     {
-        if let Some(arg) = DECLARED_ARGS.iter().find(|arg| **arg == key)
+        if let Some(arg) = declared.iter().find(|arg| **arg == key)
             && !names.contains(arg)
         {
             names.push(arg);
         }
     }
-    let invalid: Vec<InvalidParam> = names
+    names
         .into_iter()
         .filter_map(|name| {
             let value = param(call, name)?;
-            let checked = if name == "legacy" {
-                validate_legacy(value, &translate)
-            } else {
-                validate_legacy_names(value, &translate)
-            };
-            checked.err().map(
+            check(name, value, &translate).err().map(
                 |SchemaError {
                      code,
                      message,
@@ -163,12 +194,11 @@ fn invalid_args(p: &SettingsPorts, call: &AdminCall) -> Option<AdminReply> {
                 },
             )
         })
-        .collect();
-    (!invalid.is_empty()).then(|| invalid_param_details(&p.shell, &invalid))
+        .collect()
 }
 
 /// `rest_forbidden` with `rest_authorization_required_code()`: 401 signed out, 403 signed in.
-fn forbidden(p: &SettingsPorts, call: &AdminCall) -> AdminError {
+pub(crate) fn forbidden(p: &SettingsPorts, call: &AdminCall) -> AdminError {
     let status = if call.user.is_some() { 403 } else { 401 };
     error(
         "rest_forbidden",
@@ -218,11 +248,20 @@ impl SettingsStage<'_> {
                 Value::map([("status", Value::Int(400)), ("params", params)]),
             ));
         }
+        // Checked against their schema already: sanitized as `rest_sanitize_value_from_schema()` does.
+        let properties = self.page.value_properties();
         let values = available
             .iter()
+            .chain(self.page.extra_values())
             .filter_map(|field| match param(call, field) {
                 None | Some(Value::Null) => None,
-                Some(value) => Some(((*field).to_owned(), value.clone())),
+                Some(value) => {
+                    let value = match properties.iter().find(|(name, _)| name == field) {
+                        Some((_, schema)) => sanitize_value(value, schema),
+                        None => value.clone(),
+                    };
+                    Some(((*field).to_owned(), value))
+                }
             })
             .collect();
         // Checked against their schema already: lists (`rest_sanitize_array()`).
@@ -363,7 +402,7 @@ impl WriteStage for SettingsStage<'_> {
             .identity
             .can(call.user, &self.page.read_capability(p), &[])
         {
-            self.page.settings(p)?
+            self.page.settings(p, call.user)?
         } else {
             IndexMap::new()
         };
@@ -451,7 +490,7 @@ impl PreparedError {
 }
 
 /// `$request->get_param( $name )`: the body, then the query.
-fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
+pub(crate) fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
     call.body.get(name).or_else(|| call.query.get(name))
 }
 

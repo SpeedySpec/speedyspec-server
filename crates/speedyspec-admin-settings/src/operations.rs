@@ -13,7 +13,16 @@ use speedyspec_admin_shell::{ShellOperation, admin_operation};
 use speedyspec_operation_contracts::{Kind, Property, Schema, SchemaKind};
 use speedyspec_rest_contracts::RestMethod;
 
-use crate::{SettingsController, SettingsPage, SettingsPortsFactory};
+use crate::{
+    DismissPendingAdminEmail, GeneralPreview, GeneralSettings, SettingsController, SettingsPage,
+    SettingsPortsFactory,
+};
+
+/// The general screen's preview, a plain route.
+pub const GENERAL_PREVIEW: &str = "ss-admin-api/settings-general-preview";
+
+/// The general screen's pending admin email, a plain route.
+pub const GENERAL_PENDING_ADMIN_EMAIL: &str = "ss-admin-api/settings-general-pending-admin-email";
 
 /// One settings screen's routes: its path segment, its option group and the hooks its routes fire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,8 +131,11 @@ pub(crate) fn route_hooks(page: &str) -> Vec<String> {
 }
 
 /// The page Strategy of option group `page`, once its screen is ported. Each screen's task adds its own.
-fn strategy(_page: &str) -> Option<Rc<dyn SettingsPage>> {
-    None
+fn strategy(page: &str) -> Option<Rc<dyn SettingsPage>> {
+    match page {
+        "general" => Some(Rc::new(GeneralSettings)),
+        _ => None,
+    }
 }
 
 /// The screens served: each route whose page Strategy exists.
@@ -134,9 +146,9 @@ fn screens() -> Vec<(&'static SettingsRoute, Rc<dyn SettingsPage>)> {
         .collect()
 }
 
-/// The settings routes, registered at the start of every request. The plain routes (the general screen's preview
-/// and pending admin email) will answer through `_ports`.
-pub fn settings_registrar(_ports: SettingsPortsFactory) -> Registrar {
+/// The settings routes, registered at the start of every request: each screen's read and update routes, then the
+/// plain routes (the general screen's preview and pending admin email), which answer through `ports`.
+pub fn settings_registrar(ports: SettingsPortsFactory) -> Registrar {
     Rc::new(move |_pages, routes| {
         for (route, _) in screens() {
             for admin_route in screen_routes(route) {
@@ -144,7 +156,43 @@ pub fn settings_registrar(_ports: SettingsPortsFactory) -> Registrar {
                 let _ = routes.register(admin_route);
             }
         }
+        for admin_route in plain_routes(&ports) {
+            let _ = routes.register(admin_route);
+        }
     })
+}
+
+/// The plain routes: no hook of their own fires (their filters fire inside helpers and the options API).
+fn plain_routes(ports: &SettingsPortsFactory) -> [AdminRoute; 2] {
+    let plain =
+        |name: &str, route: &str, method: RestMethod, handler: Rc<dyn PlainRouteHandler>| {
+            AdminRoute {
+                name: RouteName::new(name).expect("the settings route names are valid"),
+                route: route.into(),
+                methods: vec![method],
+                handler: RouteHandler::Plain(handler),
+                capability: None,
+                hooks: Vec::new(),
+            }
+        };
+    [
+        plain(
+            GENERAL_PREVIEW,
+            "/settings/general/preview",
+            RestMethod::Get,
+            Rc::new(GeneralPreview {
+                ports: ports.clone(),
+            }),
+        ),
+        plain(
+            GENERAL_PENDING_ADMIN_EMAIL,
+            "/settings/general/pending-admin-email",
+            RestMethod::Delete,
+            Rc::new(DismissPendingAdminEmail {
+                ports: ports.clone(),
+            }),
+        ),
+    ]
 }
 
 /// The settings operations, answering through the ports `ports` builds.
@@ -180,6 +228,7 @@ fn screen_operations(
     page: Rc<dyn SettingsPage>,
     ports: SettingsPortsFactory,
 ) -> [ShellOperation; 2] {
+    let values = value_args(page.as_ref());
     let controller = Rc::new(SettingsController { page, ports });
     let read = admin_operation(
         &route.read_name(),
@@ -196,9 +245,28 @@ fn screen_operations(
         Rc::new(Update(controller)),
     );
     if let SchemaKind::Object { properties, .. } = &mut update.spec.input.schema.kind {
+        properties.extend(values);
         properties.extend(legacy_args());
     }
     [read, update]
+}
+
+/// The page's value properties (`get_value_properties()`), declared with their descriptions and not constrained
+/// (`Any`): the controller checks them as the reference's REST server does, with its codes and messages.
+fn value_args(page: &dyn SettingsPage) -> IndexMap<String, Property> {
+    page.value_properties()
+        .iter()
+        .map(|(name, schema)| {
+            let property = Property {
+                schema: Schema {
+                    description: Some(schema.description.to_owned()),
+                    ..Schema::of(SchemaKind::Any)
+                },
+                required: false,
+            };
+            ((*name).to_owned(), property)
+        })
+        .collect()
 }
 
 /// `legacy` and `legacyNames`, declared as the reference describes them, not constrained (`Any`): the controller
@@ -280,7 +348,11 @@ mod tests {
         fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
             unreachable!()
         }
-        fn settings(&self, _: &SettingsPorts) -> Result<IndexMap<String, Value>, AdminError> {
+        fn settings(
+            &self,
+            _: &SettingsPorts,
+            _: Option<u64>,
+        ) -> Result<IndexMap<String, Value>, AdminError> {
             unreachable!()
         }
         fn save(

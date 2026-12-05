@@ -526,7 +526,11 @@ impl SettingsPage for Saving {
     fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
         &[]
     }
-    fn settings(&self, _: &SettingsPorts) -> Result<IndexMap<String, Value>, AdminError> {
+    fn settings(
+        &self,
+        _: &SettingsPorts,
+        _: Option<u64>,
+    ) -> Result<IndexMap<String, Value>, AdminError> {
         Ok(IndexMap::from([("WPLANG".to_owned(), s("de_DE"))]))
     }
     fn save(
