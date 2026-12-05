@@ -234,6 +234,37 @@ impl ExtensionHelpers for PhpExtensionHelpers {
             .map_or(0, |v| u64::try_from(php_int(&v)).unwrap_or(0))
     }
 
+    fn number_format_i18n(&self, number: f64) -> String {
+        self.text("number_format_i18n", &[Php::Float(number)])
+    }
+
+    fn set_url_scheme(&self, url: &str) -> String {
+        self.text("set_url_scheme", &[s(url)])
+    }
+
+    fn home_url(&self) -> String {
+        self.text("home_url", &[])
+    }
+
+    fn site_url(&self) -> String {
+        self.text("site_url", &[])
+    }
+
+    fn esc_url(&self, url: &str) -> String {
+        self.text("esc_url", &[s(url)])
+    }
+
+    fn update_php_url(&self) -> String {
+        self.text("wp_get_update_php_url", &[])
+    }
+
+    fn update_php_annotation(&self, before: &str, after: &str) -> String {
+        self.text(
+            "wp_update_php_annotation",
+            &[s(before), s(after), Php::Bool(false)],
+        )
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }

@@ -142,6 +142,88 @@ pub(crate) fn int_of(s: &str) -> i64 {
         .unwrap_or(if bytes[0] == b'-' { i64::MIN } else { i64::MAX })
 }
 
+/// `(float) $string`: the number of its numeric prefix (`"4.5abc"` is 4.5, `"1e3"` is 1000), 0 when there is none.
+pub(crate) fn float_of(s: &str) -> f64 {
+    let s = s.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+    let bytes = s.as_bytes();
+    let digits = |from: usize| {
+        bytes[from.min(bytes.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let whole = digits(end);
+    end += whole;
+    let mut fraction = 0;
+    if bytes.get(end) == Some(&b'.') {
+        fraction = digits(end + 1);
+        if whole + fraction > 0 {
+            end += 1 + fraction;
+        }
+    }
+    if whole + fraction == 0 {
+        return 0.0;
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+        let exponent = digits(end + 1 + sign);
+        if exponent > 0 {
+            end += 1 + sign + exponent;
+        }
+    }
+    s[..end].parse().unwrap_or(0.0)
+}
+
+/// `(float) $value` for a scalar; 0 for anything else.
+pub(crate) fn float_value(value: &Value) -> f64 {
+    match value {
+        Value::Bool(b) => f64::from(u8::from(*b)),
+        Value::Int(i) => *i as f64,
+        Value::Float(f) => *f,
+        Value::String(s) => float_of(s),
+        _ => 0.0,
+    }
+}
+
+/// `(int) $value` for a scalar; 0 for anything else.
+pub(crate) fn int_value(value: &Value) -> i64 {
+    match value {
+        Value::Bool(b) => i64::from(*b),
+        Value::Int(i) => *i,
+        Value::Float(f) if f.is_finite() => *f as i64,
+        Value::String(s) => int_of(s),
+        _ => 0,
+    }
+}
+
+/// `empty( $value )`.
+pub(crate) fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => true,
+        Value::Int(i) => *i == 0,
+        Value::Float(f) => *f == 0.0,
+        Value::String(s) => s.is_empty() || s == "0",
+        Value::List(items) => items.is_empty(),
+        Value::Map(map) => map.is_empty(),
+        _ => false,
+    }
+}
+
+/// PHP's `rawurlencode()`: letters, digits and `-_.~` kept, every other byte as `%XX`.
+pub(crate) fn rawurlencode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(b))
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 /// PHP's `urlencode()`: letters, digits and `-_.` kept, a space as `+`, every other byte as `%XX`.
 pub(crate) fn urlencode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -195,6 +277,27 @@ mod tests {
         ] {
             assert_eq!(int_of(s), i, "{s:?}");
         }
+    }
+
+    #[test]
+    fn floats_of_strings_as_php_casts_them() {
+        for (s, f) in [
+            ("92.5", 92.5),
+            ("4.5abc", 4.5),
+            ("1e3", 1000.0),
+            (".5", 0.5),
+            ("abc", 0.0),
+            ("", 0.0),
+            (" -2", -2.0),
+            ("7.", 7.0),
+        ] {
+            assert_eq!(float_of(s), f, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn rawurlencode_matches_php() {
+        assert_eq!(rawurlencode("1.0 beta~"), "1.0%20beta~");
     }
 
     #[test]

@@ -5,7 +5,8 @@
 //! The admin's extension routes under `ss-admin-api/v1`, as plain Rust over ports: [`ExtensionPorts`] holds the area
 //! contracts (an unbound area is `None` and its route answers as unavailable, [`require`]), the WordPress helpers
 //! still in PHP ([`ExtensionHelpers`]), WordPress's hooks (the shell's `ShellHooks`), the write runner
-//! ([`WriteRunner`]), the extension guard ([`ExtensionGuard`]) and the request's uploaded files ([`RequestFiles`]).
+//! ([`WriteRunner`]), the answer builders filter ([`AnswerBuilders`]), the extension guard ([`ExtensionGuard`]) and
+//! the request's uploaded files ([`RequestFiles`]).
 //!
 //! What every route shares: [`ExtError`] (a `WP_Error` with its data) and the checks made first ([`not_logged_in`],
 //! [`check_capability`]); [`validate_file`], WordPress's path check, in Rust; the list query a plugin write returns
@@ -17,8 +18,12 @@
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
+//! - The answer builders ([`builder_for`]: the Rust defaults, then the `wp_admin_{plugin,theme}_answer_builders`
+//!   filter through [`AnswerBuilders`]), the `import` and `theme-install` parts, and the theme directory's card
+//!   ([`theme_card`]).
 //! - The upgrader's skin ([`RestUpgraderSkin`]) and the error of an upgrader run ([`package_error`]).
 
+mod builders;
 mod credentials;
 mod directory;
 mod errors;
@@ -35,6 +40,10 @@ use std::rc::Rc;
 use speedyspec_admin_contracts::{AdminRoute, Registrar, RouteHandler, RouteName};
 use speedyspec_rest_contracts::RestMethod;
 
+pub use builders::{
+    AnswerBuilders, BuilderEntry, BuilderFamily, ScreenPartBuilder, builder_for, import_part,
+    theme_card, theme_install_part,
+};
 pub use credentials::{
     Answer, CREDENTIAL_FIELDS, CredentialsForm, FormError, FormLabels, Submitted,
     credentials_required, form, redact, resolve,

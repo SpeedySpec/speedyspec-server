@@ -57,7 +57,8 @@ use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use extensions::{
-    PhpExtensionGuard, PhpExtensionHelpers, PhpRequestFiles, PhpWriteRunner, thrown_error,
+    PhpAnswerBuilders, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers, PhpRequestFiles,
+    PhpWriteRunner, thrown_error,
 };
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
@@ -302,8 +303,8 @@ impl AdminArea {
 
     /// The extension routes' ports for the current request: every area resolved from the container with
     /// `optional_port` at its contracts crate's key (`None` where nothing is bound), the classic screen entry and the
-    /// `screen` and `nonces` areas as [`AdminArea::shell_ports`] has them, and the PHP edge (helpers, hooks, the write
-    /// runner, the extension guard and the request's files). `identity` checks capabilities for a user, `options`,
+    /// `screen` and `nonces` areas as [`AdminArea::shell_ports`] has them, and the PHP edge (helpers, hooks, the
+    /// answer builders filter, the write runner, the extension guard and the request's files). `identity` checks capabilities for a user, `options`,
     /// `network_options` and `meta` are the database's options, network options and metadata APIs.
     pub fn extension_ports(
         &self,
@@ -340,6 +341,7 @@ impl AdminArea {
             network_options,
             meta,
             hooks: Rc::new(PhpShellHooks),
+            builders: Rc::new(PhpAnswerBuilders),
             helpers: Rc::new(PhpExtensionHelpers::new()),
             writes: Rc::new(PhpWriteRunner),
             guard: Rc::new(PhpExtensionGuard::new()),

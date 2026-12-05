@@ -19,7 +19,7 @@ use speedyspec_wp_updates_contracts::{AutoUpdates, UpdateChecks};
 use speedyspec_wp_upgrader_contracts::{Upgrader, UploadedFile, UploadedPackages};
 use speedyspec_wp_users_contracts::Nonces;
 
-use crate::ExtError;
+use crate::{AnswerBuilders, ExtError};
 
 /// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
 pub type ExtensionPortsFactory = Rc<dyn Fn() -> ExtensionPorts>;
@@ -36,6 +36,9 @@ pub struct ExtensionPorts {
     /// The metadata API (user meta: `update_user_meta()`, `get_user_option()`); always bound.
     pub meta: Rc<dyn Metadata>,
     pub hooks: Rc<dyn ShellHooks>,
+    /// The `wp_admin_{plugin,theme}_answer_builders` filters (always bound, as the hooks are: a PHP callable a plugin
+    /// adds cannot travel back through [`ShellHooks::apply_filters`]'s operation values).
+    pub builders: Rc<dyn AnswerBuilders>,
     pub helpers: Rc<dyn ExtensionHelpers>,
     pub writes: Rc<dyn WriteRunner>,
     pub guard: Rc<dyn ExtensionGuard>,
@@ -121,6 +124,20 @@ pub trait ExtensionHelpers: RedirectHelpers {
     fn has_callbacks_except(&self, hook: &str, except: &[(&str, i64)]) -> bool;
     /// `get_current_user_id()`.
     fn current_user(&self) -> u64;
+    /// `number_format_i18n( $number )`: no decimals, in the locale's separators.
+    fn number_format_i18n(&self, number: f64) -> String;
+    /// `set_url_scheme( $url )`: the request's scheme on an absolute or protocol-relative address.
+    fn set_url_scheme(&self, url: &str) -> String;
+    /// `home_url()`.
+    fn home_url(&self) -> String;
+    /// `site_url()`.
+    fn site_url(&self) -> String;
+    /// `esc_url( $url )`.
+    fn esc_url(&self, url: &str) -> String;
+    /// `wp_get_update_php_url()`.
+    fn update_php_url(&self) -> String;
+    /// `wp_update_php_annotation( $before, $after, false )`: empty when there is no annotation.
+    fn update_php_annotation(&self, before: &str, after: &str) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

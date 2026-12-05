@@ -1,18 +1,21 @@
 //! The extension routes' PHP edge (`speedyspec-admin-extensions`' ports, adapted to PHP): [`PhpWriteRunner`]
 //! (`_wp_admin_rest_write()`), [`PhpExtensionGuard`] (`_wp_admin_code_guarded()` and the answer guard),
-//! [`PhpRequestFiles`] (`$_FILES`) and [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet).
+//! [`PhpRequestFiles`] (`$_FILES`), [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet) and
+//! [`PhpAnswerBuilders`] (the answer builders filters, a plugin's callable adapted by [`PhpCallableBuilder`]).
 //!
 //! `wp_die()` and `wp_redirect()` are caught by phase 2's one interception (`crate::classic::die`), and an `exit` is
 //! answered on the one exit path (`crate::exit_answer`). The adapters keep no per-request thread-local of their own.
 //!
-//! Patterns: Adapter (each port over PHP); Memento (the write runner's `$_POST`/`$_REQUEST` and buffer level, put
-//! back by a guard's `Drop`).
+//! Patterns: Adapter (each port over PHP, a plugin's builder callable as a `ScreenPartBuilder`); Memento (the write
+//! runner's `$_POST`/`$_REQUEST` and buffer level, put back by a guard's `Drop`).
 
+mod callable_builder;
 mod files;
 mod guard;
 mod helpers;
 mod write_runner;
 
+pub use callable_builder::{PhpAnswerBuilders, PhpCallableBuilder};
 pub use files::PhpRequestFiles;
 pub use guard::PhpExtensionGuard;
 pub use helpers::PhpExtensionHelpers;

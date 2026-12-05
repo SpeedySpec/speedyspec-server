@@ -9,12 +9,12 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_extensions::{
-    ExtError, ExtensionGuard, ExtensionHelpers, GuardContext, GuardEnding, GuardExitAnswer,
-    Guarded, RequestFiles, WriteRunner,
+    AnswerBuilders, BuilderEntry, BuilderFamily, ExtError, ExtensionGuard, ExtensionHelpers,
+    GuardContext, GuardEnding, GuardExitAnswer, Guarded, RequestFiles, WriteRunner,
 };
 use speedyspec_admin_php::{
-    AdminArea, PhpExtensionGuard, PhpExtensionHelpers, PhpRequestFiles, PhpWriteRunner,
-    thrown_error,
+    AdminArea, PhpAnswerBuilders, PhpExtensionGuard, PhpExtensionHelpers, PhpRequestFiles,
+    PhpWriteRunner, thrown_error,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -130,6 +130,10 @@ const CASES: &[(&str, Case)] = &[
     ),
     ("request_files_read_single_files", case_files),
     ("helpers_has_callbacks_except", case_has_callbacks_except),
+    (
+        "answer_builders_keep_defaults_and_call_php_callables",
+        case_answer_builders,
+    ),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "write_runner_drops_redirects_when_recording",
@@ -358,6 +362,99 @@ fn case_has_callbacks_except(php: &Php) -> Result<(), String> {
             "an empty hook".into()
         })?;
         check(helpers.take_failure().is_none(), || "a failure kept".into())
+    })
+}
+
+fn case_answer_builders(php: &Php) -> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    restored(php, || {
+        run(
+            php,
+            r#"
+            function acme_import_part($item, $query) {
+                echo 'printed';
+                return ['acme' => $item, 'view' => $query['view']];
+            }
+            function acme_builders($builders) {
+                $builders['acme-import'] = $builders['import'];
+                $builders['import'] = 'acme_import_part';
+                $builders['number'] = 42;
+                $builders['nothing'] = 'no_such_function';
+                $builders['other'] = 'ss-admin:theme/theme-install';
+                $builders['throws'] = function ($item, $query) { throw new Error('secret'); };
+                $builders['dies'] = function ($item, $query) { wp_die('<b>No</b>', '', 403); };
+                $builders['text'] = function ($item, $query) { return 'x'; };
+                return $builders;
+            }
+            add_filter('wp_admin_plugin_answer_builders', 'acme_builders');
+            "#,
+        )?;
+        let filtered = PhpAnswerBuilders
+            .filtered(BuilderFamily::Plugin, &["import"])
+            .map_err(|failure| format!("{failure:?}"))?;
+        let kinds: Vec<(String, String)> = filtered
+            .iter()
+            .map(|(screen, entry)| {
+                let kind = match entry {
+                    BuilderEntry::Default(name) => format!("default {name}"),
+                    BuilderEntry::Callable(_) => "callable".to_owned(),
+                };
+                (screen.clone(), kind)
+            })
+            .collect();
+        let want: Vec<(String, String)> = [
+            ("import", "callable"),
+            ("acme-import", "default import"),
+            ("throws", "callable"),
+            ("dies", "callable"),
+            ("text", "callable"),
+        ]
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect();
+        check(kinds == want, || format!("filtered: {kinds:?}"))?;
+        let callable = |screen: &str| {
+            filtered
+                .iter()
+                .find_map(|(listed, entry)| match entry {
+                    BuilderEntry::Callable(builder) if listed == screen => Some(builder.clone()),
+                    _ => None,
+                })
+                .expect("a callable")
+        };
+        let query = BTreeMap::from([("view".to_owned(), "all".to_owned())]);
+        // A PHP callable replaces the default; what it prints is discarded.
+        let part = callable("import").build("akismet/akismet.php", &query);
+        let expected = indexmap::IndexMap::from([
+            ("acme".to_owned(), Neutral::from("akismet/akismet.php")),
+            ("view".to_owned(), Neutral::from("all")),
+        ]);
+        check(part == Ok(expected), || format!("import: {part:?}"))?;
+        let thrown = callable("throws").build("x", &query);
+        check(thrown == Err(ExtError::php_error("secret")), || {
+            format!("throws: {thrown:?}")
+        })?;
+        let died = callable("dies").build("x", &query);
+        check(
+            died == Err(ExtError::new("wp_die", "<b>No</b>", 403)),
+            || format!("dies: {died:?}"),
+        )?;
+        let text = callable("text").build("x", &query);
+        let expected = indexmap::IndexMap::from([("0".to_owned(), Neutral::from("x"))]);
+        check(text == Ok(expected), || format!("text: {text:?}"))?;
+        run(
+            php,
+            "remove_filter('wp_admin_plugin_answer_builders', 'acme_builders');",
+        )?;
+        // The theme filter, unfiltered, keeps its default.
+        let themes = PhpAnswerBuilders
+            .filtered(BuilderFamily::Theme, &["theme-install"])
+            .map_err(|failure| format!("{failure:?}"))?;
+        check(
+            matches!(themes.as_slice(), [(screen, BuilderEntry::Default(name))] if screen == "theme-install" && name == "theme-install"),
+            || "the theme default".into(),
+        )
     })
 }
 

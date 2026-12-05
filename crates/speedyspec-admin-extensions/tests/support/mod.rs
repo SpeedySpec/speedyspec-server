@@ -11,8 +11,8 @@ use speedyspec_admin_contracts::{
     AdminError, ClassicEnvironment, FormPost, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_extensions::{
-    ExtError, ExtensionGuard, ExtensionHelpers, ExtensionPorts, GuardContext, GuardExitAnswer,
-    Guarded, KsesList, RequestFiles, WriteRunner,
+    AnswerBuilders, BuilderEntry, BuilderFamily, ExtError, ExtensionGuard, ExtensionHelpers,
+    ExtensionPorts, GuardContext, GuardExitAnswer, Guarded, KsesList, RequestFiles, WriteRunner,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
@@ -25,6 +25,10 @@ use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
+use speedyspec_wp_plugins_contracts::{
+    DeleteOutcome, PluginData, PluginError, PluginFile, Plugins,
+};
+use speedyspec_wp_themes_contracts::{ThemeData, ThemeDeleteOutcome, ThemeError, Themes};
 use speedyspec_wp_upgrader_contracts::UploadedFile;
 use speedyspec_wp_users_contracts::UserId;
 
@@ -363,6 +367,8 @@ pub struct FakeHelpers {
     pub failure: RefCell<Option<ShellFailure>>,
     pub filters: RefCell<Vec<String>>,
     pub user: u64,
+    /// What `is_wp_version_compatible()` and `is_php_version_compatible()` refuse.
+    pub incompatible: RefCell<Vec<String>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -447,11 +453,11 @@ impl ExtensionHelpers for FakeHelpers {
     fn wp_version(&self) -> String {
         "7.3".into()
     }
-    fn php_version_compatible(&self, _: &str) -> bool {
-        true
+    fn php_version_compatible(&self, required: &str) -> bool {
+        !self.incompatible.borrow().iter().any(|r| r == required)
     }
-    fn wp_version_compatible(&self, _: &str) -> bool {
-        true
+    fn wp_version_compatible(&self, required: &str) -> bool {
+        !self.incompatible.borrow().iter().any(|r| r == required)
     }
     fn has_filter(&self, hook: &str) -> bool {
         self.filters.borrow().iter().any(|f| f == hook)
@@ -461,6 +467,30 @@ impl ExtensionHelpers for FakeHelpers {
     }
     fn current_user(&self) -> u64 {
         self.user
+    }
+    fn number_format_i18n(&self, number: f64) -> String {
+        format!("{number}")
+    }
+    fn set_url_scheme(&self, url: &str) -> String {
+        match url.strip_prefix("//") {
+            Some(rest) => format!("https://{rest}"),
+            None => url.to_owned(),
+        }
+    }
+    fn home_url(&self) -> String {
+        "https://site.test".into()
+    }
+    fn site_url(&self) -> String {
+        "https://site.test".into()
+    }
+    fn esc_url(&self, url: &str) -> String {
+        url.replace('&', "&#038;")
+    }
+    fn update_php_url(&self) -> String {
+        "https://wordpress.org/support/update-php/".into()
+    }
+    fn update_php_annotation(&self, before: &str, after: &str) -> String {
+        format!("{before}annotation{after}")
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -538,6 +568,169 @@ impl ClassicEnvironment for UnusedClassic {
     }
 }
 
+// ---- Answer builders, plugins and themes --------------------------------------------------------------------------
+
+/// What the builders filter answers for a family.
+pub type FilteredBuilders = Vec<(BuilderFamily, Vec<(String, BuilderEntry)>)>;
+
+/// The builders filter: every call recorded as `(family, defaults)`; the answer is the defaults kept, or what a test
+/// set for the family.
+#[derive(Default)]
+pub struct FakeAnswerBuilders {
+    pub calls: RefCell<Vec<(BuilderFamily, Vec<String>)>>,
+    pub answers: RefCell<FilteredBuilders>,
+    pub failure: RefCell<Option<ShellFailure>>,
+}
+
+impl AnswerBuilders for FakeAnswerBuilders {
+    fn filtered(
+        &self,
+        family: BuilderFamily,
+        defaults: &[&str],
+    ) -> Result<Vec<(String, BuilderEntry)>, ShellFailure> {
+        self.calls
+            .borrow_mut()
+            .push((family, defaults.iter().map(|d| (*d).to_owned()).collect()));
+        if let Some(failure) = self.failure.borrow_mut().take() {
+            return Err(failure);
+        }
+        if let Some((_, answer)) = self.answers.borrow().iter().find(|(f, _)| *f == family) {
+            return Ok(answer.clone());
+        }
+        Ok(defaults
+            .iter()
+            .map(|d| ((*d).to_owned(), BuilderEntry::Default((*d).to_owned())))
+            .collect())
+    }
+}
+
+/// The installed plugins; each call is recorded.
+#[derive(Default)]
+pub struct FakePlugins {
+    pub plugins: RefCell<Vec<PluginData>>,
+    pub calls: RefCell<Vec<String>>,
+}
+
+impl Plugins for FakePlugins {
+    fn all(&self) -> Vec<PluginData> {
+        self.calls.borrow_mut().push("all".into());
+        self.plugins.borrow().clone()
+    }
+    fn in_folder(&self, _: &str) -> Vec<PluginData> {
+        unimplemented!()
+    }
+    fn data(&self, _: &PluginFile) -> PluginData {
+        unimplemented!()
+    }
+    fn validate(&self, _: &str) -> Result<PluginFile, PluginError> {
+        unimplemented!()
+    }
+    fn is_active(&self, _: &PluginFile) -> bool {
+        unimplemented!()
+    }
+    fn is_active_for_network(&self, _: &PluginFile) -> bool {
+        unimplemented!()
+    }
+    fn is_network_only(&self, _: &PluginFile) -> bool {
+        unimplemented!()
+    }
+    fn activate(&self, _: &PluginFile, _: bool) -> Result<(), PluginError> {
+        unimplemented!()
+    }
+    fn deactivate(&self, _: &[PluginFile], _: Option<bool>) {
+        unimplemented!()
+    }
+    fn resume(&self, _: &PluginFile) -> Result<(), PluginError> {
+        unimplemented!()
+    }
+    fn delete(&self, _: &[PluginFile], _: &Resolved) -> DeleteOutcome {
+        unimplemented!()
+    }
+    fn clean_cache(&self, clear_update_cache: bool) {
+        self.calls
+            .borrow_mut()
+            .push(format!("clean_cache {clear_update_cache}"));
+    }
+    fn files(&self, _: &PluginFile) -> Vec<String> {
+        unimplemented!()
+    }
+    fn editable_extensions(&self, _: &PluginFile) -> Vec<String> {
+        unimplemented!()
+    }
+}
+
+/// The installed themes and the active one; each call is recorded.
+#[derive(Default)]
+pub struct FakeThemes {
+    pub themes: RefCell<Vec<ThemeData>>,
+    pub active: RefCell<String>,
+    pub calls: RefCell<Vec<String>>,
+}
+
+impl FakeThemes {
+    pub fn install(&self, stylesheet: &str, name: &str, block: bool) {
+        self.themes.borrow_mut().push(ThemeData {
+            stylesheet: stylesheet.into(),
+            template: stylesheet.into(),
+            name: name.into(),
+            is_allowed: true,
+            is_block_theme: block,
+            ..ThemeData::default()
+        });
+    }
+}
+
+impl Themes for FakeThemes {
+    fn get(&self, stylesheet: &str) -> Option<ThemeData> {
+        self.calls.borrow_mut().push(format!("get {stylesheet}"));
+        self.themes
+            .borrow()
+            .iter()
+            .find(|t| t.stylesheet == stylesheet)
+            .cloned()
+    }
+    fn all(&self) -> Vec<ThemeData> {
+        unimplemented!()
+    }
+    fn broken(&self) -> Vec<ThemeData> {
+        unimplemented!()
+    }
+    fn stylesheet(&self) -> String {
+        self.active.borrow().clone()
+    }
+    fn template(&self) -> String {
+        unimplemented!()
+    }
+    fn installed_folders(&self) -> Vec<String> {
+        self.calls.borrow_mut().push("installed_folders".into());
+        self.themes
+            .borrow()
+            .iter()
+            .map(|t| t.stylesheet.clone())
+            .collect()
+    }
+    fn validate_requirements(&self, _: &str) -> Result<(), ThemeError> {
+        unimplemented!()
+    }
+    fn switch(&self, _: &str) -> Result<(), ThemeError> {
+        unimplemented!()
+    }
+    fn resume(&self, _: &str, _: &str) -> Result<(), ThemeError> {
+        unimplemented!()
+    }
+    fn delete(&self, _: &str, _: &Resolved) -> ThemeDeleteOutcome {
+        unimplemented!()
+    }
+    fn clean_cache(&self, clear_update_cache: bool) {
+        self.calls
+            .borrow_mut()
+            .push(format!("clean_cache {clear_update_cache}"));
+    }
+    fn editable_files(&self, _: &str) -> Vec<String> {
+        unimplemented!()
+    }
+}
+
 // ---- The world --------------------------------------------------------------------------------------------------
 
 /// Every area unbound; the always-bound ports are the fakes above.
@@ -545,6 +738,7 @@ pub struct World {
     pub identity: Rc<FakeIdentity>,
     pub options: Rc<FakeOptions>,
     pub hooks: Rc<FakeHooks>,
+    pub builders: Rc<FakeAnswerBuilders>,
     pub helpers: Rc<FakeHelpers>,
     pub writes: Rc<FakeWriteRunner>,
     pub files: Rc<FakeFiles>,
@@ -557,6 +751,7 @@ impl World {
             identity: Rc::new(FakeIdentity::default()),
             options: Rc::new(FakeOptions::default()),
             hooks: Rc::new(FakeHooks::default()),
+            builders: Rc::new(FakeAnswerBuilders::default()),
             helpers: Rc::new(FakeHelpers::default()),
             writes: Rc::new(FakeWriteRunner::default()),
             files: Rc::new(FakeFiles::default()),
@@ -571,6 +766,7 @@ impl World {
             network_options: Rc::new(UnusedOptions),
             meta: Rc::new(UnusedMeta),
             hooks: self.hooks.clone(),
+            builders: self.builders.clone(),
             helpers: self.helpers.clone(),
             writes: self.writes.clone(),
             guard: Rc::new(FakeGuard::default()),

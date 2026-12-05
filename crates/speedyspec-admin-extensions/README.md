@@ -14,6 +14,10 @@ filesystem credentials), in plain Rust over ports.
 - The filesystem credentials every package write shares: their resolution (`request_filesystem_credentials()`'s
   rules over the request's fields), the Connection Information form, `fs_credentials_required`, and the removal of
   passwords and keys from any text an answer carries; and the `filesystem-credentials` route.
+- The answer builders a package write's answer carries for its screen: the registry over the
+  `wp_admin_plugin_answer_builders` and `wp_admin_theme_answer_builders` filters (Rust defaults as marker strings, a
+  plugin's PHP callable adapted by `speedyspec-admin-php`), the `import` and `theme-install` parts, and the theme
+  directory's card.
 
 The crate is pure Rust: it depends on contracts, `speedyspec-admin` and `speedyspec-admin-shell` only, and builds
 and tests without PHP.
