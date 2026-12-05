@@ -469,6 +469,20 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // serves the gate's endpoints and the probes at its root, from `parse_request`.
     let mut before_php: Vec<Box<dyn crate::probes::BeforePhp>> = Vec::new();
     if serves_admin {
+        // The schema migrations a release switch runs (`POST /ss-admin-api/v1/migrate`, the server's own calls only).
+        let migrations = Rc::new(crate::migrations::SchemaMigrations::default());
+        if let Some(database) = &database {
+            migrations.add(Rc::new(crate::migrations::JournalMigration::new(
+                database.wpdb.clone(),
+            )));
+        }
+        let (app, socket) = (spec.app.clone(), spec.socket.clone());
+        before_php.push(Box::new(crate::migrations::MigrateEndpoint::new(
+            migrations,
+            Box::new(move |message| {
+                log_line("php_worker_migration_failed", &app, &socket, message);
+            }),
+        )));
         admin.serve_gate(shell_ports.clone());
         before_php.push(Box::new(crate::preflight::PreflightChain::new(
             cors.clone(),

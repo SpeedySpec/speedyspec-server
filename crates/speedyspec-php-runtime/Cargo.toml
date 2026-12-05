@@ -101,6 +101,8 @@ speedyspec-admin-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+# The admin journal's table, created by the schema migrations at the release switch (src/migrations.rs).
+speedyspec-admin-journal-sql = { path = "../speedyspec-admin-journal-sql" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
