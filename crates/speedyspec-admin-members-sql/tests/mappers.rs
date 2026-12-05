@@ -2,21 +2,18 @@
 
 mod support;
 
-use std::rc::Rc;
-
 use speedyspec_admin_members_contracts::{
     Grant, Link, MemberGrants, MemberId, MemberLinks, MemberRegistry, MembersError,
 };
 use speedyspec_admin_members_sql::{
     MembersSchema, SqlMemberGrants, SqlMemberLinks, SqlMemberRegistry,
 };
-use support::{
-    CountingOptions, Engine, Rig, database_member, installation, network_member, rig, token_member,
-};
+use speedyspec_wp_db_contracts::WpValue;
+use support::{CountingOptions, Engine, Rig, database_member, network_member, rig, token_member};
 
 fn ready(engine: Engine) -> Option<Rig> {
     let rig = rig(engine)?;
-    MembersSchema::ensure(rig.db.as_ref(), &CountingOptions::default()).unwrap();
+    MembersSchema::ensure_for(rig.db.as_ref(), &CountingOptions::default(), rig.sequence).unwrap();
     Some(rig)
 }
 
@@ -240,7 +237,7 @@ fn a_grant_round_trips_and_a_stale_put_conflicts() {
         Err(MembersError::Conflict),
         "revision 1 is stale now"
     );
-    assert_eq!(grants.put(&grant(6, 2).clone()).unwrap().revision, 1);
+    assert_eq!(grants.put(&grant(6, 2)).unwrap().revision, 1);
     let mut ahead = grant(6, 9);
     ahead.revision = 4;
     assert_eq!(
@@ -317,5 +314,84 @@ fn storage_errors_carry_no_sql_text() {
             );
         }
     }
-    let _ = (installation(1), Rc::strong_count(&rig.db));
+}
+
+#[test]
+fn the_tables_sit_under_the_base_prefix_even_with_a_custom_users_table() {
+    let rig = rig(Engine::Sqlite).unwrap();
+    assert!(
+        rig.db
+            .set_property("users", &WpValue::Str("hubusers".into()))
+    );
+    MembersSchema::ensure(rig.db.as_ref(), &CountingOptions::default()).unwrap();
+    let registry = registry(&rig, false);
+    assert_eq!(registry.add(&database_member(1)).unwrap(), id(2));
+    for table in [
+        "speedyspec_members",
+        "speedyspec_member_grants",
+        "speedyspec_member_links",
+    ] {
+        assert!(rig.exists(table), "wp_{table}");
+    }
+}
+
+#[test]
+fn deleted_blog_ids_are_never_reused() {
+    let rig = ready(Engine::Sqlite).unwrap();
+    rig.blogs(5);
+    rig.db
+        .query("DELETE FROM wp_blogs WHERE blog_id > 2")
+        .unwrap();
+    let registry = registry(&rig, true);
+    // MAX(blog_id) is 2, but the counter still stands at 5: the member takes 6.
+    assert_eq!(registry.add(&database_member(1)).unwrap(), id(6));
+    assert_eq!(rig.next_blog_id(), 7);
+}
+
+#[test]
+fn a_failed_insert_never_lowers_the_counter() {
+    let rig = ready(Engine::Sqlite).unwrap();
+    rig.blogs(5);
+    let registry = registry(&rig, true);
+    assert_eq!(registry.add(&database_member(1)).unwrap(), id(6));
+    assert_eq!(
+        registry.add(&database_member(1)),
+        Err(MembersError::Conflict)
+    );
+    // No compensating delete is needed: the raise sits in the transaction on SQLite, so the rollback undoes it
+    // along with the failed insert (on MySQL the raise commits at once and only leaves a gap).
+    assert_eq!(rig.next_blog_id(), 7);
+    assert_eq!(registry.add(&database_member(2)).unwrap(), id(8));
+}
+
+#[test]
+fn mysql_never_reuses_a_deleted_blog_id_and_the_counter_only_rises() {
+    let Some(rig) = ready(Engine::MySql) else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    rig.blogs(5);
+    rig.db
+        .query("DELETE FROM wp_blogs WHERE blog_id > 2")
+        .unwrap();
+    let registry = registry(&rig, true);
+    assert_eq!(registry.add(&database_member(1)).unwrap(), id(6));
+    assert_eq!(registry.add(&database_member(2)).unwrap(), id(7));
+    assert_eq!(
+        rig.next_blog_id(),
+        8,
+        "the counter stands above both members"
+    );
+}
+
+#[test]
+fn mysql_two_adds_in_a_row_give_distinct_ids() {
+    let Some(rig) = ready(Engine::MySql) else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let registry = registry(&rig, false);
+    let first = registry.add(&database_member(1)).unwrap();
+    let second = registry.add(&database_member(2)).unwrap();
+    assert!(second > first);
 }

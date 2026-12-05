@@ -7,6 +7,8 @@ use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpRow, WpValue, Wpdb};
 
 /// The fixed description of any store failure.
 pub(crate) const STORAGE: &str = "the member store failed";
+/// The fixed description of a failure to take the allocation lock.
+pub(crate) const LOCK_FAILED: &str = "the member allocation lock could not be taken";
 /// The fixed description of a stored row that does not read back.
 pub(crate) const UNREADABLE: &str = "a stored row could not be read";
 
@@ -24,7 +26,70 @@ pub enum BlogSequence {
     None,
 }
 
+/// The database lock that serializes id allocation across replicas.
+const ADD_LOCK: &str = "speedyspec_members_add";
+
 impl BlogSequence {
+    /// Takes the cross-replica allocation lock (MySQL's `GET_LOCK`); the other strategies need none beyond their
+    /// transaction. Every exit path must call [`unlock`](Self::unlock).
+    pub(crate) fn lock(self, db: &dyn Wpdb) -> Result<(), MembersError> {
+        if self != Self::MySql {
+            return Ok(());
+        }
+        let got = scalar(
+            db,
+            "SELECT COALESCE(GET_LOCK(%s, 10), 0) AS n",
+            &[text(ADD_LOCK)],
+        )?;
+        if got == 1 {
+            Ok(())
+        } else {
+            Err(MembersError::Storage(LOCK_FAILED))
+        }
+    }
+
+    /// Releases the allocation lock; a failure to release is not worth masking the operation's own result.
+    pub(crate) fn unlock(self, db: &dyn Wpdb) {
+        if self == Self::MySql {
+            let _ = run(db, "SELECT RELEASE_LOCK(%s) AS n", &[text(ADD_LOCK)]);
+        }
+    }
+
+    /// The id the next blog would get: MySQL's `AUTO_INCREMENT`, SQLite's `sqlite_sequence.seq + 1`. Deleted
+    /// blogs' ids stay counted here, so they are never reused.
+    pub(crate) fn next_blog_id(self, db: &dyn Wpdb) -> Result<u64, MembersError> {
+        let blogs = table(db, "blogs");
+        match self {
+            Self::None => Ok(1),
+            Self::MySql => scalar(
+                db,
+                "SELECT COALESCE(MAX(AUTO_INCREMENT), 1) AS n FROM information_schema.TABLES \
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s",
+                &[WpValue::Str(blogs)],
+            ),
+            Self::Sqlite => scalar(
+                db,
+                "SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM sqlite_sequence WHERE name = %s",
+                &[WpValue::Str(blogs)],
+            ),
+        }
+    }
+
+    /// The table options WordPress's `get_charset_collate()` appends on MySQL; nothing elsewhere. `Wpdb` exposes
+    /// the charset only, so the collation is the server's default for it.
+    pub(crate) fn table_options(self, db: &dyn Wpdb) -> String {
+        let charset = db.charset();
+        let plain = !charset.is_empty()
+            && charset
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if self == Self::MySql && plain {
+            format!(" DEFAULT CHARACTER SET {charset}")
+        } else {
+            String::new()
+        }
+    }
+
     /// Makes `{base}blogs` hand out ids above `last`.
     pub(crate) fn raise_above(self, db: &dyn Wpdb, last: u64) -> Result<(), MembersError> {
         let blogs = table(db, "blogs");
@@ -59,10 +124,11 @@ impl BlogSequence {
     }
 }
 
-/// The hub's base prefix: wpdb's `users` table is network-wide, so its name is `{base}users`.
+/// The hub's base prefix. `blogs` is network-wide with no custom-name override (unlike `users`, which
+/// `CUSTOM_USER_TABLE` renames), so its name is always `{base}blogs`.
 fn base_prefix(db: &dyn Wpdb) -> String {
-    let users = db.table_name("users");
-    users.strip_suffix("users").unwrap_or(&users).to_string()
+    let blogs = db.table_name("blogs");
+    blogs.strip_suffix("blogs").unwrap_or(&blogs).to_string()
 }
 
 /// `{base}{logical}`.

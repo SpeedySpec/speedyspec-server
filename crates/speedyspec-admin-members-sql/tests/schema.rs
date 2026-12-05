@@ -45,7 +45,7 @@ fn ensure_is_idempotent_over_existing_tables() {
     let rig = rig(Engine::Sqlite).unwrap();
     MembersSchema::ensure(rig.db.as_ref(), &CountingOptions::default()).unwrap();
     // A fresh option store (version unset) over tables that exist: CREATE TABLE IF NOT EXISTS is harmless.
-    MembersSchema::ensure(rig.db.as_ref(), &CountingOptions::default()).unwrap();
+    MembersSchema::ensure_for(rig.db.as_ref(), &CountingOptions::default(), rig.sequence).unwrap();
     assert!(rig.exists("speedyspec_members"));
 }
 
@@ -55,6 +55,6 @@ fn mysql_ensure_creates_the_tables() {
         println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
         return;
     };
-    MembersSchema::ensure(rig.db.as_ref(), &CountingOptions::default()).unwrap();
+    MembersSchema::ensure_for(rig.db.as_ref(), &CountingOptions::default(), rig.sequence).unwrap();
     assert!(rig.exists("speedyspec_members"));
 }

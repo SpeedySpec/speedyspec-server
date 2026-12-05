@@ -36,7 +36,9 @@ impl SqlMemberRegistry {
         table(self.db.as_ref(), "speedyspec_members")
     }
 
-    /// `max(MAX(blog_id), MAX(id), 1) + 1`, read inside the add's transaction.
+    /// The next id: `max(MAX(blog_id), MAX(members.id), blogs counter - 1, 1) + 1`, read under the allocation lock.
+    /// The counter term keeps a deleted blog's id from being reused; a single-site hub has no blogs, so only the
+    /// members count.
     fn next_id(&self) -> Result<u64, MembersError> {
         let db = self.db.as_ref();
         let members = scalar(
@@ -44,17 +46,20 @@ impl SqlMemberRegistry {
             &format!("SELECT COALESCE(MAX(id), 0) AS n FROM {}", self.members()),
             &[],
         )?;
-        let blogs = if self.multisite {
+        let (blogs, counter) = if self.multisite {
             let blogs = table(db, "blogs");
-            scalar(
-                db,
-                &format!("SELECT COALESCE(MAX(blog_id), 0) AS n FROM {blogs}"),
-                &[],
-            )?
+            (
+                scalar(
+                    db,
+                    &format!("SELECT COALESCE(MAX(blog_id), 0) AS n FROM {blogs}"),
+                    &[],
+                )?,
+                self.sequence.next_blog_id(db)?.saturating_sub(1),
+            )
         } else {
-            0
+            (0, 0)
         };
-        Ok(members.max(blogs).max(1).saturating_add(1))
+        Ok(members.max(blogs).max(counter).max(1).saturating_add(1))
     }
 }
 
@@ -115,14 +120,25 @@ impl MemberRegistry for SqlMemberRegistry {
         .transpose()
     }
 
+    /// Allocates the id and inserts the member.
+    ///
+    /// Replicas never coordinate, so a database lock serializes allocation ([`BlogSequence::lock`]); it is released
+    /// on every exit path. Under the lock, in one transaction: allocate the id; on a multisite hub raise the blogs
+    /// counter past it; only then insert the member. The counter is therefore never lowered, a blog created later
+    /// never takes the id, and a failed insert merely leaves a gap in the ids. (On MySQL the `ALTER` commits
+    /// implicitly, which is harmless under the lock: the insert that follows is its own statement.)
     fn add(&self, member: &NewMember) -> Result<MemberId, MembersError> {
         let db = self.db.as_ref();
         let installation = member.installation.as_str();
         let network = member.network.as_ref().map(json).transpose()?;
         let connection = json(&member.connection)?;
         let when = now();
+        self.sequence.lock(db)?;
         let id = unit_of_work(db, || {
             let id = self.next_id()?;
+            if self.multisite {
+                self.sequence.raise_above(db, id)?;
+            }
             let mut args = vec![
                 int(id)?,
                 text(&installation),
@@ -143,19 +159,9 @@ impl MemberRegistry for SqlMemberRegistry {
                 &args,
             )?;
             Ok(id)
-        })?;
-        if self.multisite
-            && let Err(e) = self.sequence.raise_above(db, id)
-        {
-            // The member must not exist without its id being safe from a later blog.
-            let _ = run(
-                db,
-                &format!("DELETE FROM {} WHERE id = %d", self.members()),
-                &[int(id)?],
-            );
-            return Err(e);
-        }
-        MemberId::new(id)
+        });
+        self.sequence.unlock(db);
+        MemberId::new(id?)
     }
 
     fn update(&self, member: &Member) -> Result<Member, MembersError> {

@@ -4,7 +4,7 @@ use speedyspec_admin_members_contracts::MembersError;
 use speedyspec_wp_db_contracts::{WpValue, Wpdb};
 use speedyspec_wp_options_contracts::NetworkOptions;
 
-use crate::sql::{STORAGE, run, table};
+use crate::sql::{BlogSequence, STORAGE, run, table};
 
 const VERSION_OPTION: &str = "speedyspec_members_db_version";
 const VERSION: i64 = 1;
@@ -17,6 +17,16 @@ impl MembersSchema {
     /// `speedyspec_members_db_version`. When the option already says the current version this reads it and does
     /// nothing else: no DDL.
     pub fn ensure(db: &dyn Wpdb, options: &dyn NetworkOptions) -> Result<(), MembersError> {
+        Self::ensure_for(db, options, BlogSequence::None)
+    }
+
+    /// [`ensure`](Self::ensure) for an engine: on MySQL the tables get the connection's charset, as WordPress's
+    /// `get_charset_collate()` gives its own.
+    pub fn ensure_for(
+        db: &dyn Wpdb,
+        options: &dyn NetworkOptions,
+        engine: BlogSequence,
+    ) -> Result<(), MembersError> {
         let current = options
             .get_network_option(None, VERSION_OPTION, Some(WpValue::Int(0)))
             .map_err(|_| MembersError::Storage(STORAGE))?;
@@ -26,6 +36,7 @@ impl MembersSchema {
         let members = table(db, "speedyspec_members");
         let grants = table(db, "speedyspec_member_grants");
         let links = table(db, "speedyspec_member_links");
+        let tail = engine.table_options(db);
         let statements = [
             format!(
                 "CREATE TABLE IF NOT EXISTS {members} (\
@@ -39,7 +50,7 @@ impl MembersSchema {
                  connection LONGTEXT NOT NULL, \
                  revision BIGINT UNSIGNED NOT NULL, \
                  created DATETIME NOT NULL, \
-                 updated DATETIME NOT NULL)"
+                 updated DATETIME NOT NULL){tail}"
             ),
             format!(
                 "CREATE TABLE IF NOT EXISTS {grants} (\
@@ -49,14 +60,14 @@ impl MembersSchema {
                  local_login VARCHAR(60) NULL, \
                  read_only TINYINT(1) NOT NULL, \
                  revision BIGINT UNSIGNED NOT NULL, \
-                 PRIMARY KEY (user_id, member_id))"
+                 PRIMARY KEY (user_id, member_id)){tail}"
             ),
             format!(
                 "CREATE TABLE IF NOT EXISTS {links} (\
                  user_id BIGINT UNSIGNED NOT NULL, \
                  member_id BIGINT UNSIGNED NOT NULL, \
                  local_user_id BIGINT NOT NULL, \
-                 PRIMARY KEY (user_id, member_id))"
+                 PRIMARY KEY (user_id, member_id)){tail}"
             ),
         ];
         for statement in &statements {

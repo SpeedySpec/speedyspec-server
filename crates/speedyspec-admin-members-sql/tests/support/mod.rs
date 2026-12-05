@@ -1,6 +1,7 @@
 //! A `NativeWpdb` over in-memory SQLite (or a MySQL server when `SPEEDYSPEC_TEST_MYSQL_URL` is set), the hub's blogs
 //! table, and a counting `NetworkOptions` fake.
 
+// Each test binary uses part of this module.
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
@@ -133,18 +134,7 @@ impl Rig {
         }
     }
 
-    /// The rows in a table.
-    pub fn count(&self, table: &str) -> u64 {
-        let sql = format!("SELECT COUNT(*) AS n FROM {PREFIX}{table}");
-        match self.db.query_bytes(sql.as_bytes()).unwrap() {
-            QueryOutcome::Rows(rows) => {
-                let n = rows[0].get("n").unwrap().clone().unwrap();
-                String::from_utf8(n).unwrap().parse().unwrap()
-            }
-            other => panic!("not rows: {other:?}"),
-        }
-    }
-
+    /// Whether the table `wp_{table}` can be read.
     pub fn exists(&self, table: &str) -> bool {
         self.db
             .query_bytes(format!("SELECT 1 FROM {PREFIX}{table} LIMIT 1").as_bytes())
