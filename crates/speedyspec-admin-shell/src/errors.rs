@@ -1,6 +1,6 @@
 //! WordPress's REST errors, as the shell's routes answer them.
 
-use speedyspec_admin::reply;
+use speedyspec_admin::error_body_reply;
 use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_operation_contracts::Value;
 
@@ -72,7 +72,7 @@ pub(crate) fn missing_params(ports: &ShellPorts, params: &[&str]) -> AdminReply 
         .helpers
         .translate("Missing parameter(s): %s")
         .replacen("%s", &params.join(", "), 1);
-    reply(
+    error_body_reply(
         400,
         "rest_missing_callback_param",
         message,
@@ -110,7 +110,7 @@ pub(crate) fn invalid_params_refused(ports: &ShellPorts, names: &[&str]) -> Admi
         .replacen("%s", &names.join(", "), 1);
     let invalid = ports.helpers.translate("Invalid parameter.");
     let params = Value::map(names.iter().map(|n| (*n, Value::from(invalid.as_str()))));
-    reply(
+    error_body_reply(
         400,
         "rest_invalid_param",
         message,
@@ -153,7 +153,7 @@ pub(crate) fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]
             ]),
         )
     }));
-    reply(
+    error_body_reply(
         400,
         "rest_invalid_param",
         message,

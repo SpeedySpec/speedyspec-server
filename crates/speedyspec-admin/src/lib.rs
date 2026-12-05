@@ -4,8 +4,8 @@
 //! Depends only on contracts: `speedyspec-admin-contracts` for its ports, `speedyspec-operation-contracts` for
 //! capabilities (`Identity`). PHP, the classic menu globals and transports are adapters in other crates.
 //!
-//! Patterns: Template Method ([`WritePipeline`]); Registry ([`MemoryPageRegistry`]); Composite (the menu tree); Strategy (each [`MenuSource`] is one way
-//! to find menu entries; [`MenuBuilder`] merges them).
+//! Patterns: Template Method ([`WritePipeline`]); Registry ([`MemoryPageRegistry`]); Composite (the menu tree);
+//! Strategy (each [`MenuSource`] is one way to find menu entries; [`MenuBuilder`] merges them).
 //!
 //! [`MenuSource`]: speedyspec_admin_contracts::MenuSource
 
@@ -21,7 +21,7 @@ mod router;
 mod routes;
 
 pub use areas::optional_port;
-pub use errors::{error_reply, reply};
+pub use errors::{error_body_reply, error_reply};
 pub use menu::{MenuBuilder, is_core_page};
 pub use pages::MemoryPageRegistry;
 pub use path_match::parse_query;

@@ -10,14 +10,14 @@ pub fn error_reply(error: AdminError) -> AdminReply {
             code,
             message,
             status,
-        } => reply(
+        } => error_body_reply(
             status,
             &code,
             message,
             Value::map([("status", Value::Int(i64::from(status)))]),
         ),
         AdminError::Unavailable { area } => unavailable_reply(&area),
-        other => reply(
+        other => error_body_reply(
             500,
             "ss_admin_error",
             other.to_string(),
@@ -27,7 +27,7 @@ pub fn error_reply(error: AdminError) -> AdminReply {
 }
 
 /// `{code, message, data}` answered with `status`.
-pub fn reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
+pub fn error_body_reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
     AdminReply {
         status,
         body: Value::map([

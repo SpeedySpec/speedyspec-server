@@ -66,6 +66,9 @@ struct Recorder {
     drops: Rc<Cell<u32>>,
     deny: bool,
     fail_handle: Option<AdminError>,
+    fail_classic: bool,
+    fail_hooks: bool,
+    panic_handle: bool,
 }
 impl Recorder {
     fn note(&self, what: &str) {
@@ -93,6 +96,9 @@ impl WriteStage for Recorder {
     }
     fn enter_classic(&self, _: &AdminCall) -> Result<Option<Box<dyn ScreenScope>>, AdminError> {
         self.note("enter_classic");
+        if self.fail_classic {
+            return Err(failure("classic_failed"));
+        }
         Ok(Some(Box::new(self.guard("classic"))))
     }
     fn fill_legacy(&self, _: &AdminCall) -> Result<Option<Box<dyn Restore>>, AdminError> {
@@ -101,6 +107,9 @@ impl WriteStage for Recorder {
     }
     fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
         self.note("handle");
+        if self.panic_handle {
+            panic!("handler panicked");
+        }
         match &self.fail_handle {
             Some(e) => Err(e.clone()),
             None => Ok(AdminReply::ok(Value::from("saved"))),
@@ -108,8 +117,19 @@ impl WriteStage for Recorder {
     }
     fn screen_hooks(&self, _: &AdminCall, reply: &mut AdminReply) -> Result<(), AdminError> {
         self.note("screen_hooks");
+        if self.fail_hooks {
+            return Err(failure("hooks_failed"));
+        }
         reply.headers.push(("x-hooked".into(), "1".into()));
         Ok(())
+    }
+}
+
+fn failure(code: &str) -> AdminError {
+    AdminError::Handler {
+        code: code.into(),
+        message: "failed".into(),
+        status: 400,
     }
 }
 
@@ -152,12 +172,12 @@ fn steps_run_in_order() {
         *stage.log.borrow(),
         [
             "authorize",
-            "enter_classic",
             "fill_legacy",
+            "enter_classic",
             "handle",
             "screen_hooks",
-            "drop legacy",
-            "drop classic"
+            "drop classic",
+            "drop legacy"
         ]
     );
 }
@@ -225,7 +245,7 @@ fn handler_error_still_restores() {
     assert_eq!(reply.status, 400);
     assert_eq!(stage.drops.get(), 2);
     assert!(!stage.log.borrow().contains(&"screen_hooks".to_owned()));
-    assert_eq!(stage.log.borrow().last().unwrap(), "drop classic");
+    assert_eq!(stage.log.borrow().last().unwrap(), "drop legacy");
 }
 
 #[test]
@@ -242,4 +262,70 @@ fn unavailable_maps_to_501() {
         reply.body.get("code"),
         Some(&Value::from("ss_admin_unavailable"))
     );
+}
+
+#[test]
+fn unavailable_on_the_slow_path_maps_to_501() {
+    let stage = Recorder {
+        fail_handle: Some(AdminError::Unavailable {
+            area: "settings".into(),
+        }),
+        ..Recorder::default()
+    };
+    let reply = run(&stage, &steps(), &|_| true);
+    assert_eq!(reply.status, 501);
+    assert_eq!(stage.drops.get(), 2);
+}
+
+#[test]
+fn hooks_left_out_of_the_steps_take_the_fast_path() {
+    // The contract: a settings save lists every `sanitize_option_{option}` in `hooks`; one left out is never asked.
+    let stage = Recorder::default();
+    let undeclared = WriteSteps {
+        hooks: Vec::new(),
+        ..steps()
+    };
+    run(&stage, &undeclared, &|_| true);
+    assert_eq!(*stage.log.borrow(), ["authorize", "handle"]);
+}
+
+#[test]
+fn classic_failure_still_restores_the_bridge() {
+    let stage = Recorder {
+        fail_classic: true,
+        ..Recorder::default()
+    };
+    let reply = run(&stage, &steps(), &|_| true);
+    assert_eq!(reply.status, 400);
+    assert_eq!(
+        *stage.log.borrow(),
+        ["authorize", "fill_legacy", "enter_classic", "drop legacy"]
+    );
+}
+
+#[test]
+fn screen_hooks_failure_restores_classic_then_legacy() {
+    let stage = Recorder {
+        fail_hooks: true,
+        ..Recorder::default()
+    };
+    let reply = run(&stage, &steps(), &|_| true);
+    assert_eq!(reply.status, 400);
+    let log = stage.log.borrow();
+    assert_eq!(log[log.len() - 2..], ["drop classic", "drop legacy"]);
+}
+
+#[test]
+fn a_panic_in_handle_still_restores() {
+    let stage = Recorder {
+        panic_handle: true,
+        ..Recorder::default()
+    };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(&stage, &steps(), &|_| true)
+    }));
+    assert!(result.is_err());
+    assert_eq!(stage.drops.get(), 2);
+    let log = stage.log.borrow();
+    assert_eq!(log[log.len() - 2..], ["drop classic", "drop legacy"]);
 }

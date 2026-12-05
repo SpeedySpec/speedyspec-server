@@ -1,4 +1,6 @@
-//! The write pipeline: the steps an admin write runs, in order, around its handler.
+//! The write pipeline: the steps an admin write runs, in order, around its handler: authorize, legacy bridge,
+//! classic environment, handle, screen hooks. The bridge comes first so `admin_init` callbacks (which may call
+//! `register_setting()`) see `$_POST`.
 
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, ScreenScope};
 
@@ -7,7 +9,8 @@ use crate::error_reply;
 /// What a write route declares, from the reference: the hooks it fires and the environments it needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WriteSteps {
-    /// The hooks the write fires, `sanitize_option_*` names included.
+    /// The hooks the write fires. The fast path asks `has_callbacks` about these names only, so a settings save must
+    /// list `sanitize_option_{option}` for every option of its group: one left out cannot keep the bridge on.
     pub hooks: Vec<String>,
     /// Enter the classic admin environment (menu, `admin_init`) first.
     pub classic: bool,
@@ -15,7 +18,7 @@ pub struct WriteSteps {
     pub legacy: bool,
 }
 
-/// A guard that restores what it changed when dropped (Memento).
+/// A guard that restores what it changed when dropped (Memento): implementors restore in `Drop`.
 pub trait Restore {}
 
 /// The replaceable steps of a write (the Template Method's hooks).
@@ -33,16 +36,18 @@ pub trait WriteStage {
     fn screen_hooks(&self, call: &AdminCall, reply: &mut AdminReply) -> Result<(), AdminError>;
 }
 
-/// Authorize, classic environment, legacy bridge, handle, screen hooks; guards restore in reverse order.
+/// Authorize, legacy bridge, classic environment, handle, screen hooks; guards restore in reverse order (classic
+/// first, then the bridge).
 pub struct WritePipeline<'a> {
     pub steps: &'a WriteSteps,
-    /// Whether any callback is registered on the named hook. For a settings save the caller answers `true` for a
-    /// declared hook and for any `sanitize_option_{option}` of the page's group: those callbacks read `$_POST`.
+    /// Whether any callback is registered on the named hook; asked only for names in `steps.hooks`. A settings save
+    /// lists `admin_init` and every `sanitize_option_{option}` of the page's group there (the callbacks read `$_POST`).
     pub has_callbacks: &'a dyn Fn(&str) -> bool,
 }
 
 impl WritePipeline<'_> {
-    /// Runs `stage` for `call`; errors answer as WordPress's REST server does.
+    /// Runs `stage` for `call`: authorize, then (unless the fast path applies) the bridge and the classic
+    /// environment, handle, screen hooks. Errors answer as WordPress's REST server does.
     pub fn run(&self, stage: &dyn WriteStage, call: &AdminCall) -> AdminReply {
         self.attempt(stage, call).unwrap_or_else(error_reply)
     }
@@ -58,14 +63,14 @@ impl WritePipeline<'_> {
         {
             return stage.handle(call);
         }
-        // Locals drop in reverse order of declaration on every path, panics included.
-        let _classic = if self.steps.classic {
-            stage.enter_classic(call)?
+        // Locals drop in reverse order of declaration on every path, panics included: classic, then the bridge.
+        let _legacy = if self.steps.legacy {
+            stage.fill_legacy(call)?
         } else {
             None
         };
-        let _legacy = if self.steps.legacy {
-            stage.fill_legacy(call)?
+        let _classic = if self.steps.classic {
+            stage.enter_classic(call)?
         } else {
             None
         };
