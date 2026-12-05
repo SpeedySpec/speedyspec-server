@@ -1,0 +1,758 @@
+//! A world of fakes for the settings controller: a fake `SettingsPage`, the capabilities and filters it is checked
+//! with, the options, the menu (`admin_init`), the legacy bridge (`fill_post`) and the settings ports, each logging
+//! what it is asked in one shared log.
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::rc::Rc;
+
+use indexmap::IndexMap;
+use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, RedirectHelpers, Restore};
+use speedyspec_admin_contracts::{
+    AdminCall, AdminContext, AdminError, AdminPath, CapturedAsset, ClassicAdmin,
+    ClassicEnvironment, FormPost, MenuEntry, MenuSource, RouteName, ScreenEntry, ScreenScope,
+};
+use speedyspec_admin_settings::{
+    SettingsHelpers, SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues,
+};
+use speedyspec_admin_shell::{
+    DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    SettingsError, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
+};
+use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_rest_contracts::RestMethod;
+use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_i18n_contracts::{RawTranslations, ReadError, TranslationFileReader};
+use speedyspec_wp_meta_contracts::{
+    Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
+};
+use speedyspec_wp_options_contracts::{Options, OptionsError};
+use speedyspec_wp_scripts_contracts::DependencyKind;
+use speedyspec_wp_settings_contracts::{
+    AllowedGroups, AllowedOptions, SettingsApiError, SettingsErrors,
+};
+use speedyspec_wp_users_contracts::UserId;
+
+pub type Log = Rc<RefCell<Vec<String>>>;
+
+pub const ADMIN: &str = "https://site.test/wp-admin/";
+
+/// One `fill_post()` call: the values and the option page.
+pub type Filled = (Vec<(String, HookValue)>, String);
+
+/// One `kses()` call's allowed elements, each with its attributes.
+pub type KsesAllowed = Vec<(String, Vec<String>)>;
+
+// ---- The page ---------------------------------------------------------------------------------------------------
+
+/// A settings page whose fields, body and save answer are set by the test; `save` logs what it was given.
+pub struct FakePage {
+    pub page: &'static str,
+    pub fields: Vec<&'static str>,
+    pub unavailable: Vec<&'static str>,
+    pub body: IndexMap<String, Value>,
+    pub errors: Vec<SettingsError>,
+    pub checkboxes: &'static [(&'static str, &'static str, Option<&'static str>)],
+    pub saved: RefCell<Vec<SubmittedValues>>,
+    pub log: Log,
+}
+
+impl SettingsPage for FakePage {
+    fn page(&self) -> &'static str {
+        self.page
+    }
+    fn fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
+        self.fields.clone()
+    }
+    fn unavailable_fields(&self, _: &SettingsPorts) -> Vec<&'static str> {
+        self.unavailable.clone()
+    }
+    fn checkbox_values(&self) -> &'static [(&'static str, &'static str, Option<&'static str>)] {
+        self.checkboxes
+    }
+    fn settings(&self, _: &SettingsPorts) -> Result<IndexMap<String, Value>, AdminError> {
+        self.log.borrow_mut().push("settings".into());
+        Ok(self.body.clone())
+    }
+    fn save(
+        &self,
+        _: &SettingsPorts,
+        values: SubmittedValues,
+    ) -> Result<Vec<SettingsError>, AdminError> {
+        self.log.borrow_mut().push("save".into());
+        self.saved.borrow_mut().push(values);
+        Ok(self.errors.clone())
+    }
+}
+
+// ---- The world --------------------------------------------------------------------------------------------------
+
+/// Who may do what, the filters' answers, the options and what has callbacks; every port logs into `log`.
+pub struct World {
+    pub log: Log,
+    /// The capabilities of user 1 (user 2 has none).
+    pub caps: RefCell<Vec<String>>,
+    /// Filter name => the value it answers (unfiltered when absent).
+    pub filters: RefCell<HashMap<String, Value>>,
+    /// The hooks with a callback (`has_action`).
+    pub hooked: RefCell<HashSet<String>>,
+    pub options: RefCell<HashMap<String, HookValue>>,
+    /// The allowed options and settings errors are bound (the `settings` area).
+    pub settings_bound: bool,
+    pub allowed: RefCell<AllowedGroups>,
+    /// What `fill_post` was given: the values and the option page.
+    pub filled: RefCell<Vec<Filled>>,
+    /// What `kses` was asked to allow.
+    pub kses_allowed: RefCell<Vec<KsesAllowed>>,
+}
+
+impl World {
+    pub fn new() -> Rc<World> {
+        Rc::new(World {
+            log: Rc::default(),
+            caps: RefCell::new(vec!["manage_options".into()]),
+            filters: RefCell::default(),
+            hooked: RefCell::new(HashSet::from(["admin_init".to_owned()])),
+            options: RefCell::default(),
+            settings_bound: true,
+            allowed: RefCell::new(vec![(
+                "general".into(),
+                vec!["blogname".into(), "acme_extra".into()],
+            )]),
+            filled: RefCell::default(),
+            kses_allowed: RefCell::default(),
+        })
+    }
+
+    pub fn unbound() -> Rc<World> {
+        let mut world = Rc::into_inner(World::new()).expect("unshared");
+        world.settings_bound = false;
+        Rc::new(world)
+    }
+
+    pub fn log(&self) -> Vec<String> {
+        self.log.borrow().clone()
+    }
+
+    pub fn note(&self, what: &str) {
+        self.log.borrow_mut().push(what.to_owned());
+    }
+
+    pub fn page(&self, fields: &[&'static str]) -> FakePage {
+        FakePage {
+            page: "general",
+            fields: fields.to_vec(),
+            unavailable: Vec::new(),
+            body: IndexMap::from([
+                ("blogname".to_owned(), Value::from("My Site")),
+                ("multisite".to_owned(), Value::Bool(false)),
+            ]),
+            errors: Vec::new(),
+            checkboxes: &[],
+            saved: RefCell::default(),
+            log: self.log.clone(),
+        }
+    }
+
+    pub fn ports(self: &Rc<Self>) -> SettingsPorts {
+        let shell = ShellPorts {
+            identity: self.clone(),
+            pages: Rc::new(MemoryPageRegistry::new()),
+            routes: Rc::new(MemoryRouteRegistry::new()),
+            menu: self.clone(),
+            options: self.clone(),
+            meta: Rc::new(Unused),
+            users: None,
+            profiles: None,
+            capabilities: None,
+            user_sites: None,
+            auth: None,
+            tokens: None,
+            changes: None,
+            nonces: None,
+            sites: None,
+            text_domains: None,
+            translation_files: Rc::new(Unused),
+            screens: None,
+            scripts: None,
+            styles: None,
+            modules: None,
+            classic: Rc::new(Unused),
+            classic_admin: Rc::new(Unused),
+            cookies: Rc::new(Unused),
+            helpers: self.clone(),
+            hooks: self.clone(),
+            multisite: false,
+            runtime_version: "0.0.0-test",
+            database: Rc::new(Unused),
+        };
+        SettingsPorts {
+            shell,
+            helpers: self.clone(),
+            allowed: self
+                .settings_bound
+                .then(|| self.clone() as Rc<dyn AllowedOptions>),
+            errors: self
+                .settings_bound
+                .then(|| self.clone() as Rc<dyn SettingsErrors>),
+            sections: None,
+            rows: None,
+            terms: None,
+            pages: None,
+            formats: None,
+            site_icons: None,
+            avatars: None,
+            user_writes: None,
+            locales: None,
+            post_writes: None,
+        }
+    }
+
+    pub fn factory(self: &Rc<Self>) -> SettingsPortsFactory {
+        let world = self.clone();
+        Rc::new(move || world.ports())
+    }
+}
+
+/// A call to the settings route as user `user`, with `body`.
+pub fn call(method: RestMethod, user: Option<u64>, body: Value) -> AdminCall {
+    AdminCall {
+        route: RouteName::new("ss-admin-api/settings-general-update").unwrap(),
+        method,
+        path_params: BTreeMap::new(),
+        query: BTreeMap::new(),
+        body,
+        user,
+        headers: BTreeMap::new(),
+        raw_body: Vec::new(),
+    }
+}
+
+pub fn s(text: &str) -> Value {
+    Value::from(text)
+}
+
+pub fn map(entries: &[(&str, Value)]) -> Value {
+    Value::map(entries.iter().map(|(k, v)| (*k, v.clone())))
+}
+
+pub fn settings_error(setting: &str, code: &str, message: &str, kind: &str) -> SettingsError {
+    SettingsError {
+        setting: setting.into(),
+        code: code.into(),
+        message: message.into(),
+        kind: kind.into(),
+    }
+}
+
+// ---- The ports the world answers --------------------------------------------------------------------------------
+
+impl Identity for World {
+    fn can(&self, user: Option<u64>, capability: &str, _: &[Value]) -> bool {
+        user == Some(1) && self.caps.borrow().iter().any(|c| c == capability)
+    }
+}
+
+impl ShellHooks for World {
+    fn apply_filters(&self, hook: &str, args: &[Value]) -> Result<Value, ShellFailure> {
+        self.note(&format!("filter {hook}"));
+        Ok(self
+            .filters
+            .borrow()
+            .get(hook)
+            .cloned()
+            .unwrap_or_else(|| args.first().cloned().unwrap_or_default()))
+    }
+    fn do_action(&self, hook: &str, _: &[Value]) -> Result<(), ShellFailure> {
+        self.note(&format!("action {hook}"));
+        Ok(())
+    }
+    fn apply_filters_with_user(
+        &self,
+        _: &str,
+        _: &[Value],
+        _: UserId,
+    ) -> Result<Value, ShellFailure> {
+        unimplemented!()
+    }
+}
+
+impl MenuSource for World {
+    fn entries(&self, user: Option<u64>) -> Result<Vec<MenuEntry>, AdminError> {
+        self.note(&format!("menu {user:?}"));
+        Ok(Vec::new())
+    }
+}
+
+impl Options for World {
+    fn get_option(&self, name: &str, _: Option<HookValue>) -> Result<HookValue, OptionsError> {
+        Ok(self
+            .options
+            .borrow()
+            .get(name)
+            .cloned()
+            .unwrap_or(HookValue::Bool(false)))
+    }
+    fn add_option(
+        &self,
+        _: &str,
+        _: HookValue,
+        _: HookValue,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn update_option(&self, name: &str, _: HookValue, _: HookValue) -> Result<bool, OptionsError> {
+        self.note(&format!("update_option {name}"));
+        Ok(true)
+    }
+    fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+}
+
+impl AllowedOptions for World {
+    fn allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        Ok(self.allowed.borrow().clone())
+    }
+    fn classic_allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        Ok(self.allowed.borrow().clone())
+    }
+}
+
+impl SettingsErrors for World {
+    fn add(&self, _: SettingsError) {
+        unimplemented!()
+    }
+    fn all(&self) -> Vec<SettingsError> {
+        unimplemented!()
+    }
+}
+
+/// Logs `restore` when dropped: the bridge's Memento.
+struct Bridge(Log);
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.0.borrow_mut().push("restore".into());
+    }
+}
+
+impl Restore for Bridge {}
+
+impl SettingsHelpers for World {
+    fn get_site_option(&self, _: &str) -> HookValue {
+        unimplemented!()
+    }
+    fn is_utf8_charset(&self) -> bool {
+        unimplemented!()
+    }
+    fn get_locale(&self) -> String {
+        unimplemented!()
+    }
+    fn date_i18n(&self, _: &str, _: bool) -> String {
+        unimplemented!()
+    }
+    fn wp_date(&self, _: &str, _: Option<i64>) -> String {
+        unimplemented!()
+    }
+    fn html_tag_values(&self, _: &str, _: &str, _: &str) -> Vec<String> {
+        unimplemented!()
+    }
+    fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
+        self.note("fill_post");
+        self.filled
+            .borrow_mut()
+            .push((values.to_vec(), option_page.to_owned()));
+        Box::new(Bridge(self.log.clone()))
+    }
+}
+
+impl RedirectHelpers for World {
+    fn admin_url(&self) -> String {
+        ADMIN.into()
+    }
+    fn validate_redirect(&self, _: &str) -> String {
+        unimplemented!()
+    }
+}
+
+/// `wp_strip_all_tags()`: every tag dropped.
+fn strip_tags(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_owned()
+}
+
+impl ShellHelpers for World {
+    fn translate(&self, text: &str) -> String {
+        text.to_owned()
+    }
+    fn strip_tags(&self, s: &str) -> String {
+        strip_tags(s)
+    }
+    /// A stand-in for `wp_kses()`: drops the tags (and the attributes) `allowed` does not name.
+    fn kses(&self, html: &str, allowed: &[(&str, &[&str])]) -> String {
+        self.kses_allowed.borrow_mut().push(
+            allowed
+                .iter()
+                .map(|(tag, attrs)| {
+                    (
+                        (*tag).to_owned(),
+                        attrs.iter().map(|a| (*a).to_owned()).collect(),
+                    )
+                })
+                .collect(),
+        );
+        let mut out = String::new();
+        let mut rest = html;
+        while let Some(open) = rest.find('<') {
+            out.push_str(&rest[..open]);
+            let close = rest[open..].find('>').map_or(rest.len(), |c| open + c);
+            let tag = &rest[open + 1..close];
+            let closing = tag.starts_with('/');
+            let name: String = tag
+                .trim_start_matches('/')
+                .chars()
+                .take_while(char::is_ascii_alphanumeric)
+                .collect();
+            if let Some((_, attrs)) = allowed.iter().find(|(t, _)| *t == name) {
+                if closing {
+                    out.push_str(&format!("</{name}>"));
+                } else {
+                    let kept: Vec<&str> = tag[name.len()..]
+                        .split_whitespace()
+                        .filter(|a| attrs.iter().any(|n| a.starts_with(&format!("{n}="))))
+                        .collect();
+                    let attrs: String = kept.iter().map(|a| format!(" {a}")).collect();
+                    out.push_str(&format!("<{name}{attrs}>"));
+                }
+            }
+            rest = &rest[(close + 1).min(rest.len())..];
+        }
+        out.push_str(rest);
+        out
+    }
+    /// A stand-in for `esc_url()` on a relative URL: `&` as `&#038;`.
+    fn esc_url(&self, url: &str) -> String {
+        url.replace('&', "&#038;")
+    }
+    fn has_action(&self, hook: &str) -> bool {
+        self.hooked.borrow().contains(hook)
+    }
+    fn take_failure(&self) -> Option<ShellFailure> {
+        None
+    }
+
+    fn home_url(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn is_rtl(&self) -> bool {
+        unimplemented!()
+    }
+    fn timezone_string(&self) -> String {
+        unimplemented!()
+    }
+    fn add_query_arg(&self, _: &str, _: &str, _: &str) -> String {
+        unimplemented!()
+    }
+    fn remove_query_args(&self, _: &[&str], _: &str) -> String {
+        unimplemented!()
+    }
+    fn kses_post(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn cookie_hash(&self) -> String {
+        unimplemented!()
+    }
+    fn cookie_path(&self) -> String {
+        unimplemented!()
+    }
+    fn is_ssl(&self) -> bool {
+        unimplemented!()
+    }
+    fn post_type_meta_caps(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn html_entity_decode(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn admin_url_to(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn user_admin_url(&self) -> String {
+        unimplemented!()
+    }
+    fn dashboard_url(&self, _: UserId) -> String {
+        unimplemented!()
+    }
+    fn has_active_blog(&self, _: UserId) -> bool {
+        unimplemented!()
+    }
+    fn is_allowed_http_origin(&self, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn is_admin_origin(&self, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn request_cookie(&self, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn set_current_user(&self, _: UserId) {
+        unimplemented!()
+    }
+    fn authenticated_app_password(&self) -> Option<String> {
+        unimplemented!()
+    }
+    fn admin_email_verification(&self, _: &str) -> Value {
+        unimplemented!()
+    }
+    fn now(&self) -> i64 {
+        unimplemented!()
+    }
+    fn maintenance_started(&self) -> Option<i64> {
+        unimplemented!()
+    }
+    fn site_url(&self) -> String {
+        unimplemented!()
+    }
+    fn admin_origin(&self) -> Option<String> {
+        unimplemented!()
+    }
+    fn uuid4(&self) -> String {
+        unimplemented!()
+    }
+    fn page_screen(&self, _: &str, _: AdminContext) -> ScreenEntry {
+        unimplemented!()
+    }
+    fn menu_refuses_screen(&self, _: &str, _: AdminContext) -> bool {
+        unimplemented!()
+    }
+    fn set_data_exit_answer(&self, _: Option<DataExitAnswer>) {
+        unimplemented!()
+    }
+    fn captured_assets(&self, _: DependencyKind, _: &[String]) -> Vec<CapturedAsset> {
+        unimplemented!()
+    }
+    fn ajax_url(&self) -> String {
+        unimplemented!()
+    }
+    fn number_format(&self) -> (String, String) {
+        unimplemented!()
+    }
+    fn snapshot_globals(&self, _: &[&str]) -> RestoreGlobals {
+        unimplemented!()
+    }
+    fn set_screen_exit_answer(&self, _: Option<ScreenExitAnswer>) {
+        unimplemented!()
+    }
+    fn sanitize_key(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn user_option_name(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn post_types(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn taxonomies(&self) -> Vec<String> {
+        unimplemented!()
+    }
+    fn lang_dir(&self) -> String {
+        unimplemented!()
+    }
+    fn template_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn stylesheet_directory(&self) -> String {
+        unimplemented!()
+    }
+    fn script_textdomain(&self, _: &str, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn rest_url(&self) -> String {
+        unimplemented!()
+    }
+    fn defer_admin_init(&self) -> bool {
+        unimplemented!()
+    }
+    fn options_head(&self) -> String {
+        unimplemented!()
+    }
+    fn sanitize_text_field(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn set_transient(&self, _: &str, _: HookValue, _: i64) -> bool {
+        unimplemented!()
+    }
+    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
+        unimplemented!()
+    }
+    fn add_settings_error(&self, _: &str, _: &str, _: &str, _: &str) {
+        unimplemented!()
+    }
+    fn get_settings_errors(&self) -> Vec<SettingsError> {
+        unimplemented!()
+    }
+    fn load_default_textdomain(&self, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn wp_get_referer(&self) -> Option<String> {
+        unimplemented!()
+    }
+    fn deprecated_argument(&self, _: &str, _: &str, _: &str) {
+        unimplemented!()
+    }
+    fn sanitize_url(&self, _: &str) -> String {
+        unimplemented!()
+    }
+}
+
+// ---- The ports no test reaches ----------------------------------------------------------------------------------
+
+struct Unused;
+
+impl ClassicEnvironment for Unused {
+    fn enter(
+        &self,
+        _: &ScreenEntry,
+        _: Option<&FormPost>,
+    ) -> Result<Box<dyn ScreenScope>, AdminError> {
+        unimplemented!()
+    }
+}
+
+impl ClassicAdmin for Unused {
+    fn plugin_page_hook(&self, _: &str, _: &str) -> Option<String> {
+        unimplemented!()
+    }
+    fn user_can_access(&self, _: &AdminPath, _: Option<u64>) -> bool {
+        unimplemented!()
+    }
+    fn page_title(&self) -> String {
+        unimplemented!()
+    }
+    fn page_parent(&self) -> Option<String> {
+        unimplemented!()
+    }
+    fn resolve_legacy(&self, _: &str, _: Option<u64>) -> Option<Value> {
+        unimplemented!()
+    }
+    fn importer_screen(&self, _: &str) -> Option<Value> {
+        unimplemented!()
+    }
+}
+
+impl ResponseCookies for Unused {
+    fn set_cookie(&self, _: &str) {
+        unimplemented!()
+    }
+}
+
+impl DatabaseHealth for Unused {
+    fn answers(&self) -> bool {
+        unimplemented!()
+    }
+}
+
+impl TranslationFileReader for Unused {
+    fn read(&self, _: &Path) -> Result<RawTranslations, ReadError> {
+        unimplemented!()
+    }
+}
+
+impl Metadata for Unused {
+    fn add(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: PhpValue,
+        _: bool,
+    ) -> Result<Option<MetaId>, MetadataError> {
+        unimplemented!()
+    }
+    fn update(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: PhpValue,
+        _: Option<PhpValue>,
+    ) -> Result<UpdateOutcome, MetadataError> {
+        unimplemented!()
+    }
+    fn delete(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: Option<PhpValue>,
+        _: bool,
+    ) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn get(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: Option<&MetaKey>,
+        _: bool,
+    ) -> Result<PhpValue, MetadataError> {
+        unimplemented!()
+    }
+    fn get_raw(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: Option<&MetaKey>,
+        _: bool,
+    ) -> Result<Option<PhpValue>, MetadataError> {
+        unimplemented!()
+    }
+    fn get_default(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: bool,
+    ) -> Result<PhpValue, MetadataError> {
+        unimplemented!()
+    }
+    fn exists(&self, _: &MetaType, _: ObjectId, _: &MetaKey) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn get_by_mid(&self, _: &MetaType, _: MetaId) -> Result<Option<Meta>, MetadataError> {
+        unimplemented!()
+    }
+    fn update_by_mid(
+        &self,
+        _: &MetaType,
+        _: MetaId,
+        _: PhpValue,
+        _: Option<&MetaKey>,
+    ) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn delete_by_mid(&self, _: &MetaType, _: MetaId) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn update_cache(
+        &self,
+        _: &MetaType,
+        _: &[ObjectId],
+    ) -> Result<Option<PhpValue>, MetadataError> {
+        unimplemented!()
+    }
+}

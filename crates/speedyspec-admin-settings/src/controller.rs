@@ -1,0 +1,365 @@
+//! The settings controller (Template Method): `WP_REST_Admin_Settings_Controller`'s permission checks, `get_item` and
+//! `update_item`, over one [`SettingsPage`] Strategy. A save runs in the [`WritePipeline`]: authorize (the capability,
+//! the `settings` area, the request's fields), the legacy bridge (`$_POST`), the classic environment (the menu and
+//! `admin_init`), then the save and its answer.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use indexmap::IndexMap;
+use speedyspec_admin::{
+    Restore, WritePipeline, WriteStage, WriteSteps, error_body_reply, error_reply,
+};
+use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, ScreenScope};
+use speedyspec_admin_shell::SettingsError;
+use speedyspec_admin_shell::errors::{error, failed};
+use speedyspec_operation_contracts::Value;
+use speedyspec_wp_hooks_contracts::HookValue;
+
+use crate::legacy_args::hook_value;
+use crate::notices::{SettingsNotice, notice};
+use crate::operations::route_hooks;
+use crate::{
+    SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues, parse_legacy_names,
+    parse_legacy_values,
+};
+
+/// The refusal of a read or a save the user may not do.
+const FORBIDDEN: &str = "Sorry, you are not allowed to manage options for this site.";
+
+/// One settings screen's routes: its page Strategy and the ports, built per request.
+pub struct SettingsController {
+    pub page: Rc<dyn SettingsPage>,
+    pub ports: SettingsPortsFactory,
+}
+
+impl SettingsController {
+    /// `get_item_permissions_check()` and `get_item()`: the screen's settings, for a user with its read capability.
+    pub fn read(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = (self.ports)();
+        let answer = if p
+            .shell
+            .identity
+            .can(call.user, &self.page.read_capability(&p), &[])
+        {
+            self.page
+                .settings(&p)
+                .map(|settings| AdminReply::ok(Value::Map(settings)))
+        } else {
+            Err(forbidden(&p, call))
+        };
+        Ok(answer.unwrap_or_else(error_reply))
+    }
+
+    /// `update_item_permissions_check()` and `update_item()`, in the write pipeline.
+    pub fn update(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = (self.ports)();
+        let steps = self.write_steps(&p);
+        let stage = SettingsStage {
+            page: self.page.as_ref(),
+            p: &p,
+            submitted: RefCell::new(None),
+            refusal: RefCell::new(None),
+        };
+        let has_callbacks = |hook: &str| p.shell.helpers.has_action(hook);
+        let reply = WritePipeline {
+            steps: &steps,
+            has_callbacks: &has_callbacks,
+        }
+        .run(&stage, call);
+        Ok(stage.refusal.take().unwrap_or(reply))
+    }
+
+    /// What a save of this screen declares: the route's hooks, then `sanitize_option_{option}` for each field and each
+    /// option of the screen's group (a `register_setting()` sanitize callback may read `$_POST`, so one keeps the
+    /// bridge on); the classic environment and the legacy bridge.
+    pub fn write_steps(&self, p: &SettingsPorts) -> WriteSteps {
+        let page = self.page.page();
+        let mut hooks = route_hooks(page);
+        let group = p
+            .allowed
+            .as_ref()
+            .and_then(|allowed| allowed.allowed_options().ok())
+            .and_then(|groups| groups.into_iter().find(|(name, _)| name == page))
+            .map(|(_, options)| options)
+            .unwrap_or_default();
+        let fields = self.page.fields(p).into_iter().map(str::to_owned);
+        for option in fields.chain(group) {
+            let hook = format!("sanitize_option_{}", option.trim());
+            if !hooks.contains(&hook) {
+                hooks.push(hook);
+            }
+        }
+        WriteSteps {
+            hooks,
+            classic: true,
+            legacy: true,
+        }
+    }
+}
+
+/// `rest_forbidden` with `rest_authorization_required_code()`: 401 signed out, 403 signed in.
+fn forbidden(p: &SettingsPorts, call: &AdminCall) -> AdminError {
+    let status = if call.user.is_some() { 403 } else { 401 };
+    error(
+        "rest_forbidden",
+        p.shell.helpers.translate(FORBIDDEN),
+        status,
+    )
+}
+
+/// A save's steps (the pipeline's hooks). `authorize` reads the request once; a refusal with a body
+/// `AdminError` cannot carry (`rest_invalid_param`'s `params`) is kept in `refusal`, which the controller answers.
+struct SettingsStage<'a> {
+    page: &'a dyn SettingsPage,
+    p: &'a SettingsPorts,
+    submitted: RefCell<Option<SubmittedValues>>,
+    refusal: RefCell<Option<AdminReply>>,
+}
+
+impl SettingsStage<'_> {
+    /// `update_item()`'s first steps: refuse the unavailable fields given, keep the fields given and not null, parse
+    /// `legacy` and `legacyNames`.
+    fn submitted(&self, call: &AdminCall) -> Result<SubmittedValues, AdminReply> {
+        let p = self.p;
+        let available = self.page.fields(p);
+        let invalid: Vec<&str> = self
+            .page
+            .unavailable_fields(p)
+            .into_iter()
+            .filter(|field| !available.contains(field) && has_param(call, field))
+            .collect();
+        if !invalid.is_empty() {
+            let message = p
+                .shell
+                .helpers
+                .translate("Invalid parameter(s): %s")
+                .replacen("%s", &invalid.join(", "), 1);
+            let why = p
+                .shell
+                .helpers
+                .translate("This setting is not available on this site.");
+            let params = Value::map(invalid.iter().map(|f| (*f, Value::from(why.as_str()))));
+            return Err(error_body_reply(
+                400,
+                "rest_invalid_param",
+                message,
+                Value::map([("status", Value::Int(400)), ("params", params)]),
+            ));
+        }
+        let values = available
+            .iter()
+            .filter_map(|field| match param(call, field) {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(((*field).to_owned(), value.clone())),
+            })
+            .collect();
+        let legacy = param(call, "legacy").map(|pairs| parse_legacy_values(&as_list(pairs)));
+        let legacy_names = param(call, "legacyNames")
+            .map(|names| parse_legacy_names(&as_list(names)))
+            .unwrap_or_default();
+        Ok(SubmittedValues {
+            values,
+            legacy,
+            legacy_names,
+        })
+    }
+
+    /// The bridge's `$_POST`: the fields as the classic form posts them (a boolean is a checkbox: its on-value, or
+    /// its off-value, or nothing), then every `legacy` control.
+    fn post_values(&self, submitted: &SubmittedValues) -> Vec<(String, HookValue)> {
+        let checkboxes = self.page.checkbox_values();
+        let mut post = Vec::new();
+        for (field, value) in &submitted.values {
+            let posted = match value {
+                Value::Bool(checked) => {
+                    let (on, off) = checkboxes
+                        .iter()
+                        .find(|(name, _, _)| name == field)
+                        .map_or(("1", None), |(_, on, off)| (*on, *off));
+                    let posted = if *checked { Some(on) } else { off };
+                    posted.map(|v| HookValue::Str(v.to_owned()))
+                }
+                value => Some(hook_value(value)),
+            };
+            if let Some(posted) = posted {
+                post.push((field.clone(), posted));
+            }
+        }
+        for (name, value) in submitted.legacy.iter().flatten() {
+            post.push((name.clone(), hook_value(value)));
+        }
+        post
+    }
+
+    /// `prepare_settings_errors()`.
+    fn prepared(&self, errors: &[SettingsError]) -> Vec<PreparedError> {
+        errors
+            .iter()
+            .map(|e| PreparedError {
+                setting: e.setting.clone(),
+                code: e.code.clone(),
+                notice: notice(self.p, &e.message, &e.kind, true),
+                field: self.page.field_for_error(self.p, e),
+            })
+            .collect()
+    }
+}
+
+impl WriteStage for SettingsStage<'_> {
+    /// `update_item_permissions_check()`: the capability `option_page_capability_{page}` gives; then the `settings`
+    /// area (a save cannot run without it: 501, nothing written); then the request's fields.
+    fn authorize(&self, call: &AdminCall) -> Result<(), AdminError> {
+        let p = self.p;
+        let capability = p
+            .shell
+            .hooks
+            .apply_filters(
+                &format!("option_page_capability_{}", self.page.page()),
+                &[Value::from("manage_options")],
+            )
+            .map_err(|failure| failed(&p.shell, failure))?;
+        let capability = match capability {
+            Value::String(capability) => capability,
+            _ => String::new(),
+        };
+        if !p.shell.identity.can(call.user, &capability, &[]) {
+            return Err(forbidden(p, call));
+        }
+        if p.allowed.is_none() || p.errors.is_none() {
+            return Err(AdminError::Unavailable {
+                area: "settings".into(),
+            });
+        }
+        match self.submitted(call) {
+            Ok(submitted) => {
+                *self.submitted.borrow_mut() = Some(submitted);
+                Ok(())
+            }
+            Err(refusal) => {
+                let error = AdminError::Handler {
+                    code: "rest_invalid_param".into(),
+                    message: String::new(),
+                    status: refusal.status,
+                };
+                *self.refusal.borrow_mut() = Some(refusal);
+                Err(error)
+            }
+        }
+    }
+
+    /// The menu, which fires the guarded `admin_init` once per request (a redirect or an exit there answers 409
+    /// `admin_init_redirect`, from the PHP edge). A settings save enters no screen.
+    fn enter_classic(&self, call: &AdminCall) -> Result<Option<Box<dyn ScreenScope>>, AdminError> {
+        self.p.shell.menu.entries(call.user)?;
+        Ok(None)
+    }
+
+    /// The legacy bridge: `$_POST` holds the fields and every `legacy` control, plus `option_page`.
+    fn fill_legacy(&self, _call: &AdminCall) -> Result<Option<Box<dyn Restore>>, AdminError> {
+        let post = self
+            .submitted
+            .borrow()
+            .as_ref()
+            .map(|submitted| self.post_values(submitted))
+            .unwrap_or_default();
+        Ok(Some(self.p.helpers.fill_post(&post, self.page.page())))
+    }
+
+    /// The save, then the reference's answer: 400 `admin_settings_errors` for an `error` item (with the fresh settings
+    /// when the user may read them), else the fresh settings (or nothing, for a user who may not read them) plus the
+    /// save's notices.
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = self.p;
+        let submitted = self.submitted.take().unwrap_or(SubmittedValues {
+            values: Vec::new(),
+            legacy: None,
+            legacy_names: Vec::new(),
+        });
+        let errors = self.page.save(p, submitted)?;
+        let items = self.prepared(&errors);
+        let mut fresh = if p
+            .shell
+            .identity
+            .can(call.user, &self.page.read_capability(p), &[])
+        {
+            self.page.settings(p)?
+        } else {
+            IndexMap::new()
+        };
+        if let Some(first) = items.iter().find(|item| item.notice.kind == "error") {
+            let mut data = vec![
+                ("status", Value::Int(400)),
+                (
+                    "errors",
+                    Value::List(items.iter().map(PreparedError::to_value).collect()),
+                ),
+            ];
+            if !fresh.is_empty() {
+                data.push(("settings", Value::Map(fresh)));
+            }
+            return Ok(error_body_reply(
+                400,
+                "admin_settings_errors",
+                first.notice.message.clone(),
+                Value::map(data),
+            ));
+        }
+        // `prepare_save_notices()`: each item's type, message and markup.
+        let notices = items.iter().map(|item| item.notice.to_value()).collect();
+        fresh.insert("notices".into(), Value::List(notices));
+        Ok(AdminReply::ok(Value::Map(fresh)))
+    }
+
+    fn screen_hooks(&self, _call: &AdminCall, _reply: &mut AdminReply) -> Result<(), AdminError> {
+        Ok(())
+    }
+}
+
+/// One settings error as the answer gives it.
+struct PreparedError {
+    setting: String,
+    code: String,
+    notice: SettingsNotice,
+    field: Option<String>,
+}
+
+impl PreparedError {
+    /// `{setting, code, message, type, field, markup?}`.
+    fn to_value(&self) -> Value {
+        let mut entries = vec![
+            ("setting", Value::from(self.setting.as_str())),
+            ("code", Value::from(self.code.as_str())),
+            ("message", Value::from(self.notice.message.as_str())),
+            ("type", Value::from(self.notice.kind.as_str())),
+            (
+                "field",
+                self.field.as_deref().map_or(Value::Null, Value::from),
+            ),
+        ];
+        if let Some(markup) = &self.notice.markup {
+            entries.push(("markup", Value::from(markup.as_str())));
+        }
+        Value::map(entries)
+    }
+}
+
+/// `$request->get_param( $name )`: the body, then the query.
+fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
+    call.body.get(name).or_else(|| call.query.get(name))
+}
+
+/// `$request->has_param( $name )`.
+fn has_param(call: &AdminCall, name: &str) -> bool {
+    param(call, name).is_some()
+}
+
+/// `(array) $value`: a list as it is, a map's values, anything else (but null) as a list of itself.
+fn as_list(value: &Value) -> Vec<Value> {
+    match value {
+        Value::List(items) => items.clone(),
+        Value::Map(entries) => entries.values().cloned().collect(),
+        Value::Null => Vec::new(),
+        other => vec![other.clone()],
+    }
+}

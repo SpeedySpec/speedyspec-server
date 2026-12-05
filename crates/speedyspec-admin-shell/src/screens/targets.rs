@@ -14,7 +14,7 @@ use speedyspec_admin_contracts::{
     AdminError, AdminReply, FormPost, Interrupted, ScreenEntry, ScreenScope,
 };
 use speedyspec_operation_contracts::Value;
-use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_hooks_contracts::{HookValue, Key};
 
 use super::render::{answer, run_page};
 use super::{ScreenOutcome, ScreenRun};
@@ -22,7 +22,7 @@ use crate::ShellPorts;
 use crate::errors::{error, error_reply, failed, internal, not_logged_in};
 use crate::native_screen::ExitAnswerGuard;
 use crate::settings::form_values::value_of;
-use crate::settings::{esc_html, form_values, update_options_page};
+use crate::settings::{SettingsError, esc_html, form_values, update_options_page};
 
 /// What a form posted to a plugin screen is handed to (Strategy).
 pub trait PostTarget {
@@ -329,12 +329,7 @@ fn options_update(
         errors
             .iter()
             .enumerate()
-            .map(|(at, e)| {
-                (
-                    speedyspec_wp_hooks_contracts::Key::Int(at as i64),
-                    e.to_hook_value(),
-                )
-            })
+            .map(|(at, e)| (Key::Int(at as i64), settings_error_value(e)))
             .collect(),
     );
     helpers.set_transient("settings_errors", errors, 30);
@@ -447,4 +442,15 @@ fn admin_post(
         Ok(_) => Ok(no_content()),
         Err(why) => interrupted(ports, why),
     }
+}
+
+/// `array( 'setting' => …, 'code' => …, 'message' => …, 'type' => … )`, as `add_settings_error()` stores `e`.
+fn settings_error_value(e: &SettingsError) -> HookValue {
+    let entry = |key: &str, value: &str| (Key::Str(key.into()), HookValue::Str(value.to_owned()));
+    HookValue::Array(vec![
+        entry("setting", &e.setting),
+        entry("code", &e.code),
+        entry("message", &e.message),
+        entry("type", &e.kind),
+    ])
 }

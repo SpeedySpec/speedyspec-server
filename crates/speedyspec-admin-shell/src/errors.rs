@@ -1,4 +1,4 @@
-//! WordPress's REST errors, as the shell's routes answer them.
+//! WordPress's REST errors, as the shell's routes (and the admin's other route crates) answer them.
 
 use speedyspec_admin::error_body_reply;
 use speedyspec_admin_contracts::{AdminError, AdminReply};
@@ -7,7 +7,7 @@ use speedyspec_operation_contracts::Value;
 use crate::{ShellFailure, ShellPorts};
 
 /// `{code, message, data: {status}}`.
-pub(crate) fn error(code: &str, message: String, status: u16) -> AdminError {
+pub fn error(code: &str, message: String, status: u16) -> AdminError {
     AdminError::Handler {
         code: code.to_owned(),
         message,
@@ -25,7 +25,7 @@ pub(crate) fn not_logged_in(ports: &ShellPorts) -> AdminError {
 }
 
 /// `rest_forbidden`, 403, with `message` (translated).
-pub(crate) fn forbidden(ports: &ShellPorts, message: &str) -> AdminError {
+pub fn forbidden(ports: &ShellPorts, message: &str) -> AdminError {
     error("rest_forbidden", ports.helpers.translate(message), 403)
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn internal(ports: &ShellPorts) -> AdminError {
 
 /// What plugin code's failure answers: a `wp_die()` as WordPress's JSON die handler answers it (`wp_die`, its
 /// message and status), an exception as WordPress's fatal error handler does (500 `internal_server_error`).
-pub(crate) fn failed(ports: &ShellPorts, failure: ShellFailure) -> AdminError {
+pub fn failed(ports: &ShellPorts, failure: ShellFailure) -> AdminError {
     match failure {
         ShellFailure::Died { message, status } => error("wp_die", message, status),
         ShellFailure::Thrown { .. } => error(
@@ -124,7 +124,7 @@ pub(crate) fn invalid_params_refused(ports: &ShellPorts, names: &[&str]) -> Admi
 
 /// One refused parameter: its name, and its error as `rest_convert_error_to_response()` gives it (`data` is the
 /// error's own data, `null` when it has none).
-pub(crate) struct InvalidParam {
+pub struct InvalidParam {
     pub name: String,
     pub code: String,
     pub message: String,
@@ -132,7 +132,7 @@ pub(crate) struct InvalidParam {
 }
 
 /// `rest_invalid_param`, 400, for `invalid`, each with its own error's code, message and data in `data.details`.
-pub(crate) fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]) -> AdminReply {
+pub fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]) -> AdminReply {
     let names: Vec<&str> = invalid.iter().map(|p| p.name.as_str()).collect();
     let message = ports
         .helpers

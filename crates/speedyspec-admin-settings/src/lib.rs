@@ -1,0 +1,32 @@
+//! The admin's settings screens over `ss-admin-api/v1` (`settings/{general,media,writing,reading,discussion,all}`),
+//! as WordPress's `wp-admin/v1` settings controllers answer them.
+//!
+//! - [`SettingsPage`] is one screen (Strategy): its fields, its body and its save.
+//! - [`SettingsController`] is the reference's base controller (Template Method): the permission checks, `get_item`,
+//!   and `update_item` run in `speedyspec_admin::WritePipeline` (authorize, the legacy bridge, the menu and
+//!   `admin_init`, the save, its answer).
+//! - [`prepare_notice`], [`shown_choice`], [`unshown_checkboxes`], [`parse_legacy_values`] and [`parse_legacy_names`]
+//!   are the helpers the screens share.
+//! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
+//!   and bind.
+//!
+//! Patterns: Ports and Adapters (every dependency is a port: [`SettingsPorts`], [`SettingsHelpers`], implemented over
+//! PHP by `speedyspec-admin-php`); Strategy ([`SettingsPage`]); Template Method ([`SettingsController`] in the write
+//! pipeline); Service Locator, optional (an unbound area port is `None`); Memento (the bridge's guard restores
+//! `$_POST`); Value Objects ([`ShownChoice`], [`SettingsNotice`], [`SubmittedValues`]).
+
+mod controller;
+mod legacy_args;
+mod notices;
+mod operations;
+mod page;
+mod ports;
+mod shown;
+
+pub use controller::SettingsController;
+pub use legacy_args::{parse_legacy_names, parse_legacy_values};
+pub use notices::{SettingsNotice, notice, prepare_notice};
+pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
+pub use page::{SettingsPage, SubmittedValues};
+pub use ports::{SettingsHelpers, SettingsPorts, SettingsPortsFactory};
+pub use shown::{ShownChoice, shown_choice, unshown_checkboxes};

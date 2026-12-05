@@ -33,7 +33,7 @@
 
 mod admin_email;
 mod components;
-mod errors;
+pub mod errors;
 pub mod gate;
 mod importer;
 mod imports;
@@ -64,7 +64,7 @@ pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
     NOTICES, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SCREENS_POST, SCREENS_RENDER,
-    SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations,
+    SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, admin_operation, shell_operations,
 };
 pub use ports::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,

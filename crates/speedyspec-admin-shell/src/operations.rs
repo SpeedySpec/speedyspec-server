@@ -63,7 +63,7 @@ pub struct ShellOperation {
 /// The shell's operations, answering through the ports `ports` builds.
 pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
     vec![
-        operation(
+        admin_operation(
             ROUTER,
             Kind::Query,
             "Admin router",
@@ -72,7 +72,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         ),
-        operation(
+        admin_operation(
             SESSION_CREATE,
             Kind::Command,
             "Sign in",
@@ -81,7 +81,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         ),
-        operation(
+        admin_operation(
             SESSION_ADMIN_EMAIL,
             Kind::Command,
             "Answer the administration email verification",
@@ -90,7 +90,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         ),
-        page_args(operation(
+        page_args(admin_operation(
             NOTICES,
             Kind::Query,
             "Admin notices",
@@ -99,7 +99,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         )),
-        page_args(operation(
+        page_args(admin_operation(
             SCREEN_ASSETS,
             Kind::Query,
             "Admin screen assets",
@@ -108,7 +108,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         )),
-        screen_args(operation(
+        screen_args(admin_operation(
             SCREEN_PREFERENCES,
             Kind::Command,
             "Save screen preferences",
@@ -117,7 +117,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         )),
-        plugin_page_args(operation(
+        plugin_page_args(admin_operation(
             SCREENS_RENDER,
             Kind::Query,
             "Plugin screen",
@@ -126,7 +126,7 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         )),
-        screen_post_args(operation(
+        screen_post_args(admin_operation(
             SCREENS_POST,
             Kind::Command,
             "Plugin screen form",
@@ -136,7 +136,13 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
     ]
 }
 
-fn operation(
+/// One admin operation named `name` (a valid route name, `ss-admin-api/<name>`): an open input schema (the handler
+/// reads and checks the request itself), any output, the `rest` transport only, and a permission everyone passes
+/// (the handler checks who may, as its reference's permission callback does). The admin's route crates build their
+/// operations with it.
+///
+/// Panics when `name` is not a valid operation and route name.
+pub fn admin_operation(
     name: &str,
     kind: Kind,
     title: &str,
@@ -152,7 +158,7 @@ fn operation(
     };
     ShellOperation {
         spec: OperationSpec {
-            name: OperationName::parse(name).expect("the shell's operation names are valid"),
+            name: OperationName::parse(name).expect("admin operation names are valid"),
             kind,
             resource: None,
             idempotent: kind == Kind::Query,
@@ -172,7 +178,7 @@ fn operation(
             transports: Some(BTreeSet::from([REST.to_owned()])),
             permission: Rc::new(Everyone),
         },
-        route: RouteName::new(name).expect("the shell's route names are valid"),
+        route: RouteName::new(name).expect("admin route names are valid"),
         handler,
     }
 }
