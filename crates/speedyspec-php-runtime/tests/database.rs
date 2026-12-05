@@ -327,6 +327,38 @@ async fn users_query_declared() {
     );
 }
 
+/// User writes in a worker are native: `wp_insert_user()` is declared by the users area (`speedyspec://wp-users-write`),
+/// `wp_create_user()` makes a user whose password the password area's `wp_check_password()` verifies,
+/// `wp_update_user()` and `wp_set_password()` change it, a blank login is `empty_user_login`, and wp-admin's
+/// `wp_delete_user()` isn't declared on a front-end request.
+#[tokio::test(flavor = "current_thread")]
+async fn users_write_declared() {
+    let Some(env) = mysql_env("userswrite_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture("users-write-app");
+    let mut worker = spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let state: serde_json::Value =
+        serde_json::from_str(answer.body()).unwrap_or_else(|_| panic!("{}", answer.stdout));
+    assert_eq!(
+        state,
+        serde_json::json!({
+            "native": true,
+            "insert": true,
+            "update": true,
+            "password": true,
+            "errors": true,
+            "admin_only": true,
+        }),
+        "{}",
+        answer.stdout
+    );
+}
+
 /// The query area in a worker: `WP_Meta_Query`, `WP_Date_Query` and `get_meta_sql()` are declared, and
 /// `get_meta_sql()` answers what WordPress 7.2-RC2 recorded for the same call (`compat/meta-query`, scenario
 /// `get-meta-sql`, step 0). The prefix is `wp_`, the one the recording used.

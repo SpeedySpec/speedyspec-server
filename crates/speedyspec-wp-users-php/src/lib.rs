@@ -44,6 +44,14 @@
 //! The ports to unported code are PHP adapters bound in the container at the contracts' keys, resolved on every call
 //! ([`Resolved`]), with `#[php_port]` twins so PHP may bind its own ([`UsersArea::ports`]).
 //!
+//! **Writing users.** `user-write.php` declares user.php's twelve writing functions and pluggable.php's
+//! `wp_set_password()` (whose guarded copy is skipped), each one line over its native; [`prepare_release`] gives
+//! wp-admin/includes/user.php's `wp_delete_user()` and `get_editable_roles()` one-line native bodies, so they exist
+//! only where WordPress loads that file. The natives call [`NativeUserWrites`] (bound at `USER_WRITES`) and
+//! [`NativePasswordSetter`] (at `PASSWORD_SETTER`); the code the users port doesn't own (passwords, mail, links, posts,
+//! locales, URLs, `WP_Error`, the request, admin notices, meta registration, the auth cookies and the new-user
+//! notification) is reached through PHP adapters at the write ports' keys ([`WRITE_KEYS`]).
+//!
 //! Patterns: Facade (the PHP classes and functions), Adapter (the PHP adapters, [`port_twins::PhpBound`]), Proxy
 //! ([`Resolved`]), Decorator (the parking Hook, options and metadata APIs), Repository ([`NativeRoleStore`], and
 //! `SqlUserRepository` bound at `USER_REPOSITORY`), Plugin (the pluggable functions as ports), Identity Map (the user
@@ -63,6 +71,9 @@ mod query_steps;
 mod release;
 mod user_adapters;
 mod user_native;
+mod write_adapters;
+mod write_native;
+mod write_steps;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -91,6 +102,13 @@ use speedyspec_wp_users_contracts::{
     UserByField, UserById, UserCacheWarmer, UserCounts, UserLookup, UserQueries, UserQueryClauses,
     UserQueryPosts, UserRepository, Users,
 };
+use speedyspec_wp_users_contracts::{
+    ADMIN_NOTICES, AUTH_COOKIE_REFRESH, AdminNotices, AuthCookieRefresh, ERROR_OBJECTS,
+    ErrorObjects, LINKS, LOCALES, Links, Locales, MAILER, META_REGISTRATION, Mailer,
+    MetaRegistration, NEW_USER_NOTIFICATION, NewUserNotification, PASSWORD_SETTER, PASSWORDS,
+    PasswordSetter, Passwords, REQUEST_VALUES, RequestValues, URLS, USER_POSTS, USER_WRITES, Urls,
+    UserPosts, UserWrites,
+};
 use speedyspec_wp_users_sql::SqlUserRepository;
 
 pub use adapters::{
@@ -110,19 +128,51 @@ pub use query_adapters::{
 };
 pub use query_native::{NativeUserCounts, NativeUserQueries};
 pub use release::{
-    CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
-    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, USER_QUERY_FILE,
-    USER_QUERY_STUB, native_bodies, prepare_release, strip_functions, strip_ported,
+    ADMIN_USER_FILE, ADMIN_USER_FUNCTIONS, CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS,
+    PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB,
+    USER_FUNCTIONS, USER_QUERY_FILE, USER_QUERY_STUB, native_bodies, prepare_release,
+    strip_functions, strip_ported,
 };
 pub use user_adapters::{
     NativeUserByField, NativeUserById, NativeUserCacheWarmer, NativeUserLookup, NativeUsers,
     PhpCacheCleaners, PhpFormatting, PhpMicrotime,
 };
+pub use write_adapters::{
+    PhpAdminNotices, PhpAuthCookieRefresh, PhpErrorObjects, PhpLinks, PhpLocales, PhpMailer,
+    PhpMetaRegistration, PhpNewUserNotification, PhpPasswords, PhpRequestValues, PhpUrls,
+    PhpUserPosts,
+};
+pub use write_native::{NativePasswordSetter, NativeUserWrites};
 
 const SHIM: &str = include_str!("roles.php");
 const USER_SHIM: &str = include_str!("user.php");
 const CURRENT_SHIM: &str = include_str!("current.php");
 const QUERY_SHIM: &str = include_str!("user-query.php");
+const WRITE_SHIM: &str = include_str!("user-write.php");
+
+/// The `ms_loaded` listener that adds `wp_send_new_user_notifications()` on the network screens' actions, as
+/// ms-default-filters.php L30-L32 does: named, so a plugin may remove it.
+pub const NETWORK_USER_NOTIFICATIONS: &str =
+    "SpeedySpec\\WpUsers\\Php\\add_network_user_notifications";
+
+/// The keys of the write ports' twins, in [`UsersArea::ports`]' order: the write surface, `wp_set_password()`'s port
+/// and the twelve ports to code the users port doesn't own.
+pub const WRITE_KEYS: [&str; 14] = [
+    "SpeedySpec\\WpUsers\\UserWrites",
+    "SpeedySpec\\WpUsers\\PasswordSetter",
+    "SpeedySpec\\WpUsers\\Passwords",
+    "SpeedySpec\\WpUsers\\Mailer",
+    "SpeedySpec\\WpUsers\\Links",
+    "SpeedySpec\\WpUsers\\UserPosts",
+    "SpeedySpec\\WpUsers\\Locales",
+    "SpeedySpec\\WpUsers\\Urls",
+    "SpeedySpec\\WpUsers\\ErrorObjects",
+    "SpeedySpec\\WpUsers\\RequestValues",
+    "SpeedySpec\\WpUsers\\AdminNotices",
+    "SpeedySpec\\WpUsers\\MetaRegistration",
+    "SpeedySpec\\WpUsers\\AuthCookieRefresh",
+    "SpeedySpec\\WpUsers\\NewUserNotification",
+];
 
 /// The `ms_loaded` listener that removes the count's schedule actions on multisite, as ms-default-filters.php L91-L92
 /// does: named, so a plugin may remove it.
@@ -177,6 +227,20 @@ pub(crate) struct Shared {
     pub(crate) sql: Rc<dyn SqlText>,
     pub(crate) actions: Rc<dyn ActionCounts>,
     pub(crate) schedule: Rc<dyn CountSchedule>,
+    pub(crate) writes: Rc<dyn UserWrites>,
+    pub(crate) password_setter: Rc<dyn PasswordSetter>,
+    pub(crate) passwords: Rc<dyn Passwords>,
+    pub(crate) mailer: Rc<dyn Mailer>,
+    pub(crate) links: Rc<dyn Links>,
+    pub(crate) user_posts: Rc<dyn UserPosts>,
+    pub(crate) locales: Rc<dyn Locales>,
+    pub(crate) urls: Rc<dyn Urls>,
+    pub(crate) error_objects: Rc<dyn ErrorObjects>,
+    pub(crate) request: Rc<dyn RequestValues>,
+    pub(crate) admin_notices: Rc<dyn AdminNotices>,
+    pub(crate) registration: Rc<dyn MetaRegistration>,
+    pub(crate) cookies: Rc<dyn AuthCookieRefresh>,
+    pub(crate) notifier: Rc<dyn NewUserNotification>,
 }
 
 impl Shared {
@@ -395,6 +459,76 @@ impl UsersArea {
                 COUNT_SCHEDULE,
                 Rc::new(PhpCountSchedule),
             )),
+            writes: Rc::new(Resolved::<dyn UserWrites>::bind(
+                &container,
+                USER_WRITES,
+                Rc::new(NativeUserWrites),
+            )),
+            password_setter: Rc::new(Resolved::<dyn PasswordSetter>::bind(
+                &container,
+                PASSWORD_SETTER,
+                Rc::new(NativePasswordSetter),
+            )),
+            passwords: Rc::new(Resolved::<dyn Passwords>::bind(
+                &container,
+                PASSWORDS,
+                Rc::new(PhpPasswords),
+            )),
+            mailer: Rc::new(Resolved::<dyn Mailer>::bind(
+                &container,
+                MAILER,
+                Rc::new(PhpMailer),
+            )),
+            links: Rc::new(Resolved::<dyn Links>::bind(
+                &container,
+                LINKS,
+                Rc::new(PhpLinks),
+            )),
+            user_posts: Rc::new(Resolved::<dyn UserPosts>::bind(
+                &container,
+                USER_POSTS,
+                Rc::new(PhpUserPosts),
+            )),
+            locales: Rc::new(Resolved::<dyn Locales>::bind(
+                &container,
+                LOCALES,
+                Rc::new(PhpLocales),
+            )),
+            urls: Rc::new(Resolved::<dyn Urls>::bind(
+                &container,
+                URLS,
+                Rc::new(PhpUrls),
+            )),
+            error_objects: Rc::new(Resolved::<dyn ErrorObjects>::bind(
+                &container,
+                ERROR_OBJECTS,
+                Rc::new(PhpErrorObjects),
+            )),
+            request: Rc::new(Resolved::<dyn RequestValues>::bind(
+                &container,
+                REQUEST_VALUES,
+                Rc::new(PhpRequestValues),
+            )),
+            admin_notices: Rc::new(Resolved::<dyn AdminNotices>::bind(
+                &container,
+                ADMIN_NOTICES,
+                Rc::new(PhpAdminNotices),
+            )),
+            registration: Rc::new(Resolved::<dyn MetaRegistration>::bind(
+                &container,
+                META_REGISTRATION,
+                Rc::new(PhpMetaRegistration),
+            )),
+            cookies: Rc::new(Resolved::<dyn AuthCookieRefresh>::bind(
+                &container,
+                AUTH_COOKIE_REFRESH,
+                Rc::new(PhpAuthCookieRefresh),
+            )),
+            notifier: Rc::new(Resolved::<dyn NewUserNotification>::bind(
+                &container,
+                NEW_USER_NOTIFICATION,
+                Rc::new(PhpNewUserNotification),
+            )),
         });
         let _users: Rc<dyn Users> = Rc::new(Resolved::<dyn Users>::bind(
             &container,
@@ -456,6 +590,23 @@ impl UsersArea {
             .port::<dyn SqlText>(SQL_TEXT, port_twins::sql_text)
             .port::<dyn ActionCounts>(ACTION_COUNTS, port_twins::action_counts)
             .port::<dyn CountSchedule>(COUNT_SCHEDULE, port_twins::count_schedule)
+            .port::<dyn UserWrites>(USER_WRITES, port_twins::user_writes)
+            .port::<dyn PasswordSetter>(PASSWORD_SETTER, port_twins::password_setter)
+            .port::<dyn Passwords>(PASSWORDS, port_twins::passwords)
+            .port::<dyn Mailer>(MAILER, port_twins::mailer)
+            .port::<dyn Links>(LINKS, port_twins::links)
+            .port::<dyn UserPosts>(USER_POSTS, port_twins::user_posts)
+            .port::<dyn Locales>(LOCALES, port_twins::locales)
+            .port::<dyn Urls>(URLS, port_twins::urls)
+            .port::<dyn ErrorObjects>(ERROR_OBJECTS, port_twins::error_objects)
+            .port::<dyn RequestValues>(REQUEST_VALUES, port_twins::request_values)
+            .port::<dyn AdminNotices>(ADMIN_NOTICES, port_twins::admin_notices)
+            .port::<dyn MetaRegistration>(META_REGISTRATION, port_twins::meta_registration)
+            .port::<dyn AuthCookieRefresh>(AUTH_COOKIE_REFRESH, port_twins::auth_cookie_refresh)
+            .port::<dyn NewUserNotification>(
+                NEW_USER_NOTIFICATION,
+                port_twins::new_user_notification,
+            )
     }
 
     /// `add_filter( 'user_has_cap', $callback, 1, $accepted )`, through PHP's own `add_filter()`.
@@ -529,6 +680,10 @@ impl NativeArea for UsersArea {
             );
             return;
         }
+        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-write", WRITE_SHIM) {
+            eprintln!("speedyspec_wordpress: installing the user write functions failed: {err}");
+            return;
+        }
         // default-filters.php L790-L792.
         self.grant_filter("wp_maybe_grant_install_languages_cap", 1);
         self.grant_filter("wp_maybe_grant_resume_extensions_caps", 1);
@@ -551,6 +706,18 @@ impl NativeArea for UsersArea {
             self.action(hook, "wp_maybe_update_user_counts", 10, 0);
         }
         self.action("ms_loaded", COUNT_SCHEDULE_REMOVER, 10, 0);
+        // default-filters.php L555-L556 and L813; new_user_email_admin_notice() is hooked nowhere (user-edit.php calls
+        // it), and personal_options_update is admin-filters.php's. On multisite, ms-default-filters.php L30-L32 adds
+        // the network screens' notifications, which a worker does on `ms_loaded`.
+        self.action("register_new_user", "wp_send_new_user_notifications", 10, 1);
+        self.action(
+            "edit_user_created_user",
+            "wp_send_new_user_notifications",
+            10,
+            2,
+        );
+        self.action("init", "wp_register_persisted_preferences_meta", 10, 1);
+        self.action("ms_loaded", NETWORK_USER_NOTIFICATIONS, 10, 0);
     }
 
     fn request_end(&self) {
