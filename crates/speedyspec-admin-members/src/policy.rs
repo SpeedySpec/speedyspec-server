@@ -87,6 +87,15 @@ pub fn effective(
     Ok((role, access))
 }
 
+/// How the member is listed: a token member, a connected network, or a single installation.
+pub fn member_kind(member: &Member) -> &'static str {
+    match &member.connection {
+        Connection::Token(_) => "token",
+        Connection::Database(_) if member.network.is_some() => "network",
+        Connection::Database(_) => "installation",
+    }
+}
+
 /// Whether the member's connection is a read-only database connection.
 pub(crate) fn connection_read_only(member: &Member) -> bool {
     matches!(&member.connection, Connection::Database(db) if db.access == Access::ReadOnly)

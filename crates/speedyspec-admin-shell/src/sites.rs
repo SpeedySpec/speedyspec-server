@@ -6,12 +6,14 @@
 //! enter every site of the network. The list is the whole body, so an unavailable area is named in the
 //! `X-SS-Admin-Unavailable` header (R8): the sites area unbound on a network answers `[]` with `sites`.
 //!
-//! Patterns: Ports and Adapters (the sites, users and options are ports).
+//! Connected installations follow the hub's blogs (`MemberSites`, ascending by id: all of them for a super admin, else
+//! those the user holds a grant for). Every entry carries `kind`, `access` and `adminRoot`. With the members area
+//! unbound the answer is the reference list and the header names `members`.
+//!
+//! Patterns: Ports and Adapters (the sites, users, options and the member listing are ports; the member listing's
+//! adapter is composed in `speedyspec-admin-php`).
 
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
-use speedyspec_admin_members::MembersStore;
-use speedyspec_admin_members::is_read_only;
-use speedyspec_admin_members_contracts::{Connection, MembersError};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_users_contracts::UserId;
@@ -19,7 +21,7 @@ use speedyspec_wp_users_contracts::UserId;
 use crate::errors::{InvalidParam, checked, internal, invalid_param_details, not_logged_in};
 use crate::session::{caller, param};
 use crate::value::{hook_value, rest_integer};
-use crate::{PortsFactory, ShellPorts};
+use crate::{MemberSitesError, PortsFactory, ShellPorts};
 
 /// The header naming the areas a list answer could not read.
 pub(crate) const UNAVAILABLE_HEADER: &str = "X-SS-Admin-Unavailable";
@@ -103,11 +105,24 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
         .map(|(id, name)| hub_site(ports, current, id, name))
         .collect();
     match &ports.members {
-        Some(store) => match members(ports, store, user, &mut super_admin, &mut unavailable) {
-            Ok(listed) => sites.extend(listed),
-            Err(MembersError::Unavailable { area }) => unavailable.push(area),
-            Err(_) => return Err(internal(ports)),
-        },
+        Some(members) => {
+            let all = is_super_admin(ports, user, &mut super_admin, &mut unavailable)?;
+            let hub_user = u64::try_from(user.0).map_err(|_| internal(ports))?;
+            let admin_base = format!("{}{ADMIN_API}", ports.helpers.rest_url());
+            match members.visible_to(hub_user, all, &admin_base) {
+                Ok(listed) => sites.extend(listed.into_iter().map(|m| Listed {
+                    id: m.id,
+                    name: Value::from(m.name),
+                    kind: m.kind,
+                    access: m.access,
+                    home: m.home,
+                    rest_root: m.rest_root,
+                    admin_root: m.admin_root,
+                })),
+                Err(MemberSitesError::Unavailable { area }) => unavailable.push(area),
+                Err(MemberSitesError::Failed) => return Err(internal(ports)),
+            }
+        }
         None => unavailable.push("members"),
     }
 
@@ -166,66 +181,6 @@ fn hub_site(ports: &ShellPorts, current: Option<u64>, id: u64, name: Value) -> L
         rest_root,
         admin_root,
     }
-}
-
-/// The connected installations the user may enter, by id: all of them for a super admin, else those with a grant.
-fn members(
-    ports: &ShellPorts,
-    store: &MembersStore,
-    user: UserId,
-    super_admin: &mut Option<bool>,
-    unavailable: &mut Vec<&str>,
-) -> Result<Vec<Listed>, MembersError> {
-    let hub_user = u64::try_from(user.0).map_err(|_| MembersError::Storage("the user id"))?;
-    let all = match is_super_admin(ports, user, super_admin, unavailable) {
-        Ok(all) => all,
-        Err(_) => return Err(MembersError::Storage("the super admin check failed")),
-    };
-    // A grant narrows access even for a super admin who holds one.
-    let grants = store.grants.for_user(hub_user)?;
-    let mut members = store.registry.list()?;
-    members.sort_by_key(|m| m.id.get());
-    let hub_rest = ports.helpers.rest_url();
-    Ok(members
-        .into_iter()
-        .filter_map(|member| {
-            let grant = grants.iter().find(|g| g.member == member.id);
-            if !all && grant.is_none() {
-                return None;
-            }
-            let id = member.id.get();
-            let (kind, access, rest_root) = match &member.connection {
-                Connection::Database(_) => {
-                    let home = member.home.trim_end_matches('/');
-                    let kind = if member.network.is_some() {
-                        "network"
-                    } else {
-                        "installation"
-                    };
-                    let access = if is_read_only(&member, grant) {
-                        "read-only"
-                    } else {
-                        "read-write"
-                    };
-                    (kind, access, format!("{home}/wp-json/"))
-                }
-                Connection::Token(token) => (
-                    "token",
-                    "token",
-                    format!("{}{}", token.admin_api, token.rest_root),
-                ),
-            };
-            Some(Listed {
-                id,
-                name: Value::from(member.name),
-                kind,
-                access,
-                home: member.home,
-                rest_root,
-                admin_root: format!("{hub_rest}{ADMIN_API}sites/{id}/"),
-            })
-        })
-        .collect())
 }
 
 /// `include` (`integer`, `minimum` 1) as `rest_validate_request_arg()` checks it, as `(int)`; 0 when absent.

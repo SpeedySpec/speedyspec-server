@@ -23,7 +23,6 @@ use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_users_contracts::UserLookup;
 
 /// The stores the routes need together: a member without its secret is unusable, so they bind as one.
-#[derive(Clone)]
 pub struct MembersStore {
     /// The members.
     pub registry: Rc<dyn MemberRegistry>,

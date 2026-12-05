@@ -16,7 +16,7 @@ mod strategy;
 
 pub use admit::AdmitService;
 pub use assertion::{ASSERTION_TTL_SECS, HmacAssertionSigner};
-pub use policy::{Admission, Viewer, effective, is_read_only};
+pub use policy::{Admission, Viewer, effective, is_read_only, member_kind};
 pub use routes::{MembersPorts, MembersStore, registrar};
 pub use strategy::{
     AssertionContext, ConnectionStrategy, DatabaseMember, ReadOnly, TokenMember, strategy_for,

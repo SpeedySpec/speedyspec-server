@@ -22,9 +22,9 @@ use std::rc::Rc;
 
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::Registrar;
-use speedyspec_admin_members::{MembersPorts, MembersStore};
+use speedyspec_admin_members::{MembersPorts, MembersStore, is_read_only, member_kind};
 use speedyspec_admin_members_contracts::{
-    CONNECTION_SECRETS, ConnectionSecrets, Grant, InstallationId, Link, MEMBER_GRANTS,
+    CONNECTION_SECRETS, Connection, ConnectionSecrets, Grant, InstallationId, Link, MEMBER_GRANTS,
     MEMBER_LINKS, MEMBER_REGISTRY, Member, MemberGrants, MemberId, MemberLinks, MemberRegistry,
     MembersError, NewMember, SecretRef,
 };
@@ -32,6 +32,7 @@ pub use speedyspec_admin_members_sql::BlogSequence;
 use speedyspec_admin_members_sql::{
     MembersSchema, SqlMemberGrants, SqlMemberLinks, SqlMemberRegistry,
 };
+use speedyspec_admin_shell::{MemberSite, MemberSites, MemberSitesError};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
@@ -308,7 +309,7 @@ pub(crate) fn bind(
 }
 
 /// The store, when all four of its ports resolve; otherwise `None` (Ruling P22).
-pub(crate) fn store(container: &Container) -> Option<MembersStore> {
+fn store(container: &Container) -> Option<MembersStore> {
     macro_rules! port {
         ($t:ty, $key:expr) => {
             optional_port::<$t>(container, $key).ok().flatten()?
@@ -320,6 +321,75 @@ pub(crate) fn store(container: &Container) -> Option<MembersStore> {
         links: port!(dyn MemberLinks, MEMBER_LINKS),
         secrets: port!(dyn ConnectionSecrets, CONNECTION_SECRETS),
     })
+}
+
+/// The shell's `MemberSites` port, when the members store is bound.
+pub(crate) fn member_sites(container: &Container) -> Option<Rc<dyn MemberSites>> {
+    let store = store(container)?;
+    Some(Rc::new(HubMemberSites {
+        registry: store.registry,
+        grants: store.grants,
+    }))
+}
+
+/// [`MemberSites`] over the member registry and the grants (Adapter): which members a user sees, and how `My Sites`
+/// shows them. The kind and the read-only rule are the members crate's own.
+struct HubMemberSites {
+    registry: Rc<dyn MemberRegistry>,
+    grants: Rc<dyn MemberGrants>,
+}
+
+fn sites_error(e: MembersError) -> MemberSitesError {
+    match e {
+        MembersError::Unavailable { area } => MemberSitesError::Unavailable { area },
+        _ => MemberSitesError::Failed,
+    }
+}
+
+impl MemberSites for HubMemberSites {
+    fn visible_to(
+        &self,
+        user: u64,
+        super_admin: bool,
+        admin_base: &str,
+    ) -> Result<Vec<MemberSite>, MemberSitesError> {
+        // A grant narrows access even for a super admin who holds one.
+        let grants = self.grants.for_user(user).map_err(sites_error)?;
+        let mut members = self.registry.list().map_err(sites_error)?;
+        members.sort_by_key(|m| m.id.get());
+        Ok(members
+            .into_iter()
+            .filter_map(|member| {
+                let grant = grants.iter().find(|g| g.member == member.id);
+                if !super_admin && grant.is_none() {
+                    return None;
+                }
+                let id = member.id.get();
+                let (access, rest_root) = match &member.connection {
+                    Connection::Database(_) => (
+                        if is_read_only(&member, grant) {
+                            "read-only"
+                        } else {
+                            "read-write"
+                        },
+                        format!("{}/wp-json/", member.home.trim_end_matches('/')),
+                    ),
+                    Connection::Token(token) => {
+                        ("token", format!("{}{}", token.admin_api, token.rest_root))
+                    }
+                };
+                Some(MemberSite {
+                    id,
+                    kind: member_kind(&member),
+                    access,
+                    rest_root,
+                    admin_root: format!("{admin_base}sites/{id}/"),
+                    name: member.name,
+                    home: member.home,
+                })
+            })
+            .collect())
+    }
 }
 
 /// WordPress's `is_super_admin( $user )`.
@@ -434,6 +504,210 @@ fn forget_user(cleanup: Option<&Cleanup>, args: &[Value]) {
     if user != 0 && cleanup.forget(user).is_err() {
         error_log(
             "SpeedySpec: the connected-site grants or links of a deleted user could not be removed.",
+        );
+    }
+}
+
+#[cfg(test)]
+mod member_sites_tests {
+    use std::cell::RefCell;
+
+    use speedyspec_admin_members_contracts::{
+        Access, DatabaseConnection, Grant, InstallationId, MemberId, NetworkFacts, NewMember,
+        TokenConnection,
+    };
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        members: RefCell<Vec<Member>>,
+        grants: RefCell<Vec<Grant>>,
+        failure: RefCell<Option<MembersError>>,
+    }
+
+    impl MemberRegistry for Fake {
+        fn list(&self) -> Result<Vec<Member>, MembersError> {
+            if let Some(e) = self.failure.borrow().clone() {
+                return Err(e);
+            }
+            let mut all = self.members.borrow().clone();
+            all.reverse();
+            Ok(all)
+        }
+        fn get(&self, _: MemberId) -> Result<Option<Member>, MembersError> {
+            unimplemented!()
+        }
+        fn add(&self, _: &NewMember) -> Result<MemberId, MembersError> {
+            unimplemented!()
+        }
+        fn update(&self, _: &Member) -> Result<Member, MembersError> {
+            unimplemented!()
+        }
+        fn remove(&self, _: MemberId) -> Result<bool, MembersError> {
+            unimplemented!()
+        }
+        fn is_member(&self, _: u64) -> Result<bool, MembersError> {
+            unimplemented!()
+        }
+    }
+
+    impl MemberGrants for Fake {
+        fn for_user(&self, user: u64) -> Result<Vec<Grant>, MembersError> {
+            Ok(self
+                .grants
+                .borrow()
+                .iter()
+                .filter(|g| g.user == user)
+                .cloned()
+                .collect())
+        }
+        fn for_member(&self, _: MemberId) -> Result<Vec<Grant>, MembersError> {
+            unimplemented!()
+        }
+        fn get(&self, _: u64, _: MemberId) -> Result<Option<Grant>, MembersError> {
+            unimplemented!()
+        }
+        fn put(&self, _: &Grant) -> Result<Grant, MembersError> {
+            unimplemented!()
+        }
+        fn remove(&self, _: u64, _: MemberId) -> Result<bool, MembersError> {
+            unimplemented!()
+        }
+    }
+
+    fn member(id: u64, network: bool, connection: Connection) -> Member {
+        Member {
+            id: MemberId::new(id).unwrap(),
+            installation: InstallationId::parse(&format!("00000000-0000-4000-8000-{id:012}"))
+                .unwrap(),
+            name: format!("M{id}"),
+            home: format!("https://member{id}.test/"),
+            site_url: format!("https://member{id}.test/"),
+            network: network.then(|| NetworkFacts {
+                subdomain_install: false,
+                domain: "member.test".into(),
+                path: "/".into(),
+                site_id: 1,
+                blog_id: 1,
+            }),
+            connection,
+            revision: 1,
+        }
+    }
+
+    fn database(access: Access) -> Connection {
+        Connection::Database(DatabaseConnection {
+            host: "db.internal".into(),
+            database: "m".into(),
+            user: "u".into(),
+            table_prefix: "wp_".into(),
+            charset: None,
+            collate: None,
+            access,
+        })
+    }
+
+    fn grant(user: u64, member: u64, read_only: bool) -> Grant {
+        Grant {
+            user,
+            member: MemberId::new(member).unwrap(),
+            role: None,
+            local_login: None,
+            read_only,
+            revision: 1,
+        }
+    }
+
+    fn adapter() -> (Rc<Fake>, HubMemberSites) {
+        let fake = Rc::new(Fake::default());
+        fake.members.borrow_mut().extend([
+            member(20, false, database(Access::ReadWrite)),
+            member(22, false, database(Access::ReadOnly)),
+            member(25, true, database(Access::ReadWrite)),
+            member(
+                31,
+                false,
+                Connection::Token(TokenConnection {
+                    admin_api: "https://member31.test".into(),
+                    rest_root: "/wp-json/".into(),
+                }),
+            ),
+        ]);
+        let sites = HubMemberSites {
+            registry: fake.clone(),
+            grants: fake.clone(),
+        };
+        (fake, sites)
+    }
+
+    const BASE: &str = "https://hub.test/wp-json/ss-admin-api/v1/";
+
+    fn rows(
+        sites: &HubMemberSites,
+        user: u64,
+        super_admin: bool,
+    ) -> Vec<(u64, &'static str, &'static str)> {
+        sites
+            .visible_to(user, super_admin, BASE)
+            .unwrap()
+            .iter()
+            .map(|m| (m.id, m.kind, m.access))
+            .collect()
+    }
+
+    #[test]
+    fn a_super_admin_sees_every_member_by_id() {
+        let (_, sites) = adapter();
+        assert_eq!(
+            rows(&sites, 7, true),
+            [
+                (20, "installation", "read-write"),
+                (22, "installation", "read-only"),
+                (25, "network", "read-write"),
+                (31, "token", "token"),
+            ]
+        );
+        let all = sites.visible_to(7, true, BASE).unwrap();
+        assert_eq!(all[0].admin_root, format!("{BASE}sites/20/"));
+        assert_eq!(all[0].rest_root, "https://member20.test/wp-json/");
+        assert_eq!(all[3].rest_root, "https://member31.test/wp-json/");
+    }
+
+    #[test]
+    fn other_users_see_only_their_grants_and_read_only_narrows() {
+        let (fake, sites) = adapter();
+        fake.grants.borrow_mut().extend([
+            grant(9, 20, true),
+            grant(9, 31, true),
+            grant(9, 22, false),
+            grant(7, 25, true),
+        ]);
+        assert_eq!(
+            rows(&sites, 9, false),
+            [
+                (20, "installation", "read-only"),
+                (22, "installation", "read-only"),
+                (31, "token", "token"),
+            ]
+        );
+        assert!(rows(&sites, 8, false).is_empty());
+        // A super admin's own read-only grant narrows them on that member.
+        assert_eq!(rows(&sites, 7, true)[2], (25, "network", "read-only"));
+    }
+
+    #[test]
+    fn store_errors_map_to_unavailable_or_failed() {
+        let (fake, sites) = adapter();
+        *fake.failure.borrow_mut() = Some(MembersError::Unavailable { area: "members" });
+        assert_eq!(
+            sites.visible_to(7, true, BASE),
+            Err(MemberSitesError::Unavailable { area: "members" })
+        );
+        *fake.failure.borrow_mut() = Some(MembersError::Storage("x"));
+        assert_eq!(
+            sites.visible_to(7, true, BASE),
+            Err(MemberSitesError::Failed)
         );
     }
 }

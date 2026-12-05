@@ -11,10 +11,9 @@ mod plain;
 
 use std::rc::Rc;
 
-use plain::{World, header, json, s};
+use plain::{World, header, json, member_site, s};
 use speedyspec_admin_contracts::AdminReply;
-use speedyspec_admin_members_contracts::Access;
-use speedyspec_admin_shell::SITES;
+use speedyspec_admin_shell::{MemberSitesError, SITES};
 use speedyspec_operation_contracts::Value;
 
 fn get(world: &Rc<World>, user: Option<u64>, query: &[(&str, Value)]) -> AdminReply {
@@ -168,13 +167,19 @@ fn member(entry: &serde_json::Value) -> (u64, &str, &str) {
     )
 }
 
-/// A single-site hub with two members: a database installation (id 20) and a token site (id 31); a network (id 25).
+/// A single-site hub whose members port lists members 20, 25 and 31 to a super admin (user 7) and only 25 to user 9.
 fn hub_with_members() -> Rc<World> {
     let world = World::new();
     let members = world.members.as_ref().unwrap();
-    members.token(31, "Token site");
-    members.database(20, "Installation", false, Access::ReadWrite);
-    members.database(25, "Network", true, Access::ReadWrite);
+    members.all.borrow_mut().extend([
+        member_site(20, "installation", "read-only"),
+        member_site(25, "network", "read-write"),
+        member_site(31, "token", "token"),
+    ]);
+    members
+        .granted
+        .borrow_mut()
+        .insert(9, vec![member_site(25, "network", "read-write")]);
     world
         .capabilities
         .as_ref()
@@ -186,7 +191,7 @@ fn hub_with_members() -> Rc<World> {
 }
 
 #[test]
-fn super_admin_lists_every_member_after_the_hub_by_id() {
+fn members_follow_the_hub_blogs_as_the_port_shapes_them() {
     let world = hub_with_members();
     let reply = get(&world, Some(7), &[]);
     assert_eq!(reply.status, 200);
@@ -197,40 +202,38 @@ fn super_admin_lists_every_member_after_the_hub_by_id() {
         all.iter().map(member).collect::<Vec<_>>(),
         [
             (1, "site", "read-write"),
-            (20, "installation", "read-write"),
+            (20, "installation", "read-only"),
             (25, "network", "read-write"),
             (31, "token", "token"),
         ]
     );
+    // The exact key set: nothing of a connection can be in an entry.
     assert_eq!(
         all[1],
         serde_json::json!({
             "id": 20,
-            "name": "Installation",
+            "name": "M20",
             "home": "https://member20.test/",
             "restRoot": "https://member20.test/wp-json/",
             "kind": "installation",
-            "access": "read-write",
+            "access": "read-only",
             "adminRoot": "https://site.test/wp-json/ss-admin-api/v1/sites/20/",
         })
     );
-    // A token member's REST root is its admin API's and its own.
-    assert_eq!(all[3]["restRoot"], "https://member31.test/wp-json/");
+    // The port is told who is asking, whether they are a super admin, and the hub's admin API root.
     assert_eq!(
-        all[3]["adminRoot"],
-        "https://site.test/wp-json/ss-admin-api/v1/sites/31/"
+        *world.members.as_ref().unwrap().asked.borrow(),
+        [(
+            7,
+            true,
+            "https://site.test/wp-json/ss-admin-api/v1/".to_owned()
+        )]
     );
-    // Nothing of the connection leaks.
-    let text = body.to_string();
-    for secret in ["db.internal", "member\"", "password", "token\":"] {
-        assert!(!text.contains(secret), "{secret}");
-    }
 }
 
 #[test]
-fn other_users_see_the_members_they_hold_a_grant_for() {
+fn a_user_who_is_not_a_super_admin_gets_what_the_port_lists_for_them() {
     let world = hub_with_members();
-    world.members.as_ref().unwrap().grant(9, 25, false);
     let reply = get(&world, Some(9), &[]);
     let body = json(&reply.body);
     assert_eq!(
@@ -241,71 +244,13 @@ fn other_users_see_the_members_they_hold_a_grant_for() {
             .collect::<Vec<_>>(),
         [(1, "site", "read-write"), (25, "network", "read-write")]
     );
-    // No grant: the hub's site only.
-    let reply = get(&world, Some(8), &[]);
+    assert!(!world.members.as_ref().unwrap().asked.borrow()[0].1);
+    // `include` naming a member adds nothing for them, and asks nobody twice.
+    let reply = get(&world, Some(9), &[("include", s("20"))]);
+    assert_eq!(json(&reply.body).as_array().unwrap().len(), 2);
+    let reply = get(&world, Some(8), &[("include", s("20"))]);
     assert_eq!(json(&reply.body).as_array().unwrap().len(), 1);
-}
-
-#[test]
-fn a_read_only_connection_or_grant_shows_read_only() {
-    let world = hub_with_members();
-    let members = world.members.as_ref().unwrap();
-    members.database(22, "Reader", false, Access::ReadOnly);
-    members.grant(9, 20, true);
-    members.grant(9, 22, false);
-    members.grant(9, 31, true);
-    // A super admin's own read-only grant narrows them too.
-    members.grant(7, 25, true);
-    let access = |user| {
-        json(&get(&world, Some(user), &[]).body)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| {
-                (
-                    e["id"].as_u64().unwrap(),
-                    e["access"].as_str().unwrap().to_owned(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        access(9),
-        [
-            (1, "read-write".to_owned()),
-            (20, "read-only".to_owned()),
-            (22, "read-only".to_owned()),
-            (31, "token".to_owned()),
-        ]
-    );
-    assert_eq!(
-        access(7),
-        [
-            (1, "read-write".to_owned()),
-            (20, "read-write".to_owned()),
-            (22, "read-only".to_owned()),
-            (25, "read-only".to_owned()),
-            (31, "token".to_owned()),
-        ]
-    );
-}
-
-#[test]
-fn include_naming_a_member_adds_nothing_for_other_users() {
-    let world = hub_with_members();
-    world.members.as_ref().unwrap().grant(9, 25, false);
-    for user in [8, 9] {
-        let reply = get(&world, Some(user), &[("include", s("20"))]);
-        assert_eq!(reply.status, 200);
-        let ids: Vec<u64> = json(&reply.body)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| e["id"].as_u64().unwrap())
-            .collect();
-        assert_eq!(ids, if user == 9 { vec![1, 25] } else { vec![1] }, "{user}");
-    }
-    // A super admin names a member and gets it once.
+    // A super admin naming a member gets it once.
     let reply = get(&world, Some(7), &[("include", s("20"))]);
     assert_eq!(json(&reply.body).as_array().unwrap().len(), 4);
 }
@@ -313,9 +258,13 @@ fn include_naming_a_member_adds_nothing_for_other_users() {
 #[test]
 fn a_network_hub_lists_its_blogs_then_the_members() {
     let world = network();
-    let members = world.members.as_ref().unwrap();
-    members.database(40, "Installation", false, Access::ReadWrite);
-    members.grant(9, 40, false);
+    world
+        .members
+        .as_ref()
+        .unwrap()
+        .granted
+        .borrow_mut()
+        .insert(9, vec![member_site(40, "installation", "read-write")]);
     let reply = get(&world, Some(9), &[]);
     let body = json(&reply.body);
     assert_eq!(
@@ -329,15 +278,26 @@ fn a_network_hub_lists_its_blogs_then_the_members() {
             (40, "installation", "read-write")
         ]
     );
-    // Another blog's admin API is under its own REST root; the member's is the hub's.
+    // Another blog's admin API is under its own REST root.
     assert_eq!(
         body[0]["adminRoot"],
         "https://site3.test/wp-json/ss-admin-api/v1/"
     );
-    assert_eq!(
-        body[1]["adminRoot"],
-        "https://site.test/wp-json/ss-admin-api/v1/sites/40/"
-    );
+}
+
+#[test]
+fn the_port_failing_is_the_header_or_a_500() {
+    let world = hub_with_members();
+    *world.members.as_ref().unwrap().failure.borrow_mut() =
+        Some(MemberSitesError::Unavailable { area: "members" });
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
+    assert_eq!(json(&reply.body).as_array().unwrap().len(), 1);
+    *world.members.as_ref().unwrap().failure.borrow_mut() = Some(MemberSitesError::Failed);
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 500);
+    assert_eq!(json(&reply.body)["code"], "ss_admin_error");
 }
 
 #[test]

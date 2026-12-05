@@ -7,6 +7,8 @@ use speedyspec_admin_members_contracts::{
 };
 use speedyspec_operation_contracts::Value;
 
+use crate::policy::member_kind;
+
 use super::{
     MembersStore, Out, Stop, error, int, invalid_param, member_id, member_not_found,
     optional_string, positive_field, string_field,
@@ -40,13 +42,9 @@ fn network_view(network: &NetworkFacts) -> Value {
 
 /// The `MemberView`: never the secret.
 fn view(ports: &MembersStore, member: &Member) -> Out<Value> {
-    let (kind, access, connection) = match &member.connection {
+    let kind = member_kind(member);
+    let (access, connection) = match &member.connection {
         Connection::Database(db) => (
-            if member.network.is_some() {
-                "network"
-            } else {
-                "installation"
-            },
             match db.access {
                 Access::ReadWrite => "read-write",
                 Access::ReadOnly => "read-only",
@@ -59,7 +57,6 @@ fn view(ports: &MembersStore, member: &Member) -> Out<Value> {
             ]),
         ),
         Connection::Token(token) => (
-            "token",
             "token",
             Value::map([
                 ("adminApi", Value::from(token.admin_api.clone())),

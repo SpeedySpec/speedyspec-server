@@ -67,8 +67,8 @@ pub use operations::{
     SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, shell_operations,
 };
 pub use ports::{
-    DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
-    ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
+    DataExitAnswer, DatabaseHealth, MemberSite, MemberSites, MemberSitesError, ResponseCookies,
+    RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
 };
 pub use screens::{
     AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,
