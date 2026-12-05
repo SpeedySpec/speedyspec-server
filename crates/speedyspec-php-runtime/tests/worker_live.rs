@@ -109,14 +109,14 @@ fn a_batch_answers_what_rest_answers() {
     let worker = Worker::start("admin-api");
     let rest_translations = json_of(&worker.send(&get(
         "/wp-json/ss-admin-api/v1/translations",
-        "domain=wp-admin-site",
+        "domain=wp-admin-site&locale=en_US",
     )));
     let rest_router = worker.send(&get("/wp-json/ss-admin-api/v1/router", ""));
     assert_eq!(rest_router.status, 401);
     let rest_router = json_of(&rest_router);
 
     let answer = worker.send(&frame(&json!([
-        {"jsonrpc":"2.0","id":1,"method":"ss-admin-api/translations","params":{"query":{"domain":"wp-admin-site"}}},
+        {"jsonrpc":"2.0","id":1,"method":"ss-admin-api/translations","params":{"query":{"domain":"wp-admin-site","locale":"en_US"}}},
         {"jsonrpc":"2.0","id":2,"method":"ss-admin-api/router"}
     ])));
     assert_eq!(
@@ -132,6 +132,10 @@ fn a_batch_answers_what_rest_answers() {
         "{:?}",
         answer.headers
     );
+    assert!(
+        rest_translations.get("code").is_none(),
+        "{rest_translations}"
+    );
     let replies = json_of(&answer);
     assert_eq!(replies[0]["jsonrpc"], "2.0", "{replies}");
     assert_eq!(replies[0]["id"], 1, "{replies}");
@@ -140,7 +144,7 @@ fn a_batch_answers_what_rest_answers() {
     let error = &replies[1]["error"];
     assert_eq!(error["code"], -32000, "{replies}");
     assert_eq!(error["data"]["status"], 401, "{replies}");
-    assert_eq!(error["data"]["code"], "rest_forbidden", "{replies}");
+    assert_eq!(error["data"]["code"], "rest_not_logged_in", "{replies}");
     assert_eq!(error["data"]["code"], rest_router["code"], "{replies}");
     assert_eq!(error["message"], rest_router["message"], "{replies}");
     assert_eq!(error["data"]["data"], rest_router["data"], "{replies}");
