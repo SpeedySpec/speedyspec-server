@@ -25,6 +25,12 @@ impl BindingStore for MemoryBindingStore {
             .insert((operation.to_owned(), transport.to_owned()), config);
     }
 
+    fn unbind(&self, operation: &str, transport: &str) {
+        self.bindings
+            .borrow_mut()
+            .remove(&(operation.to_owned(), transport.to_owned()));
+    }
+
     fn binding(&self, operation: &str, transport: &str) -> Option<Value> {
         self.bindings
             .borrow()

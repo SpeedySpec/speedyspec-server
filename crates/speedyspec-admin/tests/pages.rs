@@ -3,7 +3,7 @@
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin_contracts::{
-    AdminPage, AdminPath, ContractId, HelpContext, HelpTab, PageData, PageRegistry,
+    AdminContext, AdminPage, AdminPath, ComponentId, HelpTab, PageData, PageRegistry,
 };
 
 fn path(p: &str) -> AdminPath {
@@ -16,15 +16,19 @@ fn page(p: &str, title: &str) -> AdminPage {
         title: title.into(),
         capability: "read".into(),
         capability_filter: None,
-        component: ContractId::new("core/upload").unwrap(),
+        component: ComponentId::new("core/upload").unwrap(),
         module: None,
         menu: None,
+        menu_current: None,
         text_domains: vec![],
         script_translations: vec![],
         parts: vec![],
         data: PageData::None,
         writes: vec![],
         legacy_queries: vec![],
+        screen_setup: None,
+        screen_scripts: None,
+        screen_render: None,
     }
 }
 
@@ -34,7 +38,7 @@ fn tab(id: &str, priority: i64) -> HelpTab {
         title: id.into(),
         content: String::new(),
         priority,
-        context: HelpContext::Site,
+        context: AdminContext::Site,
     }
 }
 
@@ -83,24 +87,24 @@ fn help_tabs_sorted_and_duplicates_refused() {
     assert!(r.add_help_tab(&p, tab("same", 10)));
     assert!(!r.add_help_tab(&p, tab("late", 5)));
     let ids: Vec<String> = r
-        .help_tabs(&p, HelpContext::Site)
+        .help_tabs(&p, AdminContext::Site)
         .into_iter()
         .map(|t| t.id)
         .collect();
     assert_eq!(ids, ["early", "same", "late"]);
-    assert!(r.help_tabs(&p, HelpContext::Network).is_empty());
-    assert!(r.remove_help_tab(&p, "late", HelpContext::Site));
-    assert!(!r.remove_help_tab(&p, "late", HelpContext::Site));
+    assert!(r.help_tabs(&p, AdminContext::Network).is_empty());
+    assert!(r.remove_help_tab(&p, "late", AdminContext::Site));
+    assert!(!r.remove_help_tab(&p, "late", AdminContext::Site));
 }
 
 #[test]
 fn help_sidebar_per_context() {
     let r = MemoryPageRegistry::new();
     let p = path("upload.php");
-    r.set_help_sidebar(&p, "site".into(), HelpContext::Site);
+    r.set_help_sidebar(&p, "site".into(), AdminContext::Site);
     assert_eq!(
-        r.help_sidebar(&p, HelpContext::Site).as_deref(),
+        r.help_sidebar(&p, AdminContext::Site).as_deref(),
         Some("site")
     );
-    assert_eq!(r.help_sidebar(&p, HelpContext::User), None);
+    assert_eq!(r.help_sidebar(&p, AdminContext::User), None);
 }

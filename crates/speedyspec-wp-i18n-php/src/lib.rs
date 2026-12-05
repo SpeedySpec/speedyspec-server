@@ -16,6 +16,10 @@
 //! files read once per worker); and `translate_settings_using_i18n_schema()` walks PHP's own values natively. The
 //! functions that only forward to `$wp_locale`, `$wp_locale_switcher` or `wp_scripts()` stay WordPress's PHP.
 //!
+//! Text domain directories: [`PhpTextDomainDirectories`] answers `$wp_textdomain_registry->get()` for Rust callers
+//! (the admin's translations route, and the native script translations' look-up), bound under the i18n contracts'
+//! `TEXT_DOMAIN_DIRECTORIES` key.
+//!
 //! pomo (phase 4): `Plural_Forms` is declared by the facade with native parsing and integer evaluation;
 //! `WP_Translation_File` export is native; and the prepared release's `pomo/mo.php` and `pomo/po.php` are
 //! WordPress's own with native fast paths at the start of `MO::import_from_file()`,
@@ -41,7 +45,10 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_hooks::{HookStore, WpHookApi};
 use speedyspec_wp_hooks_php::HOOK_STORE;
 use speedyspec_wp_i18n::I18nApi;
+use speedyspec_wp_i18n_contracts::TextDomainDirectories;
+use speedyspec_wp_i18n_contracts::keys::TEXT_DOMAIN_DIRECTORIES;
 
+pub use effects::PhpTextDomainDirectories;
 pub use reader::PhpFallbackReader;
 pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
 
@@ -55,10 +62,14 @@ pub struct I18nArea {
 
 impl I18nArea {
     /// The area over `hooks` (whose store is bound in `container`, as `WpHooksArea` binds it), with a translation
-    /// file cache that lives as long as the worker.
+    /// file cache that lives as long as the worker. Binds [`PhpTextDomainDirectories`] under
+    /// [`TEXT_DOMAIN_DIRECTORIES`].
     pub fn new(container: Rc<Container>, hooks: Rc<WpHookApi>) -> I18nArea {
         let shared = Rc::new(state::Shared::new(hooks));
         state::install(shared.clone());
+        container.bind_port::<dyn TextDomainDirectories>(TEXT_DOMAIN_DIRECTORIES, |_, _| {
+            Ok(Rc::new(PhpTextDomainDirectories) as Rc<dyn TextDomainDirectories>)
+        });
         I18nArea { shared, container }
     }
 

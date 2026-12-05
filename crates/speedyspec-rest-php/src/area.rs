@@ -640,11 +640,24 @@ impl RestArea {
     }
 }
 
+/// `SpeedySpec\Rest\Native\admin_cors`, the admin API's CORS callback on `rest_pre_serve_request`.
+fn native_admin_cors(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
+    match SERVICE.with(|s| s.borrow().clone()) {
+        Some(service) => crate::cors::admin_cors(&service, args),
+        None => Ok(args.first().cloned().unwrap_or(PhpValue::Bool(false))),
+    }
+}
+
+/// `SpeedySpec\Rest\Native\admin_jsonp`, JSONP off for the admin API on `rest_jsonp_enabled`.
+fn native_admin_jsonp(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
+    crate::cors::admin_jsonp(args)
+}
+
 type NativeFn = fn(&[PhpValue]) -> Result<PhpValue, NativeError>;
 
 impl NativeArea for RestArea {
     fn functions(&self) -> Vec<FunctionBuilder<'static>> {
-        let entries: [(&str, NativeFn); 9] = [
+        let entries: [(&str, NativeFn); 11] = [
             ("legacy_reset", native_legacy_reset),
             ("dispatch", native_dispatch),
             ("routes", native_routes),
@@ -654,6 +667,8 @@ impl NativeArea for RestArea {
             ("request_set", native_request_set),
             ("response_get", native_response_get),
             ("bind", native_bind),
+            ("admin_cors", native_admin_cors),
+            ("admin_jsonp", native_admin_jsonp),
         ];
         entries
             .into_iter()
@@ -682,11 +697,16 @@ impl NativeArea for RestArea {
                 }
             }
         }
+        // Before WordPress loads, so no REST response is served without it (the hook functions are native).
+        if let Some(service) = SERVICE.with(|s| s.borrow().clone()) {
+            crate::cors::ensure_hook(&service);
+        }
     }
 
     fn request_end(&self) {
         handles::clear();
         crate::legacy::reset();
         LEGACY_HOOKED.with(|h| h.set(false));
+        crate::cors::request_end();
     }
 }

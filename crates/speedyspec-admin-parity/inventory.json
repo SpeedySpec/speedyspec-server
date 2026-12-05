@@ -1,5 +1,5 @@
 {
-  "reference_commit": "c5e16440b70108df315ff7709906a0b05f2c3c3b",
+  "reference_commit": "11dbcaa3c84428464e8d7a86d5686824d0d257f1",
   "routes": [
     {
       "controller": "all-settings",
@@ -216,7 +216,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/notices"
     },
     {
       "controller": "plugin-install",
@@ -437,7 +438,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/router"
     },
     {
       "controller": "screen-assets",
@@ -445,7 +447,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/screen-assets"
     },
     {
       "controller": "screen-preferences",
@@ -453,7 +456,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/screen-preferences/(?P<screen>[^/]+)"
     },
     {
       "controller": "session",
@@ -463,7 +467,8 @@
         "POST",
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/session"
     },
     {
       "controller": "session",
@@ -471,7 +476,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/session/admin-email"
     },
     {
       "controller": "sites",
@@ -479,7 +485,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/sites"
     },
     {
       "controller": "terms",
@@ -609,7 +616,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/translations"
     },
     {
       "controller": "users",

@@ -1,0 +1,321 @@
+//! The one exit path of admin-php: what an admin API request answers when plugin code calls `exit` under it.
+//!
+//! An `exit` below a native function cannot be handed back to the code that called the plugin: the runtime carries
+//! it up and the script ends, and PHP's request shutdown would then flush whatever the plugin left buffered as the
+//! response. A shutdown function, registered once per request by whoever runs plugin code that may exit, answers
+//! with JSON instead, after discarding the buffers:
+//!
+//! - a classic screen that exited ([`latch`], from [`crate::classic`]): its answer for the parts captured so far,
+//!   the interrupted hook's partial output included, as WordPress would have printed them;
+//! - a classic screen's hook that exited while a shell route ran it: the route's answer ([`set_screen_answer`]), else
+//!   the environment's own (a page's screen callback that exited outside a scope: the default answer);
+//! - a page's data callback that exited ([`crate::callables`]): the answer its caller set ([`set_data_answer`]: the
+//!   router's whole answer with no data), else that of a failed data callback, empty data (the reference has none:
+//!   its `_wp_admin_capture_value()` lets an `exit` end the request);
+//! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
+//!   `admin_init_redirect` error;
+//! - else nothing: the request ended on its own terms.
+//!
+//! An exit during `dispatch()` never reaches `rest_pre_serve_request`, where the admin API's CORS answer is sent
+//! (`speedyspec-rest-php`'s decorator), so for a `ss-admin-api/v1` request this path sends it itself: the allow list's
+//! headers for an allowed `Origin`, none for any other, after taking back the `Access-Control-*` headers WordPress's
+//! `serve_request()` sends to every origin; and `Vary: Origin` always.
+//!
+//! Pattern: Strategy (the answer a screen run latches is the environment's [`ExitAnswer`]).
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use speedyspec_admin::cors::CorsPolicy;
+use speedyspec_admin_contracts::NAMESPACE;
+use speedyspec_admin_shell::{DataExitAnswer, ScreenExitAnswer};
+use speedyspec_hooks::Value;
+use speedyspec_operation_contracts::Value as Neutral;
+use speedyspec_php::native::NativeError;
+
+use crate::classic::capture::{ob_level, php};
+use crate::wp::{php_bytes, text_of, truthy};
+
+/// The shutdown function.
+pub(crate) const EXIT_HANDLER: &str = "_wp_admin_exit_handler";
+
+/// Builds a classic screen's answer from the parts captured so far (`(hook, html)` in the order they ran): the HTTP
+/// status and the JSON body (the shell's [`ScreenExitAnswer`]).
+pub type ExitAnswer = ScreenExitAnswer;
+
+/// The default [`ExitAnswer`]: `200 {"exited": true, "parts": [{"hook", "html"}, …]}`.
+pub fn default_exit_answer() -> ExitAnswer {
+    Rc::new(|parts| {
+        let parts = parts
+            .iter()
+            .map(|(hook, html)| {
+                Neutral::map([
+                    ("hook", Neutral::String(hook.clone())),
+                    ("html", Neutral::String(html.clone())),
+                ])
+            })
+            .collect();
+        (
+            200,
+            Neutral::map([
+                ("exited", Neutral::Bool(true)),
+                ("parts", Neutral::List(parts)),
+            ]),
+        )
+    })
+}
+
+/// A classic screen that exited, waiting for the shutdown function.
+pub(crate) struct Latched {
+    /// `ob_get_level()` when the screen was entered: what is buffered above it is the interrupted hook's output.
+    pub(crate) level: i64,
+    /// The hook that was running, when one was.
+    pub(crate) hook: Option<String>,
+    pub(crate) parts: Vec<(String, String)>,
+    pub(crate) answer: ExitAnswer,
+}
+
+thread_local! {
+    static REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static LATCHED: RefCell<Option<Latched>> = const { RefCell::new(None) };
+    static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
+    static SCREEN_ANSWER: RefCell<Option<ScreenExitAnswer>> = const { RefCell::new(None) };
+    static EXITING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Notes that plugin code called `exit` and the script is ending: nothing calls into PHP until it has.
+pub(crate) fn note_exiting() {
+    EXITING.with(|e| e.set(true));
+}
+
+/// Whether plugin code called `exit` under a classic screen and the script is ending.
+pub(crate) fn exiting() -> bool {
+    EXITING.with(Cell::get)
+}
+
+/// Sets what builds the request's answer if a classic screen's hook exits while a shell route runs it (`None`: the
+/// classic environment's own answer).
+pub(crate) fn set_screen_answer(answer: Option<ScreenExitAnswer>) {
+    SCREEN_ANSWER.with(|a| *a.borrow_mut() = answer);
+}
+
+/// What the route running a classic screen set to build its answer, if anything.
+pub(crate) fn screen_answer() -> Option<ScreenExitAnswer> {
+    SCREEN_ANSWER.with(|a| a.borrow().clone())
+}
+
+/// Sets what builds the request's answer if a page's data callback exits (`None`: empty data).
+pub(crate) fn set_data_answer(answer: Option<DataExitAnswer>) {
+    DATA_ANSWER.with(|a| *a.borrow_mut() = answer);
+}
+
+/// What builds the answer of a request whose page data callback exited: what the caller set, else empty data. The
+/// latch keeps it, and the shutdown function builds the answer (PHP runs normally there; while the exit unwinds it
+/// cannot be called into).
+pub(crate) fn data_answer() -> DataExitAnswer {
+    DATA_ANSWER
+        .with(|a| a.borrow().clone())
+        .unwrap_or_else(|| Rc::new(|| (200, Neutral::map(Vec::<(String, Neutral)>::new()))))
+}
+
+/// Registers the shutdown function, once per request.
+pub(crate) fn ensure_handler() -> Result<(), NativeError> {
+    if REGISTERED.with(Cell::get) {
+        return Ok(());
+    }
+    crate::wp::call(
+        "register_shutdown_function",
+        &[Value::Str(EXIT_HANDLER.into())],
+    )?;
+    REGISTERED.with(|r| r.set(true));
+    Ok(())
+}
+
+/// Makes `latched` the request's answer (the first screen to exit wins).
+pub(crate) fn latch(latched: Latched) {
+    LATCHED.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.is_none() {
+            *l = Some(latched);
+        }
+    });
+}
+
+/// Forgets the request's registration and answer.
+pub(crate) fn request_end() {
+    REGISTERED.with(|r| r.set(false));
+    LATCHED.with(|l| l.borrow_mut().take());
+    DATA_ANSWER.with(|a| a.borrow_mut().take());
+    SCREEN_ANSWER.with(|a| a.borrow_mut().take());
+    EXITING.with(|e| e.set(false));
+}
+
+/// Closes every buffer above `level`, giving what they held, outer buffer first.
+fn drain_above(level: i64) -> Vec<u8> {
+    let mut chunks = Vec::new();
+    while ob_level().is_some_and(|now| now > level) {
+        match php("ob_get_clean", &[]) {
+            Ok(held) => chunks.push(php_bytes(&held)),
+            Err(_) => break,
+        }
+    }
+    chunks.into_iter().rev().flatten().collect()
+}
+
+/// The answer, if the request ended where one is owed.
+fn answer() -> Result<Option<(u16, Value)>, NativeError> {
+    if let Some(latched) = LATCHED.with(|l| l.borrow_mut().take()) {
+        let printed = drain_above(latched.level);
+        let mut parts = latched.parts;
+        if let Some(hook) = latched.hook {
+            let printed = String::from_utf8_lossy(&printed).into_owned();
+            // A hook whose earlier callbacks were captured (capture_action) keeps one part.
+            match parts.last_mut() {
+                Some((last, html)) if *last == hook => html.push_str(&printed),
+                _ => parts.push((hook, printed)),
+            }
+        }
+        let (status, body) = (latched.answer)(&parts);
+        return Ok(Some((status, json_value(&body))));
+    }
+    let error = crate::admin_init_guard::exit_response()?;
+    Ok((!matches!(error, Value::Null)).then_some((409, error)))
+}
+
+/// A neutral value as the PHP value `json_encode()` prints as it: an empty map is an object (`{}`), not `[]`.
+pub(crate) fn json_value(value: &Neutral) -> Value {
+    match value {
+        Neutral::Map(map) if map.is_empty() => {
+            try_call("json_decode", &[Value::Str("{}".into())]).unwrap_or(Value::Array(Vec::new()))
+        }
+        Neutral::Map(map) => Value::Array(
+            map.iter()
+                .map(|(k, v)| (crate::php_array::key_of_str(k), json_value(v)))
+                .collect(),
+        ),
+        Neutral::List(items) => crate::php_array::list(items.iter().map(json_value).collect()),
+        other => crate::convert::to_php(other),
+    }
+}
+
+/// `$name( ...$args )`, its failure ignored (a WordPress helper the release may not have).
+fn try_call(name: &str, args: &[Value]) -> Option<Value> {
+    php(name, args).ok()
+}
+
+/// Every `Access-Control-*` header an admin API answer may carry: none is left for an origin that is not allowed.
+const CORS_HEADERS: [&str; 6] = [
+    "Access-Control-Allow-Origin",
+    "Access-Control-Allow-Credentials",
+    "Access-Control-Allow-Headers",
+    "Access-Control-Allow-Methods",
+    "Access-Control-Expose-Headers",
+    "Access-Control-Max-Age",
+];
+
+/// Whether `route` (leading slash optional) is in the admin API's namespace; routes match case-insensitively, as in
+/// WordPress.
+fn in_admin_namespace(route: &str) -> bool {
+    let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
+    route
+        .strip_prefix(&format!("/{NAMESPACE}"))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The REST route the request serves, as `rest_api_loaded()` reads it: the `rest_route` query var, else
+/// `$_GET['rest_route']`.
+fn served_route() -> Option<String> {
+    let code = "if ( isset( $GLOBALS['wp'] ) && is_object( $GLOBALS['wp'] ) && ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) { return (string) $GLOBALS['wp']->query_vars['rest_route']; } return isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ? $_GET['rest_route'] : null;";
+    match speedyspec_php::eval("speedyspec://admin/exit-route", code) {
+        Ok(Value::Str(route)) => Some(route),
+        _ => None,
+    }
+}
+
+/// The request's `Origin` header, read through the compiler so the JIT `$_SERVER` is filled.
+fn origin() -> Option<String> {
+    match speedyspec_php::eval(
+        "speedyspec://admin/exit-origin",
+        "return $_SERVER['HTTP_ORIGIN'] ?? null;",
+    ) {
+        Ok(Value::Str(origin)) => Some(origin),
+        _ => None,
+    }
+}
+
+/// The admin API's CORS answer for the request's `Origin`, in place of whatever `Access-Control-*` was sent.
+fn send_cors(cors: &CorsPolicy) {
+    for name in CORS_HEADERS {
+        try_call("header_remove", &[Value::Str(name.into())]);
+    }
+    for (name, value) in cors.response_headers(origin().as_deref()) {
+        // `Vary` is appended to, as WordPress does; the others replace.
+        let replace = !name.eq_ignore_ascii_case("Vary");
+        try_call(
+            "header",
+            &[Value::Str(format!("{name}: {value}")), Value::Bool(replace)],
+        );
+    }
+}
+
+/// `_wp_admin_exit_handler()`: answers a request that ended where an answer is owed with its JSON, discarding what
+/// was buffered, with the admin API's CORS answer (`cors`) for a `ss-admin-api/v1` request; nothing when no answer is
+/// owed, or when the response has already started.
+pub(crate) fn exit_handler(cors: &CorsPolicy) -> Result<Value, NativeError> {
+    // PHP runs normally again here: the answer may call into it.
+    EXITING.with(|e| e.set(false));
+    let Some((status, body)) = answer()? else {
+        return Ok(Value::Null);
+    };
+    // Whatever was buffered is the plugin's page, not the API's answer. Then the headers check, in the reference's
+    // order (`_wp_admin_admin_init_exit_handler()`).
+    drain_above(0);
+    if try_call("headers_sent", &[]).is_none_or(|sent| truthy(&sent)) {
+        return Ok(Value::Null);
+    }
+    try_call("header_remove", &[Value::Str("Location".into())]);
+    if served_route().as_deref().is_some_and(in_admin_namespace) {
+        send_cors(cors);
+    }
+    if try_call("status_header", &[Value::Int(i64::from(status))]).is_none() {
+        try_call("http_response_code", &[Value::Int(i64::from(status))]);
+    }
+    let charset = try_call("get_option", &[Value::Str("blog_charset".into())])
+        .map(|c| text_of(&c))
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "UTF-8".into());
+    try_call(
+        "header",
+        &[Value::Str(format!(
+            "Content-Type: application/json; charset={charset}"
+        ))],
+    );
+    try_call("nocache_headers", &[]);
+    let json = try_call("wp_json_encode", std::slice::from_ref(&body))
+        .or_else(|| try_call("json_encode", &[body]))
+        .unwrap_or(Value::Str("null".into()));
+    try_call("printf", &[Value::Str("%s".into()), json]);
+    Ok(Value::Null)
+}
+
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        REGISTERED.with(|r| r.set(true));
+        latch(Latched {
+            level: 1,
+            hook: None,
+            parts: Vec::new(),
+            answer: default_exit_answer(),
+        });
+        set_data_answer(Some(Rc::new(|| (200, Neutral::Null))));
+        set_screen_answer(Some(default_exit_answer()));
+        note_exiting();
+    }
+    !REGISTERED.with(Cell::get)
+        && LATCHED.with(|l| l.borrow().is_none())
+        && DATA_ANSWER.with(|a| a.borrow().is_none())
+        && screen_answer().is_none()
+        && !exiting()
+}

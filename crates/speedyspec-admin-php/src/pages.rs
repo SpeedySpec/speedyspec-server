@@ -1,20 +1,24 @@
 //! `register_admin_page()` and its companions, as the detached admin's `wp-includes/admin/pages.php` defines them:
 //! the same arguments, checks, `_doing_it_wrong()` messages and return values, over the Rust page registry.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin_contracts::{
-    AdminPage, AdminPath, ComponentReplacement, ContractId, HelpContext, HelpTab, MenuPlacement,
-    PageData, PageRegistry, SlotModule,
+    AdminContext, AdminPage, AdminPath, ComponentId, ComponentReplacement, ContractId, HelpTab,
+    MenuPlacement, PageData, PageRegistry, SlotModule,
 };
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::Callable;
 use speedyspec_php::native::NativeError;
 
-use crate::callables::{PhpCapabilityFilter, PhpPageData};
+use crate::callables::{PhpCapabilityFilter, PhpPageData, PhpScreenCallback, RequestObject};
 use crate::php_array::{get, key_text};
-use crate::wp::{doing_it_wrong, empty, esc_html, is_callable, numeric, text_of, translate};
+use crate::wp::{
+    doing_it_wrong, empty, esc_html, is_callable, is_string, php_bytes, php_int, php_string,
+    text_of, translate,
+};
 
 const VERSION: &str = "7.3.0";
 
@@ -25,10 +29,6 @@ fn arg(args: &[Value], i: usize) -> Value {
 /// `$args[$key]` when `$args` is an array and the key is set (not `null`), as `isset()` reads it.
 fn field<'a>(args: &'a [(Key, Value)], key: &str) -> Option<&'a Value> {
     get(args, &Key::Str(key.to_owned())).filter(|v| !matches!(v, Value::Null))
-}
-
-fn is_string(value: &Value) -> bool {
-    matches!(value, Value::Str(_) | Value::Bytes(_))
 }
 
 /// A non-empty string, as `! empty( $v ) && is_string( $v )` checks it.
@@ -71,6 +71,7 @@ fn strings(value: &Value) -> Option<Vec<String>> {
 /// `register_admin_page( $path, $args )`.
 pub(crate) fn register_admin_page(
     pages: &Rc<MemoryPageRegistry>,
+    request_object: &RequestObject,
     a: &[Value],
 ) -> Result<Value, NativeError> {
     const F: &str = "register_admin_page";
@@ -149,8 +150,7 @@ pub(crate) fn register_admin_page(
             }
         },
     };
-    let Ok(component_id) = ContractId::new(&component) else {
-        // The reference stores any string; a component that is no contract id can never be served.
+    let Ok(component_id) = ComponentId::new(&component) else {
         return wrong_with(
             F,
             "Admin page argument %s is required and must be a string.",
@@ -161,7 +161,11 @@ pub(crate) fn register_admin_page(
         return wrong(F, "Admin page path must be a non-empty string.");
     };
     for other in pages.pages() {
-        if other.path != admin_path && parts.contains(&other.component) {
+        if other.path != admin_path
+            && parts
+                .iter()
+                .any(|part| part.as_str() == other.component.as_str())
+        {
             return wrong_with(
                 F,
                 "Admin page argument <code>parts</code> lists %s, the component of another admin page.",
@@ -173,7 +177,12 @@ pub(crate) fn register_admin_page(
         }
     }
     for other in pages.pages() {
-        if other.path != admin_path && other.parts.contains(&component_id) {
+        if other.path != admin_path
+            && other
+                .parts
+                .iter()
+                .any(|part| part.as_str() == component_id.as_str())
+        {
             return wrong_with(
                 F,
                 "Admin page component %1$s is a part of the admin page %2$s.",
@@ -186,9 +195,10 @@ pub(crate) fn register_admin_page(
     }
     let data = match field(&args, "data_callback") {
         None => PageData::None,
-        Some(callback) if is_callable(callback)? => {
-            PageData::Source(Rc::new(PhpPageData(Callable::new(callback.clone()))))
-        }
+        Some(callback) if is_callable(callback)? => PageData::Source(Rc::new(PhpPageData::new(
+            Callable::new(callback.clone()),
+            request_object.clone(),
+        ))),
         Some(_) => {
             return wrong(
                 F,
@@ -212,6 +222,19 @@ pub(crate) fn register_admin_page(
             );
         }
     }
+    let screen_callback = |hook: &'static str| {
+        field(&args, hook).map(|c| {
+            Rc::new(PhpScreenCallback {
+                callback: Callable::new(c.clone()),
+                hook,
+            }) as Rc<dyn speedyspec_admin_contracts::ScreenCallback>
+        })
+    };
+    let (screen_setup, screen_scripts, screen_render) = (
+        screen_callback("screen_setup"),
+        screen_callback("screen_scripts"),
+        screen_callback("screen_render"),
+    );
     let capability_filter = field(&args, "capability_callback").map(|c| {
         Rc::new(PhpCapabilityFilter(Callable::new(c.clone())))
             as Rc<dyn speedyspec_admin_contracts::PageCapabilityFilter>
@@ -256,12 +279,14 @@ pub(crate) fn register_admin_page(
     let menu = match menu {
         Some(Value::Array(m)) if !m.is_empty() => Some(MenuPlacement {
             parent: field(m, "parent").and_then(|p| AdminPath::new(&text_of(p)).ok()),
-            label: field(m, "label")
-                .map(text_of)
-                .unwrap_or_else(|| title.clone()),
+            label: field(m, "label").filter(|l| is_string(l)).map(text_of),
             icon: field(m, "icon").map(text_of).filter(|i| !i.is_empty()),
-            position: field(m, "position").and_then(numeric),
-            current: menu_current,
+            // `is_int( $menu['position'] )`: a float or a numeric string is no position.
+            position: match field(m, "position") {
+                Some(Value::Int(position)) => Some(*position as f64),
+                _ => None,
+            },
+            current: menu_current.clone(),
         }),
         _ => None,
     };
@@ -273,12 +298,16 @@ pub(crate) fn register_admin_page(
         component: component_id,
         module,
         menu,
+        menu_current,
         text_domains,
         script_translations,
         parts,
         data,
         writes: Vec::new(),
         legacy_queries,
+        screen_setup,
+        screen_scripts,
+        screen_render,
     };
     Ok(Value::Bool(pages.register(page).is_ok()))
 }
@@ -318,12 +347,10 @@ pub(crate) fn register_replacement(
             &["<code>implements</code>"],
         );
     };
-    let Ok(contract) = ContractId::new(&text_of(&contract)) else {
+    let Ok(contract) = ComponentId::new(&text_of(&contract)) else {
         return wrong(F, "Contract id and module must be non-empty strings.");
     };
-    let priority = field(&args, "priority")
-        .and_then(numeric)
-        .map_or(10, |p| p as i64);
+    let priority = field(&args, "priority").map_or(10, php_int);
     pages.add_replacement(ComponentReplacement {
         contract,
         module: text_of(&module),
@@ -347,7 +374,7 @@ pub(crate) fn register_slot_module(
     let Ok(contract) = ContractId::new(&text_of(&contract)) else {
         return wrong(F, "Contract id, slot and module must be non-empty strings.");
     };
-    let priority = a.get(3).and_then(numeric).map_or(10, |p| p as i64);
+    let priority = a.get(3).map_or(10, php_int);
     pages.add_slot_module(SlotModule {
         contract,
         slot: text_of(&slot),
@@ -357,27 +384,27 @@ pub(crate) fn register_slot_module(
     Ok(Value::Bool(true))
 }
 
-fn help_context(value: &Value) -> Option<HelpContext> {
+fn help_context(value: &Value) -> Option<AdminContext> {
     match text_of(value).as_str() {
-        "site" if is_string(value) => Some(HelpContext::Site),
-        "network" if is_string(value) => Some(HelpContext::Network),
-        "user" if is_string(value) => Some(HelpContext::User),
+        "site" if is_string(value) => Some(AdminContext::Site),
+        "network" if is_string(value) => Some(AdminContext::Network),
+        "user" if is_string(value) => Some(AdminContext::User),
         _ => None,
     }
 }
 
-fn context_name(context: HelpContext) -> &'static str {
+fn context_name(context: AdminContext) -> &'static str {
     match context {
-        HelpContext::Site => "site",
-        HelpContext::Network => "network",
-        HelpContext::User => "user",
+        AdminContext::Site => "site",
+        AdminContext::Network => "network",
+        AdminContext::User => "user",
     }
 }
 
 /// `_wp_admin_help_path()`: a `network/` or `user/` path without its area, when the context matches it.
 fn help_path(
     path: &str,
-    context: HelpContext,
+    context: AdminContext,
     function: &str,
 ) -> Result<Option<AdminPath>, NativeError> {
     for area in ["network", "user"] {
@@ -455,9 +482,8 @@ pub(crate) fn register_help_tab(
         .filter(|c| is_string(c))
         .map(text_of)
         .unwrap_or_default();
-    let priority = field(&args, "priority")
-        .and_then(numeric)
-        .map_or(10, |p| p as i64);
+    // wp_parse_args() keeps a given null, and (int) makes it, or text that is no number, 0.
+    let priority = get(&args, &Key::Str("priority".into())).map_or(10, php_int);
     let title = text_of(field(&args, "title").unwrap_or(&Value::Null));
     let tab = HelpTab {
         id: id.clone(),
@@ -514,4 +540,57 @@ pub(crate) fn register_help_sidebar(
         pages.set_help_sidebar(&path, text_of(&arg(a, 1)), context);
     }
     Ok(Value::Null)
+}
+
+/// `admin_url()` and `wp_validate_redirect()` from PHP. The first exception one of them throws is kept, to be
+/// rethrown once the target is worked out.
+struct PhpRedirectHelpers {
+    failure: RefCell<Option<NativeError>>,
+}
+
+impl PhpRedirectHelpers {
+    fn call(&self, name: &str, args: &[Value]) -> Vec<u8> {
+        if self.failure.borrow().is_some() {
+            return Vec::new();
+        }
+        match crate::wp::call(name, args) {
+            Ok(value) => php_bytes(&value),
+            Err(error) => {
+                *self.failure.borrow_mut() = Some(error);
+                Vec::new()
+            }
+        }
+    }
+}
+
+impl speedyspec_admin::ByteRedirectHelpers for PhpRedirectHelpers {
+    fn admin_url(&self) -> Vec<u8> {
+        self.call("admin_url", &[])
+    }
+
+    fn validate_redirect(&self, url: &[u8]) -> Vec<u8> {
+        self.call(
+            "wp_validate_redirect",
+            &[php_string(url.to_vec()), Value::Str(String::new())],
+        )
+    }
+}
+
+/// `wp_admin_redirect_target( string $url, string $fallback ): array`: `['redirect' => ?string, 'location' =>
+/// ?string]`, byte for byte as WordPress gives it; see [`speedyspec_admin::redirect_target_bytes`].
+pub(crate) fn wp_admin_redirect_target(args: &[Value]) -> Result<Value, NativeError> {
+    let url = php_bytes(&arg(args, 0));
+    let fallback = php_bytes(&arg(args, 1));
+    let helpers = PhpRedirectHelpers {
+        failure: RefCell::new(None),
+    };
+    let target = speedyspec_admin::redirect_target_bytes(&url, &fallback, &helpers);
+    if let Some(error) = helpers.failure.into_inner() {
+        return Err(error);
+    }
+    let text = |t: Option<Vec<u8>>| t.map_or(Value::Null, php_string);
+    Ok(Value::Array(vec![
+        (Key::Str("redirect".into()), text(target.redirect)),
+        (Key::Str("location".into()), text(target.location)),
+    ]))
 }

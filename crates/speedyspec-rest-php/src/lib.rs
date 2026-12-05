@@ -8,12 +8,14 @@
 //! - [`PhpRestAuthenticator`] makes WordPress's current user the caller.
 //! - [`RestArea`] gives PHP `SpeedySpec\Rest\Rest::bind( $operation )->route( $namespace, $route )->methods( … )`.
 //!
-//! - [`RestService`] keeps one REST server per site, for PHP's `rest_do_request` and the server's HTTP wiring.
+//! - [`RestService`] keeps one REST server per site, for PHP's `rest_do_request` and the server's HTTP wiring;
+//!   [`RestService::with_admin_cors`] decorates `rest_pre_serve_request` with the admin API's CORS answer.
 //!
 //! Handles to Rust objects live for one request; a proxy used after its request throws `LogicException`.
 
 mod area;
 mod auth;
+mod cors;
 pub mod errors;
 mod handles;
 mod hooks;
@@ -22,5 +24,6 @@ mod service;
 
 pub use area::RestArea;
 pub use auth::PhpRestAuthenticator;
-pub use hooks::PhpRestHooks;
-pub use service::{BindingPreparer, RestService};
+pub use cors::{ADMIN_NAMESPACE, in_admin_namespace};
+pub use hooks::{PhpRestHooks, rest_request_object};
+pub use service::{BindingPreparer, CorsHeaders, RestService};

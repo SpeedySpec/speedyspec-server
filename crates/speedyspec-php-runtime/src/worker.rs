@@ -267,6 +267,9 @@ fn param(params: &[(String, String)], name: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
+/// This runtime's version, as `/versionz` and the shell report it.
+const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Serves until the socket is closed or the worker is told to stop. Returns the process exit status.
 pub fn run_worker(spec: WorkerSpec) -> i32 {
     if let Err(err) = spec.check() {
@@ -386,16 +389,111 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     areas.extend(crate::ports::text_areas(&container, &hook_api));
     // The admin route API: its PHP functions in every app (plugins call them anywhere), its routes served only by the
     // admin API app.
-    let admin = speedyspec_admin_php::AdminArea::new(container.clone());
-    admin.add_registrar(Rc::new(|_pages, routes| {
-        let _ = routes.register(speedyspec_admin_rest::backend_route());
-    }));
+    // A page's `data_callback` gets a `WP_REST_Request`: the REST adapter builds it, the admin area only asks.
+    let admin = speedyspec_admin_php::AdminArea::new(
+        container.clone(),
+        Rc::new(speedyspec_rest_php::rest_request_object),
+    );
     let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
+    // The admin's origin allow list (Ruling R4): a bad pattern refuses to boot rather than allow nothing silently.
+    let (cors, hosting) =
+        match speedyspec_admin::cors::CorsPolicy::from_env(&spec.env).and_then(|cors| {
+            Ok((
+                cors,
+                speedyspec_admin_php::AdminHosting::from_env(&spec.env)?,
+            ))
+        }) {
+            Ok(both) => both,
+            Err(err) => {
+                let message = format!("{}: {err}", speedyspec_admin::cors::ADMIN_ORIGINS_ENV);
+                log("php_worker_boot_failed", &spec, &message);
+                return 1;
+            }
+        };
+    // The admin base only where the admin API is served: elsewhere any client could move a public page's admin links.
+    admin.set_hosting(if serves_admin {
+        hosting.with_admin_base()
+    } else {
+        hosting
+    });
+    // The admin shell's routes, over ports resolved for each request. The admin API app requires a database (P21): its
+    // options API; without one, WordPress's own option functions.
+    let shell_options: Rc<dyn speedyspec_wp_options_contracts::Options> = match &database {
+        Some(database) => database.options.clone(),
+        None => Rc::new(speedyspec_admin_php::PhpOptions),
+    };
+    // Its metadata API, for the user meta the shell writes; without one, WordPress's own meta functions.
+    let shell_meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata> = match &database {
+        Some(database) => database.meta.clone(),
+        None => Rc::new(speedyspec_admin_php::PhpMetadata),
+    };
+    // Whether the database answers, for `/readyz`: a trivial query on the native database, else WordPress's own
+    // `$wpdb` (its `get_option()` swallows database errors).
+    let database_health: Rc<dyn speedyspec_admin_shell::DatabaseHealth> = match &database {
+        Some(database) => Rc::new(crate::database::EngineHealth(database.registry.clone())),
+        None => Rc::new(speedyspec_admin_php::PhpDatabaseHealth),
+    };
+    let shell_ports: speedyspec_admin_shell::PortsFactory = {
+        let admin = admin.clone();
+        let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
+            Rc::new(speedyspec_operation_php::PhpIdentity::new());
+        let database_health = database_health.clone();
+        // The translation files as WordPress reads them: the Rust readers, and PHP's `include` for a `.l10n.php` file
+        // outside their grammar.
+        let translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader> =
+            Rc::new(speedyspec_wp_i18n_php::PhpFallbackReader::default());
+        Rc::new(move || {
+            admin.shell_ports(
+                identity.clone(),
+                shell_options.clone(),
+                shell_meta.clone(),
+                translation_files.clone(),
+                database_health.clone(),
+                RUNTIME_VERSION,
+            )
+        })
+    };
+    admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
+    let mut admin_operations = Vec::new();
+    for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone()) {
+        crate::admin_operations::bind_admin_operation(
+            &container,
+            operation.spec.name.as_str(),
+            operation.route,
+            Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
+        );
+        admin_operations.push(operation.spec);
+    }
+    // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights, `/healthz`, and `/readyz`
+    // while the native database does not answer (WordPress would only stop at its database error page). It also
+    // serves the gate's endpoints and the probes at its root, from `parse_request`.
+    let mut before_php: Vec<Box<dyn crate::probes::BeforePhp>> = Vec::new();
+    if serves_admin {
+        admin.serve_gate(shell_ports.clone());
+        before_php.push(Box::new(crate::preflight::PreflightChain::new(
+            cors.clone(),
+            &spec.env,
+        )));
+        before_php.push(Box::new(crate::probes::LiveProbe));
+        if database.is_some() {
+            before_php.push(Box::new(crate::probes::UnreadyProbe(
+                database_health.clone(),
+            )));
+        }
+    }
     areas.extend(crate::ports::transport_areas(
         &container,
         admin.routes(),
+        admin_operations,
         serves_admin,
+        cors,
     ));
+    // The admin's session tokens, bound per request only while something binds `Authentication` (nothing does yet,
+    // so a bearer is refused everywhere until the users area implements it).
+    areas.push(Rc::new(crate::ports::SessionTokensArea::new(
+        container.clone(),
+        crate::ports::TokenSources::wordpress(),
+    )));
     areas.push(Rc::new(admin));
     areas.push(Rc::new(crypto));
     areas.push(Rc::new(password));
@@ -473,6 +571,30 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
                 params,
                 broken: false,
             };
+            // The admin API's CORS preflights and `/healthz` are answered here, before PHP or the database.
+            if let Some(early) = crate::probes::first_answer(&before_php, &request.params) {
+                let headers: Vec<String> = early
+                    .headers
+                    .iter()
+                    .map(|(k, v)| format!("{k}: {v}"))
+                    .collect();
+                request.send_headers(early.status, &headers);
+                if !early.body.is_empty() {
+                    request.write(&early.body);
+                }
+                requests += 1;
+                let report = WorkerReport {
+                    memory: 0,
+                    requests,
+                    poisoned: false,
+                    next_cron: next_wake.take(),
+                };
+                let _ = responder.write_stderr(&report.encode());
+                if responder.end_request(0).is_err() || !head.keep_conn {
+                    break;
+                }
+                continue;
+            }
             // A db.php drop-in would replace the native wpdb: refused, every request, before PHP runs. It is looked
             // for where WP_CONTENT_DIR points: the site directory's wp-content, or the release's without one.
             let drop_in = database.as_ref().and_then(|_| {

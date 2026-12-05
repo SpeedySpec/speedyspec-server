@@ -1,0 +1,37 @@
+{
+  "name": "translations-public-domain-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/translations",
+  "method": "GET",
+  "query": [
+    [
+      "domain",
+      "wp-admin-site"
+    ],
+    [
+      "locale",
+      "en_US"
+    ]
+  ],
+  "user": null,
+  "expect": {
+    "status": 200,
+    "body": {
+      "domain": "wp-admin-site",
+      "locale_data": {
+        "wp-admin-site": {
+          "": {
+            "domain": "wp-admin-site",
+            "lang": "en_US",
+            "plural-forms": "nplurals=2; plural=n != 1;"
+          }
+        }
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

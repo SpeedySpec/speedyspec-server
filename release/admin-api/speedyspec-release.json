@@ -1,0 +1,21 @@
+{
+  "app": "admin-api",
+  "version": "@VERSION@",
+  "kind": "php",
+  "php": {
+    "document_root": ".",
+    "entry": "index.php",
+    "runtime": "=@VERSION@",
+    "gate": {
+      "version": 1,
+      "site": "/ss-admin-api/v1/gate/site",
+      "session": "/ss-admin-api/v1/gate/session",
+      "changes": "/ss-admin-api/v1/gate/changes"
+    },
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    },
+    "internal": ["/ss-admin-api/v1/gate/changes"]
+  }
+}

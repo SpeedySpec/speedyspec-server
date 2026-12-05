@@ -4,12 +4,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use regex::Regex;
+use regex::bytes::Regex;
 use speedyspec_admin_contracts::{AdminRoute, RouteRegistry};
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 
-use crate::routes::full_pattern;
+use crate::routes::compile;
 
 /// A matched route and its named path parameters.
 #[derive(Clone, Debug)]
@@ -52,11 +52,7 @@ impl AdminRouter {
                 .routes
                 .routes()
                 .into_iter()
-                .filter_map(|route| {
-                    Regex::new(&full_pattern(&route.route))
-                        .ok()
-                        .map(|re| (re, route))
-                })
+                .filter_map(|route| compile(&route.route).ok().map(|re| (re, route)))
                 .collect();
             *compiled = Some(Compiled { generation, routes });
         }
@@ -65,14 +61,17 @@ impl AdminRouter {
             if !route.methods.contains(&method) {
                 return None;
             }
-            let captures = re.captures(path)?;
+            let captures = re.captures(path.as_bytes())?;
             let path_params = re
                 .capture_names()
                 .flatten()
                 .filter_map(|name| {
-                    captures
-                        .name(name)
-                        .map(|m| (name.to_owned(), Value::from(m.as_str())))
+                    captures.name(name).map(|m| {
+                        (
+                            name.to_owned(),
+                            Value::from(String::from_utf8_lossy(m.as_bytes()).into_owned()),
+                        )
+                    })
                 })
                 .collect();
             Some(RouteMatch {

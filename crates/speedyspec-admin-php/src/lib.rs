@@ -1,28 +1,46 @@
 //! The admin route API in PHP: the detached admin's `register_admin_page()` family and WordPress's admin menu
 //! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
 //!
+//! The bearer authenticator (`auth`) makes an API request's `Authorization: Bearer` session token, verified through
+//! the users contracts' `SessionTokens` port, the current user.
+//!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
 //!
-//! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries; PHP
-//! callables behind the contracts' ports); Registry (the page and route registries in the container).
+//! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
+//! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
+//! port; PHP callables behind the contracts' ports); Registry (the page and route registries in the container);
+//! Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic
+//! menu sets and puts back, and everything entering a classic screen changes).
 
+mod admin_init_guard;
+mod auth;
 mod callables;
+mod classic;
+mod classic_admin;
 mod classic_menu;
 mod convert;
+mod core_menu;
+mod exit_answer;
+mod gate_dispatch;
+mod hosting;
 mod keys;
 mod menu_functions;
+mod metadata;
 mod pages;
 mod php_array;
+mod redirect_class;
 mod release;
+mod shell;
 mod stubs;
+mod wordpress_files;
 mod wp;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, MenuBuilder, PagesMenuSource};
-use speedyspec_admin_contracts::{PageRegistry, RouteRegistry};
+use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, MenuBuilder};
+use speedyspec_admin_contracts::{PageRegistry, Registrar, RouteRegistry};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Identity;
@@ -31,12 +49,19 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use callables::RequestObject;
+pub use classic::PhpClassicEnvironment;
+pub use classic_admin::PhpClassicAdmin;
+use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
+pub use exit_answer::{ExitAnswer, default_exit_answer};
+pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
-pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
-
-/// Registers Rust pages and routes at the start of every request.
-pub type Registrar = Rc<dyn Fn(&dyn PageRegistry, &dyn RouteRegistry)>;
+pub use metadata::PhpMetadata;
+pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
+pub use shell::{
+    PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
+};
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -55,8 +80,13 @@ impl Identity for PhpCurrentUser {
 struct State {
     pages: Rc<MemoryPageRegistry>,
     routes: Rc<MemoryRouteRegistry>,
-    admin_menu_fired: Rc<Cell<bool>>,
+    menu_built: Rc<Cell<bool>>,
     registrars: RefCell<Vec<Registrar>>,
+    request_object: RequestObject,
+    hosting: RefCell<AdminHosting>,
+    container: Rc<Container>,
+    /// The shell's ports for the gate's dispatch, when this app serves the gate.
+    gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -77,6 +107,23 @@ impl AdminArea {
         "register_admin_help_tab",
         "unregister_admin_help_tab",
         "register_admin_help_sidebar",
+        "wp_admin_redirect_target",
+        "_wp_admin_remember_admin_init_redirect",
+        "_wp_admin_admin_init_exit_response",
+        "_wp_admin_exit_handler",
+        "_wp_admin_die_handler",
+        "_wp_admin_throw_die",
+        "_wp_admin_redirect_filter",
+        "_ss_admin_allowed_http_origins",
+        "_ss_admin_base_admin_url",
+        "_ss_admin_base_network_admin_url",
+        "_ss_admin_base_user_admin_url",
+        "_ss_admin_allowed_redirect_hosts",
+        "_ss_admin_bearer_determine_current_user",
+        "_ss_admin_bearer_authentication_errors",
+        "_ss_admin_no_batch",
+        "_ss_admin_forced_locale",
+        "_ss_admin_gate_dispatch",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -99,7 +146,10 @@ impl AdminArea {
     ];
 
     /// The area, binding its registries in `container` at [`PAGE_REGISTRY`] and [`ROUTE_REGISTRY`].
-    pub fn new(container: Rc<Container>) -> Self {
+    ///
+    /// `request_object` builds the `WP_REST_Request` a page's `data_callback` is given (the runtime passes the REST
+    /// adapter's proxy, so this crate does not depend on that adapter).
+    pub fn new(container: Rc<Container>, request_object: RequestObject) -> Self {
         let pages = Rc::new(MemoryPageRegistry::new());
         let routes = Rc::new(MemoryRouteRegistry::new());
         let bound_pages: Rc<dyn PageRegistry> = pages.clone();
@@ -113,8 +163,12 @@ impl AdminArea {
             state: Rc::new(State {
                 pages,
                 routes,
-                admin_menu_fired: Rc::new(Cell::new(false)),
+                menu_built: Rc::new(Cell::new(false)),
                 registrars: RefCell::new(Vec::new()),
+                request_object,
+                hosting: RefCell::new(AdminHosting::default()),
+                container,
+                gate: RefCell::new(None),
             }),
         }
     }
@@ -122,6 +176,19 @@ impl AdminArea {
     /// Adds `registrar`, run at the start of every request.
     pub fn add_registrar(&self, registrar: Registrar) {
         self.state.registrars.borrow_mut().push(registrar);
+    }
+
+    /// Sets where the detached admin may be served from: its exact origins go on `allowed_http_origins` and their
+    /// hosts on `allowed_redirect_hosts`; with [`AdminHosting::with_admin_base`], a request's `X-SS-Admin-Base` on an
+    /// allowed origin replaces `admin_url()`'s base for that request.
+    pub fn set_hosting(&self, hosting: AdminHosting) {
+        *self.state.hosting.borrow_mut() = hosting;
+    }
+
+    /// Serves the gate's endpoints and the public probes at the app's root (`/ss-admin-api/v1/gate/*`, `/healthz`,
+    /// `/readyz`, `/versionz`) from `parse_request`, over the shell ports `ports` builds. Only the admin API app does.
+    pub fn serve_gate(&self, ports: speedyspec_admin_shell::PortsFactory) {
+        *self.state.gate.borrow_mut() = Some(ports);
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -134,19 +201,96 @@ impl AdminArea {
 
     /// The classic menu (`$menu`, `$submenu`) as a menu source.
     pub fn classic_menu(&self) -> ClassicMenuSource {
-        ClassicMenuSource::new(self.state.admin_menu_fired.clone())
+        ClassicMenuSource::new(self.loader())
+    }
+
+    /// The classic admin's menu and page globals, behind the `ClassicAdmin` port.
+    pub fn classic_admin(&self) -> PhpClassicAdmin {
+        PhpClassicAdmin::new(self.loader())
+    }
+
+    /// The request's classic menu, built once whoever asks first.
+    fn loader(&self) -> ClassicMenu {
+        ClassicMenu::new(self.state.menu_built.clone(), self.pages())
     }
 
     /// The admin menu: the classic menu, then registered pages (which win at the same path), pruned by
     /// `current_user_can()`.
     pub fn menu(&self) -> MenuBuilder {
-        MenuBuilder::new(
-            vec![
-                Rc::new(self.classic_menu()),
-                Rc::new(PagesMenuSource::new(self.pages())),
-            ],
-            Rc::new(PhpCurrentUser),
-        )
+        MenuBuilder::new(vec![Rc::new(self.classic_menu())], Rc::new(PhpCurrentUser))
+            .with_pages(self.pages())
+    }
+
+    /// The admin shell's ports for the current request: every area resolved from the container (`None` where
+    /// nothing is bound), the classic adapters, and the PHP helpers, hooks and cookies. `identity` checks
+    /// capabilities for a user (the runtime's `user_can()`), `options` and `meta` are the database's options and
+    /// metadata APIs, `translation_files` reads language files, `database` tells whether the database answers.
+    pub fn shell_ports(
+        &self,
+        identity: Rc<dyn Identity>,
+        options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+        translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader>,
+        database: Rc<dyn speedyspec_admin_shell::DatabaseHealth>,
+        runtime_version: &'static str,
+    ) -> speedyspec_admin_shell::ShellPorts {
+        use speedyspec_wp_i18n_contracts::{TextDomainDirectories, keys::TEXT_DOMAIN_DIRECTORIES};
+        use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
+        use speedyspec_wp_scripts_contracts::keys::{SCRIPT_MODULES, SCRIPTS, STYLES};
+        use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+        use speedyspec_wp_sites_contracts::{MySites, keys::MY_SITES};
+        use speedyspec_wp_users_contracts as users;
+
+        let container = &self.state.container;
+        macro_rules! port {
+            ($t:ty, $key:expr) => {
+                speedyspec_admin::optional_port::<$t>(container, $key)
+                    .ok()
+                    .flatten()
+            };
+        }
+        let screens = port!(dyn Screens, SCREENS);
+        let scripts = port!(dyn Dependencies, SCRIPTS);
+        let styles = port!(dyn Dependencies, STYLES);
+        let hosting = self.state.hosting.borrow().clone();
+        speedyspec_admin_shell::ShellPorts {
+            identity,
+            pages: self.pages(),
+            routes: self.routes(),
+            menu: Rc::new(self.classic_menu()),
+            options,
+            meta,
+            users: port!(dyn users::Users, users::USERS),
+            profiles: port!(dyn users::UserProfiles, users::USER_PROFILES),
+            capabilities: port!(dyn users::Capabilities, users::CAPABILITIES),
+            user_sites: port!(dyn users::Sites, users::SITES),
+            auth: port!(dyn users::Authentication, users::AUTHENTICATION),
+            tokens: port!(dyn users::SessionTokens, users::SESSION_TOKENS),
+            changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
+            nonces: port!(dyn users::Nonces, users::NONCES),
+            sites: port!(dyn MySites, MY_SITES),
+            text_domains: port!(dyn TextDomainDirectories, TEXT_DOMAIN_DIRECTORIES),
+            translation_files,
+            screens: screens.clone(),
+            scripts: scripts.clone(),
+            styles: styles.clone(),
+            modules: port!(dyn ScriptModules, SCRIPT_MODULES),
+            classic: Rc::new(
+                PhpClassicEnvironment::new(screens, scripts.clone(), styles.clone())
+                    .with_admin_origin(request_admin_origin()),
+            ),
+            classic_admin: Rc::new(self.classic_admin()),
+            cookies: Rc::new(PhpResponseCookies),
+            helpers: Rc::new(
+                PhpShellHelpers::new(hosting)
+                    .with_classic_admin(self.classic_admin())
+                    .with_dependencies(scripts, styles),
+            ),
+            hooks: Rc::new(PhpShellHooks),
+            multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
+            runtime_version,
+            database,
+        }
     }
 
     /// The PHP functions' declarations, for PHPStorm stubs.
@@ -157,7 +301,7 @@ impl AdminArea {
     fn bodies() -> Vec<(&'static str, Body)> {
         vec![
             ("register_admin_page", |s, a| {
-                pages::register_admin_page(&s.pages, a)
+                pages::register_admin_page(&s.pages, &s.request_object, a)
             }),
             ("unregister_admin_page", |s, a| {
                 pages::unregister_admin_page(&s.pages, a)
@@ -176,6 +320,55 @@ impl AdminArea {
             }),
             ("register_admin_help_sidebar", |s, a| {
                 pages::register_help_sidebar(&s.pages, a)
+            }),
+            ("wp_admin_redirect_target", |_, a| {
+                pages::wp_admin_redirect_target(a)
+            }),
+            (admin_init_guard::REMEMBER_REDIRECT, |_, a| {
+                admin_init_guard::remember_redirect(a)
+            }),
+            (admin_init_guard::EXIT_RESPONSE, |_, _| {
+                admin_init_guard::exit_response()
+            }),
+            (exit_answer::EXIT_HANDLER, |s, _| {
+                let cors = s.hosting.borrow().cors();
+                exit_answer::exit_handler(&cors)
+            }),
+            (classic::die::DIE_HANDLER_FILTER, |_, a| {
+                classic::die::die_handler_filter(a)
+            }),
+            (classic::die::THROW_DIE, |_, a| classic::die::throw_die(a)),
+            (classic::die::REDIRECT_FILTER, |_, a| {
+                classic::die::redirect_filter(a)
+            }),
+            (hosting::ALLOWED_ORIGINS_FILTER, |s, a| {
+                hosting::allowed_http_origins(&s.hosting.borrow(), a)
+            }),
+            (hosting::REDIRECT_HOSTS_FILTER, |s, a| {
+                hosting::allowed_redirect_hosts(&s.hosting.borrow(), a)
+            }),
+            (hosting::ADMIN_URL_FILTER, |_, a| hosting::base_url("", a)),
+            (hosting::NETWORK_ADMIN_URL_FILTER, |_, a| {
+                hosting::base_url("network/", a)
+            }),
+            (hosting::USER_ADMIN_URL_FILTER, |_, a| {
+                hosting::base_url("user/", a)
+            }),
+            (auth::DETERMINE_CURRENT_USER, |s, a| {
+                auth::determine_current_user(&s.container, a)
+            }),
+            (auth::AUTHENTICATION_ERRORS, |_, a| {
+                auth::authentication_errors(a)
+            }),
+            (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
+            (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
+            (gate_dispatch::GATE_DISPATCH, |s, _| {
+                let ports = s.gate.borrow().clone();
+                let cors = s.hosting.borrow().cors();
+                match ports {
+                    Some(ports) => gate_dispatch::dispatch(&ports, &cors),
+                    None => Ok(Value::Null),
+                }
             }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
@@ -246,15 +439,83 @@ impl NativeArea for AdminArea {
             .collect()
     }
 
+    fn register_classes(&self) -> Result<(), String> {
+        redirect_class::register_classes()
+    }
+
     fn request_start(&self) {
+        // Nothing a previous request left carries over: its `request_end` may not have run (a panic in teardown), and
+        // a stale admin base, latched exit answer or interception would otherwise answer for this one (as `auth`
+        // resets its status on both ends).
+        self.forget_request();
+        hosting::request_start(&self.state.hosting.borrow());
+        auth::request_start();
+        shell::request_start();
+        if self.state.gate.borrow().is_some() {
+            gate_dispatch::request_start();
+        }
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }
     }
 
     fn request_end(&self) {
+        self.forget_request();
+    }
+}
+
+impl AdminArea {
+    /// Forgets everything one request keeps (its registrations and every per-request thread-local), without calling
+    /// into PHP: run as a request ends and again as the next starts.
+    fn forget_request(&self) {
         self.state.pages.clear();
         self.state.routes.clear();
-        self.state.admin_menu_fired.set(false);
+        self.state.menu_built.set(false);
+        forget_request_locals();
+    }
+}
+
+/// Every per-request thread-local of the area, reset.
+fn forget_request_locals() {
+    admin_init_guard::request_end();
+    classic_menu::request_end();
+    classic::die::request_end();
+    exit_answer::request_end();
+    hosting::request_end();
+    auth::request_end();
+    gate_dispatch::request_end();
+    shell::request_end();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every area's state, soiled (`true`) or checked clean (`false`).
+    fn soil(dirty: bool) -> Vec<(&'static str, bool)> {
+        vec![
+            ("auth", auth::soil(dirty)),
+            ("hosting", hosting::soil(dirty)),
+            ("exit_answer", exit_answer::soil(dirty)),
+            ("admin_init_guard", admin_init_guard::soil(dirty)),
+            ("classic_menu", classic_menu::soil(dirty)),
+            ("die", classic::die::soil(dirty)),
+            ("gate_dispatch", gate_dispatch::soil(dirty)),
+            ("shell", shell::soil(dirty)),
+        ]
+    }
+
+    /// A request whose `request_end` never ran (a panic in teardown) leaves nothing for the next: the next
+    /// `request_start` forgets it first, before reading its own request.
+    #[test]
+    fn a_skipped_request_end_leaks_nothing_into_the_next_request() {
+        let soiled = soil(true);
+        assert!(
+            soiled.iter().all(|(_, clean)| !clean),
+            "every area was soiled: {soiled:?}"
+        );
+        forget_request_locals();
+        let after = soil(false);
+        assert!(after.iter().all(|(_, clean)| *clean), "{after:?}");
     }
 }

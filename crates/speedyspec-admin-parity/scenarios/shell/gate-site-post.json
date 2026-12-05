@@ -1,0 +1,31 @@
+{
+  "name": "gate-site-post",
+  "origin": "design",
+  "mount": "root",
+  "route": "/gate/site",
+  "method": "POST",
+  "user": null,
+  "watch": {
+    "headers": [
+      "Allow"
+    ]
+  },
+  "expect": {
+    "status": 405,
+    "body": {
+      "code": "ss_admin_method_not_allowed",
+      "message": "Method not allowed.",
+      "data": {
+        "status": 405
+      }
+    },
+    "headers": [
+      [
+        "Allow",
+        "GET"
+      ]
+    ],
+    "hooks": [],
+    "db_changes": []
+  }
+}

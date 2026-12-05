@@ -3,8 +3,11 @@
 //! - `worker --spec <json>` serves FastCGI on the spec's socket until the server goes away.
 //! - `manifest` prints the [`RuntimeManifest`] the server reads before using this binary.
 
+mod admin_operations;
 mod database;
 mod ports;
+mod preflight;
+mod probes;
 mod scheduling;
 mod secrets;
 mod wake;

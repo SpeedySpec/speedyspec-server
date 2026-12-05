@@ -28,6 +28,14 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "get_plugin_page_hookname",
 ];
 
+/// The class file the area declares natively, as WordPress's `wp-settings.php` requires it.
+pub const PAGE_REDIRECT_CLASS_FILE: &str = "wp-includes/admin/class-wp-admin-page-redirect.php";
+
+/// What the prepared release holds in place of that file: `wp-settings.php` still requires it, and declaring
+/// `WP_Admin_Page_Redirect` again would be a fatal redeclaration of the native class.
+const PAGE_REDIRECT_CLASS_STUB: &str =
+    "<?php\n// WP_Admin_Page_Redirect is declared natively by speedyspec-admin-php.\n";
+
 /// `plugin.php`'s text without the ported functions, each with its docblock. A function is a line
 /// `function <name>(` at the start of a line through the next line that is `}` alone, as WordPress formats them.
 pub fn strip_ported(source: &str) -> Result<String, String> {
@@ -59,10 +67,14 @@ pub fn strip_ported(source: &str) -> Result<String, String> {
 }
 
 /// Prepares `release` (a `wordpress/` root) in `out`, with `wp-admin/includes/plugin.php` replaced by a copy without
-/// the ported functions. Returns `out`.
+/// the ported functions and, when the release has it, the PHP class file of the natively declared
+/// `WP_Admin_Page_Redirect` emptied. Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
     let plugin = "wp-admin/includes/plugin.php";
     mirror.write(plugin, &strip_ported(&mirror.read(plugin)?)?)?;
+    if release.join(PAGE_REDIRECT_CLASS_FILE).is_file() {
+        mirror.write(PAGE_REDIRECT_CLASS_FILE, PAGE_REDIRECT_CLASS_STUB)?;
+    }
     Ok(out.to_path_buf())
 }

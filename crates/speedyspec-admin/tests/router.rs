@@ -160,3 +160,113 @@ fn generation_bumps() {
         .unwrap();
     assert!(registry.generation() > start);
 }
+
+#[test]
+fn digit_class_is_ascii() {
+    let (_, router) = router(&[route(
+        "ss-admin-api/term",
+        r"/terms/(?P<id>\d+)",
+        &[RestMethod::Get],
+    )]);
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/terms/\u{661}\u{662}")
+            .is_none()
+    );
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/terms/12")
+            .is_some()
+    );
+}
+
+#[test]
+fn word_class_is_ascii() {
+    let (_, router) = router(&[route(
+        "ss-admin-api/word",
+        r"/words/(?P<w>\w+)",
+        &[RestMethod::Get],
+    )]);
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/words/caf\u{e9}")
+            .is_none()
+    );
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/words/cafe_1")
+            .is_some()
+    );
+}
+
+#[test]
+fn case_fold_is_ascii() {
+    let (_, router) = router(&[
+        route(
+            "ss-admin-api/terms",
+            r"/terms/(?P<id>\d+)",
+            &[RestMethod::Get],
+        ),
+        route("ss-admin-api/kilo", "/kilo", &[RestMethod::Get]),
+    ]);
+    assert!(
+        router
+            .find(RestMethod::Get, "/SS-ADMIN-API/v1/TERMS/12")
+            .is_some()
+    );
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/KILO")
+            .is_some()
+    );
+    // U+212A KELVIN SIGN folds to `k` under Unicode case folding, not under PCRE's ASCII folding.
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/\u{212a}ilo")
+            .is_none()
+    );
+    // U+017F LATIN SMALL LETTER LONG S folds to `s`.
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/term\u{17f}/12")
+            .is_none()
+    );
+}
+
+#[test]
+fn non_slash_class_routes_compile() {
+    let (registry, router) = router(&[route(
+        "ss-admin-api/screen",
+        "/screens/(?P<page>[^/]+)",
+        &[RestMethod::Get],
+    )]);
+    assert_eq!(registry.routes().len(), 1);
+    let found = router
+        .find(RestMethod::Get, "/ss-admin-api/v1/screens/edit.php")
+        .unwrap();
+    assert_eq!(
+        found.path_params.get("page"),
+        Some(&Value::from("edit.php"))
+    );
+    assert!(
+        router
+            .find(RestMethod::Get, "/ss-admin-api/v1/screens/a/b")
+            .is_none()
+    );
+}
+
+#[test]
+fn multibyte_segments_are_captured_whole() {
+    let (_, router) = router(&[route(
+        "ss-admin-api/screen",
+        "/screens/(?P<page>[^/]+)",
+        &[RestMethod::Get],
+    )]);
+    let found = router
+        .find(RestMethod::Get, "/ss-admin-api/v1/screens/caf\u{e9}")
+        .unwrap();
+    assert_eq!(
+        found.path_params.get("page"),
+        Some(&Value::from("caf\u{e9}"))
+    );
+}

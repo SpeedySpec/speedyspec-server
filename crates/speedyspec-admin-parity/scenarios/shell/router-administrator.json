@@ -1,0 +1,821 @@
+{
+  "name": "router-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/router",
+  "method": "GET",
+  "query": [
+    [
+      "path",
+      "index.php"
+    ]
+  ],
+  "user": "administrator",
+  "ignore": [
+    "/body/version",
+    "/body/user/avatar",
+    "/body/page/data/help/version",
+    "/body/page/data/widgets/dashboard_right_now/version/version",
+    "/body/page/data/widgets/dashboard_recent_comments/comments/*/avatar",
+    "/body/page/data/widgets/dashboard_recent_comments/comments/*/actions/*/url"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "apiVersion": 1,
+      "homeUrl": "http://localhost:8995/",
+      "importMap": {
+        "imports": {}
+      },
+      "locale": {
+        "code": "en_US",
+        "dateFormat": "F j, Y",
+        "dir": "ltr",
+        "startOfWeek": 1,
+        "timeFormat": "g:i a",
+        "timezone": "+00:00"
+      },
+      "menu": [
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Home",
+              "path": "index.php"
+            },
+            {
+              "children": [],
+              "count": 0,
+              "icon": "",
+              "label": "Updates",
+              "path": "update-core.php"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-dashboard",
+          "label": "Dashboard",
+          "path": "index.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "All Posts",
+              "path": "edit.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Add Post",
+              "path": "post-new.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Categories",
+              "path": "edit-tags.php?taxonomy=category"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Tags",
+              "path": "edit-tags.php?taxonomy=post_tag"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-post",
+          "label": "Posts",
+          "path": "edit.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Library",
+              "path": "upload.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Add Media File",
+              "path": "media-new.php"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-media",
+          "label": "Media",
+          "path": "upload.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "All Pages",
+              "path": "edit.php?post_type=page"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Add Page",
+              "path": "post-new.php?post_type=page"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-page",
+          "label": "Pages",
+          "path": "edit.php?post_type=page"
+        },
+        {
+          "children": [],
+          "count": 0,
+          "icon": "dashicons-admin-comments",
+          "label": "Comments",
+          "path": "edit-comments.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": 0,
+              "icon": "",
+              "label": "Themes",
+              "path": "themes.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Add Theme",
+              "path": "theme-install.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Editor",
+              "path": "site-editor.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Fonts",
+              "path": "font-library.php"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-appearance",
+          "label": "Appearance",
+          "path": "themes.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Installed Plugins",
+              "path": "plugins.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Add Plugin",
+              "path": "plugin-install.php"
+            }
+          ],
+          "count": 0,
+          "icon": "dashicons-admin-plugins",
+          "label": "Plugins",
+          "path": "plugins.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "All Users",
+              "path": "users.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Add User",
+              "path": "user-new.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Profile",
+              "path": "profile.php"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-users",
+          "label": "Users",
+          "path": "users.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Available Tools",
+              "path": "tools.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Import",
+              "path": "import.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Export",
+              "path": "export.php"
+            },
+            {
+              "children": [],
+              "count": 0,
+              "icon": "",
+              "label": "Site Health",
+              "path": "site-health.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Export Personal Data",
+              "path": "export-personal-data.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Erase Personal Data",
+              "path": "erase-personal-data.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Theme File Editor",
+              "path": "theme-editor.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Plugin File Editor",
+              "path": "plugin-editor.php"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-tools",
+          "label": "Tools",
+          "path": "tools.php"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "General",
+              "path": "options-general.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Connectors",
+              "path": "options-connectors.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Writing",
+              "path": "options-writing.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Reading",
+              "path": "options-reading.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Discussion",
+              "path": "options-discussion.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Media",
+              "path": "options-media.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Permalinks",
+              "path": "options-permalink.php"
+            },
+            {
+              "children": [],
+              "count": null,
+              "icon": "",
+              "label": "Privacy",
+              "path": "options-privacy.php"
+            }
+          ],
+          "count": null,
+          "icon": "dashicons-admin-settings",
+          "label": "Settings",
+          "path": "options-general.php"
+        }
+      ],
+      "page": {
+        "component": "core/dashboard",
+        "data": {
+          "assets": {
+            "ajaxurl": "/wp-admin/admin-ajax.php",
+            "scripts": [],
+            "styles": []
+          },
+          "boxes": {
+            "dashboard_activity": {
+              "basename": "Activity",
+              "classes": [],
+              "closed": false,
+              "hidden": false,
+              "id": "dashboard_activity",
+              "pinned": false,
+              "title": "Activity",
+              "warning": false
+            },
+            "dashboard_primary": {
+              "basename": "WordPress Events and News",
+              "classes": [],
+              "closed": false,
+              "hidden": false,
+              "id": "dashboard_primary",
+              "pinned": false,
+              "title": "WordPress Events and News",
+              "warning": false
+            },
+            "dashboard_quick_press": {
+              "basename": "Quick Draft",
+              "classes": [],
+              "closed": false,
+              "hidden": false,
+              "id": "dashboard_quick_press",
+              "pinned": false,
+              "title": "Quick Draft",
+              "warning": false
+            },
+            "dashboard_recent_comments": {
+              "basename": "Recent Comments",
+              "classes": [],
+              "closed": false,
+              "hidden": false,
+              "id": "dashboard_recent_comments",
+              "pinned": false,
+              "title": "Recent Comments",
+              "warning": false
+            },
+            "dashboard_right_now": {
+              "basename": "At a Glance",
+              "classes": [],
+              "closed": false,
+              "hidden": false,
+              "id": "dashboard_right_now",
+              "pinned": false,
+              "title": "At a Glance",
+              "warning": false
+            },
+            "dashboard_site_health": {
+              "basename": "Site Health Status",
+              "classes": [],
+              "closed": false,
+              "hidden": false,
+              "id": "dashboard_site_health",
+              "pinned": false,
+              "title": "Site Health Status",
+              "warning": false
+            }
+          },
+          "columnChoices": [],
+          "columns": 0,
+          "context": "site",
+          "help": {
+            "comments": true,
+            "glance": true,
+            "quickDraft": true,
+            "set": "site",
+            "siteHealth": true,
+            "version": "7.2-RC1-65559-src",
+            "versionUrl": null,
+            "welcome": true
+          },
+          "layout": {
+            "contexts": {
+              "normal": [
+                "dashboard_site_health",
+                "dashboard_right_now",
+                "dashboard_activity",
+                "dashboard_recent_comments"
+              ],
+              "side": [
+                "dashboard_quick_press",
+                "dashboard_primary"
+              ]
+            }
+          },
+          "pluginWidgets": {},
+          "remindLater": null,
+          "reordering": true,
+          "screen": "dashboard",
+          "screenOptions": {
+            "columns": null,
+            "reordering": true,
+            "sections": [
+              {
+                "description": "Some screen elements can be shown or hidden by using the checkboxes. Expand or collapse the elements by clicking on their headings, and arrange them by dragging their headings or by clicking on the up and down arrows. Use the setting below to control whether screen elements can be rearranged.",
+                "id": "metabox-prefs",
+                "items": [
+                  {
+                    "checked": true,
+                    "id": "dashboard_site_health",
+                    "label": "Site Health Status"
+                  },
+                  {
+                    "checked": true,
+                    "id": "dashboard_right_now",
+                    "label": "At a Glance"
+                  },
+                  {
+                    "checked": true,
+                    "id": "dashboard_activity",
+                    "label": "Activity"
+                  },
+                  {
+                    "checked": true,
+                    "id": "dashboard_recent_comments",
+                    "label": "Recent Comments"
+                  },
+                  {
+                    "checked": true,
+                    "id": "dashboard_quick_press",
+                    "label": "Quick Draft"
+                  },
+                  {
+                    "checked": true,
+                    "id": "dashboard_primary",
+                    "label": "WordPress Events and News"
+                  },
+                  {
+                    "checked": true,
+                    "id": "wp_welcome_panel",
+                    "label": "Welcome"
+                  }
+                ],
+                "legend": "Screen elements"
+              }
+            ]
+          },
+          "welcome": {
+            "canCustomize": true,
+            "customizeUrl": "customize.php",
+            "displayVersion": "7.2",
+            "html": null,
+            "isBlockTheme": true,
+            "visible": true
+          },
+          "widgets": {
+            "dashboard_activity": {
+              "empty": false,
+              "future": [],
+              "onThisDay": [],
+              "published": [
+                {
+                  "ariaLabel": "Edit “Hello world!”",
+                  "date": "Today, 4:31 pm",
+                  "id": 1,
+                  "title": "Hello world!",
+                  "url": "post.php?post=1&action=edit"
+                }
+              ]
+            },
+            "dashboard_primary": {
+              "eventsRoute": "wp-admin/v1/dashboard/events",
+              "newsRoute": "wp-admin/v1/dashboard/news"
+            },
+            "dashboard_quick_press": {
+              "canEdit": true,
+              "drafts": {
+                "items": [],
+                "viewAll": null
+              },
+              "postId": 5,
+              "titleLabel": "Title"
+            },
+            "dashboard_recent_comments": {
+              "comments": [
+                {
+                  "actions": [
+                    {
+                      "action": "approve",
+                      "hidden": false,
+                      "removes": false,
+                      "request": {
+                        "body": {
+                          "status": "approve"
+                        },
+                        "method": "POST",
+                        "route": "wp-admin/v1/comments/1/status"
+                      },
+                      "separator": false,
+                      "url": "comment.php?action=approvecomment&p=1&c=1&_wpnonce=d6c29967dc"
+                    },
+                    {
+                      "action": "unapprove",
+                      "hidden": false,
+                      "removes": false,
+                      "request": {
+                        "body": {
+                          "status": "unapprove"
+                        },
+                        "method": "POST",
+                        "route": "wp-admin/v1/comments/1/status"
+                      },
+                      "separator": false,
+                      "url": "comment.php?action=unapprovecomment&p=1&c=1&_wpnonce=d6c29967dc"
+                    },
+                    {
+                      "action": "reply",
+                      "approveParent": false,
+                      "hidden": false,
+                      "removes": false,
+                      "request": {
+                        "body": [],
+                        "method": "POST",
+                        "route": "wp-admin/v1/comments/1/reply"
+                      },
+                      "separator": true,
+                      "url": null
+                    },
+                    {
+                      "action": "edit",
+                      "hidden": false,
+                      "removes": false,
+                      "request": null,
+                      "separator": true,
+                      "url": "comment.php?action=editcomment&c=1"
+                    },
+                    {
+                      "action": "spam",
+                      "hidden": false,
+                      "removes": true,
+                      "request": {
+                        "body": {
+                          "status": "spam"
+                        },
+                        "method": "POST",
+                        "route": "wp-admin/v1/comments/1/status"
+                      },
+                      "separator": true,
+                      "url": "comment.php?action=spamcomment&p=1&c=1&_wpnonce=c0d8493947"
+                    },
+                    {
+                      "action": "trash",
+                      "hidden": false,
+                      "removes": true,
+                      "request": {
+                        "body": {
+                          "status": "trash"
+                        },
+                        "method": "POST",
+                        "route": "wp-admin/v1/comments/1/status"
+                      },
+                      "separator": true,
+                      "url": "comment.php?action=trashcomment&p=1&c=1&_wpnonce=c0d8493947"
+                    },
+                    {
+                      "action": "view",
+                      "hidden": false,
+                      "removes": false,
+                      "request": null,
+                      "separator": true,
+                      "url": "http://localhost:8995/2026/12/03/hello-world/#comment-1"
+                    }
+                  ],
+                  "actionsHtml": null,
+                  "author": {
+                    "html": null,
+                    "name": "A WordPress Commenter",
+                    "rel": "external nofollow ugc",
+                    "url": "https://wordpress.org/"
+                  },
+                  "avatar": "https://secure.gravatar.com/avatar/8e1606e6fba450a9362af43874c1b2dfad34c782e33d0a51e1b46c18a2a567dd?s=50&d=mm&r=g",
+                  "avatarHtml": null,
+                  "classes": [
+                    "comment",
+                    "even",
+                    "thread-even",
+                    "depth-1",
+                    "comment-item",
+                    "approved"
+                  ],
+                  "excerpt": "Hi, this is a comment. To get started with moderating, editing, and deleting comments, please visit the Comments screen in…",
+                  "id": 1,
+                  "post": {
+                    "title": "Hello world!",
+                    "url": "http://localhost:8995/2026/12/03/hello-world/"
+                  },
+                  "postId": 1,
+                  "status": "approved",
+                  "type": "comment",
+                  "typeLabel": null
+                }
+              ],
+              "replyForm": {
+                "quicktags": {
+                  "buttons": "strong,em,link,block,del,ins,img,ul,ol,li,code,close",
+                  "id": "replycontent"
+                }
+              },
+              "views": [
+                {
+                  "count": 1,
+                  "countClass": "all-count",
+                  "countText": "1",
+                  "current": false,
+                  "format": "All <span class=\"count\">(%s)</span>",
+                  "key": "all",
+                  "label": "All (1)",
+                  "url": "edit-comments.php?comment_status=all"
+                },
+                {
+                  "count": 0,
+                  "countClass": "mine-count",
+                  "countText": "0",
+                  "current": false,
+                  "format": "Mine <span class=\"count\">(%s)</span>",
+                  "key": "mine",
+                  "label": "Mine (0)",
+                  "url": "edit-comments.php?comment_status=mine&user_id=1"
+                },
+                {
+                  "count": 0,
+                  "countClass": "pending-count",
+                  "countText": "0",
+                  "current": false,
+                  "format": "Pending <span class=\"count\">(%s)</span>",
+                  "key": "moderated",
+                  "label": "Pending (0)",
+                  "url": "edit-comments.php?comment_status=moderated"
+                },
+                {
+                  "count": 1,
+                  "countClass": "approved-count",
+                  "countText": "1",
+                  "current": false,
+                  "format": "Approved <span class=\"count\">(%s)</span>",
+                  "key": "approved",
+                  "label": "Approved (1)",
+                  "url": "edit-comments.php?comment_status=approved"
+                },
+                {
+                  "count": 0,
+                  "countClass": "spam-count",
+                  "countText": "0",
+                  "current": false,
+                  "format": "Spam <span class=\"count\">(%s)</span>",
+                  "key": "spam",
+                  "label": "Spam (0)",
+                  "url": "edit-comments.php?comment_status=spam"
+                },
+                {
+                  "count": 0,
+                  "countClass": "trash-count",
+                  "countText": "0",
+                  "current": false,
+                  "format": "Trash <span class=\"count\">(%s)</span>",
+                  "key": "trash",
+                  "label": "Trash (0)",
+                  "url": "edit-comments.php?comment_status=trash"
+                }
+              ],
+              "viewsHtml": null
+            },
+            "dashboard_right_now": {
+              "actions": null,
+              "comments": {
+                "approved": {
+                  "text": "1 Comment",
+                  "url": "edit-comments.php"
+                },
+                "moderated": {
+                  "hidden": true,
+                  "text": "0 Comments in moderation",
+                  "url": "edit-comments.php?comment_status=moderated"
+                }
+              },
+              "counts": [
+                {
+                  "text": "1 Published post",
+                  "type": "post",
+                  "url": "edit.php?post_status=publish&post_type=post"
+                },
+                {
+                  "text": "1 Published page",
+                  "type": "page",
+                  "url": "edit.php?post_status=publish&post_type=page"
+                }
+              ],
+              "glanceItems": null,
+              "quota": null,
+              "searchEngines": null,
+              "version": {
+                "text": null,
+                "theme": "Ipsum",
+                "themesUrl": "themes.php",
+                "update": null,
+                "version": "7.2-RC1-65559-src"
+              }
+            },
+            "dashboard_site_health": {
+              "counts": {
+                "critical": 0,
+                "good": 0,
+                "recommended": 0
+              },
+              "hasResults": false,
+              "issues": 0,
+              "issuesText": null,
+              "label": "no-information",
+              "message": "no-results",
+              "progress": null,
+              "url": "site-health.php"
+            }
+          }
+        },
+        "help": {
+          "sidebar": null,
+          "tabs": []
+        },
+        "menuCurrent": null,
+        "path": "index.php",
+        "scriptTranslations": [
+          "postbox",
+          "dashboard",
+          "site-health"
+        ],
+        "textDomains": [
+          "default"
+        ],
+        "title": "Dashboard"
+      },
+      "replacements": {},
+      "slots": {},
+      "user": {
+        "avatar": "https://secure.gravatar.com/avatar/9387ed9432ec25ef93df84b8a0b9697ddef435a945e7f244670c4f79f88363e9?s=96&d=mm&r=g",
+        "id": 1,
+        "name": "admin"
+      },
+      "version": "fc5cf4"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

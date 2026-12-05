@@ -1,0 +1,63 @@
+{
+  "name": "screens-acme-post-page-administrator",
+  "enabled": false,
+  "note": "Authentication, Nonces, Screens and Dependencies are not bound: a screen post answers 501 (nonces) until those areas are implemented.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/screens/(?P<page>[^/]+)",
+  "method": "POST",
+  "path_params": {
+    "page": "acme"
+  },
+  "body": {
+    "_wp_http_referer": "/wp-admin/admin.php?page=acme",
+    "_wpnonce": "{nonce:acme-note}",
+    "acme_note": "A note"
+  },
+  "form": true,
+  "user": "administrator",
+  "setup": [
+    [
+      "acme_note",
+      ""
+    ]
+  ],
+  "plugins": [
+    "acme-screen"
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "current_screen",
+      "load-toplevel_page_acme"
+    ],
+    "options": [
+      "acme_note"
+    ]
+  },
+  "reference": {
+    "path": "/wp-admin/admin.php",
+    "query": [
+      [
+        "page",
+        "acme"
+      ]
+    ]
+  },
+  "project": "redirect",
+  "expect": {
+    "status": 200,
+    "body": {
+      "redirect": "admin.php?page=acme&noted=1"
+    },
+    "headers": [],
+    "hooks": [
+      "admin_init",
+      "current_screen",
+      "load-toplevel_page_acme"
+    ],
+    "db_changes": [
+      "option acme_note = \"A note\""
+    ]
+  }
+}

@@ -92,7 +92,7 @@ pub(crate) fn renumber(items: Vec<(Key, Value)>) -> Vec<(Key, Value)> {
 }
 
 /// PHP 8's comparison of two array keys, as `ksort` uses it: numbers (and numeric strings) by value, else as strings.
-fn compare_keys(a: &Key, b: &Key) -> Ordering {
+pub(crate) fn compare_keys(a: &Key, b: &Key) -> Ordering {
     let number = |k: &Key| match k {
         Key::Int(i) => Some(*i as f64),
         Key::Str(s) => numeric(&Value::Str(s.clone())),
@@ -155,4 +155,17 @@ pub(crate) fn set_global_2(name: &str, outer: Key, inner: Key, value: Value) {
         set(&mut nested, inner, value);
         set(items, outer, Value::Array(nested));
     });
+}
+
+/// `$GLOBALS[$name]`'s items (none when it is not an array).
+pub(crate) fn global_items(name: &str) -> Vec<(Key, Value)> {
+    items(speedyspec_php::global(name))
+}
+
+/// `$item[$i]`, or `null`.
+pub(crate) fn field(item: &Value, i: i64) -> Value {
+    match item {
+        Value::Array(fields) => get(fields, &Key::Int(i)).cloned().unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
 }

@@ -1,0 +1,23 @@
+{
+  "name": "screens-acme-signed-out",
+  "origin": "design",
+  "route": "/screens/(?P<page>[^/]+)",
+  "method": "GET",
+  "path_params": {
+    "page": "acme"
+  },
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "message": "You are not currently logged in.",
+      "data": {
+        "status": 401
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

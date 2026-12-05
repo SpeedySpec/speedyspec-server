@@ -1,0 +1,77 @@
+{
+  "name": "screens-acme-post-options-administrator",
+  "enabled": false,
+  "note": "Authentication, Nonces, Screens and Dependencies are not bound: a screen post answers 501 (nonces) until those areas are implemented.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/screens/(?P<page>[^/]+)",
+  "method": "POST",
+  "path_params": {
+    "page": "acme"
+  },
+  "query": [
+    [
+      "action_url",
+      "options.php"
+    ]
+  ],
+  "body": {
+    "_wp_http_referer": "/wp-admin/admin.php?page=acme",
+    "_wpnonce": "{nonce:acme-options}",
+    "acme_greeting": "Good <b>morning</b>",
+    "action": "update",
+    "option_page": "acme"
+  },
+  "form": true,
+  "user": "administrator",
+  "setup": [
+    [
+      "acme_greeting",
+      "Howdy"
+    ],
+    [
+      "_transient_settings_errors",
+      null
+    ],
+    [
+      "_transient_timeout_settings_errors",
+      null
+    ]
+  ],
+  "plugins": [
+    "acme-screen"
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "allowed_options",
+      "pre_update_option_acme_greeting",
+      "update_option_acme_greeting"
+    ],
+    "options": [
+      "acme_greeting",
+      "_transient_settings_errors"
+    ]
+  },
+  "reference": {
+    "path": "/wp-admin/options.php"
+  },
+  "project": "redirect",
+  "expect": {
+    "status": 200,
+    "body": {
+      "redirect": "admin.php?page=acme&settings-updated=true"
+    },
+    "headers": [],
+    "hooks": [
+      "admin_init",
+      "allowed_options",
+      "pre_update_option_acme_greeting",
+      "update_option_acme_greeting"
+    ],
+    "db_changes": [
+      "option acme_greeting = \"Good morning\"",
+      "option _transient_settings_errors = [{\"setting\":\"general\",\"code\":\"settings_updated\",\"message\":\"Settings saved.\",\"type\":\"success\"}]"
+    ]
+  }
+}

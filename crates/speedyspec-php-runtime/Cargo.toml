@@ -11,6 +11,10 @@ license.workspace = true
 name = "speedyspec-php-runtime"
 path = "src/main.rs"
 
+[[bench]]
+name = "shell"
+harness = false
+
 [package.metadata.speedyspec]
 seam = "server"
 role = "root"
@@ -61,6 +65,7 @@ speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }
 speedyspec-wp-cron-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-posts = { path = "../speedyspec-wp-posts" }
 speedyspec-wp-password-contracts.workspace = true
 speedyspec-wp-password-php = { path = "../speedyspec-wp-password-php" }
@@ -76,6 +81,7 @@ speedyspec-wp-shortcode-php = { path = "../speedyspec-wp-shortcode-php" }
 speedyspec-wp-theme-json-php = { path = "../speedyspec-wp-theme-json-php" }
 speedyspec-wp-rewrite = { path = "../speedyspec-wp-rewrite" }
 speedyspec-wp-rewrite-php = { path = "../speedyspec-wp-rewrite-php" }
+speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-options = { path = "../speedyspec-wp-options" }
 # The Secrets API (src/secrets.rs).
@@ -86,19 +92,28 @@ speedyspec-secrets-php = { path = "../speedyspec-secrets-php" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
 speedyspec-secrets-vault = { path = "../speedyspec-secrets-vault" }
 speedyspec-operation-contracts.workspace = true
+speedyspec-operation-dispatch = { path = "../speedyspec-operation-dispatch" }
 speedyspec-operation-php = { path = "../speedyspec-operation-php" }
 speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true
+speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
+# The admin's session tokens (src/ports.rs), bound only when the users contracts' Authentication is.
+speedyspec-wp-auth-jwt = { path = "../speedyspec-wp-auth-jwt" }
+speedyspec-wp-users-contracts.workspace = true
+zeroize = "1.8"
 
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
 base64 = "0.23"
 tempfile = "3"
 bytes = "1"
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt", "macros", "net", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util"] }

@@ -1,0 +1,69 @@
+{
+  "name": "session-get-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/session",
+  "method": "GET",
+  "user": "administrator",
+  "ignore": [
+    "/body/nonce",
+    "/body/user/avatar"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "components": [
+        "core/authorize-application",
+        "core/comment-edit",
+        "core/comment-moderate",
+        "core/dashboard",
+        "core/dashboard-activity",
+        "core/dashboard-at-a-glance",
+        "core/dashboard-browser-nag",
+        "core/dashboard-events-news",
+        "core/dashboard-php-nag",
+        "core/dashboard-quick-draft",
+        "core/dashboard-recent-comments",
+        "core/dashboard-site-health",
+        "core/dashboard-welcome",
+        "core/edit-comments",
+        "core/edit-posts",
+        "core/edit-tags",
+        "core/export",
+        "core/file-editor",
+        "core/import",
+        "core/options-all",
+        "core/options-discussion",
+        "core/options-general",
+        "core/options-media",
+        "core/options-privacy",
+        "core/options-reading",
+        "core/options-writing",
+        "core/plugin-install",
+        "core/plugins",
+        "core/privacy-policy-guide",
+        "core/privacy-requests",
+        "core/term-edit",
+        "core/theme-install",
+        "core/themes",
+        "core/tools",
+        "core/upload",
+        "core/user-edit",
+        "core/user-new",
+        "core/users",
+        "core/users-delete"
+      ],
+      "nonce": "d2978fe6d3",
+      "user": {
+        "avatar": "https://secure.gravatar.com/avatar/9387ed9432ec25ef93df84b8a0b9697ddef435a945e7f244670c4f79f88363e9?s=96&d=mm&r=g",
+        "id": 1,
+        "name": "admin"
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

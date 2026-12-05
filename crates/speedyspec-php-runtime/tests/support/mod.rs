@@ -33,6 +33,15 @@ impl Answer {
             .unwrap_or(200)
     }
 
+    /// The header lines before the body (the `Status:` line included).
+    pub fn headers(&self) -> Vec<&str> {
+        self.stdout
+            .split_once("\r\n\r\n")
+            .map_or(self.stdout.as_str(), |(head, _)| head)
+            .lines()
+            .collect()
+    }
+
     /// The body, after the header block.
     pub fn body(&self) -> &str {
         self.stdout
@@ -109,8 +118,19 @@ impl Worker {
 
     /// Sends a GET for `script` with `extra` FastCGI params (such as `QUERY_STRING` or `REMOTE_ADDR`).
     pub async fn get_with(&self, script: &Path, uri: &str, extra: &[(&str, &str)]) -> Answer {
+        self.request("GET", script, uri, extra).await
+    }
+
+    /// Sends a `method` request for `script` with `extra` FastCGI params, and no body.
+    pub async fn request(
+        &self,
+        method: &str,
+        script: &Path,
+        uri: &str,
+        extra: &[(&str, &str)],
+    ) -> Answer {
         let mut params = vec![
-            (b"REQUEST_METHOD".to_vec(), b"GET".to_vec()),
+            (b"REQUEST_METHOD".to_vec(), method.as_bytes().to_vec()),
             (
                 b"SCRIPT_FILENAME".to_vec(),
                 script.to_str().unwrap().as_bytes().to_vec(),
@@ -121,16 +141,23 @@ impl Worker {
             params.push((name.as_bytes().to_vec(), value.as_bytes().to_vec()));
         }
         let body = futures_util::stream::empty::<std::io::Result<Bytes>>();
-        let mut response = Client::request(&self.socket, params, body).await.unwrap();
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        while let Some(event) = response.next().await {
-            match event.unwrap() {
-                Event::Stdout(bytes) => stdout.extend_from_slice(&bytes),
-                Event::Stderr(bytes) => stderr.push(bytes),
-                Event::End(_) => {}
+        // Bounded: a request the worker never ends fails the test instead of hanging it.
+        let exchange = async {
+            let mut response = Client::request(&self.socket, params, body).await.unwrap();
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            while let Some(event) = response.next().await {
+                match event.unwrap() {
+                    Event::Stdout(bytes) => stdout.extend_from_slice(&bytes),
+                    Event::Stderr(bytes) => stderr.push(bytes),
+                    Event::End(_) => {}
+                }
             }
-        }
+            (stdout, stderr)
+        };
+        let (stdout, stderr) = tokio::time::timeout(Duration::from_secs(60), exchange)
+            .await
+            .unwrap_or_else(|_| panic!("{method} {uri}: no answer within 60 s"));
         Answer {
             stdout: String::from_utf8_lossy(&stdout).into_owned(),
             stderr,

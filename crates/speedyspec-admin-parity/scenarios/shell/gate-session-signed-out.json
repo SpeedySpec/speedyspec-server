@@ -1,0 +1,21 @@
+{
+  "name": "gate-session-signed-out",
+  "origin": "design",
+  "mount": "root",
+  "route": "/gate/session",
+  "method": "GET",
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "message": "You are not currently logged in.",
+      "data": {
+        "status": 401
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

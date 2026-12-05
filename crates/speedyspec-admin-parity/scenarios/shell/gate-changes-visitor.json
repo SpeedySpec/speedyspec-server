@@ -1,0 +1,27 @@
+{
+  "name": "gate-changes-visitor",
+  "origin": "design",
+  "mount": "root",
+  "route": "/gate/changes",
+  "method": "GET",
+  "query": [
+    [
+      "since",
+      "0"
+    ]
+  ],
+  "user": null,
+  "expect": {
+    "status": 404,
+    "body": {
+      "code": "rest_no_route",
+      "message": "No route was found matching the URL and request method.",
+      "data": {
+        "status": 404
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

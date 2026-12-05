@@ -41,6 +41,91 @@ function unregister_admin_help_tab(string $path, string $id, string $context = '
 function register_admin_help_sidebar(string $path, string $content, string $context = 'site'): void {}
 
 /**
+ * Gives the target of a redirect as the detached admin follows it: `redirect` (a safe path relative to the admin) or `location` (an absolute URL), the other null.
+ */
+function wp_admin_redirect_target(string $url, string $fallback): array {}
+
+/**
+ * Remembers where a redirect during the guarded admin_init goes; the location is returned unchanged.
+ */
+function _wp_admin_remember_admin_init_redirect($location): mixed {}
+
+/**
+ * The answer for a request that ended during the guarded admin_init, or null when the guard is not on.
+ */
+function _wp_admin_admin_init_exit_response(): array|null {}
+
+/**
+ * Answers an admin API request that plugin code ended with exit (a classic screen, or the guarded admin_init) with its JSON, discarding what was buffered (a shutdown function).
+ */
+function _wp_admin_exit_handler(): void {}
+
+/**
+ * The wp_die() handler while the detached admin runs a classic screen's callbacks: _wp_admin_throw_die, else the handler unchanged.
+ */
+function _wp_admin_die_handler($handler): mixed {}
+
+/**
+ * Records the wp_die() message and throws a RuntimeException instead of ending the request.
+ */
+function _wp_admin_throw_die($message = '', $title = '', $args = array()): never {}
+
+/**
+ * The admin's one wp_redirect filter: records the redirect and throws while a classic screen's callback runs, remembers it during the guarded admin_init; otherwise the location is returned unchanged.
+ */
+function _wp_admin_redirect_filter($location, $status = 302): mixed {}
+
+/**
+ * Adds the detached admin's allowed origins (SPEEDYSPEC_ADMIN_ORIGINS) to the allowed HTTP origins: the exact ones, and the request's Origin when a subdomain pattern allows it (an allowed_http_origins filter).
+ */
+function _ss_admin_allowed_http_origins($origins): mixed {}
+
+/**
+ * Puts an admin URL on the request's accepted X-SS-Admin-Base (an admin_url filter).
+ */
+function _ss_admin_base_admin_url($url): mixed {}
+
+/**
+ * Puts a network admin URL on the request's accepted X-SS-Admin-Base (a network_admin_url filter).
+ */
+function _ss_admin_base_network_admin_url($url): mixed {}
+
+/**
+ * Puts a user admin URL on the request's accepted X-SS-Admin-Base (a user_admin_url filter).
+ */
+function _ss_admin_base_user_admin_url($url): mixed {}
+
+/**
+ * Adds the hosts of the detached admin's allowed origins and of the request's accepted X-SS-Admin-Base to the allowed redirect hosts (an allowed_redirect_hosts filter).
+ */
+function _ss_admin_allowed_redirect_hosts($hosts): mixed {}
+
+/**
+ * On an API request, makes the user of a verified Authorization: Bearer session token the current user; a refused token is recorded (a determine_current_user filter, at 20).
+ */
+function _ss_admin_bearer_determine_current_user($input_user): mixed {}
+
+/**
+ * Answers true for a verified bearer session token, and a 401 ss_admin_invalid_session WP_Error for a refused one (a rest_authentication_errors filter, at 90).
+ */
+function _ss_admin_bearer_authentication_errors($result): mixed {}
+
+/**
+ * Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).
+ */
+function _ss_admin_no_batch(array $endpoints): array {}
+
+/**
+ * Answers the locale the admin's translations route reads a script's translations for, else the value passed on (a pre_determine_locale filter, last, only while that read runs).
+ */
+function _ss_admin_forced_locale($locale): mixed {}
+
+/**
+ * Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.
+ */
+function _ss_admin_gate_dispatch(WP $wp): void {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

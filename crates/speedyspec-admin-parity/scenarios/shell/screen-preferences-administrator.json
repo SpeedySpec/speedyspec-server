@@ -1,0 +1,29 @@
+{
+  "name": "screen-preferences-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/screen-preferences/(?P<screen>[^/]+)",
+  "method": "POST",
+  "path_params": {
+    "screen": "edit-post"
+  },
+  "body": {
+    "hidden": [
+      "author"
+    ]
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": {
+      "hidden": [
+        "author"
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
