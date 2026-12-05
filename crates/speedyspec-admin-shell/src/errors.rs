@@ -1,6 +1,7 @@
 //! WordPress's REST errors, as the shell's routes answer them.
 
-use speedyspec_admin_contracts::{AdminError, AdminReply, unavailable_reply};
+use speedyspec_admin::reply;
+use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_operation_contracts::Value;
 
 use crate::{ShellFailure, ShellPorts};
@@ -164,37 +165,4 @@ pub(crate) fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]
     )
 }
 
-/// `error` as the reply WordPress's REST server would send for it.
-pub(crate) fn error_reply(error: AdminError) -> AdminReply {
-    match error {
-        AdminError::Handler {
-            code,
-            message,
-            status,
-        } => reply(
-            status,
-            &code,
-            message,
-            Value::map([("status", Value::Int(i64::from(status)))]),
-        ),
-        AdminError::Unavailable { area } => unavailable_reply(&area),
-        other => reply(
-            500,
-            "ss_admin_error",
-            other.to_string(),
-            Value::map([("status", Value::Int(500))]),
-        ),
-    }
-}
-
-fn reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
-    AdminReply {
-        status,
-        body: Value::map([
-            ("code", Value::from(code)),
-            ("message", Value::from(message)),
-            ("data", data),
-        ]),
-        headers: Vec::new(),
-    }
-}
+pub use speedyspec_admin::error_reply;
