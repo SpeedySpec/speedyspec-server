@@ -16,7 +16,6 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
 use speedyspec_wp_users_contracts::{Mailer, User, UserField};
 
-use crate::authorize::rest_boolean;
 use crate::create_user::{role_forbidden, sprintf, url_host};
 use crate::errors::{
     checked, failed, invalid_params, not_of_type, run_write, unavailable, write_failed,
@@ -25,6 +24,7 @@ use crate::form::{array_get, editable_role};
 use crate::permissions::check_capability;
 use crate::save_user::{editable_roles, php_to_value};
 use crate::{UsersPorts, UsersPortsFactory, blogname, param, php_text};
+use speedyspec_admin_shell::area::rest_boolean;
 
 /// The message the route and the form's refusals share.
 const NOT_ALLOWED: &str = "Sorry, you are not allowed to add users to this network.";

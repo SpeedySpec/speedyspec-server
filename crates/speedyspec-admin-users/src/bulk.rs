@@ -9,27 +9,25 @@
 //!
 //! An operation: a plugin's action fires `handle_bulk_actions-users`.
 //!
-//! Also the request arguments the three Users list routes share ([`RouteArgs`]), and the PHP casts their IDs go
-//! through ([`absint_ids`], [`IdMap`]).
+//! Also the `ids` argument the three Users list routes share ([`ids`]), and the PHP casts their IDs go through
+//! ([`absint_ids`], [`IdMap`]).
 
 use std::collections::BTreeMap;
 
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
+use speedyspec_admin_shell::area::{RouteArgs, php_strval};
 use speedyspec_admin_shell::errors::error;
-use speedyspec_admin_shell::{php_int, rest_integer};
+use speedyspec_admin_shell::php_int;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::create_user::role_forbidden;
-use crate::errors::{
-    InvalidParam, checked, invalid_params, missing_params, not_of_type, run_write, unavailable,
-    write_failed,
-};
+use crate::errors::{checked, missing_params, run_write, unavailable, write_failed};
 use crate::form::{editable_role, role_promotes};
 use crate::list_path::{confirmation_path, list_query, redirect_reply, site_path, users_list_path};
 use crate::permissions::check_capability;
 use crate::save_user::editable_roles;
-use crate::{UsersPorts, UsersPortsFactory, is_object, param, user_by_id};
+use crate::{UsersPorts, UsersPortsFactory, param, user_by_id};
 
 /// The words of the list's refusal (`bulk_permissions_check()`), which the delete and remove routes check first too.
 pub(crate) const CANNOT_LIST: &str = "Sorry, you are not allowed to list users.";
@@ -58,120 +56,11 @@ pub(crate) fn remove_refused(p: &UsersPorts) -> AdminError {
 
 // ---- The arguments ----------------------------------------------------------------------------------------------
 
-/// The arguments of the Users list routes as `WP_REST_Request` checks them, before the permission (Notification:
-/// every refused argument collected, answered at once in the order the route registers them).
-pub(crate) struct RouteArgs<'a> {
-    p: &'a UsersPorts,
-    call: &'a AdminCall,
-    refused: Vec<InvalidParam>,
-}
-
-impl<'a> RouteArgs<'a> {
-    pub(crate) fn new(p: &'a UsersPorts, call: &'a AdminCall) -> Self {
-        RouteArgs {
-            p,
-            call,
-            refused: Vec::new(),
-        }
-    }
-
-    /// A `string` argument, `''` when not given (null is not given).
-    pub(crate) fn text(&mut self, name: &'static str) -> String {
-        match param(self.call, name) {
-            None | Some(Value::Null) => String::new(),
-            Some(Value::String(text)) => text.clone(),
-            Some(_) => {
-                self.refused.push(not_of_type(self.p, name, "string"));
-                String::new()
-            }
-        }
-    }
-
-    /// An `object` argument (`rest_is_object()`), as given; null when not given.
-    pub(crate) fn object(&mut self, name: &'static str) -> Value {
-        match param(self.call, name) {
-            None => Value::Null,
-            Some(value) if is_object(value) => value.clone(),
-            Some(_) => {
-                self.refused.push(not_of_type(self.p, name, "object"));
-                Value::Null
-            }
-        }
-    }
-
-    /// The `ids` argument (an array of integers, `[]` by default), sanitized as the schema does (a list given as
-    /// text split by `wp_parse_list()`, each entry `(int)`), then [`absint_ids`].
-    pub(crate) fn ids(&mut self) -> Vec<u64> {
-        let entries: Vec<(String, Value)> = match param(self.call, "ids") {
-            None | Some(Value::Null) => return Vec::new(),
-            Some(Value::List(items)) => items
-                .iter()
-                .enumerate()
-                .map(|(i, v)| (i.to_string(), v.clone()))
-                .collect(),
-            Some(Value::Map(entries)) if entries.keys().all(|k| k.parse::<i64>().is_ok()) => {
-                entries
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect()
-            }
-            Some(
-                scalar @ (Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)),
-            ) => wp_parse_list(&php_strval(scalar).unwrap_or_default())
-                .into_iter()
-                .enumerate()
-                .map(|(i, piece)| (i.to_string(), Value::from(piece)))
-                .collect(),
-            Some(_) => {
-                self.refused.push(not_of_type(self.p, "ids", "array"));
-                return Vec::new();
-            }
-        };
-        let mut ints = Vec::with_capacity(entries.len());
-        for (index, value) in entries {
-            match rest_integer(&value) {
-                Some(id) => ints.push(Value::Int(id)),
-                None => {
-                    self.refuse_entry(&index);
-                    return Vec::new();
-                }
-            }
-        }
-        absint_ids(&Value::List(ints))
-    }
-
-    /// `ids[{index}] is not of type integer.`, as `rest_validate_value_from_schema()` refuses an array's entry.
-    fn refuse_entry(&mut self, index: &str) {
-        let entry = format!("ids[{index}]");
-        self.refused.push(InvalidParam {
-            name: "ids",
-            code: "rest_invalid_type",
-            message: self
-                .p
-                .helpers
-                .translate("%1$s is not of type %2$s.")
-                .replacen("%1$s", &entry, 1)
-                .replacen("%2$s", "integer", 1),
-            data: Value::map([("param", Value::from(entry))]),
-        });
-    }
-
-    /// Every argument read: `Err` the `rest_invalid_param` reply when one was refused.
-    pub(crate) fn finish(self) -> Result<(), AdminReply> {
-        if self.refused.is_empty() {
-            Ok(())
-        } else {
-            Err(invalid_params(self.p, &self.refused))
-        }
-    }
-}
-
-/// `wp_parse_list( $text )`: split at commas and whitespace, empty pieces dropped.
-fn wp_parse_list(text: &str) -> Vec<String> {
-    text.split(|c: char| c == ',' || c.is_ascii_whitespace())
-        .filter(|piece| !piece.is_empty())
-        .map(str::to_owned)
-        .collect()
+/// The `ids` argument of the Users list routes (an array of integers, `[]` by default, as [`RouteArgs::integers`]
+/// reads it), then [`absint_ids`].
+pub(crate) fn ids(args: &mut RouteArgs<'_>) -> Vec<u64> {
+    let ints = args.integers("ids");
+    absint_ids(&Value::List(ints.into_iter().map(Value::Int).collect()))
 }
 
 // ---- The PHP casts of IDs ---------------------------------------------------------------------------------------
@@ -199,20 +88,6 @@ pub fn absint_ids(given: &Value) -> Vec<u64> {
         .map(absint)
         .filter(|id| *id > 0)
         .collect()
-}
-
-/// PHP's `(string)` of a scalar (`is_scalar()`): a boolean `'1'` or `''`; `None` for anything else.
-pub(crate) fn php_strval(value: &Value) -> Option<String> {
-    match value {
-        Value::Bool(b) => Some(if *b { "1" } else { "" }.to_owned()),
-        Value::Int(n) => Some(n.to_string()),
-        Value::Float(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e15 => {
-            Some(format!("{}", *f as i64))
-        }
-        Value::Float(f) => Some(f.to_string()),
-        Value::String(s) => Some(s.clone()),
-        _ => None,
-    }
 }
 
 /// Users' IDs mapped to a value, as a form posts `delete_option[{id}]` and `reassign_user[{id}]` (the controller's
@@ -311,9 +186,9 @@ impl BulkRequest {
         if matches!(param(call, "action"), None | Some(Value::Null)) {
             return Err(missing_params(p, &["action"]));
         }
-        let mut args = RouteArgs::new(p, call);
+        let mut args = RouteArgs::new(p.helpers.as_ref(), call);
         let action = args.text("action");
-        let ids = args.ids();
+        let ids = ids(&mut args);
         let role = args.text("role");
         let list = args.object("list");
         args.finish()?;

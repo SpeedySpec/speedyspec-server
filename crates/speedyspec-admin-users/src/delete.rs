@@ -12,8 +12,10 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_users_contracts::UserId;
 
+use speedyspec_admin_shell::area::RouteArgs;
+
 use crate::bulk::{
-    CANNOT_LIST, IdMap, RouteArgs, absint, caller, current_user, delete_refused, id_int, strval,
+    CANNOT_LIST, IdMap, absint, caller, current_user, delete_refused, id_int, ids, strval,
 };
 use crate::errors::{checked, run_write, unavailable, write_failed};
 use crate::list_path::{confirmation_path, form_redirect, redirect_reply};
@@ -28,8 +30,8 @@ pub(crate) struct UsersDelete {
 impl PlainRouteHandler for UsersDelete {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        let mut args = RouteArgs::new(&p, call);
-        let ids = args.ids();
+        let mut args = RouteArgs::new(p.helpers.as_ref(), call);
+        let ids = ids(&mut args);
         let options = args.object("options");
         let reassign = args.object("reassign");
         let referer = args.text("referer");

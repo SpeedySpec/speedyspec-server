@@ -18,6 +18,7 @@ indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-compat.workspace = true
@@ -33,6 +34,8 @@ speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-privacy-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 

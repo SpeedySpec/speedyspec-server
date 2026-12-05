@@ -19,6 +19,7 @@ use std::fmt;
 use speedyspec_admin::redirect_target;
 use speedyspec_admin::text::urlencode;
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
+use speedyspec_admin_shell::area::rest_boolean;
 use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::{AuthorizeRequest, Redacted, UserId};
@@ -112,22 +113,6 @@ impl PlainRouteHandler for Authorize {
         };
         let answer = authorize(&p, call.user, &request, approve);
         checked(&p, answer.map(|answer| AdminReply::ok(answer.to_value())))
-    }
-}
-
-/// `rest_is_boolean()` then `rest_sanitize_boolean()`: a boolean, `0`, `1`, or `"true"`, `"false"`, `"1"`, `"0"` in
-/// any case; anything else is not a boolean.
-pub(crate) fn rest_boolean(value: &Value) -> Option<bool> {
-    match value {
-        Value::Bool(b) => Some(*b),
-        Value::Int(0) => Some(false),
-        Value::Int(1) => Some(true),
-        Value::String(text) => match text.to_ascii_lowercase().as_str() {
-            "true" | "1" => Some(true),
-            "false" | "0" => Some(false),
-            _ => None,
-        },
-        _ => None,
     }
 }
 

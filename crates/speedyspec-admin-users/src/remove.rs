@@ -10,7 +10,9 @@ use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::UserId;
 
-use crate::bulk::{CANNOT_LIST, RouteArgs, caller, current_user, id_int, remove_refused};
+use speedyspec_admin_shell::area::RouteArgs;
+
+use crate::bulk::{CANNOT_LIST, caller, current_user, id_int, ids, remove_refused};
 use crate::errors::{checked, run_write, unavailable, write_failed};
 use crate::list_path::{form_redirect, redirect_reply};
 use crate::permissions::check_capability;
@@ -24,8 +26,8 @@ pub(crate) struct UsersRemove {
 impl PlainRouteHandler for UsersRemove {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        let mut args = RouteArgs::new(&p, call);
-        let ids = args.ids();
+        let mut args = RouteArgs::new(p.helpers.as_ref(), call);
+        let ids = ids(&mut args);
         let referer = args.text("referer");
         if let Err(refused) = args.finish() {
             return Ok(refused);

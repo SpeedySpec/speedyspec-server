@@ -8,7 +8,7 @@ use speedyspec_admin_contracts::AdminReply;
 use speedyspec_operation_contracts::Value;
 
 use crate::UsersPorts;
-use crate::bulk::php_strval;
+use speedyspec_admin_shell::area::php_strval;
 
 /// `_wp_admin_users_transient_args()`: the arguments of a Users list URL that are not the list's own.
 const TRANSIENT_ARGS: [&str; 8] = [

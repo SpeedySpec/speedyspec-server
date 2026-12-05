@@ -47,13 +47,14 @@ mod update_user;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminRoute, PlainRouteHandler, Registrar, RouteHandler, RouteName,
+    AdminError, AdminRoute, PlainRouteHandler, Registrar, RouteHandler, RouteName,
 };
-use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_meta_contracts::MetaType;
 use speedyspec_wp_users_contracts::{User, UserField};
+
+pub(crate) use speedyspec_admin_shell::area::{is_object, param, route_id};
 
 pub use authorize::AuthorizeAnswer;
 pub use bulk::{IdMap, absint_ids};
@@ -230,20 +231,6 @@ fn route_name(name: &str) -> RouteName {
     RouteName::new(name).expect("the users route names are valid")
 }
 
-/// A request parameter, from the body, else the query.
-pub(crate) fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
-    call.body.get(name).or_else(|| call.query.get(name))
-}
-
-/// `rest_is_object( $value )`: an object (a map), any array (a list), or the empty string; null is not given.
-pub(crate) fn is_object(value: &Value) -> bool {
-    match value {
-        Value::Null | Value::Map(_) | Value::List(_) => true,
-        Value::String(s) => s.is_empty(),
-        _ => false,
-    }
-}
-
 /// `get_option( 'blogname' )`, as stored (escaped by `sanitize_option()`): empty when it cannot be read.
 pub(crate) fn blogname(p: &UsersPorts) -> String {
     p.options
@@ -269,15 +256,6 @@ pub(crate) fn php_text(value: &PhpValue) -> String {
 /// The `user` meta type.
 pub(crate) fn user_meta_type() -> MetaType {
     MetaType::new("user").expect("the user meta type has a name")
-}
-
-/// The route's user, `(int) $request['id']`: the pattern lets only digits through; anything else is `0`.
-pub(crate) fn route_id(call: &AdminCall) -> i64 {
-    match call.path_params.get("id") {
-        Some(Value::Int(id)) => *id,
-        Some(Value::String(id)) => id.parse().unwrap_or(0),
-        _ => 0,
-    }
 }
 
 /// `get_userdata( $id )` inside a write: the users area unbound answers 501 `users`, its failure

@@ -4948,6 +4948,7 @@ dependencies = [
  "serde_json",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
+ "speedyspec-admin-privacy",
  "speedyspec-admin-shell",
  "speedyspec-admin-users",
  "speedyspec-compat",
@@ -4964,9 +4965,29 @@ dependencies = [
  "speedyspec-wp-i18n-contracts",
  "speedyspec-wp-meta-contracts",
  "speedyspec-wp-options-contracts",
+ "speedyspec-wp-posts-contracts",
+ "speedyspec-wp-privacy-contracts",
  "speedyspec-wp-screen-contracts",
  "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-sites-contracts",
+ "speedyspec-wp-users-contracts",
+]
+
+[[package]]
+name = "speedyspec-admin-privacy"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-admin",
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-shell",
+ "speedyspec-operation-contracts",
+ "speedyspec-php-serialize",
+ "speedyspec-rest-contracts",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-posts-contracts",
+ "speedyspec-wp-privacy-contracts",
+ "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-users-contracts",
 ]
 
@@ -7146,6 +7167,13 @@ dependencies = [
  "speedyspec-wp-text-contracts",
  "speedyspec-wp-text-escape",
  "speedyspec-wp-text-memory",
+]
+
+[[package]]
+name = "speedyspec-wp-privacy-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

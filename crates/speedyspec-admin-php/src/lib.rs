@@ -35,6 +35,7 @@ mod pages;
 mod people;
 mod people_form;
 mod php_array;
+mod privacy;
 mod privacy_step;
 mod redirect_class;
 mod release;
@@ -69,6 +70,7 @@ pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
 pub use people::{PhpColorSchemes, PhpPeopleHelpers, PhpProfilePage};
 pub use people_form::PhpFormHooks;
+pub use privacy::PhpPrivacyHelpers;
 pub use privacy_step::PhpPrivacyStep;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
