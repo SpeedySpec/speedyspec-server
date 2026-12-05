@@ -1,6 +1,7 @@
 //! The text the detached admin's routes answer with: markup cut to the inline subset the admin site shows
 //! (`_wp_admin_inline_markup()`), markup made text (`_wp_admin_list_table_text()`), a referer made a URL
-//! (`_wp_admin_rest_referer()`) and a classic function's error made a route's (`_wp_admin_rest_text_error()`).
+//! (`_wp_admin_rest_referer()`), a classic function's error made a route's (`_wp_admin_rest_text_error()`) and a
+//! write that failed below its route ([`write_failed`], `_wp_admin_rest_write()`'s `catch ( Throwable )`).
 //!
 //! The algorithms are Rust; the WordPress functions they stand on (`wp_kses()`, `wp_strip_all_tags()`,
 //! `html_entity_decode()`, `admin_url()`, `wp_validate_redirect()`) are the [`TextHelpers`] port, which the admin's
@@ -83,5 +84,21 @@ pub fn rest_text_error(
         code: code.to_owned(),
         message: list_table_text(h, message),
         status: status.unwrap_or(400),
+    }
+}
+
+/// The message of [`write_failed`], untranslated: pass it through `__()` (`ShellHelpers::translate`).
+pub const WRITE_FAILED_MESSAGE: &str =
+    "An error has occurred. Please reload the page and try again.";
+
+/// `{prefix}_write_failed`, 500: what `_wp_admin_rest_write()` answers when the write throws. Inside
+/// `WriteScope::run`, an area handler answers every port infrastructure error with it (any `UserError`, a privacy
+/// `PortError`, a `ContainerError`), as the reference's `catch ( Throwable )` does; `message` is
+/// [`WRITE_FAILED_MESSAGE`] translated.
+pub fn write_failed(prefix: &str, message: &str) -> AdminError {
+    AdminError::Handler {
+        code: format!("{prefix}_write_failed"),
+        message: message.to_owned(),
+        status: 500,
     }
 }
