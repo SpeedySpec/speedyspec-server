@@ -4,7 +4,7 @@
 
 use speedyspec_admin::text::{
     TextHelpers, WRITE_FAILED_MESSAGE, inline_markup, list_table_text, rest_referer,
-    rest_text_error, write_failed,
+    rest_text_error, urlencode, write_failed,
 };
 use speedyspec_admin_contracts::AdminError;
 
@@ -174,4 +174,15 @@ fn write_failed_is_500_with_the_prefix() {
             status: 500,
         }
     );
+}
+
+#[test]
+fn urlencode_as_php() {
+    // PHP: urlencode( 'aZ09-_.~ +/:?&=%é' ).
+    assert_eq!(
+        urlencode("aZ09-_.~ +/:?&=%\u{e9}"),
+        "aZ09-_.%7E+%2B%2F%3A%3F%26%3D%25%C3%A9"
+    );
+    assert_eq!(urlencode(""), "");
+    assert_eq!(urlencode("https://site.test"), "https%3A%2F%2Fsite.test");
 }

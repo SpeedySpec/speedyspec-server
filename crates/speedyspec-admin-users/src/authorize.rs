@@ -17,6 +17,7 @@
 use std::fmt;
 
 use speedyspec_admin::redirect_target;
+use speedyspec_admin::text::urlencode;
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
@@ -278,17 +279,4 @@ fn cannot_create(p: &UsersPorts) -> AdminError {
             .translate("Sorry, you are not allowed to create application passwords for this user."),
         403,
     )
-}
-
-/// PHP's `urlencode()`: letters, digits, `-`, `_` and `.` kept, a space as `+`, every other byte as `%XX`.
-fn urlencode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(byte as char),
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }

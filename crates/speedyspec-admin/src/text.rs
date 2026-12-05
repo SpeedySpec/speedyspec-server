@@ -102,3 +102,17 @@ pub fn write_failed(prefix: &str, message: &str) -> AdminError {
         status: 500,
     }
 }
+
+/// PHP's `urlencode( $text )`: letters, digits, `-`, `_` and `.` kept, a space as `+`, every other byte as `%XX`
+/// (upper-case hex).
+pub fn urlencode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(byte as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}

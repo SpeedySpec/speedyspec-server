@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
+use speedyspec_admin::text::urlencode;
 use speedyspec_admin_contracts::{
     AdminError, CapturedAssets, CapturedOutput, ClassicEnvironment, FormPost, Interrupted,
     ScreenEntry, ScreenScope,
@@ -162,19 +163,6 @@ fn query_array(query: &BTreeMap<String, String>) -> Vec<(Key, Value)> {
         .iter()
         .map(|(k, v)| (key_of_str(k), Value::Str(v.clone())))
         .collect()
-}
-
-/// PHP's `urlencode()`.
-fn urlencode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b as char),
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
 }
 
 /// `build_query( urlencode_deep( $query ) )`: values encoded, keys as given.
