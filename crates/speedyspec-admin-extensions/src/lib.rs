@@ -17,6 +17,7 @@
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
+//! - The upgrader's skin ([`RestUpgraderSkin`]) and the error of an upgrader run ([`package_error`]).
 
 mod credentials;
 mod directory;
@@ -26,6 +27,7 @@ mod operations;
 mod paths;
 mod ports;
 mod routes;
+mod skin;
 mod value;
 
 use std::rc::Rc;
@@ -50,6 +52,7 @@ pub use ports::{
     ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
     GuardEnding, GuardExitAnswer, Guarded, KsesList, RequestFiles, WriteRunner,
 };
+pub use skin::{PackageResult, RestUpgraderSkin, package_error};
 pub use value::php_value;
 
 /// The extension routes, registered at the start of every request. The operation routes are answered by
