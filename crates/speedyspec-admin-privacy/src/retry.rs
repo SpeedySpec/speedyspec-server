@@ -13,7 +13,7 @@ use speedyspec_wp_privacy_contracts::{RequestId, UserRequests};
 use crate::answer::answer;
 use crate::errors::{AREA, checked, invalid_request, run_write, unavailable, write_failed};
 use crate::ids::{request_ids, request_type};
-use crate::permissions::permissions_check;
+use crate::permissions::{check_logged_in, permissions_check};
 use crate::{PrivacyNotice, PrivacyPorts, PrivacyPortsFactory, REQUEST_TYPES, route_id};
 
 /// The setting (and code) of Retry's notice.
@@ -33,7 +33,14 @@ impl PlainRouteHandler for RetryRequest {
         if let Err(refused) = args.finish() {
             return Ok(refused);
         }
-        let kind = request_type(&p, call);
+        // A post that cannot be read: signed out is still 401 first, then the read's 500.
+        let kind = match request_type(&p, call) {
+            Ok(kind) => kind,
+            Err(failed) => {
+                check_logged_in(&p, call.user)?;
+                return Err(failed);
+            }
+        };
         permissions_check(&p, call.user, kind)?;
         // No type: an id that is no request, refused as `wp_admin_privacy_request_ids( '', … )` refuses it.
         let Some(kind) = kind else {

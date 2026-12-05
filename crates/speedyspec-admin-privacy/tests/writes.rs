@@ -562,3 +562,56 @@ fn answer_list_unbound_null_and_unavailable() {
     );
     assert_eq!(notices(&reply).len(), 1);
 }
+
+// ---- A post that cannot be read -----------------------------------------------------------------------------------
+
+/// A Retry without a type whose request cannot be read is 500, never the client's 400; signed out is 401 first.
+#[test]
+fn retry_post_read_failure_500() {
+    let world = Rc::new(World::new());
+    world.export_screen();
+    world.posts.add(5, "user_request", EXPORT);
+    world.posts.fail.set(true);
+    let signed_out = world.call(RETRY, None, &[("id", Value::Int(5))], &[]);
+    assert_eq!(refusal(&signed_out).0, 401);
+    let failed = world.call(RETRY, ME, &[("id", Value::Int(5))], &[]);
+    assert_eq!(
+        refusal(&failed),
+        (
+            500,
+            "ss_admin_error".into(),
+            "The request could not be processed.".into()
+        )
+    );
+    // With a type, the ids check meets the same failure and answers the same.
+    let typed = world.call(RETRY, ME, &[("id", Value::Int(5))], &[("type", s(EXPORT))]);
+    assert_eq!(refusal(&typed).0, 500);
+    assert_eq!(world.requests().writes(), 0);
+    assert!(world.scope.runs.borrow().is_empty());
+}
+
+/// A bulk action whose requests cannot be read is 500, with nothing written.
+#[test]
+fn bulk_post_read_failure_500() {
+    let world = Rc::new(World::new());
+    world.erase_screen();
+    world.posts.add(5, "user_request", ERASE);
+    world.posts.fail.set(true);
+    for action in ["resend", "complete", "delete"] {
+        let reply = world.call(
+            BULK,
+            ME,
+            &[],
+            &[
+                ("type", s(ERASE)),
+                ("action", s(action)),
+                ("ids", ids(&[5])),
+            ],
+        );
+        assert_eq!(refusal(&reply).1, "ss_admin_error", "{action}");
+        assert_eq!(reply.status, 500);
+    }
+    assert_eq!(world.requests().writes(), 0);
+    assert!(world.posts.deletes.borrow().is_empty());
+    assert!(world.scope.runs.borrow().is_empty());
+}

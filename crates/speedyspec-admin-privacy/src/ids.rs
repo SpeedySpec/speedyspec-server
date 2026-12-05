@@ -15,29 +15,34 @@ const USER_REQUEST: &str = "user_request";
 /// `request_type( $request )`: the body's `type`; or, without one, the type of the request the route's `id` names
 /// (its `post_name`), read only to choose the capability; `None` for an id that is no request.
 ///
-/// A post that cannot be read is no request here: the permission check then needs either screen, and the ids check
-/// that follows answers.
-pub(crate) fn request_type(p: &PrivacyPorts, call: &AdminCall) -> Option<RequestType> {
+/// A post that cannot be read is 500 (`internal`), as [`request_ids`] answers it; the caller still answers 401 first
+/// for a signed-out caller.
+pub(crate) fn request_type(
+    p: &PrivacyPorts,
+    call: &AdminCall,
+) -> Result<Option<RequestType>, AdminError> {
     if let Some(Value::String(kind)) = crate::param(call, "type")
         && !kind.is_empty()
     {
-        return RequestType::parse(kind);
+        return Ok(RequestType::parse(kind));
     }
     let id = crate::route_id(call);
     if id <= 0 {
-        return None;
+        return Ok(None);
     }
-    let post = p
+    let Some(post) = p
         .posts
         .get(PostRef::Id(PostId(id as u64)), Filter::Raw)
-        .ok()
-        .flatten()?;
+        .map_err(|_| internal(p))?
+    else {
+        return Ok(None);
+    };
     if post.post_type.as_str() != USER_REQUEST {
-        return None;
+        return Ok(None);
     }
-    std::str::from_utf8(post.name.as_bytes())
+    Ok(std::str::from_utf8(post.name.as_bytes())
         .ok()
-        .and_then(RequestType::parse)
+        .and_then(RequestType::parse))
 }
 
 /// `wp_admin_privacy_request_ids( $type, $ids )`: the requests `ids` name, unique, in order; refused all or nothing

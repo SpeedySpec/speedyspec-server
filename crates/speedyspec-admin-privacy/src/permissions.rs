@@ -31,7 +31,7 @@ pub(crate) fn refusal(p: &PrivacyPorts, kind: RequestType) -> String {
 }
 
 /// `check_logged_in()`: 401 `rest_not_logged_in` without a user.
-fn check_logged_in(p: &PrivacyPorts, user: Option<u64>) -> Result<(), AdminError> {
+pub(crate) fn check_logged_in(p: &PrivacyPorts, user: Option<u64>) -> Result<(), AdminError> {
     match user {
         Some(user) if user > 0 => Ok(()),
         _ => Err(not_logged_in(p)),
