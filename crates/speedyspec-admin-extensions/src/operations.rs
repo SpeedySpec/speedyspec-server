@@ -21,6 +21,7 @@ use speedyspec_operation_contracts::{
 };
 
 use crate::ExtensionPortsFactory;
+use crate::routes::auto_updates::PluginsRoute as PluginsAutoUpdatesRoute;
 use crate::routes::fs_credentials::FsCredentialsRoute;
 use crate::routes::plugin_bulk::BulkRoute;
 use crate::routes::plugins::ActivateRoute;
@@ -30,6 +31,9 @@ pub const FILESYSTEM_CREDENTIALS: &str = "ss-admin-api/filesystem-credentials";
 
 /// Activate a plugin (`POST plugins/activate`).
 pub const PLUGINS_ACTIVATE: &str = "ss-admin-api/plugins-activate";
+
+/// Enable or disable a plugin's auto-updates (`POST plugins/auto-updates`).
+pub const PLUGINS_AUTO_UPDATES: &str = "ss-admin-api/plugins-auto-updates";
 
 /// Run a bulk action of the Plugins list (`POST plugins/bulk`).
 pub const PLUGINS_BULK: &str = "ss-admin-api/plugins-bulk";
@@ -63,7 +67,16 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
             Kind::Command,
             "Run a bulk action on plugins",
             "Runs a bulk action of the Plugins screen on the selected plugins (activate, deactivate, the automatic updates, or a plugin's own action in the Plugins screen) and answers where the screen goes next.",
-            Rc::new(BulkRoute { ports }),
+            Rc::new(BulkRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            PLUGINS_AUTO_UPDATES,
+            Kind::Command,
+            "Toggle a plugin's automatic updates",
+            "Enables or disables a plugin's automatic updates as the Plugins screen's toggle does, and answers the toggle's new state and when the next automatic update runs.",
+            Rc::new(PluginsAutoUpdatesRoute { ports }),
         ),
     ]
 }

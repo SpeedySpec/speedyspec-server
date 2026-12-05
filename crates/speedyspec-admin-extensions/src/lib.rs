@@ -18,8 +18,10 @@
 //!   (`POST`, [`PLUGINS_ACTIVATE`], an operation: it fires `wp_admin_plugin_answer_builders`); `plugins/resume` and
 //!   `themes/resume` (`POST`, [`PLUGINS_RESUME`], [`THEMES_RESUME`], plain); `plugins/deactivate` (`POST`,
 //!   [`PLUGINS_DEACTIVATE`], plain); `plugins/bulk` (`POST`, [`PLUGINS_BULK`], an operation: it fires `all_plugins` and
-//!   `handle_bulk_actions-plugins`, the latter through [`BulkActions`] in the classic `plugins` screen); and
-//!   `plugins/recent` (`DELETE`, [`PLUGINS_RECENT`], plain). Those that run extension code run it under the write
+//!   `handle_bulk_actions-plugins`, the latter through [`BulkActions`] in the classic `plugins` screen);
+//!   `plugins/auto-updates` (`POST`, [`PLUGINS_AUTO_UPDATES`], an operation: it fires `all_plugins`);
+//!   `themes/auto-updates` and `themes/activate` (`POST`, [`THEMES_AUTO_UPDATES`], [`THEMES_ACTIVATE`], plain; the
+//!   switch runs in the classic `themes` screen); and `plugins/recent` (`DELETE`, [`PLUGINS_RECENT`], plain). Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
@@ -63,7 +65,8 @@ pub use errors::{
 };
 pub use locations::plugin_list_location;
 pub use operations::{
-    FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_BULK, extensions_operations,
+    FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_AUTO_UPDATES, PLUGINS_BULK,
+    extensions_operations,
 };
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
@@ -82,6 +85,12 @@ pub const PLUGINS_RECENT: &str = "ss-admin-api/plugins-recent";
 
 /// Resume a paused plugin (`POST plugins/resume`), a plain route.
 pub const PLUGINS_RESUME: &str = "ss-admin-api/plugins-resume";
+
+/// Activate a theme (`POST themes/activate`), a plain route.
+pub const THEMES_ACTIVATE: &str = "ss-admin-api/themes-activate";
+
+/// Enable or disable a theme's auto-updates (`POST themes/auto-updates`), a plain route.
+pub const THEMES_AUTO_UPDATES: &str = "ss-admin-api/themes-auto-updates";
 
 /// Resume a paused theme (`POST themes/resume`), a plain route.
 pub const THEMES_RESUME: &str = "ss-admin-api/themes-resume";
@@ -147,6 +156,34 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             capability: None,
             hooks: Vec::new(),
         };
+        let plugins_auto_updates = AdminRoute {
+            name: route_name(PLUGINS_AUTO_UPDATES),
+            route: "/plugins/auto-updates".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(PLUGINS_AUTO_UPDATES.into()),
+            capability: None,
+            hooks: vec!["all_plugins".into()],
+        };
+        let themes_activate = AdminRoute {
+            name: route_name(THEMES_ACTIVATE),
+            route: "/themes/activate".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::themes::ActivateRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let themes_auto_updates = AdminRoute {
+            name: route_name(THEMES_AUTO_UPDATES),
+            route: "/themes/auto-updates".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::auto_updates::ThemesRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
         let themes_resume = AdminRoute {
             name: route_name(THEMES_RESUME),
             route: "/themes/resume".into(),
@@ -163,8 +200,11 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             plugins_deactivate,
             plugins_resume,
             plugins_bulk,
+            plugins_auto_updates,
             plugins_recent,
+            themes_activate,
             themes_resume,
+            themes_auto_updates,
         ] {
             // The extension routes' own patterns always compile.
             let _ = routes.register(route);

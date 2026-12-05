@@ -23,10 +23,13 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, PlainRouteHandler, ScreenEntry,
 };
 use speedyspec_operation_contracts::Value;
-use speedyspec_wp_hooks_contracts::{HookValue, Key};
+use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_plugins_contracts::PluginFile;
-use speedyspec_wp_updates_contracts::ExtensionKind;
 
+use super::auto_updates::{
+    all_plugins, array_diff, array_intersect, array_merge, array_unique, check_auto_updates,
+    loosely_equal,
+};
 use super::guarded::{EXITED, GuardedRun, exit_answer_without_fatal, route_error};
 use super::plugins::{
     Arg, ArgKind, Given, PREFIX, answered, check_args, check_path, check_screen,
@@ -34,7 +37,7 @@ use super::plugins::{
     option_failed, param, php_array, plugin_error, remember_deactivated, string_param,
     valid_plugin,
 };
-use crate::builders::{add_query_arg, as_map, header};
+use crate::builders::add_query_arg;
 use crate::{
     BulkOutcome, ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, check_capability,
     list_query, plugin_list_location, require,
@@ -128,31 +131,6 @@ fn bulk_items(p: &ExtensionPorts, call: &AdminCall) -> Given {
         "disable-auto-update-selected" => auto_updates(p, &valid, false, &list),
         action => plugins_action(p, action, &files, &list),
     }
-}
-
-/// `check_auto_updates()`: `update_plugins`, plugin auto-updates on (the `updates` area), and a single site.
-fn check_auto_updates(p: &ExtensionPorts, user: Option<u64>) -> Result<(), ExtError> {
-    let refused = "Sorry, you are not allowed to manage plugins automatic updates.";
-    check_capability(p, user, "update_plugins", &[], refused, "plugin_forbidden")?;
-    let auto_updates = require(&p.auto_updates, "updates")?;
-    if !auto_updates.enabled_for(ExtensionKind::Plugin) {
-        return Err(ExtError::new(
-            "auto_updates_forbidden",
-            p.helpers.translate(refused, None),
-            403,
-        ));
-    }
-    if p.multisite {
-        return Err(ExtError::new(
-            "auto_updates_network",
-            p.helpers.translate(
-                "Please connect to your network admin to manage plugins automatic updates.",
-                None,
-            ),
-            403,
-        ));
-    }
-    Ok(())
 }
 
 /// `_wp_admin_valid_plugins()`: every file checked (`validate_file()`, then `validate_plugin()`, which needs the
@@ -339,114 +317,15 @@ fn auto_updates(
         if loosely_equal(&updated, &stored) {
             return Ok(Value::from(list_location.as_str()));
         }
-        let installed = plugins
-            .all()
-            .iter()
-            .map(|plugin| (plugin.file.clone(), header(plugin)))
-            .collect();
-        let all = p
-            .hooks
-            .apply_filters("all_plugins", &[Value::Map(installed)])
-            .map_err(write_error)?;
-        let all = as_map(all);
+        let all: Vec<String> = all_plugins(p, plugins.as_ref())?.into_keys().collect();
         // The plugins that no longer exist are left out.
-        let kept = updated
-            .into_iter()
-            .filter(|(_, value)| all.contains_key(&php_string(value)))
-            .collect();
+        let kept = array_intersect(updated, &all);
         p.network_options
             .update_network_option(None, "auto_update_plugins", HookValue::Array(kept))
             .map_err(option_failed)?;
         Ok(Value::from(add_query_arg(&list_location, flag, "true")))
     });
     Given::Checked(location(p, result, &list_location))
-}
-
-/// A hook's failure inside a write: a `wp_die()` as `_wp_admin_die_as_error()` answers it, a throwable as a failed
-/// write.
-fn write_error(failure: speedyspec_admin_shell::ShellFailure) -> ExtError {
-    match failure {
-        speedyspec_admin_shell::ShellFailure::Died { message, status } => ExtError::new(
-            &format!("{PREFIX}_write_died"),
-            message,
-            if status >= 400 { status } else { 500 },
-        ),
-        speedyspec_admin_shell::ShellFailure::Thrown { detail } => ExtError::php_exception(detail),
-    }
-}
-
-/// `(string) $value` of an array item.
-fn php_string(value: &HookValue) -> String {
-    match value {
-        HookValue::Str(s) => s.clone(),
-        HookValue::Int(i) => i.to_string(),
-        HookValue::Float(f) => crate::value::float_string(*f),
-        HookValue::Bool(true) => "1".into(),
-        HookValue::Bool(false) | HookValue::Null => String::new(),
-        HookValue::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
-        HookValue::Array(_) => "Array".into(),
-        // An object: never a plugin file.
-        HookValue::Opaque(_) => String::new(),
-    }
-}
-
-/// `array_merge( $stored, $names )`: integer keys renumbered, a string key keeping its place with the later value.
-fn array_merge(stored: &[(Key, HookValue)], names: &[String]) -> Vec<(Key, HookValue)> {
-    let mut merged: Vec<(Key, HookValue)> = Vec::with_capacity(stored.len() + names.len());
-    let mut next = 0;
-    let items = stored.iter().cloned().chain(
-        names
-            .iter()
-            .map(|n| (Key::Int(0), HookValue::Str(n.clone()))),
-    );
-    for (key, value) in items {
-        match key {
-            Key::Int(_) => {
-                merged.push((Key::Int(next), value));
-                next += 1;
-            }
-            Key::Str(name) => match merged
-                .iter_mut()
-                .find(|(k, _)| *k == Key::Str(name.clone()))
-            {
-                Some(entry) => entry.1 = value,
-                None => merged.push((Key::Str(name), value)),
-            },
-        }
-    }
-    merged
-}
-
-/// `array_unique()`: the first of each value (compared as strings) kept, with its key.
-fn array_unique(items: Vec<(Key, HookValue)>) -> Vec<(Key, HookValue)> {
-    let mut seen: Vec<String> = Vec::with_capacity(items.len());
-    items
-        .into_iter()
-        .filter(|(_, value)| {
-            let text = php_string(value);
-            let first = !seen.contains(&text);
-            seen.push(text);
-            first
-        })
-        .collect()
-}
-
-/// `array_diff( $stored, $names )`: the items whose value (as a string) is not one of `names`, with their keys.
-fn array_diff(stored: &[(Key, HookValue)], names: &[String]) -> Vec<(Key, HookValue)> {
-    stored
-        .iter()
-        .filter(|(_, value)| !names.contains(&php_string(value)))
-        .cloned()
-        .collect()
-}
-
-/// `$a == $b` for two arrays of names: the same keys with the same values, in any order.
-fn loosely_equal(a: &[(Key, HookValue)], b: &[(Key, HookValue)]) -> bool {
-    a.len() == b.len()
-        && a.iter().all(|(key, value)| {
-            b.iter()
-                .any(|(other, theirs)| other == key && php_string(theirs) == php_string(value))
-        })
 }
 
 /// A plugin's bulk action (`apply_filters( 'handle_bulk_actions-plugins', $path, $action, $plugins )` in
@@ -513,46 +392,6 @@ fn plugins_action(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn names(items: &[(Key, HookValue)]) -> Vec<(Key, String)> {
-        items
-            .iter()
-            .map(|(k, v)| (k.clone(), php_string(v)))
-            .collect()
-    }
-
-    fn list(items: &[(i64, &str)]) -> Vec<(Key, HookValue)> {
-        items
-            .iter()
-            .map(|(k, v)| (Key::Int(*k), HookValue::Str((*v).to_owned())))
-            .collect()
-    }
-
-    #[test]
-    fn merge_unique_diff_as_php() {
-        let stored = list(&[(3, "a"), (7, "b")]);
-        let merged = array_unique(array_merge(&stored, &["b".into(), "c".into()]));
-        assert_eq!(
-            names(&merged),
-            vec![
-                (Key::Int(0), "a".into()),
-                (Key::Int(1), "b".into()),
-                (Key::Int(3), "c".into())
-            ]
-        );
-        assert_eq!(
-            names(&array_diff(&stored, &["a".into()])),
-            vec![(Key::Int(7), "b".into())]
-        );
-        assert!(loosely_equal(
-            &list(&[(0, "a"), (1, "b")]),
-            &list(&[(1, "b"), (0, "a")])
-        ));
-        assert!(!loosely_equal(
-            &list(&[(0, "a"), (1, "b")]),
-            &list(&[(0, "b"), (1, "a")])
-        ));
-    }
 
     #[test]
     fn bulk_actions_are_not_the_placeholder() {

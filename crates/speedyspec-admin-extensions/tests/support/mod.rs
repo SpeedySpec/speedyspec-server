@@ -422,6 +422,8 @@ pub struct FakeHelpers {
     pub user: u64,
     /// What `is_wp_version_compatible()` and `is_php_version_compatible()` refuse.
     pub incompatible: RefCell<Vec<String>>,
+    /// Each `wp_kses()` call: the markup and its allowed list (`Debug`).
+    pub kses_calls: RefCell<Vec<(String, String)>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -459,7 +461,10 @@ impl ExtensionHelpers for FakeHelpers {
     fn sanitize_text_field(&self, text: &str) -> String {
         text.trim().to_owned()
     }
-    fn kses(&self, html: &str, _: &KsesList) -> String {
+    fn kses(&self, html: &str, allowed: &KsesList) -> String {
+        self.kses_calls
+            .borrow_mut()
+            .push((html.to_owned(), format!("{allowed:?}")));
         html.to_owned()
     }
     fn esc_html(&self, text: &str) -> String {
@@ -1086,6 +1091,10 @@ pub struct FakeThemes {
     pub calls: RefCell<Vec<String>>,
     /// What `resume()` answers (`Ok` when unset).
     pub fails: RefCell<Option<ThemeError>>,
+    /// What `validate_requirements()` answers (`Ok` when unset).
+    pub requirements: RefCell<Option<ThemeError>>,
+    /// Installed themes `all()` leaves out (they load with errors).
+    pub hidden: RefCell<Vec<String>>,
 }
 
 impl FakeThemes {
@@ -1112,7 +1121,13 @@ impl Themes for FakeThemes {
     }
     fn all(&self) -> Vec<ThemeData> {
         self.calls.borrow_mut().push("all".into());
-        self.themes.borrow().clone()
+        let hidden = self.hidden.borrow();
+        self.themes
+            .borrow()
+            .iter()
+            .filter(|t| !hidden.contains(&t.stylesheet))
+            .cloned()
+            .collect()
     }
     fn broken(&self) -> Vec<ThemeData> {
         self.calls.borrow_mut().push("broken".into());
@@ -1132,11 +1147,18 @@ impl Themes for FakeThemes {
             .map(|t| t.stylesheet.clone())
             .collect()
     }
-    fn validate_requirements(&self, _: &str) -> Result<(), ThemeError> {
-        unimplemented!()
+    fn validate_requirements(&self, stylesheet: &str) -> Result<(), ThemeError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("validate_requirements {stylesheet}"));
+        match self.requirements.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
-    fn switch(&self, _: &str) -> Result<(), ThemeError> {
-        unimplemented!()
+    fn switch(&self, stylesheet: &str) -> Result<(), ThemeError> {
+        self.calls.borrow_mut().push(format!("switch {stylesheet}"));
+        Ok(())
     }
     fn resume(&self, stylesheet: &str, redirect: &str) -> Result<(), ThemeError> {
         self.calls

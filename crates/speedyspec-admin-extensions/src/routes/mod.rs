@@ -1,5 +1,6 @@
 //! The extension routes' handlers, one module per route family, and the guarded write they share.
 
+pub(crate) mod auto_updates;
 pub(crate) mod fs_credentials;
 pub(crate) mod guarded;
 pub(crate) mod plugin_bulk;
