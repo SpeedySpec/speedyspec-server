@@ -3,6 +3,8 @@
 //! what it is asked in one shared log.
 #![allow(dead_code)]
 
+pub mod classic;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -405,6 +407,22 @@ impl SettingsHelpers for World {
         self.note("timezone_identifiers_list");
         self.zones.clone()
     }
+    /// A stand-in for `esc_attr()`: `"`, `<` and `>` as entities.
+    fn esc_attr(&self, text: &str) -> String {
+        self.note(&format!("esc_attr {text}"));
+        text.replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+    /// A stand-in for `sprintf()`: each `%s` in turn.
+    fn sprintf(&self, format: &str, args: &[&str]) -> String {
+        self.note(&format!("sprintf {format}"));
+        let mut out = format.to_owned();
+        for arg in args {
+            out = out.replacen("%s", arg, 1);
+        }
+        out
+    }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");
         self.filled
@@ -513,8 +531,10 @@ impl ShellHelpers for World {
     fn remove_query_args(&self, _: &[&str], _: &str) -> String {
         unimplemented!()
     }
-    fn kses_post(&self, _: &str) -> String {
-        unimplemented!()
+    /// A stand-in for `wp_kses_post()`: `<script>` tags dropped.
+    fn kses_post(&self, html: &str) -> String {
+        self.note(&format!("kses_post {html}"));
+        html.replace("<script>", "").replace("</script>", "")
     }
     fn cookie_hash(&self) -> String {
         unimplemented!()
@@ -589,7 +609,7 @@ impl ShellHelpers for World {
         unimplemented!()
     }
     fn ajax_url(&self) -> String {
-        unimplemented!()
+        "/wp-admin/admin-ajax.php".into()
     }
     fn number_format(&self) -> (String, String) {
         unimplemented!()

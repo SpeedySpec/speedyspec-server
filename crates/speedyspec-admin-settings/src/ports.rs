@@ -71,6 +71,10 @@ pub trait SettingsHelpers {
     fn html_tag_values(&self, html: &str, tag: &str, attribute: &str) -> Vec<String>;
     /// `timezone_identifiers_list( DateTimeZone::ALL_WITH_BC )`.
     fn timezone_identifiers_list(&self) -> Vec<String>;
+    /// `esc_attr( $text )`.
+    fn esc_attr(&self, text: &str) -> String;
+    /// `sprintf( $format, ...$args )`.
+    fn sprintf(&self, format: &str, args: &[&str]) -> String;
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;

@@ -9,14 +9,17 @@
 //!   `update_options_page()`.
 //! - [`prepare_notice`], [`shown_choice`], [`unshown_checkboxes`], [`parse_legacy_values`] and [`parse_legacy_names`]
 //!   are the helpers the screens share.
+//! - [`capture_settings_sections`] is `legacySections` (`wp_admin_capture_settings_sections()`): what plugins add to a
+//!   settings screen, captured on the classic screen.
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
 //!   and bind.
 //!
 //! Patterns: Ports and Adapters (every dependency is a port: [`SettingsPorts`], [`SettingsHelpers`], implemented over
 //! PHP by `speedyspec-admin-php`); Strategy ([`SettingsPage`]); Template Method ([`SettingsController`] in the write
 //! pipeline); Service Locator, optional (an unbound area port is `None`); Memento (the bridge's guard restores
-//! `$_POST`); Value Objects ([`ShownChoice`], [`SettingsNotice`], [`SubmittedValues`]).
+//! `$_POST`); Value Objects ([`LegacySections`], [`ShownChoice`], [`SettingsNotice`], [`SubmittedValues`]).
 
+mod capture;
 mod controller;
 mod legacy_args;
 mod notices;
@@ -26,6 +29,7 @@ mod ports;
 mod save;
 mod shown;
 
+pub use capture::{LegacySections, capture_settings_sections};
 pub use controller::SettingsController;
 pub use legacy_args::{parse_legacy_names, parse_legacy_values};
 pub use notices::{SettingsNotice, notice, prepare_notice};
