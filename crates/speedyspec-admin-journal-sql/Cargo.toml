@@ -1,0 +1,29 @@
+[package]
+name = "speedyspec-admin-journal-sql"
+version = "0.1.0"
+publish = false
+description = "The admin journal's SQL adapter: its table, Data Mapper, Repository and Unit of Work over the wpdb port."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "adapter"
+
+[dependencies]
+speedyspec-admin-journal-contracts.workspace = true
+speedyspec-data.workspace = true
+# The neutral value an entry and its result are made of.
+speedyspec-operation-contracts.workspace = true
+speedyspec-wp-db-contracts.workspace = true
+serde_json = "1"
+
+[dev-dependencies]
+speedyspec-admin-contracts.workspace = true
+speedyspec-data-query = { path = "../speedyspec-data-query" }
+speedyspec-data-sqlite = { path = "../speedyspec-data-sqlite" }
+speedyspec-wp-db = { path = "../speedyspec-wp-db" }
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-memory.workspace = true
