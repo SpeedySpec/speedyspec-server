@@ -51,7 +51,8 @@ define('SPEEDYSPEC_FACTORY_USERS_INSERT', true);
 require_once __DIR__ . '/includes/functions.php';
 require __DIR__ . '/taxonomy-bootstrap.php';
 
-// wp_delete_user() and the rest of wp-admin's user functions, WordPress's own.
+// wp-admin's user functions: the prepared file's wp_delete_user() and get_editable_roles() are one line over the native
+// area's natives; the rest are WordPress's own.
 require_once ABSPATH . 'wp-admin/includes/user.php';
 
 // wp_initial_constants() (default-constants.php L75): the blog id is 1 on a single site.

@@ -11,6 +11,22 @@ use speedyspec_wp_users_php::{
     ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, prepare_release,
 };
 
+/// user.php's write functions the area declares (WordPress 7.2-RC2).
+const WRITE_FUNCTIONS: [&str; 12] = [
+    "username_exists",
+    "email_exists",
+    "validate_username",
+    "wp_insert_user",
+    "wp_update_user",
+    "wp_create_user",
+    "_get_additional_user_keys",
+    "register_new_user",
+    "wp_send_new_user_notifications",
+    "send_confirmation_on_profile_email",
+    "new_user_email_admin_notice",
+    "wp_register_persisted_preferences_meta",
+];
+
 fn main() {
     let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress(
         "users-capabilities",
@@ -106,10 +122,32 @@ fn main() {
             failures += 1;
         }
     }
+    // The writes are the area's: none of the twelve user.php functions is left, and wp-admin/includes/user.php's two
+    // are one line over their natives. pluggable.php keeps its guarded wp_set_password(), which the area declares first.
     let user = std::fs::read_to_string(root.join("wp-includes/user.php")).expect("user.php");
-    if !user.contains("\nfunction wp_insert_user(") {
-        eprintln!("FAIL: the prepared user.php lost wp_insert_user()");
+    for name in WRITE_FUNCTIONS {
+        if user.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is still in the prepared user.php");
+            failures += 1;
+        }
+    }
+    if !pluggable.contains("if ( ! function_exists( 'wp_set_password' ) ) :") {
+        eprintln!("FAIL: the prepared pluggable.php lost its guarded wp_set_password()");
         failures += 1;
+    }
+    let admin = std::fs::read_to_string(root.join(speedyspec_wp_users_php::ADMIN_USER_FILE))
+        .expect("the admin user file");
+    for (name, args) in [
+        ("get_editable_roles", "()"),
+        ("wp_delete_user", "( $id, $reassign )"),
+    ] {
+        let body = format!("\treturn \\SpeedySpec\\WpUsers\\Native\\{name}{args};\n}}");
+        if !admin.contains(&body) {
+            eprintln!(
+                "FAIL: the prepared admin user.php's {name}() is not one line over its native"
+            );
+            failures += 1;
+        }
     }
     for file in ROLE_CLASS_FILES {
         let text = std::fs::read_to_string(root.join(file)).expect("a role class file");
@@ -211,6 +249,27 @@ fn main() {
     let again = prepare_release(&release, &older).expect("prepares the older copy");
     let user_file = std::fs::read_to_string(again.join("wp-includes/user.php")).expect("user.php");
     for name in query_functions {
+        if user_file.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is left in an older preparation's user.php");
+            failures += 1;
+        }
+    }
+    // A copy phase 4's preparation stripped (user.php without phase 4's list only) loses the writes too.
+    let older = release.with_file_name("wordpress-users-release-test-phase-4");
+    let _ = std::fs::remove_dir_all(&older);
+    prepare_release(&release, &older).expect("prepares");
+    let phase4: Vec<&str> = speedyspec_wp_users_php::USER_FUNCTIONS[0]
+        .1
+        .iter()
+        .copied()
+        .filter(|n| !WRITE_FUNCTIONS.contains(n))
+        .collect();
+    let stripped =
+        speedyspec_wp_users_php::strip_functions(&original, "user.php", &phase4).expect("strips");
+    std::fs::write(older.join("wp-includes/user.php"), stripped).expect("writes the older copy");
+    let again = prepare_release(&release, &older).expect("prepares the older copy");
+    let user_file = std::fs::read_to_string(again.join("wp-includes/user.php")).expect("user.php");
+    for name in WRITE_FUNCTIONS {
         if user_file.contains(&format!("\nfunction {name}(")) {
             eprintln!("FAIL: {name}() is left in an older preparation's user.php");
             failures += 1;
