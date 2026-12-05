@@ -13,7 +13,6 @@ seam = "admin"
 role = "implementation"
 
 [dependencies]
-indexmap = "2"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-admin-contracts.workspace = true

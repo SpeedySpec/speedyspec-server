@@ -136,7 +136,9 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
     ]
 }
 
-fn operation(
+/// One operation over the `rest` transport, with an open input, any output, and [`Everyone`] as its permission: the
+/// handler checks who may call. Area crates build theirs with it too.
+pub fn operation(
     name: &str,
     kind: Kind,
     title: &str,
@@ -286,7 +288,7 @@ fn screen_post_args(operation: ShellOperation) -> ShellOperation {
 }
 
 /// The neutral value as its own value object: the handler reads the request, not a typed input.
-struct Neutral;
+pub struct Neutral;
 
 impl ContractMapper for Neutral {
     fn type_name(&self) -> &str {
@@ -309,7 +311,7 @@ impl ContractMapper for Neutral {
 }
 
 /// Everyone may call: the handler checks who may, as its reference's permission callback does.
-struct Everyone;
+pub struct Everyone;
 
 impl PermissionCheck for Everyone {
     fn check(&self, _: &Caller, _: &dyn Any) -> Result<(), OperationError> {

@@ -7,12 +7,12 @@
 
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_shell::errors::error;
+use speedyspec_admin_shell::truthy;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::UserField;
 
 use crate::UsersPorts;
 use crate::errors::{failed, internal, not_logged_in, unavailable};
-use crate::truthy;
 
 /// `check_capability( $capability, $message )`: 401 `rest_not_logged_in` when signed out, 403 `user_forbidden` with
 /// `message` (`rest_authorization_required_code()` for a signed-in user) without `capability`. `message` is the

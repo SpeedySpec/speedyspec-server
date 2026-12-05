@@ -76,7 +76,7 @@ pub(crate) fn rest_integer(value: &Value) -> Option<i64> {
 }
 
 /// PHP's truthiness of a value a filter answered.
-pub(crate) fn truthy(value: &Value) -> bool {
+pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(b) => *b,

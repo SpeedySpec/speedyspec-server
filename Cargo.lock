@@ -5019,7 +5019,6 @@ dependencies = [
 name = "speedyspec-admin-users"
 version = "0.1.0"
 dependencies = [
- "indexmap",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-shell",

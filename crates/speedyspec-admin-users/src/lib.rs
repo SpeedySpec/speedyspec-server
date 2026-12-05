@@ -203,21 +203,6 @@ pub(crate) fn param<'a>(call: &'a AdminCall, name: &str) -> Option<&'a Value> {
     call.body.get(name).or_else(|| call.query.get(name))
 }
 
-/// PHP's truthiness of a value a filter answered.
-pub(crate) fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Int(n) => *n != 0,
-        Value::Float(f) => *f != 0.0,
-        Value::String(s) => !s.is_empty() && s != "0",
-        Value::Binary(b) => !b.is_empty() && b != b"0",
-        Value::List(items) => !items.is_empty(),
-        Value::Map(map) => !map.is_empty(),
-        Value::DateTime(_) => true,
-    }
-}
-
 /// PHP's `(string)` of a stored meta value, as `'admin-color-' . $previous` concatenates it.
 pub(crate) fn php_text(value: &PhpValue) -> String {
     match value {

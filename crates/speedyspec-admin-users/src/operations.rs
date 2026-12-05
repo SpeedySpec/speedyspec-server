@@ -1,22 +1,16 @@
 //! The users routes' operations: their contracts, for the REST transport to register, and their handlers, for the
-//! runtime to bind, as the shell's ([`ShellOperation`]). A route is an operation when the route itself fires a hook
+//! runtime to bind, built as the shell's are ([`ShellOperation`], `speedyspec_admin_shell::rest_operation`). A route is an operation when the route itself fires a hook
 //! (Ruling R2: `enable_edit_any_user_configuration` in the permission checks makes one). Each declares only the
 //! `rest` transport and checks its own permission as its reference does.
 //!
 //! The input schema is an open object: the handler reads and checks the request's parameters itself, so a refused
 //! argument answers WordPress's error, not the operation API's.
 
-use std::any::Any;
-use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use indexmap::IndexMap;
-use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler, RouteName};
-use speedyspec_admin_shell::ShellOperation;
-use speedyspec_operation_contracts::{
-    Caller, Category, ContractMapper, ContractSpec, Kind, Labels, OperationError, OperationName,
-    OperationSpec, PermissionCheck, Schema, SchemaKind, Value,
-};
+use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
+use speedyspec_admin_shell::{ShellOperation, rest_operation as operation};
+use speedyspec_operation_contracts::Kind;
 
 use crate::UsersPortsFactory;
 use crate::email_change::EmailChangeDismiss;
@@ -39,9 +33,6 @@ pub const USERS_PASSWORD_RESET: &str = "ss-admin-api/users-password-reset";
 pub const USERS_APPLICATION_PASSWORDS: &str = "ss-admin-api/users-application-passwords";
 /// Cancelling a pending email change (`DELETE users/me/email-change`).
 pub const USERS_EMAIL_CHANGE_DISMISS: &str = "ss-admin-api/users-email-change-dismiss";
-
-/// The transport the users operations are served on.
-const REST: &str = "rest";
 
 /// The users routes' operations, answering through the ports `ports` builds.
 pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
@@ -120,78 +111,5 @@ impl PlainRouteHandler for Pending {
         Err(AdminError::Unavailable {
             area: "users".to_owned(),
         })
-    }
-}
-
-fn operation(
-    name: &str,
-    kind: Kind,
-    title: &str,
-    description: &str,
-    handler: Rc<dyn PlainRouteHandler>,
-) -> ShellOperation {
-    let open = || ContractSpec {
-        schema: Schema::of(SchemaKind::Object {
-            properties: IndexMap::new(),
-            additional_properties: true,
-        }),
-        mapper: Rc::new(Neutral),
-    };
-    ShellOperation {
-        spec: OperationSpec {
-            name: OperationName::parse(name).expect("the users operation names are valid"),
-            kind,
-            resource: None,
-            idempotent: kind == Kind::Query,
-            destructive: false,
-            pagination: None,
-            input: open(),
-            output: ContractSpec {
-                schema: Schema::of(SchemaKind::Any),
-                mapper: Rc::new(Neutral),
-            },
-            errors: Vec::new(),
-            labels: Labels {
-                title: title.to_owned(),
-                description: description.to_owned(),
-            },
-            deprecated: None,
-            transports: Some(BTreeSet::from([REST.to_owned()])),
-            permission: Rc::new(Everyone),
-        },
-        route: RouteName::new(name).expect("the users route names are valid"),
-        handler,
-    }
-}
-
-/// The neutral value as its own value object: the handler reads the request, not a typed input.
-struct Neutral;
-
-impl ContractMapper for Neutral {
-    fn type_name(&self) -> &str {
-        "Value"
-    }
-
-    fn hydrate(&self, value: &Value) -> Result<Box<dyn Any>, OperationError> {
-        Ok(Box::new(value.clone()))
-    }
-
-    fn extract(&self, object: &dyn Any) -> Result<Value, OperationError> {
-        object.downcast_ref::<Value>().cloned().ok_or_else(|| {
-            OperationError::new(
-                "invalid_output",
-                Category::Internal,
-                "the output is not a neutral value",
-            )
-        })
-    }
-}
-
-/// Everyone may call: the handler checks who may, as its reference's permission callback does.
-struct Everyone;
-
-impl PermissionCheck for Everyone {
-    fn check(&self, _: &Caller, _: &dyn Any) -> Result<(), OperationError> {
-        Ok(())
     }
 }
