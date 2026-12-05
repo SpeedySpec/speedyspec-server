@@ -13,7 +13,7 @@ use super::vars::{
     trim_bytes, type_name, var,
 };
 use super::{UserQueryPorts, UserQuerySteps};
-use crate::php::{hook_error, hs, hv, numeric_string, pv, sprintf};
+use crate::php::{hook_error, hs, hv, numeric_string, pv, sprintf_str};
 
 fn text(value: &PhpValue) -> Vec<u8> {
     to_php_string(value)
@@ -245,7 +245,7 @@ pub fn prepare_query(
         ports.notices.deprecated_argument(
             "WP_User_Query",
             "5.9.0",
-            &sprintf(&format, &["<code>who</code>", "<code>capability</code>"]),
+            &sprintf_str(&format, &["<code>who</code>", "<code>capability</code>"])?,
         )?;
         let who_query = assoc(vec![
             (

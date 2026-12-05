@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.8.0...speedyspec-php-runtime-v1.9.0) (2026-12-05)
+
+
+### Features
+
+* **users:** user writes in Rust (users phase 5) ([#197](https://github.com/SpeedySpec/speedyspec-server/issues/197)) ([e1ac330](https://github.com/SpeedySpec/speedyspec-server/commit/e1ac33087c7e23a6d6db6db9d1f77ba29da35d5c))
+* **users:** WP_User_Query and the user counts native (users port, phase 4) ([#194](https://github.com/SpeedySpec/speedyspec-server/issues/194)) ([66c04e9](https://github.com/SpeedySpec/speedyspec-server/commit/66c04e9dd47d7a0c72a5592d47c0db2fccfe4e57))
+
 ## [1.8.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.7.0...speedyspec-php-runtime-v1.8.0) (2026-12-03)
 
 

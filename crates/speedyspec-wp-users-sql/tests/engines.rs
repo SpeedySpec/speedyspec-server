@@ -348,3 +348,77 @@ fn hook_failure_surfaces() {
         assert!(take_hook_error().is_some());
     });
 }
+
+/// The writes' statements are RC2's byte for byte, each sent once through the `query` filter: `$wpdb->insert()` and
+/// `$wpdb->update()` with no formats (user.php L2662-L2669), `$wpdb->delete()` (wp-admin/includes/user.php L452) and
+/// the nicename lookup (user.php L2392-L2396).
+#[test]
+fn write_statement_text() {
+    use speedyspec_php_serialize::PhpValue;
+    use speedyspec_wp_users_contracts::UserChanges;
+    on(Engine::Sqlite, Shape::Multisite, |rig| {
+        let sent: Rc<RefCell<Vec<String>>> = Rc::default();
+        let log = sent.clone();
+        rig.hooks
+            .add_filter(
+                &HookName::from("query"),
+                Callback::rust("record", move |args: &[WpValue]| {
+                    let query = args.first().cloned().unwrap_or(WpValue::Null);
+                    if let WpValue::Str(text) = &query {
+                        log.borrow_mut().push(text.clone());
+                    }
+                    Ok(query)
+                }),
+                &WpValue::Int(10),
+                1,
+            )
+            .unwrap();
+        let s = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
+        let row = UserChanges(vec![
+            (b"user_pass".to_vec(), s("$wp$2y$10$hash")),
+            (b"user_nicename".to_vec(), s("o-brien")),
+            (b"user_email".to_vec(), s("o@example.org")),
+            (b"user_url".to_vec(), s("")),
+            (b"user_registered".to_vec(), s("2026-01-01 00:00:00")),
+            (b"user_activation_key".to_vec(), s("")),
+            (b"display_name".to_vec(), s("O'Brien")),
+            (b"user_login".to_vec(), s("o'brien")),
+            (b"spam".to_vec(), PhpValue::Bool(false)),
+        ]);
+        let id = rig.repo.insert(&row).unwrap();
+        assert_eq!(id, UserId(1));
+        rig.repo
+            .update(
+                UserId(1),
+                &UserChanges(vec![
+                    (b"display_name".to_vec(), s("Ed")),
+                    (b"spam".to_vec(), PhpValue::Bool(true)),
+                ]),
+            )
+            .unwrap();
+        assert_eq!(
+            rig.repo.nicename_owner(b"o-brien", b"someone").unwrap(),
+            Some(UserId(1))
+        );
+        assert!(rig.repo.delete(UserId(1)).unwrap());
+        assert!(!rig.repo.delete(UserId(1)).unwrap());
+        let sent: Vec<String> = sent
+            .borrow()
+            .iter()
+            .filter(|q| !q.starts_with("SHOW ") && !q.starts_with("DESCRIBE "))
+            .cloned()
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                "INSERT INTO `wp_users` (`user_pass`, `user_nicename`, `user_email`, `user_url`, `user_registered`, \
+                 `user_activation_key`, `display_name`, `user_login`, `spam`) VALUES ('$wp$2y$10$hash', 'o-brien', \
+                 'o@example.org', '', '2026-01-01 00:00:00', '', 'O\\'Brien', 'o\\'brien', '')",
+                "UPDATE `wp_users` SET `display_name` = 'Ed', `spam` = '1' WHERE `ID` = '1'",
+                "SELECT ID FROM wp_users WHERE user_nicename = 'o-brien' AND user_login != 'someone' LIMIT 1",
+                "DELETE FROM `wp_users` WHERE `ID` = '1'",
+                "DELETE FROM `wp_users` WHERE `ID` = '1'",
+            ]
+        );
+    });
+}

@@ -2219,7 +2219,6 @@ class Tests_User extends WP_UnitTestCase {
 	 *
 	 * @ticket 35715
 	 * @ticket 42766
-	 * @group documented-break
 	 */
 	public function test_edit_user_blank_password() {
 		$_POST                 = array();

@@ -80,6 +80,18 @@ pub const USER_FUNCTIONS: &[(&str, &[&str])] = &[
             "wp_schedule_update_user_counts",
             "wp_is_large_user_count",
             "wp_get_users_with_no_role",
+            "username_exists",
+            "email_exists",
+            "validate_username",
+            "wp_insert_user",
+            "wp_update_user",
+            "wp_create_user",
+            "_get_additional_user_keys",
+            "register_new_user",
+            "wp_send_new_user_notifications",
+            "send_confirmation_on_profile_email",
+            "new_user_email_admin_notice",
+            "wp_register_persisted_preferences_meta",
         ],
     ),
     (
@@ -105,6 +117,17 @@ pub const MULTISITE_FUNCTIONS: &[(&str, &str)] = &[
     ("add_user_to_blog", "$blog_id, $user_id, $role"),
     ("remove_user_from_blog", "$user_id, $blog_id, $reassign"),
     ("is_user_spammy", "$user"),
+];
+
+/// The admin file of `wp_delete_user()` and `get_editable_roles()`, which WordPress loads only in the admin.
+pub const ADMIN_USER_FILE: &str = "wp-admin/includes/user.php";
+
+/// [`ADMIN_USER_FILE`]'s user write functions (WordPress 7.2-RC2) and the arguments each passes on. Each keeps its
+/// docblock and signature, and its body becomes one line over its native ([`native_bodies`]), so they exist only
+/// where WordPress loads that file.
+pub const ADMIN_USER_FUNCTIONS: &[(&str, &str)] = &[
+    ("get_editable_roles", ""),
+    ("wp_delete_user", "$id, $reassign"),
 ];
 
 /// The release file that declares `WP_User`.
@@ -175,11 +198,14 @@ pub fn native_bodies(
         let end = (start..lines.len())
             .find(|&i| lines[i].trim_end() == "}")
             .ok_or_else(|| format!("{file}'s {name}() has no end"))?;
+        let call = if args.is_empty() {
+            format!("{name}()")
+        } else {
+            format!("{name}( {args} )")
+        };
         lines.splice(
             start + 1..end,
-            [format!(
-                "\treturn \\SpeedySpec\\WpUsers\\Native\\{name}( {args} );\n"
-            )],
+            [format!("\treturn \\SpeedySpec\\WpUsers\\Native\\{call};\n")],
         );
     }
     Ok(lines.concat())
@@ -187,7 +213,7 @@ pub fn native_bodies(
 
 /// Prepares `release` (a `wordpress/` root) in `out`: [`CAPABILITIES_FILE`] stripped of [`PORTED_FUNCTIONS`], each
 /// file of [`USER_FUNCTIONS`] stripped of its functions, [`MULTISITE_FILE`]'s [`MULTISITE_FUNCTIONS`] given native
-/// bodies, each of [`ROLE_CLASS_FILES`] written as [`ROLE_CLASS_STUB`]
+/// bodies, [`ADMIN_USER_FILE`]'s [`ADMIN_USER_FUNCTIONS`] too, each of [`ROLE_CLASS_FILES`] written as [`ROLE_CLASS_STUB`]
 /// and [`USER_CLASS_FILE`] as [`USER_CLASS_STUB`]. Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
@@ -223,6 +249,11 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     mirror.write(
         MULTISITE_FILE,
         &native_bodies(&multisite, MULTISITE_FILE, MULTISITE_FUNCTIONS)?,
+    )?;
+    let admin = current(ADMIN_USER_FILE)?;
+    mirror.write(
+        ADMIN_USER_FILE,
+        &native_bodies(&admin, ADMIN_USER_FILE, ADMIN_USER_FUNCTIONS)?,
     )?;
     for file in ROLE_CLASS_FILES {
         mirror.write(file, ROLE_CLASS_STUB)?;

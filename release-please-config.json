@@ -459,6 +459,11 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-wp-users-memory": {
+      "component": "speedyspec-wp-users-memory",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-abilities": {
       "component": "speedyspec-abilities",
       "skip-github-release": true,

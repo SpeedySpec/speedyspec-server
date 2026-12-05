@@ -13,8 +13,8 @@ use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_users::NativeUsers as RuleUsers;
 use speedyspec_wp_users_contracts::{
-    CacheCleaners, Formatting, Microtime, User, UserByField, UserById, UserCacheWarmer, UserError,
-    UserField, UserId, UserLookup, UserRepository, Users,
+    CacheCleaners, Formatting, Microtime, User, UserByField, UserById, UserCacheWarmer,
+    UserChanges, UserError, UserField, UserId, UserLookup, UserRepository, Users,
 };
 
 use crate::adapters::{
@@ -60,6 +60,27 @@ impl Formatting for PhpFormatting {
 
     fn esc_js(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
         self.run("esc_js", &[php_value(text)?], text)
+    }
+
+    fn sanitize_title(&self, title: &PhpValue) -> Result<PhpValue, UserError> {
+        self.run("sanitize_title", &[php_value(title)?], title)
+    }
+
+    fn is_email(&self, email: &PhpValue) -> Result<PhpValue, UserError> {
+        self.run("is_email", &[php_value(email)?], email)
+    }
+
+    fn specialchars_decode(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        // ENT_QUOTES.
+        self.run(
+            "wp_specialchars_decode",
+            &[php_value(text)?, Value::Int(3)],
+            text,
+        )
+    }
+
+    fn sanitize_text_field(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.run("sanitize_text_field", &[php_value(text)?], text)
     }
     fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, UserError> {
         not_parked()?;
@@ -245,6 +266,22 @@ impl UserRepository for Resolved<dyn UserRepository> {
     fn find_many(&self, ids: &[UserId]) -> Result<Vec<User>, UserError> {
         self.port().find_many(ids)
     }
+
+    fn insert(&self, row: &UserChanges) -> Result<UserId, UserError> {
+        self.port().insert(row)
+    }
+
+    fn update(&self, id: UserId, changes: &UserChanges) -> Result<(), UserError> {
+        self.port().update(id, changes)
+    }
+
+    fn delete(&self, id: UserId) -> Result<bool, UserError> {
+        self.port().delete(id)
+    }
+
+    fn nicename_owner(&self, nicename: &[u8], login: &[u8]) -> Result<Option<UserId>, UserError> {
+        self.port().nicename_owner(nicename, login)
+    }
 }
 
 impl Users for Resolved<dyn Users> {
@@ -294,6 +331,22 @@ impl Formatting for Resolved<dyn Formatting> {
 
     fn esc_js(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
         self.port().esc_js(text)
+    }
+
+    fn sanitize_title(&self, title: &PhpValue) -> Result<PhpValue, UserError> {
+        self.port().sanitize_title(title)
+    }
+
+    fn is_email(&self, email: &PhpValue) -> Result<PhpValue, UserError> {
+        self.port().is_email(email)
+    }
+
+    fn specialchars_decode(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.port().specialchars_decode(text)
+    }
+
+    fn sanitize_text_field(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        self.port().sanitize_text_field(text)
     }
 
     fn parse_args(&self, args: &PhpValue) -> Result<PhpValue, UserError> {
