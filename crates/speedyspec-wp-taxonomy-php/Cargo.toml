@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-taxonomy-php"
-version = "0.2.2"
+version = "0.3.0"
 publish = false
 description = "WordPress's WP_Taxonomy and taxonomy registry functions in PHP, native over the Rust taxonomy rules."
 edition.workspace = true

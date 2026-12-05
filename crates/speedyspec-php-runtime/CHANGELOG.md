@@ -1,5 +1,7 @@
 # Changelog
 
+## [1.9.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.9.0...speedyspec-php-runtime-v1.9.1) (2026-12-05)
+
 ## [1.9.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.8.0...speedyspec-php-runtime-v1.9.0) (2026-12-05)
 
 
