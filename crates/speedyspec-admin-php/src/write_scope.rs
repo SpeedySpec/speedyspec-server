@@ -30,9 +30,12 @@ use crate::classic::die::Interception;
 use crate::classic::snapshot::create_auto_globals;
 use crate::wp::{call, text_of};
 
+/// A failure a watch kept, with the response a die gave (0 for none, and for an exception).
+type Reported = (ShellFailure, i64);
+
 thread_local! {
     /// The watches in place, innermost last: the first failure reported while each was innermost.
-    static WATCHES: RefCell<Vec<(u64, Option<ShellFailure>)>> = const { RefCell::new(Vec::new()) };
+    static WATCHES: RefCell<Vec<(u64, Option<Reported>)>> = const { RefCell::new(Vec::new()) };
     static NEXT_WATCH: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -42,12 +45,13 @@ pub(crate) fn request_end() {
 }
 
 /// Plugin code a guarded call ran failed: kept by the innermost watch (its first failure wins), if one is in place.
-pub(crate) fn report(failure: &ShellFailure) {
+/// `response` is the response a die gave as `_wp_admin_die_as_error()` reads it (0 for none).
+pub(crate) fn report(failure: &ShellFailure, response: i64) {
     WATCHES.with(|w| {
         if let Some((_, seen)) = w.borrow_mut().last_mut()
             && seen.is_none()
         {
-            *seen = Some(failure.clone());
+            *seen = Some((failure.clone(), response));
         }
     });
 }
@@ -70,6 +74,11 @@ impl Watch {
 
     /// The first failure reported while this watch was innermost.
     pub(crate) fn take(&self) -> Option<ShellFailure> {
+        self.take_with_response().map(|(failure, _)| failure)
+    }
+
+    /// [`Watch::take`], with the response a die gave (0 for none).
+    pub(crate) fn take_with_response(&self) -> Option<Reported> {
         WATCHES.with(|w| {
             w.borrow_mut()
                 .iter_mut()

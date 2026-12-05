@@ -170,6 +170,21 @@ impl Interception {
             }
         })
     }
+
+    /// [`Interception::take`], with the response a die gave as [`Interception::take_die`] reads it (0 for anything
+    /// that is not a die).
+    pub(crate) fn take_with_response(&self) -> Option<(Interrupted, i64)> {
+        SLOTS.with(|s| {
+            let mut s = s.borrow_mut();
+            let slot = s.iter_mut().find(|slot| slot.id == self.id)?;
+            let seen = slot.seen.take()?;
+            let response = match seen {
+                Interrupted::Died { .. } => slot.response,
+                _ => 0,
+            };
+            Some((seen, response))
+        })
+    }
 }
 
 fn remove_die_filters() {

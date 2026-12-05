@@ -483,6 +483,77 @@ fn case_die_capture_passes_the_rest_through(php: &Php, _env: &Env) -> Result<(),
     restored(php, &before)
 }
 
+/// A die in plugin code a guarded call runs reads its response as a direct die does: none (or one below 400) is the
+/// capture's status, and a `WP_Error`'s own status data is not a response.
+fn case_die_capture_hooked_dies_read_as_direct(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "if (!class_exists('WP_Error')) { class WP_Error {
+            public function __construct(private $code = '', private $message = '', private $data = '') {}
+            public function get_error_code() { return $this->code; }
+            public function get_error_message() { return $this->message; }
+            public function get_error_data() { return $this->data; }
+        } }
+        add_action('acme_bare', function () { wp_die('<b>Bare</b>'); });
+        add_action('acme_low', function () { wp_die('Low', 302); });
+        add_action('acme_error', function () { wp_die(new WP_Error('acme', '<em>Gone</em>', ['status' => 410])); });",
+    )?;
+    let code = "admin_inline_save_refused";
+    for (hook, default, want) in [
+        ("acme_bare", 400, handler(code, "Bare", 400)),
+        ("acme_low", 400, handler(code, "Low", 400)),
+        ("acme_error", 400, handler(code, "Gone", 400)),
+        ("acme_error", 500, handler(code, "Gone", 500)),
+    ] {
+        let hooked = PhpDieCapture.run(code, default, &mut || {
+            PhpShellHooks
+                .do_action(hook, &[])
+                .map_err(|f| php_failed(format!("{f:?}")))?;
+            Ok(Neutral::Null)
+        });
+        check(hooked == Err(want.clone()), || {
+            format!("{hook}/{default}: hooked {hooked:?}")
+        })?;
+        let direct = PhpDieCapture.run(code, default, &mut || {
+            run(php, &format!("do_action('{hook}');")).map_err(php_failed)?;
+            Ok(Neutral::Null)
+        });
+        check(direct == hooked, || {
+            format!("{hook}/{default}: direct {direct:?}")
+        })?;
+        restored(php, &before).map_err(|e| format!("{hook}/{default}: {e}"))?;
+    }
+    // A plugin answer builder that dies with no response is the capture's status too.
+    run(
+        php,
+        "add_filter('wp_admin_post_answer_builders', function ($builders) {
+            $builders['bare'] = function () { wp_die('Builder bare'); };
+            return $builders;
+        });",
+    )?;
+    let got = PhpDieCapture.run(code, 400, &mut || {
+        PhpAnswerBuilders
+            .build(
+                AnswerFamily::Post,
+                POST_CORE,
+                "bare",
+                "wp_admin_posts_list_answer",
+                &args(1),
+            )
+            .map(|_| Neutral::Null)
+    });
+    check(got == Err(handler(code, "Builder bare", 400)), || {
+        format!("{got:?}")
+    })?;
+    run(
+        php,
+        "remove_all_actions('acme_bare'); remove_all_actions('acme_low'); remove_all_actions('acme_error');
+         remove_all_filters('wp_admin_post_answer_builders');",
+    )?;
+    restored(php, &before)
+}
+
 // ---- ContentHelpers -------------------------------------------------------------------------------------------------
 
 fn ports(env: &Env) -> ContentPorts {
@@ -714,6 +785,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "die_capture_passes_the_rest_through",
         case_die_capture_passes_the_rest_through,
+    ),
+    (
+        "die_capture_hooked_dies_read_as_direct",
+        case_die_capture_hooked_dies_read_as_direct,
     ),
     (
         "content_helpers_hook_args_loaded",

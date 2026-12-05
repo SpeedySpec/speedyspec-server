@@ -54,19 +54,22 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
-/// Either is also reported to the write or privacy step running it ([`crate::write_scope::report`]).
+/// Either is also reported to the write, die capture or privacy step running it ([`crate::write_scope::report`]),
+/// a die with the response it gave as the reference reads it, for `_wp_admin_die_as_error()`'s status.
 pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
     let die = Interception::begin(false).ok();
     let result = call(name, args);
-    let died = die.as_ref().and_then(Interception::take);
+    let died = die.as_ref().and_then(Interception::take_with_response);
     drop(die);
-    let failure = match (result, died) {
+    let (failure, response) = match (result, died) {
         (Ok(value), None) => return Ok(value),
-        (_, Some(Interrupted::Died { message, status })) => ShellFailure::Died { message, status },
-        (_, Some(other)) => thrown(format!("{name}() was interrupted: {other:?}")),
-        (Err(err), None) => thrown(format!("{name}() failed: {err:?}")),
+        (_, Some((Interrupted::Died { message, status }, response))) => {
+            (ShellFailure::Died { message, status }, response)
+        }
+        (_, Some((other, _))) => (thrown(format!("{name}() was interrupted: {other:?}")), 0),
+        (Err(err), None) => (thrown(format!("{name}() failed: {err:?}")), 0),
     };
-    crate::write_scope::report(&failure);
+    crate::write_scope::report(&failure, response);
     Err(failure)
 }
 

@@ -5,7 +5,7 @@
 //! A die the write's own PHP calls reach is caught by this capture's [`Interception`], which keeps the response the
 //! die gave exactly as the reference reads it. A die in plugin code the write fires through admin-php's guarded calls
 //! (the content helpers, the shell's hooks, a plugin's answer builder) is caught by that call and reported to this
-//! capture's [`Watch`], with the status `wp_die()` answers (500 when the die gave none).
+//! capture's [`Watch`] with the response it gave, read the same way: both paths answer the same status.
 //!
 //! Patterns: Adapter ([`PhpDieCapture`] behind the `DieCapture` port, over phase 2's die interception); Template
 //! Method (the fixed bracket around the write, put back in `Drop` whatever the write did).
@@ -85,18 +85,18 @@ impl DieCapture for PhpDieCapture {
         };
         let result = write();
         let own = bracket.die.take_die();
-        let reported = bracket.watch.take();
+        let reported = bracket.watch.take_with_response();
         drop(bracket);
         if crate::exit_answer::exiting() {
             return Err(critical());
         }
         match (own, reported) {
             (Some((message, response)), _) => Err(died(code, &message, response, default_status)),
-            (None, Some(ShellFailure::Died { message, status })) => {
-                Err(died(code, &message, i64::from(status), default_status))
+            (None, Some((ShellFailure::Died { message, .. }, response))) => {
+                Err(died(code, &message, response, default_status))
             }
             // An exception is not a die: what the write made of it passes through, as the reference rethrows it.
-            (None, Some(ShellFailure::Thrown { .. }) | None) => result,
+            (None, Some((ShellFailure::Thrown { .. }, _)) | None) => result,
         }
     }
 }
