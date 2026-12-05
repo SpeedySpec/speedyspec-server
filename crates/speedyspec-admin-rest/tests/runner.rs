@@ -12,14 +12,18 @@ use speedyspec_admin_contracts::{
 };
 use speedyspec_admin_journal_contracts::RouteRunner;
 use speedyspec_admin_rest::{
-    AdminOperationRoute, AdminRouteRunner, OperationCall, PlainAsOperation, path_for,
+    AdminOperationRoute, AdminRouteRunner, OperationCall, Operations, PlainAsOperation, path_for,
     with_admin_call,
 };
+use speedyspec_operation::{Operation, Registries, S};
 use speedyspec_operation_contracts::{Caller, Category, Identity, OperationError, Value};
+use speedyspec_operation_contracts::{RawInput, RawOutput};
+use speedyspec_rest::current_request;
 use speedyspec_rest_contracts::RestMethod;
 
 const PLAIN: &str = "ss-admin-api/journal-test";
 const OPERATION: &str = "ss-admin-api/journal-test-op";
+const ITEM: &str = "ss-admin-api/journal-test-item";
 
 /// Grants `capability` to user 7 only when `allow` is set.
 struct Fake {
@@ -75,6 +79,46 @@ fn registry(handler: Rc<Recorder>) -> Rc<MemoryRouteRegistry> {
         })
         .unwrap();
     routes
+        .register(AdminRoute {
+            name: name(ITEM),
+            route: r"/journal-item/(?P<id>\d+)".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(ITEM.into()),
+            capability: None,
+            hooks: vec![],
+        })
+        .unwrap();
+    routes
+}
+
+/// The operations' schemas, as the REST server's registries hold them.
+fn registries() -> Rc<Registries> {
+    let r = Registries::new();
+    let op = |name: &str, input| {
+        Operation::command(name)
+            .input::<RawInput>(input)
+            .output::<RawOutput>(S::any())
+            .public()
+            .build()
+            .unwrap()
+    };
+    r.register_operation(op(
+        OPERATION,
+        S::object([("page", S::string()), ("title", S::string())]),
+    ))
+    .unwrap();
+    r.register_operation(op(
+        ITEM,
+        S::object([
+            ("id", S::integer()),
+            ("context", S::string()),
+            ("count", S::integer()),
+            ("title", S::string()),
+        ]),
+    ))
+    .unwrap();
+    r.close().unwrap();
+    Rc::new(r)
 }
 
 fn call(route: &str, method: RestMethod, params: &[(&str, &str)], user: Option<u64>) -> AdminCall {
@@ -98,7 +142,12 @@ fn runner(
     allow: bool,
     operations: Option<OperationCall>,
 ) -> AdminRouteRunner {
-    AdminRouteRunner::new(registry(handler), Rc::new(Fake { allow }), operations)
+    let r = registries();
+    AdminRouteRunner::new(
+        registry(handler),
+        Rc::new(Fake { allow }),
+        operations.map(|call| Operations::new(call, r.clone(), r)),
+    )
 }
 
 #[test]
@@ -288,7 +337,13 @@ fn operation_route_through_dispatcher() {
     let seen = seen.borrow();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].0, OPERATION);
-    assert_eq!(seen[0].1, Value::map([("title", Value::from("Offline"))]));
+    assert_eq!(
+        seen[0].1,
+        Value::map([
+            ("page", Value::from("general")),
+            ("title", Value::from("Offline"))
+        ])
+    );
     assert_eq!(seen[0].2, Some(7));
     assert_eq!(seen[0].3, "rest");
     let calls = shell.seen.borrow();
@@ -469,4 +524,128 @@ fn scope_returns_the_reply_and_ends_even_on_panic() {
         route.answer(&caller).unwrap_err().code,
         "ss_admin_no_request"
     );
+}
+
+/// The request an operation saw: method, path, matched route and its `context` query value.
+type SeenRequest = Option<(RestMethod, String, Option<String>, Value)>;
+
+#[test]
+fn operation_input_and_request_as_rest_builds_them() {
+    let seen: Rc<RefCell<Vec<(Value, SeenRequest)>>> = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let operations: OperationCall = Rc::new(move |_: &str, input: Value, _: &Caller| {
+        let request = current_request().map(|r| {
+            let r = r.borrow();
+            (
+                r.method,
+                r.path.clone(),
+                r.route.clone(),
+                r.query_params
+                    .get("context")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            )
+        });
+        record.borrow_mut().push((input, request));
+        Ok(Value::Null)
+    });
+    let mut item = call(ITEM, RestMethod::Post, &[("id", "7")], Some(7));
+    item.query = BTreeMap::from([
+        ("context".to_owned(), Value::from("edit")),
+        ("_envelope".to_owned(), Value::from("1")),
+    ]);
+    item.body = Value::map([
+        ("count", Value::from("3")),
+        ("title", Value::from("Offline")),
+    ]);
+    let reply = runner(Rc::new(Recorder::default()), true, Some(operations))
+        .run(&item)
+        .unwrap();
+    assert_eq!(reply, AdminReply::ok(Value::Null));
+    let seen = seen.borrow();
+    assert_eq!(seen.len(), 1);
+    // `id` from the path, `context` from the query, `count` coerced to an integer, `_envelope` (reserved) dropped.
+    assert_eq!(
+        seen[0].0,
+        Value::map([
+            ("id", Value::Int(7)),
+            ("context", Value::from("edit")),
+            ("count", Value::Int(3)),
+            ("title", Value::from("Offline")),
+        ])
+    );
+    assert_eq!(
+        seen[0].1,
+        Some((
+            RestMethod::Post,
+            format!("/{NAMESPACE}/journal-item/7"),
+            Some(format!(r"/{NAMESPACE}/journal-item/(?P<id>\d+)")),
+            Value::from("edit"),
+        ))
+    );
+    assert!(current_request().is_none(), "the dispatching scope ends");
+}
+
+#[test]
+fn unsupported_patterns_refused() {
+    let route = |pattern: &str| AdminRoute {
+        name: name(PLAIN),
+        route: pattern.into(),
+        methods: vec![RestMethod::Post],
+        handler: RouteHandler::Operation(PLAIN.into()),
+        capability: None,
+        hooks: vec![],
+    };
+    let params = BTreeMap::from([("id".to_owned(), Value::from("7"))]);
+    for pattern in [
+        r"/a/(?P<id>\d+)?",
+        r"/a(?:/b)?/(?P<id>\d+)",
+        r"/a/(\d+)",
+        r"/a/(?P<id>\d+)+",
+    ] {
+        assert!(
+            matches!(
+                path_for(&route(pattern), &params),
+                Err(AdminError::InvalidRoute(_))
+            ),
+            "{pattern}"
+        );
+    }
+    assert_eq!(
+        path_for(&route(r"/a\.b/(?P<id>(\d|x)+)"), &params).unwrap(),
+        format!("/{NAMESPACE}/a.b/7")
+    );
+}
+
+#[test]
+fn nested_scopes_keep_their_own_replies() {
+    let outer = AdminOperationRoute::new(
+        name(OPERATION),
+        Rc::new(PlainAsOperation(Rc::new(Created {
+            seen: RefCell::new(Vec::new()),
+        }))),
+    );
+    let inner_shell = Rc::new(Recorder::default());
+    let inner =
+        AdminOperationRoute::new(name(ITEM), Rc::new(PlainAsOperation(inner_shell.clone())));
+    let caller = Caller::new(Some(7), "rest", Rc::new(Fake { allow: true }));
+    let outer_call = call(OPERATION, RestMethod::Post, &[("page", "general")], Some(7));
+    let inner_call = call(ITEM, RestMethod::Post, &[("id", "9")], Some(7));
+    let ((inner_result, outer_result), outer_reply) = with_admin_call(outer_call, || {
+        let (_, inner_reply) = with_admin_call(inner_call, || {
+            // Inside the inner scope only the inner route takes a scoped call.
+            assert_eq!(
+                outer.answer(&caller).unwrap_err().code,
+                "ss_admin_no_request"
+            );
+            inner.answer(&caller)
+        });
+        (inner_reply, outer.answer(&caller))
+    });
+    let inner_reply = inner_result.unwrap();
+    assert_eq!(inner_reply.status, 200);
+    assert_eq!(inner_reply.body, Value::map([("id", Value::from("9"))]));
+    assert!(outer_result.is_ok());
+    assert_eq!(outer_reply.unwrap().status, 201);
+    assert_eq!(inner_shell.calls.borrow().len(), 1);
 }

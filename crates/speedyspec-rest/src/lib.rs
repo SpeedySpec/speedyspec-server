@@ -30,8 +30,8 @@ mod transport;
 
 pub use hooks::NoRestHooks;
 pub use mapping::{DefaultRestMapping, RestMapping, plural};
-pub use middleware::{RestMiddleware, answer, current_request};
+pub use middleware::{RestMiddleware, answer, current_request, dispatching};
 pub use native::NativeRoutes;
 pub use routes::{RouteEntry, RouteMatch, RouteTable};
-pub use server::RestServer;
+pub use server::{RestServer, operation_input};
 pub use transport::{REST, RestTransport, route_parameters};

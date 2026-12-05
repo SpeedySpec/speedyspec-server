@@ -107,6 +107,18 @@ const RESERVED: &[&str] = &[
     "_pretty",
 ];
 
+/// The input an operation gets from `request`, as the server builds it: the request's merged params (URL, query,
+/// body, defaults, as [`RestRequest::params`] orders them) without WordPress's reserved `_` keys the schema does not
+/// declare, coerced to `schema` ([`coerce::coerce`]).
+pub fn operation_input(
+    request: &RestRequest,
+    schema: &speedyspec_operation_contracts::Schema,
+    types: &dyn speedyspec_operation_contracts::TypeCatalog,
+) -> Value {
+    let params = Value::Map(without_reserved(request.params(), schema, types));
+    coerce::coerce(schema, &params, types)
+}
+
 fn without_reserved(
     mut params: indexmap::IndexMap<String, Value>,
     schema: &speedyspec_operation_contracts::Schema,
@@ -339,12 +351,11 @@ impl RestServer {
             .registries
             .get_operation(operation)
             .ok_or_else(not_found)?;
-        let params = Value::Map(without_reserved(
-            request.borrow().params(),
+        let input = operation_input(
+            &request.borrow(),
             &spec.input.schema,
             self.registries.as_ref(),
-        ));
-        let input = coerce::coerce(&spec.input.schema, &params, self.registries.as_ref());
+        );
         let guard = Dispatching::enter(request.clone());
         let result = self.dispatcher.call(operation, input, caller);
         let answered = guard.answered();

@@ -3,7 +3,8 @@
 //!
 //! Patterns: Command (an [`AdminCall`] is the serialized route call the runner executes); Context Object
 //! ([`with_admin_call`] scopes the in-process call so an operation route's [`crate::AdminOperationRoute`] takes it
-//! instead of the REST request, and hands its full reply back).
+//! instead of the REST request, and hands its full reply back; the REST server's own dispatching scope makes
+//! `current_request()` the entry's request).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -15,20 +16,48 @@ use speedyspec_admin_contracts::{
     UNAVAILABLE_CODE,
 };
 use speedyspec_admin_journal_contracts::RouteRunner;
-use speedyspec_operation_contracts::{Caller, Identity, OperationError, Value};
+use speedyspec_operation_contracts::{
+    Caller, Category, Identity, OperationCatalog, OperationError, TypeCatalog, Value,
+};
 use speedyspec_rest::errors::status_of;
-use speedyspec_rest_contracts::RestMethod;
+use speedyspec_rest::{dispatching, operation_input};
+use speedyspec_rest_contracts::{RestMethod, RestRequest, RestResponse};
 
 /// The operation dispatcher's call: runs operation `name` with `input` for `caller`. The composition root passes the
 /// same dispatcher call the REST transport uses, so PHP's `Handler::for` rebinding and the permission middleware
 /// apply to an in-process run as they do to a REST request.
 pub type OperationCall = Rc<dyn Fn(&str, Value, &Caller) -> Result<Value, OperationError>>;
 
+/// What an operation route needs to run in-process: the dispatcher's call, and the catalogs the REST server builds an
+/// operation's input with (the operation's input schema and the types it names), so the input is the one REST gives.
+#[derive(Clone)]
+pub struct Operations {
+    call: OperationCall,
+    operations: Rc<dyn OperationCatalog>,
+    types: Rc<dyn TypeCatalog>,
+}
+
+impl Operations {
+    /// Operations run through `call`, their input built against `operations`' schemas and `types` (the REST server's
+    /// registries serve as both).
+    pub fn new(
+        call: OperationCall,
+        operations: Rc<dyn OperationCatalog>,
+        types: Rc<dyn TypeCatalog>,
+    ) -> Self {
+        Operations {
+            call,
+            operations,
+            types,
+        }
+    }
+}
+
 /// Runs registered admin routes in-process by name (the [`RouteRunner`] port), as the call's user.
 pub struct AdminRouteRunner {
     routes: Rc<dyn RouteRegistry>,
     identity: Rc<dyn Identity>,
-    operations: Option<OperationCall>,
+    operations: Option<Operations>,
 }
 
 impl AdminRouteRunner {
@@ -37,7 +66,7 @@ impl AdminRouteRunner {
     pub fn new(
         routes: Rc<dyn RouteRegistry>,
         identity: Rc<dyn Identity>,
-        operations: Option<OperationCall>,
+        operations: Option<Operations>,
     ) -> Self {
         AdminRouteRunner {
             routes,
@@ -69,7 +98,7 @@ impl RouteRunner for AdminRouteRunner {
                 call.method
             )));
         }
-        let (_, path_params) = matched(&route, &call.path_params)?;
+        let (path, path_params) = matched(&route, &call.path_params)?;
         let caller = Caller::new(call.user, "rest", self.identity.clone());
         if let Some(refused) = crate::refused(&route, &caller) {
             return Err(refused);
@@ -86,15 +115,86 @@ impl RouteRunner for AdminRouteRunner {
                         area: "operations".into(),
                     });
                 };
-                let body = call.body.clone();
-                let (output, reply) =
-                    with_admin_call(call, || operations(operation, body, &caller));
-                match output {
-                    Ok(output) => Ok(reply.unwrap_or_else(|| AdminReply::ok(output))),
-                    Err(error) => Err(admin_error(error)),
-                }
+                operations.run(operation, &route, path, call, &caller)
             }
         }
+    }
+}
+
+impl Operations {
+    /// Runs `operation` for `call` as the REST server would: the input built from a REST request made of the call
+    /// ([`operation_input`]), dispatched inside that request's dispatching scope ([`dispatching`]) and the admin call's
+    /// scope ([`with_admin_call`]). The answer is the operation route's own reply, else a response answered for the
+    /// request, else the output with 200.
+    fn run(
+        &self,
+        operation: &str,
+        route: &AdminRoute,
+        path: String,
+        call: AdminCall,
+        caller: &Caller,
+    ) -> Result<AdminReply, AdminError> {
+        let Some(spec) = self.operations.get_operation(operation) else {
+            return Err(admin_error(OperationError::new(
+                "operation_not_found",
+                Category::NotFound,
+                "no route",
+            )));
+        };
+        let request = rest_request(route, path, operation, &call);
+        let input = operation_input(&request, &spec.input.schema, self.types.as_ref());
+        let request = Rc::new(RefCell::new(request));
+        let ((output, reply), answered) = dispatching(request, || {
+            with_admin_call(call, || (self.call)(operation, input, caller))
+        });
+        let output = output.map_err(admin_error)?;
+        Ok(reply
+            .or_else(|| answered.map(response_reply))
+            .unwrap_or_else(|| AdminReply::ok(output)))
+    }
+}
+
+/// The REST request `call` stands for: its route's path and pattern, method, path params as URL params, query, the
+/// body as a JSON object, headers and raw body.
+fn rest_request(
+    route: &AdminRoute,
+    path: String,
+    operation: &str,
+    call: &AdminCall,
+) -> RestRequest {
+    let mut request = RestRequest::new(call.method, &path);
+    request.head = call.method == RestMethod::Head;
+    request.route = Some(format!("/{NAMESPACE}{}", route.route));
+    request.operation = Some(operation.to_owned());
+    request.url_params = call
+        .path_params
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    request.query_params = call
+        .query
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if let Value::Map(body) = &call.body {
+        request.json_params = body.clone();
+        request.json_body = true;
+    }
+    request.headers = call
+        .headers
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    request.body = call.raw_body.clone();
+    request
+}
+
+/// A response answered for the request as the route's reply.
+fn response_reply(response: RestResponse) -> AdminReply {
+    AdminReply {
+        status: response.status,
+        body: response.data,
+        headers: response.headers.into_iter().collect(),
     }
 }
 
@@ -103,6 +203,10 @@ impl RouteRunner for AdminRouteRunner {
 /// replaced by `params[name]` as literal text (a string, or an integer's digits), never as a pattern, and the match
 /// must give back exactly those values. A missing or non-scalar param, or a path the pattern refuses, is
 /// [`AdminError::InvalidRoute`].
+///
+/// The patterns supported are literal text (escapes such as `\.` allowed) and named groups `(?P<name>…)`, with any
+/// pattern inside a group. Other groups (non-capturing `(?:…)`, unnamed `(…)`) and quantified groups (an optional
+/// `(?P<name>…)?`, or `*`, `+`, `{n}` after one) are refused with [`AdminError::InvalidRoute`].
 ///
 /// Meant for every in-process transport (the journal's replay; the live transports may reuse it).
 pub fn path_for(
@@ -135,6 +239,9 @@ fn matched(
                 let name = &route.route[start..end];
                 let close =
                     group_end(pattern, i).ok_or_else(|| invalid("an unbalanced group".into()))?;
+                if matches!(pattern.get(close + 1), Some(b'?' | b'*' | b'+' | b'{')) {
+                    return Err(invalid(format!("{name} is a quantified group")));
+                }
                 let value = match params.get(name) {
                     Some(Value::String(s)) => s.clone(),
                     Some(Value::Int(n)) => n.to_string(),
@@ -147,6 +254,7 @@ fn matched(
                 i = close + 1;
                 literal = i;
             }
+            b'(' => return Err(invalid("only named groups are supported".into())),
             _ => i += 1,
         }
     }
