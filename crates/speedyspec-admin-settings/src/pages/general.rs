@@ -376,18 +376,18 @@ fn same(a: &HookValue, b: &HookValue) -> bool {
     }
 }
 
-/// `wp_admin_general_settings_site_icon()`: `{id,url,alt}`, and whether the `media` area was needed but unbound.
+/// `wp_admin_general_settings_site_icon()`: `{id,url,alt}`, and whether the `media` area is unbound (listed whenever
+/// the field is shown; nothing is called for id 0 either way).
 fn site_icon(p: &SettingsPorts) -> Result<(Value, bool), AdminError> {
     let id = php_int(&option(p, "site_icon")?);
-    let (url, alt, unbound) = match (&p.site_icons, id) {
-        (_, 0) => (String::new(), String::new(), false),
-        (Some(icons), id) => (
+    let (url, alt) = match (&p.site_icons, id) {
+        (Some(icons), id) if id != 0 => (
             icons.icon_url(64).unwrap_or_default(),
             icons.alt(id.max(0) as u64),
-            false,
         ),
-        (None, _) => (String::new(), String::new(), true),
+        _ => (String::new(), String::new()),
     };
+    let unbound = p.site_icons.is_none();
     let icon = Value::map([
         ("id", Value::Int(id)),
         ("url", Value::String(url)),
@@ -464,7 +464,8 @@ fn languages(
         return Ok(Languages {
             languages: Vec::new(),
             complete,
-            shown: !available.is_empty(),
+            // No language to choose from.
+            shown: false,
         });
     };
 
@@ -500,11 +501,18 @@ fn languages(
     })
 }
 
-/// `wp_admin_general_settings_language_value()`: the site locale when it is installed, otherwise empty.
+/// `wp_admin_general_settings_language_value()`: the site locale when it is installed, otherwise empty. With the
+/// installed languages unknown (`i18n` unbound), the site locale (`en_US` as empty), so a save that posts it back
+/// keeps the site language, as `default_role` keeps its stored value without the `users` area.
 fn language_value(p: &SettingsPorts) -> Result<String, AdminError> {
     let mut ignored = Vec::new();
     let Some(languages) = installed_languages(p, &mut ignored)? else {
-        return Ok(String::new());
+        let locale = p.helpers.get_locale();
+        return Ok(if locale == "en_US" {
+            String::new()
+        } else {
+            locale
+        });
     };
     let locale = p.helpers.get_locale();
     Ok(if languages.contains(&locale) {

@@ -753,6 +753,19 @@ fn site_icon_unbound_media_unavailable() {
     );
 
     site.icons.set(false);
+    // Unbound, even with no icon set: the field is shown, so the area is listed; nothing is called for id 0.
+    site.option("site_icon", str("0"));
+    let data = site.read().body;
+    assert_eq!(
+        get(&data, &["site_icon"]),
+        &map(&[("id", Value::Int(0)), ("url", s("")), ("alt", s(""))])
+    );
+    assert_eq!(
+        get(&data, &["unavailable"]),
+        &strings(&["media", "settings"])
+    );
+
+    site.option("site_icon", str("5"));
     let data = site.read().body;
     assert_eq!(
         get(&data, &["site_icon"]),
@@ -785,7 +798,13 @@ fn unbound_users_and_locales_leave_their_choices_empty() {
         get(&reply.body, &["choices", "languages"]),
         &Value::List(Vec::new())
     );
+    // The site locale (`en_US` as empty): posted back, it keeps the site language.
     assert_eq!(get(&reply.body, &["WPLANG"]), &s(""));
+    // No language to choose from, though translations are offered.
+    assert_eq!(
+        get(&reply.body, &["choices", "languageSelector"]),
+        &Value::Bool(false)
+    );
     assert_eq!(
         get(&reply.body, &["unavailable"]),
         &strings(&["i18n", "users", "settings"])
@@ -1387,4 +1406,30 @@ fn general_routes_and_operations() {
         properties["time_format"].schema.description.as_deref(),
         Some("Time format.")
     );
+}
+
+#[test]
+fn wplang_keeps_the_site_locale_when_locales_are_unbound() {
+    let site = Site::new();
+    site.locales.set(false);
+    *site.world.locale.borrow_mut() = "de_DE".into();
+    let reply = site.read();
+    assert_eq!(get(&reply.body, &["WPLANG"]), &s("de_DE"));
+    assert_eq!(
+        get(&reply.body, &["choices", "languages"]),
+        &Value::List(Vec::new())
+    );
+    assert_eq!(
+        get(&reply.body, &["choices", "languageSelector"]),
+        &Value::Bool(false)
+    );
+    assert_eq!(
+        get(&reply.body, &["unavailable"]),
+        &strings(&["i18n", "settings"])
+    );
+
+    // Posted back, it is what is stored.
+    let reply = site.save(map(&[("WPLANG", get(&reply.body, &["WPLANG"]).clone())]));
+    assert_eq!(reply.status, 200);
+    assert_eq!(site.stored("WPLANG"), Some(str("de_DE")));
 }
