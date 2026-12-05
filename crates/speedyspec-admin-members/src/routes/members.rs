@@ -2,14 +2,14 @@
 
 use speedyspec_admin_contracts::{AdminCall, AdminReply};
 use speedyspec_admin_members_contracts::{
-    Access, Connection, DatabaseConnection, InstallationId, Member, NetworkFacts, NewMember,
-    SecretRef, TokenConnection,
+    Access, Connection, DatabaseConnection, InstallationId, Member, MembersError, NetworkFacts,
+    NewMember, SecretRef, TokenConnection,
 };
 use speedyspec_operation_contracts::Value;
 
 use super::{
-    MembersPorts, Out, Stop, error, int, invalid_param, member_id, member_not_found,
-    optional_string, positive_field, string_field, unavailable,
+    MembersStore, Out, Stop, error, int, invalid_param, member_id, member_not_found,
+    optional_string, positive_field, string_field,
 };
 
 /// The secret a member's connection needs.
@@ -21,11 +21,10 @@ fn secret_ref(installation: &InstallationId, connection: &Connection) -> SecretR
 }
 
 /// Whether the member's secret is set. The revealed value is dropped at once and never leaves this function.
-fn secret_set(ports: &MembersPorts, member: &Member) -> Out<bool> {
-    let Some(secrets) = &ports.secrets else {
-        return Ok(false);
-    };
-    let revealed = secrets.reveal(&secret_ref(&member.installation, &member.connection))?;
+fn secret_set(ports: &MembersStore, member: &Member) -> Out<bool> {
+    let revealed = ports
+        .secrets
+        .reveal(&secret_ref(&member.installation, &member.connection))?;
     Ok(revealed.is_some())
 }
 
@@ -40,7 +39,7 @@ fn network_view(network: &NetworkFacts) -> Value {
 }
 
 /// The `MemberView`: never the secret.
-fn view(ports: &MembersPorts, member: &Member) -> Out<Value> {
+fn view(ports: &MembersStore, member: &Member) -> Out<Value> {
     let (kind, access, connection) = match &member.connection {
         Connection::Database(db) => (
             if member.network.is_some() {
@@ -241,12 +240,12 @@ fn failed() -> Stop {
     )
 }
 
-fn stored(ports: &MembersPorts, id: speedyspec_admin_members_contracts::MemberId) -> Out<Member> {
+fn stored(ports: &MembersStore, id: speedyspec_admin_members_contracts::MemberId) -> Out<Member> {
     ports.registry.get(id)?.ok_or_else(member_not_found)
 }
 
 /// `GET members`.
-pub(super) fn list(ports: &MembersPorts) -> Out<AdminReply> {
+pub(super) fn list(ports: &MembersStore) -> Out<AdminReply> {
     let members = ports.registry.list()?;
     let views = members
         .iter()
@@ -256,17 +255,14 @@ pub(super) fn list(ports: &MembersPorts) -> Out<AdminReply> {
 }
 
 /// `GET members/{member}`.
-pub(super) fn show(ports: &MembersPorts, call: &AdminCall) -> Out<AdminReply> {
+pub(super) fn show(ports: &MembersStore, call: &AdminCall) -> Out<AdminReply> {
     let member = stored(ports, member_id(call)?)?;
     Ok(AdminReply::ok(view(ports, &member)?))
 }
 
 /// `POST members`: the row, then its secret; a failed secret write removes the row.
-pub(super) fn create(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<AdminReply> {
+pub(super) fn create(ports: &MembersStore, call: &AdminCall, actor: u64) -> Out<AdminReply> {
     let body = &call.body;
-    let Some(secrets) = &ports.secrets else {
-        return Err(unavailable("members"));
-    };
     let new = NewMember {
         installation: installation(body)?,
         name: string_field(body, "name")?,
@@ -281,8 +277,10 @@ pub(super) fn create(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<
     let secret_value = secret(body)?;
     let id = ports.registry.add(&new)?;
     let name = secret_ref(&new.installation, &new.connection);
-    if let Err(e) = secrets.put(&name, &secret_value, actor) {
-        // The row without its secret is unusable: undo it, and answer the secret's failure.
+    if let Err(e) = ports.secrets.put(&name, &secret_value, actor) {
+        // The row without its secret is unusable: undo it, and answer the secret's failure. The undo's own
+        // result is ignored on purpose: the client must see the secret's error, and a row that stays is
+        // visible as `secretSet: false` and can be deleted.
         let _ = ports.registry.remove(id);
         return Err(e.into());
     }
@@ -293,7 +291,7 @@ pub(super) fn create(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<
 }
 
 /// `PUT members/{member}`: the sent fields replace the stored ones; `revision` is the one the client read.
-pub(super) fn update(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<AdminReply> {
+pub(super) fn update(ports: &MembersStore, call: &AdminCall, actor: u64) -> Out<AdminReply> {
     let body = &call.body;
     let current = stored(ports, member_id(call)?)?;
     let revision = positive_field(body.get("revision"), "revision")?;
@@ -301,9 +299,6 @@ pub(super) fn update(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<
         None => None,
         Some(_) => Some(secret(body)?),
     };
-    if new_secret.is_some() && ports.secrets.is_none() {
-        return Err(unavailable("members"));
-    }
 
     let mut next = current.clone();
     next.revision = revision;
@@ -338,15 +333,27 @@ pub(super) fn update(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<
             ));
         }
         next.connection = replaced;
-    } else if let (Some(access), Connection::Database(db)) =
-        (access_field(body)?, &mut next.connection)
-    {
-        db.access = access;
+    } else {
+        match &mut next.connection {
+            Connection::Database(db) => {
+                if let Some(access) = access_field(body)? {
+                    db.access = access;
+                }
+            }
+            Connection::Token(_) if body.get("access").is_some() => {
+                return Err(invalid_param(
+                    "access",
+                    "a token member has no access to set",
+                ));
+            }
+            Connection::Token(_) => {}
+        }
     }
 
     let saved = ports.registry.update(&next)?;
-    if let (Some(value), Some(secrets)) = (new_secret, &ports.secrets) {
-        secrets
+    if let Some(value) = new_secret {
+        ports
+            .secrets
             .put(
                 &secret_ref(&saved.installation, &saved.connection),
                 &value,
@@ -358,27 +365,26 @@ pub(super) fn update(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<
 }
 
 /// `DELETE members/{member}`: the member, its grants, links and secrets; `{deleted: true, previous}`.
-pub(super) fn delete(ports: &MembersPorts, call: &AdminCall, actor: u64) -> Out<AdminReply> {
+pub(super) fn delete(ports: &MembersStore, call: &AdminCall, actor: u64) -> Out<AdminReply> {
     let id = member_id(call)?;
     let member = stored(ports, id)?;
     let previous = view(ports, &member)?;
-    if !ports.registry.remove(id)? {
-        return Err(member_not_found());
+    // Dependents first and the row last: a failed delete leaves the member in place and can be retried.
+    for name in [
+        SecretRef::db_password(&member.installation),
+        SecretRef::token(&member.installation),
+    ] {
+        match ports.secrets.delete(&name, actor) {
+            Ok(_) | Err(MembersError::NotFound) => {}
+            Err(e) => return Err(e.into()),
+        }
     }
     for grant in ports.grants.for_member(id)? {
         ports.grants.remove(grant.user, id)?;
     }
     ports.links.remove_member(id)?;
-    if let Some(secrets) = &ports.secrets {
-        for name in [
-            SecretRef::db_password(&member.installation),
-            SecretRef::token(&member.installation),
-        ] {
-            match secrets.delete(&name, actor) {
-                Ok(_) | Err(speedyspec_admin_members_contracts::MembersError::NotFound) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+    if !ports.registry.remove(id)? {
+        return Err(member_not_found());
     }
     Ok(AdminReply::ok(Value::map([
         ("deleted", Value::Bool(true)),

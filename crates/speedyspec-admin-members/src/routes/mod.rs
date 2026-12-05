@@ -22,16 +22,22 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_users_contracts::UserLookup;
 
-/// The ports the management routes work over.
-pub struct MembersPorts {
+/// The stores the routes need together: a member without its secret is unusable, so they bind as one.
+pub struct MembersStore {
     /// The members.
     pub registry: Rc<dyn MemberRegistry>,
     /// The grants.
     pub grants: Rc<dyn MemberGrants>,
     /// The links.
     pub links: Rc<dyn MemberLinks>,
-    /// The connection secrets; `None` when the Secrets API is unbound.
-    pub secrets: Option<Rc<dyn ConnectionSecrets>>,
+    /// The connection secrets.
+    pub secrets: Rc<dyn ConnectionSecrets>,
+}
+
+/// The ports the management routes work over.
+pub struct MembersPorts {
+    /// The member stores; `None` when the members area is unbound (every route answers 501 area `members`).
+    pub store: Option<MembersStore>,
     /// Whether a hub user is a super admin (on a single-site hub, WordPress answers it with `delete_users`).
     pub is_super_admin: Rc<dyn Fn(u64) -> bool>,
     /// Whether a hub user exists; `None` when the users area is unbound.
@@ -113,16 +119,22 @@ struct Route {
 
 impl PlainRouteHandler for Route {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
-        let ports = &*self.ports;
-        let result = authorize(ports, call).and_then(|actor| match self.action {
-            Action::List => members::list(ports),
-            Action::Create => members::create(ports, call, actor),
-            Action::Show => members::show(ports, call),
-            Action::Update => members::update(ports, call, actor),
-            Action::Delete => members::delete(ports, call, actor),
-            Action::Grants => grants::list(ports, call),
-            Action::GrantPut => grants::put(ports, call),
-            Action::GrantDelete => grants::delete(ports, call),
+        let result = authorize(&self.ports, call).and_then(|actor| {
+            let store = self
+                .ports
+                .store
+                .as_ref()
+                .ok_or_else(|| unavailable("members"))?;
+            match self.action {
+                Action::List => members::list(store),
+                Action::Create => members::create(store, call, actor),
+                Action::Show => members::show(store, call),
+                Action::Update => members::update(store, call, actor),
+                Action::Delete => members::delete(store, call, actor),
+                Action::Grants => grants::list(store, call),
+                Action::GrantPut => grants::put(store, self.ports.users.as_deref(), call),
+                Action::GrantDelete => grants::delete(store, call),
+            }
         });
         match result {
             Ok(reply) | Err(Stop::Reply(reply)) => Ok(reply),

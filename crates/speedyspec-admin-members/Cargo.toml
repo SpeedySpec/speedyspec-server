@@ -26,3 +26,4 @@ speedyspec-wp-users-contracts.workspace = true
 [dev-dependencies]
 speedyspec-secrets-contracts = "0.1.1"
 speedyspec-admin = { path = "../speedyspec-admin" }
+serde_json = "1"

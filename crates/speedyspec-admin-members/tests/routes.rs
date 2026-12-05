@@ -8,7 +8,7 @@ use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, RouteHandler, RouteName, RouteRegistry,
 };
-use speedyspec_admin_members::{MembersPorts, registrar};
+use speedyspec_admin_members::{MembersPorts, MembersStore, registrar};
 use speedyspec_admin_members_contracts::*;
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
@@ -201,10 +201,12 @@ fn world() -> World {
     let links = Rc::new(Links::default());
     let secrets = Rc::new(Secrets::default());
     let ports = MembersPorts {
-        registry: registry.clone(),
-        grants: grants.clone(),
-        links: links.clone(),
-        secrets: Some(secrets.clone()),
+        store: Some(MembersStore {
+            registry: registry.clone(),
+            grants: grants.clone(),
+            links: links.clone(),
+            secrets: secrets.clone(),
+        }),
         is_super_admin: Rc::new(|user| user == ADMIN),
         users: Some(Rc::new(Users)),
     };
@@ -400,7 +402,7 @@ fn creating_a_member_answers_the_view_and_never_the_secret() {
         assert_eq!(c.get("tablePrefix"), Some(&Value::from("wp_")));
     }
     for body in [&created, &shown, &listed] {
-        let json = format!("{body:?}");
+        let json = serde_json::to_string(&json(body)).unwrap();
         assert!(!json.contains(SECRET), "the secret leaked: {json}");
     }
     let Value::List(items) = listed else {
@@ -641,14 +643,72 @@ fn grants_of_a_missing_member_are_404() {
     assert_eq!(status(e), ("ss_admin_member_not_found".into(), 404));
 }
 
-#[test]
-fn a_missing_secrets_port_makes_create_unavailable_and_no_users_port_makes_granting_so() {
-    let registry = Rc::new(Registry::default());
+fn unbound(user_lookup: bool) -> World {
     let ports = MembersPorts {
-        registry: registry.clone(),
+        store: None,
+        is_super_admin: Rc::new(|_| true),
+        users: user_lookup.then(|| Rc::new(Users) as Rc<dyn UserLookup>),
+    };
+    let pages = MemoryPageRegistry::new();
+    let routes = MemoryRouteRegistry::new();
+    registrar(ports)(&pages, &routes);
+    World {
+        routes: routes.routes(),
+        registry: Rc::new(Registry::default()),
         grants: Rc::new(Grants::default()),
         links: Rc::new(Links::default()),
-        secrets: None,
+        secrets: Rc::new(Secrets::default()),
+    }
+}
+
+#[test]
+fn with_no_store_every_route_answers_501_for_members() {
+    let w = unbound(true);
+    assert_eq!(w.routes.len(), 8);
+    for r in &w.routes {
+        let name = r.name.as_str().to_string();
+        let reply = w
+            .call(&name, ADMIN, &[("member", "1"), ("user", "3")], db_body())
+            .unwrap();
+        assert_eq!(reply.status, 501, "{name}");
+        assert_eq!(
+            reply.body.get("data").unwrap().get("area"),
+            Some(&Value::from("members")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn no_users_port_makes_granting_unavailable_for_users() {
+    let w = world_without_users();
+    let reply = w
+        .call(
+            "ss-admin-api/member-grant-update",
+            ADMIN,
+            &[("member", "1"), ("user", "3")],
+            Value::map::<&str>([]),
+        )
+        .unwrap();
+    assert_eq!(reply.status, 501);
+    assert_eq!(
+        reply.body.get("data").unwrap().get("area"),
+        Some(&Value::from("users"))
+    );
+}
+
+fn world_without_users() -> World {
+    let registry = Rc::new(Registry::default());
+    let grants = Rc::new(Grants::default());
+    let links = Rc::new(Links::default());
+    let secrets = Rc::new(Secrets::default());
+    let ports = MembersPorts {
+        store: Some(MembersStore {
+            registry: registry.clone(),
+            grants: grants.clone(),
+            links: links.clone(),
+            secrets: secrets.clone(),
+        }),
         is_super_admin: Rc::new(|_| true),
         users: None,
     };
@@ -658,17 +718,106 @@ fn a_missing_secrets_port_makes_create_unavailable_and_no_users_port_makes_grant
     let w = World {
         routes: routes.routes(),
         registry,
-        grants: Rc::new(Grants::default()),
+        grants,
+        links,
+        secrets,
+    };
+    create(&w);
+    w
+}
+
+#[test]
+fn a_token_member_cannot_be_given_an_access() {
+    let w = world();
+    w.call(
+        "ss-admin-api/members-create",
+        ADMIN,
+        &[],
+        token_body("https://m.example"),
+    )
+    .unwrap();
+    let body = Value::map([
+        ("revision", Value::Int(1)),
+        ("access", Value::from("read-only")),
+    ]);
+    let e = w
+        .call(
+            "ss-admin-api/member-update",
+            ADMIN,
+            &[("member", "1")],
+            body,
+        )
+        .unwrap_err();
+    assert_eq!(status(e), ("rest_invalid_param".into(), 400));
+}
+
+/// A secret store whose delete fails, to prove a failed DELETE leaves the member in place.
+struct FailingDelete(Secrets);
+impl ConnectionSecrets for FailingDelete {
+    fn put(&self, s: &SecretRef, v: &[u8], a: u64) -> Result<(), MembersError> {
+        self.0.put(s, v, a)
+    }
+    fn reveal(&self, s: &SecretRef) -> Result<Option<Secret>, MembersError> {
+        self.0.reveal(s)
+    }
+    fn delete(&self, _: &SecretRef, _: u64) -> Result<bool, MembersError> {
+        Err(MembersError::Secrets("the secret store failed"))
+    }
+}
+
+#[test]
+fn a_failed_delete_keeps_the_member_grants_and_can_be_retried() {
+    let registry = Rc::new(Registry::default());
+    let grants = Rc::new(Grants::default());
+    let ports = MembersPorts {
+        store: Some(MembersStore {
+            registry: registry.clone(),
+            grants: grants.clone(),
+            links: Rc::new(Links::default()),
+            secrets: Rc::new(FailingDelete(Secrets::default())),
+        }),
+        is_super_admin: Rc::new(|_| true),
+        users: Some(Rc::new(Users)),
+    };
+    let pages = MemoryPageRegistry::new();
+    let routes = MemoryRouteRegistry::new();
+    registrar(ports)(&pages, &routes);
+    let w = World {
+        routes: routes.routes(),
+        registry: registry.clone(),
+        grants: grants.clone(),
         links: Rc::new(Links::default()),
         secrets: Rc::new(Secrets::default()),
     };
-    let reply = w
-        .call("ss-admin-api/members-create", ADMIN, &[], db_body())
-        .unwrap();
-    assert_eq!(reply.status, 501);
-    assert_eq!(
-        reply.body.get("data").unwrap().get("area"),
-        Some(&Value::from("members"))
-    );
-    assert!(w.registry.rows.borrow().is_empty());
+    create(&w);
+    w.call(
+        "ss-admin-api/member-grant-update",
+        ADMIN,
+        &[("member", "1"), ("user", "3")],
+        Value::map::<&str>([]),
+    )
+    .unwrap();
+    let e = w
+        .call(
+            "ss-admin-api/member-delete",
+            ADMIN,
+            &[("member", "1")],
+            Value::Null,
+        )
+        .unwrap_err();
+    assert_eq!(status(e), ("ss_admin_members_failed".into(), 500));
+    assert_eq!(registry.rows.borrow().len(), 1);
+    assert_eq!(grants.0.borrow().len(), 1);
+}
+
+fn json(value: &Value) -> serde_json::Value {
+    match value {
+        Value::Null => serde_json::Value::Null,
+        Value::Bool(b) => (*b).into(),
+        Value::Int(n) => (*n).into(),
+        Value::String(s) => s.clone().into(),
+        Value::List(items) => items.iter().map(json).collect(),
+        Value::Map(map) => map.iter().map(|(k, v)| (k.clone(), json(v))).collect(),
+        other => panic!("unexpected {other:?}"),
+    }
 }

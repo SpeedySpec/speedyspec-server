@@ -4,9 +4,10 @@ use speedyspec_admin_contracts::{AdminCall, AdminReply};
 use speedyspec_admin_members_contracts::Grant;
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_users_contracts::UserLookup;
 
 use super::{
-    MembersPorts, Out, error, int, invalid_param, member_id, member_not_found, unavailable, user_id,
+    MembersStore, Out, error, int, invalid_param, member_id, member_not_found, unavailable, user_id,
 };
 
 /// `{user, member, role, localLogin, readOnly, revision}`.
@@ -25,7 +26,7 @@ fn view(grant: &Grant) -> Value {
 }
 
 /// `GET members/{member}/grants`.
-pub(super) fn list(ports: &MembersPorts, call: &AdminCall) -> Out<AdminReply> {
+pub(super) fn list(ports: &MembersStore, call: &AdminCall) -> Out<AdminReply> {
     let member = member_id(call)?;
     ports.registry.get(member)?.ok_or_else(member_not_found)?;
     let grants = ports.grants.for_member(member)?;
@@ -35,11 +36,15 @@ pub(super) fn list(ports: &MembersPorts, call: &AdminCall) -> Out<AdminReply> {
 }
 
 /// `PUT members/{member}/grants/{user}`: an absent field keeps its value, `null` clears it.
-pub(super) fn put(ports: &MembersPorts, call: &AdminCall) -> Out<AdminReply> {
+pub(super) fn put(
+    ports: &MembersStore,
+    users: Option<&dyn UserLookup>,
+    call: &AdminCall,
+) -> Out<AdminReply> {
     let member = member_id(call)?;
     let user = user_id(call)?;
     ports.registry.get(member)?.ok_or_else(member_not_found)?;
-    let Some(users) = &ports.users else {
+    let Some(users) = users else {
         return Err(unavailable("users"));
     };
     let exists = users
@@ -84,7 +89,7 @@ pub(super) fn put(ports: &MembersPorts, call: &AdminCall) -> Out<AdminReply> {
 }
 
 /// `DELETE members/{member}/grants/{user}`: `{deleted: true, previous}`.
-pub(super) fn delete(ports: &MembersPorts, call: &AdminCall) -> Out<AdminReply> {
+pub(super) fn delete(ports: &MembersStore, call: &AdminCall) -> Out<AdminReply> {
     let member = member_id(call)?;
     let user = user_id(call)?;
     let not_found = || error("ss_admin_grant_not_found", "No such grant.", 404);
