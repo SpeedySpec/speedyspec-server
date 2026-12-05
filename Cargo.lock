@@ -7499,9 +7499,15 @@ name = "speedyspec-wp-users"
 version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hmac 0.13.0",
+ "md-5",
  "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
  "speedyspec-data",
  "speedyspec-php-serialize",
+ "speedyspec-secrets-contracts",
  "speedyspec-wp-db-contracts",
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
@@ -7511,6 +7517,7 @@ dependencies = [
  "speedyspec-wp-options-contracts",
  "speedyspec-wp-users-contracts",
  "speedyspec-wp-users-memory",
+ "subtle",
 ]
 
 [[package]]
