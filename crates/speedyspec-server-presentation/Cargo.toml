@@ -32,4 +32,4 @@ tracing = "0.1"
 salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2", "test"] }
 speedyspec-server-infra-access-dev = { path = "../speedyspec-server-infra-access-dev" }
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

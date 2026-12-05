@@ -13,8 +13,8 @@ use speedyspec_server_infra_access_dev::{DenySignedIn, DevAllowAll};
 use std::time::{Duration, Instant};
 
 use speedyspec_server_presentation::{
-    AppHandle, Fallback, ForwardedHeaders, FrameAnswer, Handshake, LiveApps, LiveEndpoint,
-    LiveRequest, PhpCall, PhpEndpoint, ServeState, StaticApp, build_router,
+    AppHandle, Fallback, ForwardedHeaders, FrameAnswer, Handshake, LiveApps, LiveDrain,
+    LiveEndpoint, LiveRequest, PhpCall, PhpEndpoint, ServeState, StaticApp, build_router,
 };
 use speedyspec_server_static::StaticSet;
 
@@ -496,6 +496,12 @@ impl LiveEndpoint for CountingApp {
 
 /// A static app at `/`, and PHP apps at `/live/` (live, public), `/gated/` (live, signed-in) and `/plain/` (no live).
 fn live_service(app: Arc<CountingApp>) -> (tempfile::TempDir, Service) {
+    let (dir, router) = live_router(app);
+    (dir, Service::new(router))
+}
+
+/// The router of [`live_service`].
+fn live_router(app: Arc<CountingApp>) -> (tempfile::TempDir, Router) {
     let dir = tempfile::tempdir().unwrap();
     let public = set(
         &dir.path().join("public"),
@@ -532,7 +538,7 @@ fn live_service(app: Arc<CountingApp>) -> (tempfile::TempDir, Service) {
         gate_app: None,
         live: Default::default(),
     };
-    (dir, Service::new(build_router(Arc::new(state))))
+    (dir, build_router(Arc::new(state)))
 }
 
 /// An HTTP/1.1 WebSocket upgrade request.
@@ -628,4 +634,22 @@ async fn a_bad_websocket_handshake_never_reaches_the_app() {
         );
     }
     assert_eq!(count(&app.handshakes) + count(&app.served), 0);
+}
+
+#[tokio::test]
+async fn a_draining_server_refuses_upgrades_before_the_handshake() {
+    let app = Arc::new(CountingApp::default());
+    let (_dir, router) = live_router(app.clone());
+    let drain = LiveDrain::default();
+    drain.close_all();
+    let service = Service::new(Router::new().hoop(drain).push(router));
+    for request in [
+        ws_upgrade("/live/", Some("13")),
+        extended_connect("/live/", "websocket"),
+    ] {
+        let response = service.handle(request).await;
+        assert_eq!(response.status_code, Some(StatusCode::SERVICE_UNAVAILABLE));
+        assert_eq!(response.headers().get("retry-after").unwrap(), "1");
+    }
+    assert_eq!(count(&app.handshakes), 0);
 }

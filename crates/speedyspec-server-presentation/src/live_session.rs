@@ -69,6 +69,11 @@ impl LiveDrain {
         self.0.send_replace(false);
     }
 
+    /// Whether the connections are told to close.
+    fn is_closing(&self) -> bool {
+        *self.0.borrow()
+    }
+
     /// Resolves once the connections are told to close.
     fn closing(&self) -> impl Future<Output = ()> + Send + 'static {
         let mut receiver = self.0.subscribe();
@@ -383,6 +388,10 @@ pub async fn relay<S: LiveSession>(
 /// How long a closing WebSocket waits for the client's close frame, reading and dropping what it still sends.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
+/// How long one send (an answer, a ping, a close frame) may wait for the client to read. A peer that keeps the
+/// connection open but stops reading would otherwise block the relay loop: no ping, idle close or drain.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// A WebSocket over an upgraded HTTP/1.1 connection or HTTP/2 stream.
 pub struct WsSession<T> {
     ws: WebSocketStream<T>,
@@ -400,6 +409,20 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> WsSession<T> {
     }
 }
 
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> WsSession<T> {
+    /// Sends `message`; an error means the connection is gone, or the client stopped reading.
+    async fn send(&mut self, message: Message) -> Result<(), ()> {
+        match tokio::time::timeout(SEND_TIMEOUT, self.ws.send(message)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(()),
+            Err(_) => {
+                tracing::debug!(event = "live_send_timed_out", "the client stopped reading");
+                Err(())
+            }
+        }
+    }
+}
+
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveSession for WsSession<T> {
     type Reply = ();
 
@@ -411,7 +434,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveSession for WsSession<T> {
             Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => Inbound::Traffic,
             Some(Ok(Message::Close(_))) => {
                 // The close reply is queued; send it.
-                let _ = self.ws.flush().await;
+                let _ = tokio::time::timeout(SEND_TIMEOUT, self.ws.flush()).await;
                 Inbound::Gone
             }
             Some(Err(tungstenite::Error::Capacity(_))) => Inbound::Refuse(close::TOO_BIG),
@@ -428,14 +451,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveSession for WsSession<T> {
             self.close(close::INTERNAL).await;
             return Err(());
         };
-        self.ws.send(Message::Text(text)).await.map_err(|_| ())
+        self.send(Message::Text(text)).await
     }
 
     async fn ping(&mut self) -> Result<(), ()> {
-        self.ws
-            .send(Message::Ping(Bytes::new()))
-            .await
-            .map_err(|_| ())
+        self.send(Message::Ping(Bytes::new())).await
     }
 
     async fn close(&mut self, code: u16) {
@@ -443,7 +463,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveSession for WsSession<T> {
             code: CloseCode::from(code),
             reason: Utf8Bytes::from_static(""),
         };
-        if self.ws.send(Message::Close(Some(frame))).await.is_err() {
+        if self.send(Message::Close(Some(frame))).await.is_err() {
             return;
         }
         // Wait for the client's close frame. A read the server refused (a message too big) leaves the rest of it
@@ -495,6 +515,14 @@ pub(crate) async fn websocket(
             header::SEC_WEBSOCKET_VERSION,
             HeaderValue::from_static("13"),
         );
+        return crate::service::write(res, answer);
+    }
+    // A draining generation would close the connection with `1012` at once: refuse it before the app's handshake.
+    if drain.is_closing() {
+        let mut answer = text(StatusCode::SERVICE_UNAVAILABLE, "try again shortly");
+        answer
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
         return crate::service::write(res, answer);
     }
     if req.extensions().get::<OnUpgrade>().is_none() {
@@ -745,5 +773,71 @@ mod tests {
             frame_answer(StatusCode::OK, Bytes::from_static(b"\xff")),
             FrameAnswer::Close(close::INTERNAL)
         ));
+    }
+
+    #[test]
+    fn the_manifest_credential_prefix_is_the_contract_bearer_prefix() {
+        assert_eq!(
+            speedyspec_server_domain::LiveSection::CREDENTIAL_PREFIX,
+            speedyspec_runtime_contract::live::BEARER_PREFIX
+        );
+    }
+
+    /// An app that answers every message with `size` bytes.
+    #[derive(Debug)]
+    struct Replies(usize);
+
+    #[async_trait]
+    impl LiveEndpoint for Replies {
+        async fn handshake(&self, _: &PhpCall, _: &LiveRequest, _: &[String]) -> Handshake {
+            Handshake::Refused(text(StatusCode::FORBIDDEN, "forbidden"))
+        }
+
+        async fn frame(&self, _: &PhpCall, _: &LiveRequest, _: Bytes) -> FrameAnswer {
+            FrameAnswer::Reply(Bytes::from(vec![b'a'; self.0]))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_stops_reading_cannot_stall_the_relay() {
+        let (server, client) = tokio::io::duplex(1024);
+        let session = WsSession::new(server).await;
+        let mut client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+        let call = PhpCall {
+            mount_prefix: "/".to_string(),
+            rel_path: String::new(),
+            origin: crate::forwarded::origin(
+                std::net::Ipv4Addr::LOCALHOST.into(),
+                &HeaderMap::new(),
+                false,
+                &[],
+                crate::ForwardedHeaders::XForwarded,
+            ),
+        };
+        let request = LiveRequest {
+            kind: LiveKind::WebSocket,
+            uri: http::Uri::from_static("/"),
+            version: http::Version::HTTP_11,
+            headers: HeaderMap::new(),
+            local_port: None,
+        };
+        let drain = LiveDrain::default();
+        let relay = tokio::spawn(relay(
+            session,
+            Arc::new(Replies(256 * 1024)),
+            call,
+            request,
+            LiveSettings::default(),
+            drain.clone(),
+        ));
+        client.send(Message::text("x")).await.unwrap();
+        // The client never reads: the reply fills the connection's buffers and its send blocks.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        drain.close_all();
+        tokio::time::timeout(Duration::from_secs(60), relay)
+            .await
+            .expect("a stalled send ends the connection")
+            .unwrap();
+        drop(client);
     }
 }

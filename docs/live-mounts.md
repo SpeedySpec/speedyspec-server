@@ -66,6 +66,9 @@ Only a `200` answer with `X-SS-Live-Accept: <one of the offered protocols>` upgr
 protocol (`Sec-WebSocket-Protocol`, or `WT-Protocol`). Any other answer is sent to the client as the refused upgrade's
 response (for example the app's `401` or `403` JSON), and no connection is opened.
 
+The handshake, like every message, always goes to the mount's entry script, whatever the upgrade's path: a path that
+resolves to a static file, or to a directory redirect, has no script to decide, and the upgrade answers `502`.
+
 The app authenticates the handshake as it authenticates any request (for the admin API: WordPress's REST
 authentication, the bearer token, or the cookie with its `wp_rest` nonce in the URL), and checks `Origin` itself:
 browsers apply no CORS to WebSocket, so the app's origin check is the defence against cross-site WebSocket hijacking.
@@ -105,13 +108,17 @@ may come back in a different order than the messages; the app's protocol pairs t
 
 - Messages over 1 MiB (either direction) close the connection with `1009`.
 - Binary WebSocket messages close it with `1003`.
-- A ping every 30 s; no traffic for 120 s closes it.
+- A ping every 30 s; no traffic for 120 s closes it with `1001` (Going Away). Every frame counts as traffic, pongs
+  included, so the idle close reaches only peers that stop answering pings.
+- Every send (an answer, a ping, a close) gives up after a few seconds: a peer that keeps its connection open but
+  stops reading is dropped, so it cannot hold up pings, the idle close or the drain.
 
 ### 6. Draining and handoff
 
 When a generation stops accepting (`stop_accepting`), every live connection is closed at once with `1012` (Service
 Restart); a WebTransport session is closed with application code `1012`. Relays already running finish first,
-bounded by `request_timeout`. Without this, `wait_idle` would wait out its 30 s for connections that never go idle.
+bounded by `request_timeout`. An upgrade that arrives while the generation drains is refused before its handshake
+with `503` and `Retry-After: 1`. Without this, `wait_idle` would wait out its 30 s for connections that never go idle.
 Clients reconnect, and reach the new generation. Connections are never handed between generations.
 
 ### 7. Sign-out and revocation
