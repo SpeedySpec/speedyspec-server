@@ -5434,6 +5434,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-jws"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "speedyspec-native-stage"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6116,9 +6129,8 @@ dependencies = [
  "hmac 0.13.0",
  "serde_json",
  "sha2 0.11.1",
+ "speedyspec-jws",
  "speedyspec-wp-users-contracts",
- "subtle",
- "zeroize",
 ]
 
 [[package]]
