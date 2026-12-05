@@ -1742,3 +1742,34 @@ fn page_lookup_any_order_encoding_and_length() {
     };
     assert_eq!(tabs.len(), 1, "{}", json(&reply.body));
 }
+
+/// Plain handler that is never called: the live route only has to be registered.
+struct NeverCalled;
+
+impl speedyspec_admin_contracts::PlainRouteHandler for NeverCalled {
+    fn handle(&self, _call: &AdminCall) -> Result<AdminReply, AdminError> {
+        unreachable!("the router never calls the live route")
+    }
+}
+
+#[test]
+fn features_name_live_while_the_live_route_is_registered() {
+    let world = World::new();
+    world
+        .routes
+        .register(AdminRoute {
+            name: RouteName::new(speedyspec_live_contracts::routes::LIVE_ROUTE).unwrap(),
+            route: "/live".to_owned(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Plain(Rc::new(NeverCalled)),
+            capability: None,
+            hooks: vec![],
+        })
+        .unwrap();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    assert_eq!(
+        reply.body.get("features"),
+        Some(&Value::List(vec![Value::from("live")]))
+    );
+}

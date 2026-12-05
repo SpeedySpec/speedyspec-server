@@ -11,10 +11,7 @@ use speedyspec_rest_contracts::RestMethod;
 
 use crate::frame::FrameRun;
 
-/// The handshake route's name: `GET /live`.
-pub const LIVE_ROUTE: &str = "ss-admin-api/live";
-/// The frame route's name: `POST /live`, one JSON-RPC frame.
-pub const LIVE_FRAME_ROUTE: &str = "ss-admin-api/live-frame";
+pub use speedyspec_live_contracts::routes::{LIVE_FRAME_ROUTE, LIVE_ROUTE};
 
 /// Answers the handshake the server makes before it upgrades a connection: authenticates the request and checks its
 /// origin. The runtime implements it.

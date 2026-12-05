@@ -178,3 +178,128 @@ fn other_roles_have_no_live_route() {
     assert_eq!(answer.status, 404);
     assert_eq!(json_of(&answer)["code"], "rest_no_route");
 }
+
+/// The routes a worker registers in the admin API role, from the same registrars, read without serving them: the
+/// shell's routes (its ports are never built at registration), minus the live routes themselves (C5).
+fn registered_routes() -> Vec<speedyspec_admin_contracts::AdminRoute> {
+    use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry};
+    use speedyspec_admin_contracts::RouteRegistry;
+    use speedyspec_transport_live::{LIVE_FRAME_ROUTE, LIVE_ROUTE};
+
+    let pages = MemoryPageRegistry::new();
+    let routes = MemoryRouteRegistry::new();
+    let never: speedyspec_admin_shell::PortsFactory =
+        std::rc::Rc::new(|| unreachable!("registering builds no ports"));
+    speedyspec_admin_shell::shell_registrar(never)(&pages, &routes);
+    routes
+        .routes()
+        .into_iter()
+        .filter(|r| r.name.as_str() != LIVE_ROUTE && r.name.as_str() != LIVE_FRAME_ROUTE)
+        .collect()
+}
+
+/// An example value for a path parameter's pattern, `None` for a shape the sampler does not know.
+fn sample(pattern: &str) -> Option<&'static str> {
+    match pattern {
+        r"\d+" | r"[\d]+" => Some("1"),
+        "[^/]+" | r"[\w-]+" | r"[\w]+" => Some("general"),
+        _ => None,
+    }
+}
+
+/// `route` with every `(?P<name>pattern)` group replaced by its sample, and the samples by name; `Err` names the
+/// first group the sampler cannot fill.
+fn fill(route: &str) -> Result<(String, serde_json::Map<String, Value>), String> {
+    let mut path = String::new();
+    let mut params = serde_json::Map::new();
+    let mut rest = route;
+    while let Some(start) = rest.find("(?P<") {
+        path.push_str(&rest[..start]);
+        let group = &rest[start + 4..];
+        let name_end = group.find('>').ok_or_else(|| route.to_owned())?;
+        let name = &group[..name_end];
+        let body = &group[name_end + 1..];
+        let (mut depth, mut end, mut escaped) = (1, None, false);
+        for (i, c) in body.char_indices() {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let end = end.ok_or_else(|| route.to_owned())?;
+        let value = sample(&body[..end]).ok_or_else(|| format!("{route} ({name})"))?;
+        path.push_str(value);
+        params.insert(name.to_owned(), Value::from(value));
+        rest = &body[end + 1..];
+    }
+    path.push_str(rest);
+    Ok((path, params))
+}
+
+#[test]
+fn every_route_answers_live_as_over_rest() {
+    let routes = registered_routes();
+    assert!(!routes.is_empty());
+    let unsampled: Vec<String> = routes
+        .iter()
+        .filter_map(|r| {
+            fill(&r.route)
+                .err()
+                .map(|e| format!("{}: {e}", r.name.as_str()))
+        })
+        .collect();
+    assert!(
+        unsampled.is_empty(),
+        "routes whose path the sampler cannot build: {unsampled:?}"
+    );
+
+    let worker = Worker::start("admin-api");
+    let mut compared = 0;
+    for route in &routes {
+        let (path, params) = fill(&route.route).unwrap();
+        for method in &route.methods {
+            let method = method.as_str();
+            let rest = worker.send(&Request {
+                method: method.into(),
+                path: format!("/wp-json/ss-admin-api/v1{path}"),
+                query: String::new(),
+                headers: vec![("Host".into(), "localhost".into())],
+                body: Vec::new(),
+            });
+            let rest_body = json_of(&rest);
+            let call = json!({
+                "jsonrpc": "2.0", "id": 1, "method": route.name.as_str(),
+                "params": {"path": params, "method": method}
+            });
+            let live = worker.send(&frame(&call));
+            assert_eq!(live.status, 200, "{} {method}", route.name.as_str());
+            let reply = json_of(&live);
+            let what = format!(
+                "{} {method}: live {reply}, REST {} {rest_body}",
+                route.name.as_str(),
+                rest.status
+            );
+            if (200..300).contains(&rest.status) {
+                assert_eq!(reply["result"], rest_body, "{what}");
+            } else {
+                let error = &reply["error"];
+                assert_eq!(error["code"], -32000, "{what}");
+                assert_eq!(error["data"]["status"], rest.status, "{what}");
+                assert_eq!(error["data"]["code"], rest_body["code"], "{what}");
+                assert_eq!(error["message"], rest_body["message"], "{what}");
+                assert_eq!(error["data"]["data"], rest_body["data"], "{what}");
+            }
+            compared += 1;
+        }
+    }
+    assert!(compared >= routes.len());
+}
