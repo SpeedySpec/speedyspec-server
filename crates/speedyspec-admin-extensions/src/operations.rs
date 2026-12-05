@@ -1,0 +1,114 @@
+//! The extension routes' operations: their contracts, for the REST transport to register, and their handlers, for the
+//! runtime to bind (as the shell's are, `speedyspec-admin-shell`'s `operations.rs`). Each takes the `AdminCall` built
+//! from the request, declares only the `rest` transport, and checks its own permission as its reference does.
+//!
+//! The input schema is an open object: the handler reads and checks the request's parameters itself, so a refused
+//! argument answers WordPress's error, not the operation API's.
+//!
+//! [`operation`], `Neutral` and `Everyone` copy the shell's private builder of the same names (ruling A10); the Q3
+//! follow-up moves both copies into one shared place.
+
+use std::any::Any;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use indexmap::IndexMap;
+use speedyspec_admin_contracts::{PlainRouteHandler, RouteName};
+use speedyspec_admin_shell::ShellOperation;
+use speedyspec_operation_contracts::{
+    Caller, Category, ContractMapper, ContractSpec, Kind, Labels, OperationError, OperationName,
+    OperationSpec, PermissionCheck, Schema, SchemaKind, Value,
+};
+
+use crate::ExtensionPortsFactory;
+use crate::routes::fs_credentials::FsCredentialsRoute;
+
+/// The Connection Information form of the package pages (`GET filesystem-credentials`).
+pub const FILESYSTEM_CREDENTIALS: &str = "ss-admin-api/filesystem-credentials";
+
+/// The transport the extension operations are served on.
+const REST: &str = "rest";
+
+/// The extension routes' operations, answering through the ports `ports` builds.
+pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation> {
+    vec![operation(
+        FILESYSTEM_CREDENTIALS,
+        Kind::Query,
+        "Filesystem credentials form",
+        "The Connection Information form a package page asks with before a write: whether credentials are needed, and the fields it shows or locks.",
+        Rc::new(FsCredentialsRoute { ports }),
+    )]
+}
+
+fn operation(
+    name: &str,
+    kind: Kind,
+    title: &str,
+    description: &str,
+    handler: Rc<dyn PlainRouteHandler>,
+) -> ShellOperation {
+    let open = || ContractSpec {
+        schema: Schema::of(SchemaKind::Object {
+            properties: IndexMap::new(),
+            additional_properties: true,
+        }),
+        mapper: Rc::new(Neutral),
+    };
+    ShellOperation {
+        spec: OperationSpec {
+            name: OperationName::parse(name).expect("the extension operation names are valid"),
+            kind,
+            resource: None,
+            idempotent: kind == Kind::Query,
+            destructive: false,
+            pagination: None,
+            input: open(),
+            output: ContractSpec {
+                schema: Schema::of(SchemaKind::Any),
+                mapper: Rc::new(Neutral),
+            },
+            errors: Vec::new(),
+            labels: Labels {
+                title: title.to_owned(),
+                description: description.to_owned(),
+            },
+            deprecated: None,
+            transports: Some(BTreeSet::from([REST.to_owned()])),
+            permission: Rc::new(Everyone),
+        },
+        route: RouteName::new(name).expect("the extension route names are valid"),
+        handler,
+    }
+}
+
+/// The neutral value as its own value object: the handler reads the request, not a typed input.
+struct Neutral;
+
+impl ContractMapper for Neutral {
+    fn type_name(&self) -> &str {
+        "Value"
+    }
+
+    fn hydrate(&self, value: &Value) -> Result<Box<dyn Any>, OperationError> {
+        Ok(Box::new(value.clone()))
+    }
+
+    fn extract(&self, object: &dyn Any) -> Result<Value, OperationError> {
+        object.downcast_ref::<Value>().cloned().ok_or_else(|| {
+            OperationError::new(
+                "invalid_output",
+                Category::Internal,
+                "the output is not a neutral value",
+            )
+        })
+    }
+}
+
+/// Everyone may call: the handler checks who may, as its reference's permission callback does.
+struct Everyone;
+
+impl PermissionCheck for Everyone {
+    fn check(&self, _: &Caller, _: &dyn Any) -> Result<(), OperationError> {
+        Ok(())
+    }
+}

@@ -17,7 +17,10 @@ use speedyspec_admin_extensions::{
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_filesystem_contracts::{
+    Filesystem, FsConstants, FsContext, FsError, FsMethod, Resolved, Transports,
+};
+use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
@@ -200,12 +203,129 @@ impl Metadata for UnusedMeta {
     }
 }
 
+/// The site's options in memory; every `update_option()` is recorded as `(name, value, autoload)`.
+#[derive(Default)]
+pub struct FakeOptions {
+    pub values: RefCell<HashMap<String, HookValue>>,
+    pub updates: RefCell<Vec<(String, HookValue, HookValue)>>,
+}
+
+impl Options for FakeOptions {
+    fn get_option(
+        &self,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
+        Ok(self
+            .values
+            .borrow()
+            .get(name)
+            .cloned()
+            .or(default)
+            .unwrap_or(HookValue::Bool(false)))
+    }
+    fn add_option(
+        &self,
+        _: &str,
+        _: HookValue,
+        _: HookValue,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn update_option(
+        &self,
+        name: &str,
+        value: HookValue,
+        autoload: HookValue,
+    ) -> Result<bool, OptionsError> {
+        self.updates
+            .borrow_mut()
+            .push((name.to_owned(), value.clone(), autoload));
+        self.values.borrow_mut().insert(name.to_owned(), value);
+        Ok(true)
+    }
+    fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+}
+
+/// A PHP array of string keys and string values, as an option holds it.
+pub fn hook_strings(entries: &[(&str, &str)]) -> HookValue {
+    HookValue::Array(
+        entries
+            .iter()
+            .map(|(k, v)| (Key::Str((*k).to_owned()), HookValue::Str((*v).to_owned())))
+            .collect(),
+    )
+}
+
+// ---- The filesystem ---------------------------------------------------------------------------------------------
+
+/// `get_filesystem_method()` answers `method`; the transports and constants are a test's; each call is recorded.
+pub struct FakeFilesystem {
+    pub method: RefCell<FsMethod>,
+    pub transports: RefCell<Transports>,
+    pub constants: RefCell<FsConstants>,
+    pub calls: RefCell<Vec<String>>,
+}
+
+impl Default for FakeFilesystem {
+    fn default() -> FakeFilesystem {
+        FakeFilesystem {
+            method: RefCell::new(FsMethod::FtpExt),
+            transports: RefCell::new(Transports {
+                ftp_ext: true,
+                sockets: true,
+                ssh2: false,
+            }),
+            constants: RefCell::new(FsConstants::default()),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl Filesystem for FakeFilesystem {
+    fn method(&self, context: &FsContext, relaxed: bool) -> FsMethod {
+        self.calls
+            .borrow_mut()
+            .push(format!("method {context:?} {relaxed}"));
+        self.method.borrow().clone()
+    }
+    fn connect(&self, _: &Resolved, _: &FsContext, _: bool) -> Result<(), Option<FsError>> {
+        self.calls.borrow_mut().push("connect".into());
+        Ok(())
+    }
+    fn transports(&self) -> Transports {
+        self.calls.borrow_mut().push("transports".into());
+        *self.transports.borrow()
+    }
+    fn constants(&self) -> FsConstants {
+        self.calls.borrow_mut().push("constants".into());
+        self.constants.borrow().clone()
+    }
+}
+
 // ---- Hooks ------------------------------------------------------------------------------------------------------
 
-/// Records every hook fired, `(hook, args)`, in order; filters return their first argument.
+/// Records every hook fired, `(hook, args)`, in order; filters return their first argument, or the answer a test
+/// set for the hook.
 #[derive(Default)]
 pub struct FakeHooks {
     pub fired: RefCell<Vec<(String, Vec<Value>)>>,
+    pub answers: RefCell<HashMap<String, Value>>,
+}
+
+impl FakeHooks {
+    /// The arguments of each firing of `hook`, in order.
+    pub fn args_of(&self, hook: &str) -> Vec<Vec<Value>> {
+        self.fired
+            .borrow()
+            .iter()
+            .filter(|(h, _)| h == hook)
+            .map(|(_, args)| args.clone())
+            .collect()
+    }
 }
 
 impl ShellHooks for FakeHooks {
@@ -213,6 +333,9 @@ impl ShellHooks for FakeHooks {
         self.fired
             .borrow_mut()
             .push((hook.to_owned(), args.to_vec()));
+        if let Some(answer) = self.answers.borrow().get(hook) {
+            return Ok(answer.clone());
+        }
         Ok(args.first().cloned().unwrap_or_default())
     }
     fn do_action(&self, hook: &str, args: &[Value]) -> Result<(), ShellFailure> {
@@ -422,6 +545,7 @@ impl ClassicEnvironment for UnusedClassic {
 /// Every area unbound; the always-bound ports are the fakes above.
 pub struct World {
     pub identity: Rc<FakeIdentity>,
+    pub options: Rc<FakeOptions>,
     pub hooks: Rc<FakeHooks>,
     pub helpers: Rc<FakeHelpers>,
     pub writes: Rc<FakeWriteRunner>,
@@ -433,6 +557,7 @@ impl World {
     pub fn new() -> World {
         World {
             identity: Rc::new(FakeIdentity::default()),
+            options: Rc::new(FakeOptions::default()),
             hooks: Rc::new(FakeHooks::default()),
             helpers: Rc::new(FakeHelpers::default()),
             writes: Rc::new(FakeWriteRunner::default()),
@@ -444,7 +569,7 @@ impl World {
     pub fn ports(&self) -> ExtensionPorts {
         ExtensionPorts {
             identity: self.identity.clone(),
-            options: Rc::new(UnusedOptions),
+            options: self.options.clone(),
             network_options: Rc::new(UnusedOptions),
             meta: Rc::new(UnusedMeta),
             hooks: self.hooks.clone(),

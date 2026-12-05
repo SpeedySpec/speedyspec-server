@@ -11,13 +11,32 @@
 //! [`check_capability`]); [`validate_file`], WordPress's path check, in Rust; the list query a plugin write returns
 //! to ([`scalar_query`], [`list_query`]) and its location ([`plugin_list_location`]); and the reads of a directory
 //! answer ([`php_value`], [`str_field`]).
+//!
+//! - [`extensions_registrar`] registers the routes: `filesystem-credentials` (`GET`, `ss-admin-api/filesystem-credentials`,
+//!   an operation: it fires `request_filesystem_credentials` and `fs_ftp_connection_types`).
+//! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
+//! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
+//!   write shares.
 
+mod credentials;
 mod directory;
 mod errors;
 mod locations;
+mod operations;
 mod paths;
 mod ports;
+mod routes;
 mod value;
+
+use std::rc::Rc;
+
+use speedyspec_admin_contracts::{AdminRoute, Registrar, RouteHandler, RouteName};
+use speedyspec_rest_contracts::RestMethod;
+
+pub use credentials::{
+    Answer, CREDENTIAL_FIELDS, CredentialsForm, FormError, FormLabels, Submitted,
+    credentials_required, form, redact, resolve,
+};
 
 pub use directory::str_field;
 pub use errors::{
@@ -25,9 +44,34 @@ pub use errors::{
     invalid_params, missing_params, not_logged_in, require,
 };
 pub use locations::plugin_list_location;
+pub use operations::{FILESYSTEM_CREDENTIALS, extensions_operations};
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
     ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
     GuardEnding, GuardExitAnswer, Guarded, KsesList, RequestFiles, WriteRunner,
 };
 pub use value::php_value;
+
+/// The extension routes, registered at the start of every request. The operation routes are answered by
+/// [`extensions_operations`]' handlers, which the runtime binds; `_ports` is for the plain routes' handlers.
+pub fn extensions_registrar(_ports: ExtensionPortsFactory) -> Registrar {
+    Rc::new(move |_pages, routes| {
+        let filesystem_credentials = AdminRoute {
+            name: route_name(FILESYSTEM_CREDENTIALS),
+            route: "/filesystem-credentials".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Operation(FILESYSTEM_CREDENTIALS.into()),
+            capability: None,
+            hooks: vec![
+                "request_filesystem_credentials".into(),
+                "fs_ftp_connection_types".into(),
+            ],
+        };
+        // The extension routes' own patterns always compile.
+        let _ = routes.register(filesystem_credentials);
+    })
+}
+
+fn route_name(name: &str) -> RouteName {
+    RouteName::new(name).expect("the extension route names are valid")
+}

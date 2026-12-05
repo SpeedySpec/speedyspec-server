@@ -19,8 +19,10 @@ speedyspec-admin-contracts.workspace = true
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
 speedyspec-wp-extension-directory-contracts.workspace = true
 speedyspec-wp-filesystem-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-plugins-contracts.workspace = true
@@ -29,6 +31,3 @@ speedyspec-wp-themes-contracts.workspace = true
 speedyspec-wp-updates-contracts.workspace = true
 speedyspec-wp-upgrader-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
-
-[dev-dependencies]
-speedyspec-wp-hooks-contracts.workspace = true

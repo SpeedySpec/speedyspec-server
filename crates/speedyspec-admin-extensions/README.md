@@ -11,6 +11,9 @@ filesystem credentials), in plain Rust over ports.
 - What every route shares: WordPress's REST errors (`rest_not_logged_in`, capability refusals, the text errors of
   classic functions), `validate_file()`, the Plugins list query and location, and typed reads of a
   `plugins_api()`/`themes_api()` answer.
+- The filesystem credentials every package write shares: their resolution (`request_filesystem_credentials()`'s
+  rules over the request's fields), the Connection Information form, `fs_credentials_required`, and the removal of
+  passwords and keys from any text an answer carries; and the `filesystem-credentials` route.
 
 The crate is pure Rust: it depends on contracts, `speedyspec-admin` and `speedyspec-admin-shell` only, and builds
 and tests without PHP.
