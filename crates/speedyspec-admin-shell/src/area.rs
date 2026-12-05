@@ -224,6 +224,22 @@ impl<'a> RouteArgs<'a> {
         }
     }
 
+    /// A required `integer` argument (`rest_is_integer()`), sanitized to `(int)`: missing when not given (null is
+    /// not given), `0` when missing or refused.
+    pub fn required_integer(&mut self, name: &'static str) -> i64 {
+        match param(self.call, name) {
+            None | Some(Value::Null) => {
+                self.missing.push(name);
+                0
+            }
+            Some(value) => rest_integer(value).unwrap_or_else(|| {
+                self.refused
+                    .push(not_of_type(self.helpers, name, "integer"));
+                0
+            }),
+        }
+    }
+
     /// An array of integers (`[]` by default), sanitized as the schema does: a list given as text split by
     /// `wp_parse_list()`, each entry `(int)`. One entry that is not an integer refuses the argument.
     pub fn integers(&mut self, name: &'static str) -> Vec<i64> {

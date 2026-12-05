@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminError, BulkActions, BulkOutcome, PrivacyStep, StepEnd, WriteScope,
+    AdminCall, AdminError, BulkActions, BulkOutcome, PrivacyStep, RouteName, StepEnd, WriteScope,
 };
 use speedyspec_admin_php::{
     AdminArea, PhpBulkActions, PhpClassicEnvironment, PhpPrivacyStep, PhpShellHooks, PhpWriteScope,
@@ -24,8 +24,17 @@ use speedyspec_hooks::Value;
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_operation_contracts::Value as Neutral;
 use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_posts_contracts::{
+    Filter, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostStatusName, PostTypeArg,
+    PostTypeName, Posts, Slug,
+};
+use speedyspec_wp_privacy_contracts::{
+    PersonalDataPages, PortError, PrivacyError, RequestId, StepEnded, UserRequest, UserRequests,
+};
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 
 /// The WordPress functions the adapters call, as small stand-ins.
@@ -134,6 +143,8 @@ impl Screens for FakeScreens {
 struct Env {
     screens: Rc<FakeScreens>,
     bulk: PhpBulkActions,
+    admin: AdminArea,
+    pages: Rc<Pages>,
 }
 
 type Case = fn(&Php, &Env) -> Result<(), String>;
@@ -592,6 +603,445 @@ fn case_profile_page_conflict_false(php: &Php, _env: &Env) -> Result<(), String>
     check(!page.define(true), || "conflicts the other way".into())
 }
 
+// ---- The privacy steps (Task 12): the export and erase routes over the PHP adapters ----------------------------------
+
+/// What the steps call beyond the stand-ins above: a `WP_Error` (a superset of the forms' one, which it may precede),
+/// `esc_html()`, `is_email()`, `wp_kses()` keeping the elements allowed, core's user exporter, and a plugin's
+/// exporter and eraser whose behaviour `$GLOBALS['acme_mode']` picks.
+const PRIVACY_PLUGIN: &str = r#"
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public $errors = array();
+        public $error_data = array();
+        public function __construct($code = '', $message = '') { if ('' !== $code) { $this->errors[$code][] = $message; } }
+        public function add($code, $message, $data = '') {
+            $this->errors[$code][] = $message;
+            if (!empty($data)) { $this->error_data[$code] = $data; }
+        }
+        public function get_error_codes() { return array_keys($this->errors); }
+        public function get_error_messages($code = '') {
+            if ('' !== $code) { return $this->errors[$code] ?? array(); }
+            $all = array();
+            foreach ($this->errors as $messages) { $all = array_merge($all, $messages); }
+            return $all;
+        }
+        public function get_error_data($code) { return $this->error_data[$code] ?? null; }
+    }
+}
+if (!function_exists('is_wp_error')) { function is_wp_error($thing) { return $thing instanceof WP_Error; } }
+function esc_html($text) { return htmlspecialchars((string) $text, ENT_QUOTES); }
+function is_email($email) { return false !== strpos($email, '@') ? $email : false; }
+function wp_kses($html, $allowed) { return strip_tags($html, array_keys($allowed)); }
+function test_core_user_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function acme_exporter($email, $page) {
+    switch ($GLOBALS['acme_mode'] ?? 'ok') {
+        case 'json_error': echo 'noise'; wp_send_json_error('Acme <em>failed</em><script>x</script>');
+        case 'json_success': wp_send_json_success(array('done' => true, 'url' => 'https://x.test/export.zip'));
+        case 'die': ob_start(); echo 'half'; wp_die('Acme <em>died</em>');
+        case 'throw': echo 'half'; throw new RuntimeException('secret detail');
+        case 'wp_error': return new WP_Error('acme', 'Acme refused.');
+        default: return array('data' => array(array('group_id' => 'acme', 'item_id' => $email)), 'done' => $page > 1);
+    }
+}
+function acme_eraser($email, $page) {
+    return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array('Kept <em>one</em>'), 'done' => true);
+}
+add_filter('wp_privacy_personal_data_exporters', function ($exporters) {
+    $exporters['acme'] = array('exporter_friendly_name' => 'Acme', 'callback' => 'acme_exporter');
+    return $exporters;
+});
+add_filter('wp_privacy_personal_data_erasers', function ($erasers) {
+    $erasers['acme'] = array('eraser_friendly_name' => 'Acme', 'callback' => 'acme_eraser');
+    return $erasers;
+});
+"#;
+
+/// Every capability, for a signed-in caller.
+struct Everyone;
+
+impl speedyspec_operation_contracts::Identity for Everyone {
+    fn can(&self, user: Option<u64>, _: &str, _: &[Neutral]) -> bool {
+        user.is_some()
+    }
+}
+
+/// `get_post()`: export request 7 and erase request 8.
+struct RequestPosts;
+
+impl Posts for RequestPosts {
+    fn get(&self, id: PostRef, _: Filter) -> Result<Option<Post>, PostError> {
+        let PostRef::Id(PostId(id)) = id else {
+            return Ok(None);
+        };
+        let name = match id {
+            7 => "export_personal_data",
+            8 => "remove_personal_data",
+            _ => return Ok(None),
+        };
+        Ok(Some(Post {
+            id: PostId(id),
+            post_type: PostTypeName::new("user_request"),
+            name: Slug::from(name),
+            ..Post::default()
+        }))
+    }
+    fn field(&self, _: &str, _: PostRef, _: Filter) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn status(&self, _: PostRef) -> Result<Option<PostStatusName>, PostError> {
+        unimplemented!()
+    }
+    fn post_type(&self, _: PostRef) -> Result<Option<PostTypeName>, PostError> {
+        unimplemented!()
+    }
+    fn mime_type(&self, _: PostRef) -> Result<Option<MimeType>, PostError> {
+        unimplemented!()
+    }
+    fn ancestors(&self, _: PostRef) -> Result<Vec<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn parent_id(&self, _: PostRef) -> Result<Option<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn page_by_path(&self, _: &str, _: &PostTypeArg) -> Result<Option<Post>, PostError> {
+        unimplemented!()
+    }
+    fn page_uri(&self, _: PostRef) -> Result<Option<Vec<u8>>, PostError> {
+        unimplemented!()
+    }
+    fn all_page_ids(&self) -> Result<Vec<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn count_posts(&self, _: &PostTypeName, _: &str) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn count_attachments(&self, _: Option<&MimeFilter>) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn last_post_date(&self, _: &str, _: &PostTypeName) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn last_post_modified(&self, _: &str, _: &PostTypeName) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn available_mime_types(&self, _: &PostTypeName) -> Result<Vec<MimeType>, PostError> {
+        unimplemented!()
+    }
+    fn update_cache(&self, _: &[Post]) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn clean_cache(&self, _: PostId) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn prime_caches(&self, _: &[PostId], _: bool, _: bool) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn prime_parent_caches(&self, _: &[PostId]) -> Result<(), PostError> {
+        unimplemented!()
+    }
+}
+
+/// `wp_get_user_request()`: requests 7 (export) and 8 (erase) of `jane@x.test`.
+struct Requests;
+
+impl UserRequests for Requests {
+    fn action_types(&self) -> Vec<String> {
+        vec!["export_personal_data".into(), "remove_personal_data".into()]
+    }
+    fn create(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<Result<Option<RequestId>, PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn send(&self, _: RequestId) -> Result<Result<(), PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn resend(&self, _: RequestId) -> Result<Result<(), PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn complete(&self, _: RequestId) -> Result<Result<(), PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn get(&self, id: RequestId) -> Result<Option<UserRequest>, PortError> {
+        let action = match id.0 {
+            7 => "export_personal_data",
+            8 => "remove_personal_data",
+            _ => return Ok(None),
+        };
+        Ok(Some(UserRequest {
+            id,
+            user_id: 0,
+            email: "jane@x.test".into(),
+            action_name: action.into(),
+            status: "request-confirmed".into(),
+            created: 0,
+            modified: 0,
+            confirmed: 0,
+            completed: 0,
+        }))
+    }
+    fn cleanup(&self) -> Result<(), PortError> {
+        unimplemented!()
+    }
+}
+
+/// One export step call core's step was given: index, email, page, request, send as email, key.
+type ExportCall = (i64, String, i64, u64, bool, String);
+
+/// A step route's answer: `(status, body)`, or its error as `(status, code, message)`.
+type StepReply = Result<(u16, Neutral), (u16, String, String)>;
+
+/// Core's steps: the page passed on with `core` set (and each call kept); `end_with` makes the export step end the
+/// request with `wp_send_json_error( data )`; core's one exporter is `test_core_user_exporter`.
+#[derive(Default)]
+struct Pages {
+    calls: RefCell<Vec<ExportCall>>,
+    end_with: RefCell<Option<serde_json::Value>>,
+}
+
+impl PersonalDataPages for Pages {
+    fn export_page(
+        &self,
+        response: serde_json::Value,
+        exporter_index: i64,
+        email: &str,
+        page: i64,
+        request: RequestId,
+        send_as_email: bool,
+        exporter_key: &str,
+    ) -> Result<Result<serde_json::Value, StepEnded>, PortError> {
+        self.calls.borrow_mut().push((
+            exporter_index,
+            email.to_owned(),
+            page,
+            request.0,
+            send_as_email,
+            exporter_key.to_owned(),
+        ));
+        if let Some(data) = self.end_with.borrow().clone() {
+            return Ok(Err(StepEnded { data }));
+        }
+        let mut response = response;
+        response["core"] = serde_json::Value::Bool(true);
+        Ok(Ok(response))
+    }
+    fn erasure_page(
+        &self,
+        response: serde_json::Value,
+        _: i64,
+        _: &str,
+        _: i64,
+        _: RequestId,
+    ) -> Result<Result<serde_json::Value, StepEnded>, PortError> {
+        Ok(Ok(response))
+    }
+    fn default_exporters(&self) -> serde_json::Value {
+        serde_json::json!({
+            "wordpress-user": { "exporter_friendly_name": "WordPress User", "callback": "test_core_user_exporter" }
+        })
+    }
+    fn default_erasers(&self) -> serde_json::Value {
+        serde_json::json!({})
+    }
+}
+
+/// Calls step route `name` on request `id` as a signed-in user, with `body`; an error answered as `(status, code,
+/// message)`.
+fn call_step(env: &Env, name: &str, id: i64, body: &[(&str, Neutral)]) -> StepReply {
+    let admin = env.admin.clone();
+    let factory: speedyspec_admin_privacy::PrivacyPortsFactory =
+        Rc::new(move || admin.privacy_ports(Rc::new(Everyone), Rc::new(RequestPosts), None));
+    let operation = speedyspec_admin_privacy::privacy_operations(factory)
+        .into_iter()
+        .find(|o| o.spec.name.as_str() == name)
+        .expect("the step operation");
+    let call = AdminCall {
+        route: RouteName::new(name).unwrap(),
+        method: RestMethod::Post,
+        path_params: BTreeMap::from([("id".to_owned(), Neutral::Int(id))]),
+        query: BTreeMap::new(),
+        body: Neutral::Map(
+            body.iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        ),
+        user: Some(1),
+        headers: BTreeMap::new(),
+        raw_body: Vec::new(),
+    };
+    match operation.handler.handle(&call) {
+        Ok(reply) => Ok((reply.status, reply.body)),
+        Err(AdminError::Handler {
+            code,
+            message,
+            status,
+        }) => Err((status, code, message)),
+        Err(other) => Err((0, format!("{other:?}"), String::new())),
+    }
+}
+
+/// Exporter 2 (`acme`, after core's) page 1 in `mode`, the state checked restored afterwards.
+fn export_acme(php: &Php, env: &Env, mode: &str) -> Result<StepReply, String> {
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(php, &format!("$GLOBALS['acme_mode'] = '{mode}';"))?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-export",
+        7,
+        &[("exporter", Neutral::Int(2)), ("page", Neutral::Int(1))],
+    );
+    run(
+        php,
+        "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers'); unset($GLOBALS['acme_mode']);",
+    )?;
+    restored(php, &before).map_err(|e| format!("{mode}: {e}"))?;
+    Ok(got)
+}
+
+/// A plugin's exporter answering: core's step (natively at 10) gets the page and the seven arguments; the answer
+/// is the filtered page. Core's exporter, registered natively, comes first.
+fn case_privacy_export_plugin_answers(php: &Php, env: &Env) -> Result<(), String> {
+    env.pages.calls.borrow_mut().clear();
+    let got = export_acme(php, env, "ok")?;
+    let want = Neutral::map([
+        (
+            "data",
+            Neutral::List(vec![Neutral::map([
+                ("group_id", Neutral::from("acme")),
+                ("item_id", Neutral::from("jane@x.test")),
+            ])]),
+        ),
+        ("done", Neutral::Bool(false)),
+        ("core", Neutral::Bool(true)),
+    ]);
+    check(got == Ok((200, want)), || format!("{got:?}"))?;
+    let calls = env.pages.calls.borrow().clone();
+    check(
+        calls == vec![(2, "jane@x.test".into(), 1, 7, false, "acme".into())],
+        || format!("{calls:?}"),
+    )?;
+    // Exporter 1 is core's own.
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-export",
+        7,
+        &[("exporter", Neutral::Int(1)), ("page", Neutral::Int(1))],
+    );
+    run(
+        php,
+        "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers');",
+    )?;
+    check(
+        matches!(&got, Ok((200, body)) if body.get("done") == Some(&Neutral::Bool(true))),
+        || format!("core's exporter: {got:?}"),
+    )?;
+    check(
+        env.pages.calls.borrow().last().map(|c| c.5.clone()) == Some("wordpress-user".into()),
+        || format!("{:?}", env.pages.calls.borrow()),
+    )?;
+    restored(php, &before)
+}
+
+/// `wp_send_json_error()` in the exporter: 400 with its text, the noise before it ignored.
+fn case_privacy_export_plugin_json_error(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "json_error")?;
+    let want = Err((
+        400,
+        "privacy_step_failed".into(),
+        "Acme <em>failed</em>x".into(),
+    ));
+    check(got == want, || format!("{got:?}"))
+}
+
+/// `wp_send_json_success()` in the exporter: 200 with its data.
+fn case_privacy_export_plugin_json_success(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "json_success")?;
+    let want = Ok((
+        200,
+        Neutral::map([
+            ("done", Neutral::Bool(true)),
+            ("url", Neutral::from("https://x.test/export.zip")),
+        ]),
+    ));
+    check(got == want, || format!("{got:?}"))
+}
+
+/// Any other `wp_die()`, a buffer left open: 500 with its message; `wp_doing_ajax`, the buffers and the request as
+/// they were.
+fn case_plugin_exporter_dies_restored(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "die")?;
+    let want = Err((500, "privacy_step_died".into(), "Acme <em>died</em>".into()));
+    check(got == want, || format!("{got:?}"))
+}
+
+/// A foreign exception: the write fails, its detail never shown.
+fn case_privacy_export_plugin_throws(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "throw")?;
+    check(
+        matches!(&got, Err((500, code, message)) if code == "privacy_write_failed" && !message.contains("secret")),
+        || format!("{got:?}"),
+    )?;
+    let got = export_acme(php, env, "wp_error")?;
+    check(
+        got == Err((400, "privacy_step_failed".into(), "Acme refused.".into())),
+        || format!("{got:?}"),
+    )
+}
+
+/// Core's step ending the request (`wp_send_json_error()` from the native filter): 400 with its text.
+fn case_privacy_export_core_step_ends(php: &Php, env: &Env) -> Result<(), String> {
+    *env.pages.end_with.borrow_mut() = Some(serde_json::json!(
+        "Unable to open personal data export file (archive) for writing."
+    ));
+    let got = export_acme(php, env, "ok");
+    *env.pages.end_with.borrow_mut() = None;
+    let got = got?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Unable to open personal data export file (archive) for writing.".into(),
+        )),
+        || format!("{got:?}"),
+    )
+}
+
+/// A plugin's eraser: the normalised answer, through the native erasure step.
+fn case_privacy_erase_plugin_normalised(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-erase",
+        8,
+        &[("eraser", Neutral::Int(1)), ("page", Neutral::Int(1))],
+    );
+    run(
+        php,
+        "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers');",
+    )?;
+    let want = Ok((
+        200,
+        Neutral::map([
+            ("items_removed", Neutral::Bool(true)),
+            ("items_retained", Neutral::Bool(false)),
+            (
+                "messages",
+                Neutral::List(vec![Neutral::from("Kept <em>one</em>")]),
+            ),
+            ("done", Neutral::Bool(true)),
+        ]),
+    ));
+    check(got == want, || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
 // ---- The user forms' hooks ------------------------------------------------------------------------------------------
 
 /// A `WP_Error` as small as the snippet needs, and a plugin's callbacks of the user forms' hooks.
@@ -819,6 +1269,34 @@ const CASES: &[(&str, Case)] = &[
         case_profile_page_conflict_false,
     ),
     (
+        "privacy_export_plugin_answers",
+        case_privacy_export_plugin_answers,
+    ),
+    (
+        "privacy_export_plugin_json_error",
+        case_privacy_export_plugin_json_error,
+    ),
+    (
+        "privacy_export_plugin_json_success",
+        case_privacy_export_plugin_json_success,
+    ),
+    (
+        "plugin_exporter_dies_restored",
+        case_plugin_exporter_dies_restored,
+    ),
+    (
+        "privacy_export_plugin_throws",
+        case_privacy_export_plugin_throws,
+    ),
+    (
+        "privacy_export_core_step_ends",
+        case_privacy_export_core_step_ends,
+    ),
+    (
+        "privacy_erase_plugin_normalised",
+        case_privacy_erase_plugin_normalised,
+    ),
+    (
         "form_hooks_check_passwords_by_reference",
         case_form_hooks_check_passwords_by_reference,
     ),
@@ -837,8 +1315,20 @@ fn main() -> ExitCode {
         speedyspec_wp_screen_contracts::keys::SCREENS,
         move |_, _| Ok(bound_screens.clone()),
     );
+    // The privacy area: the requests, and core's steps, which the admin area attaches natively while bound.
+    let pages = Rc::new(Pages::default());
+    let bound_pages: Rc<dyn PersonalDataPages> = pages.clone();
+    container.singleton_port::<dyn PersonalDataPages>(
+        speedyspec_wp_privacy_contracts::PERSONAL_DATA_PAGES,
+        move |_, _| Ok(bound_pages.clone()),
+    );
+    container.singleton_port::<dyn UserRequests>(
+        speedyspec_wp_privacy_contracts::USER_REQUESTS,
+        |_, _| Ok(Rc::new(Requests) as Rc<dyn UserRequests>),
+    );
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
+    let admin_handle = admin.clone();
     let classic = PhpClassicEnvironment::from_container(&container);
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin)];
     let php = match Php::boot(BootOptions {
@@ -855,6 +1345,8 @@ fn main() -> ExitCode {
     let env = Env {
         screens,
         bulk: PhpBulkActions::new(Rc::new(classic)),
+        admin: admin_handle,
+        pages,
     };
     let mut failed = 0;
     for (name, case) in CASES {

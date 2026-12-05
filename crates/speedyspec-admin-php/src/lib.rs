@@ -138,6 +138,10 @@ impl AdminArea {
         "_ss_admin_bearer_authentication_errors",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
+        "_ss_admin_privacy_export_page",
+        "_ss_admin_privacy_erasure_page",
+        "_ss_admin_privacy_default_exporters",
+        "_ss_admin_privacy_default_erasers",
         "_ss_admin_gate_dispatch",
         "add_menu_page",
         "add_submenu_page",
@@ -378,6 +382,18 @@ impl AdminArea {
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
             (people_form::TEXT_FILTER, |_, a| people_form::filter_text(a)),
+            (privacy::EXPORT_PAGE_FILTER, |s, a| {
+                privacy::export_page_filter(&s.container, a)
+            }),
+            (privacy::ERASURE_PAGE_FILTER, |s, a| {
+                privacy::erasure_page_filter(&s.container, a)
+            }),
+            (privacy::DEFAULT_EXPORTERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, true, a)
+            }),
+            (privacy::DEFAULT_ERASERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, false, a)
+            }),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
                 let ports = s.gate.borrow().clone();
                 let cors = s.hosting.borrow().cors();
@@ -467,6 +483,7 @@ impl NativeArea for AdminArea {
         hosting::request_start(&self.state.hosting.borrow());
         auth::request_start();
         shell::request_start();
+        privacy::request_start(&self.state.container);
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }

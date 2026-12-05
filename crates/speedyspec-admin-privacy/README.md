@@ -14,6 +14,18 @@ Export Personal Data and Erase Personal Data screens write (`WP_REST_Admin_Priva
   400 `privacy_bulk_unknown`.
 - `POST privacy/requests/{id}/retry` (`ss-admin-api/privacy-requests-retry`): the Retry button of a failed request
   (`wp_admin_privacy_retry_request()`), of the body's type, else the request's own.
+- `POST privacy/requests/{id}/export` (`ss-admin-api/privacy-export`, an operation) and
+  `POST privacy/requests/{id}/erase` (`ss-admin-api/privacy-erase`, an operation): one page of an exporter or
+  eraser, as the Ajax handlers run it (`wp_admin_privacy_export_page()`, `wp_admin_privacy_erase_page()`): the
+  request, the registration filter (`wp_privacy_personal_data_exporters` / `_erasers`), the index and page checks,
+  the plugin's callback and the checks of its answer, each refused with classic's text (400 `privacy_step_failed`);
+  then the page filter (`wp_privacy_personal_data_export_page` / `_erasure_page`), where core's step writes the
+  export file or completes the erasure. The step runs inside the write scope and the `PrivacyStep` bracket
+  (`wp_doing_ajax` true, `wp_die()` caught, output buffered, all put back): a `wp_send_json_error()` is 400 with its
+  text, a `wp_send_json_success()` 200 with its data, any other `wp_die()` 500 `privacy_step_died`, an exception
+  `privacy_write_failed`. An export answer keeps `url` only for an http(s) scheme; an erase answer is normalised to
+  `{ items_removed, items_retained, messages, done }`. The capability check uses the Ajax handlers' text; without
+  the requests or core's step filters (`PersonalDataPages`) the step is not run: 501 `privacy`.
 
 The permission check is the reference controller's, in its order: signed in (401), then the capability of the screen
 of the request type (403 `privacy_requests_forbidden` with the screen's text): `export_others_personal_data` for
@@ -28,7 +40,9 @@ to the inline subset, and the screen's list for the `query` given, through the `
 People pages exist that port is unbound: `list` is `null` (as the reference answers when the list cannot be read) and
 the answer adds `unavailable: ["privacy-list"]`.
 
-The WordPress helpers (`is_email()`, `_n()`) are the `PrivacyHelpers` port `speedyspec-admin-php` implements over PHP.
+The WordPress helpers (`is_email()`, `_n()`, `esc_html()`) and the steps' plugin PHP (the registration filters,
+whose callables Rust cannot hold, the registered callback, the page filters, whose answer may be a `WP_Error`) are
+the `PrivacyHelpers` port `speedyspec-admin-php` implements over PHP.
 
 Depends on contracts, `speedyspec-admin` (the text algorithms) and `speedyspec-admin-shell` (its helper and hook
 ports, its argument checks and write bracket) only.

@@ -186,3 +186,14 @@ fn urlencode_as_php() {
     assert_eq!(urlencode(""), "");
     assert_eq!(urlencode("https://site.test"), "https%3A%2F%2Fsite.test");
 }
+
+#[test]
+fn sprintf_as_php() {
+    use speedyspec_admin::text::sprintf;
+    assert_eq!(sprintf("at index %s.", &["acme"]), "at index acme.");
+    assert_eq!(sprintf("at index %d.", &["2"]), "at index 2.");
+    assert_eq!(
+        sprintf("from %1$s eraser (index %2$d), 100%%", &["Acme", "1"]),
+        "from Acme eraser (index 1), 100%"
+    );
+}

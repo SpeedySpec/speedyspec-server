@@ -14,7 +14,8 @@ use speedyspec_admin_contracts::{
     RouteHandler, RouteName, RouteRegistry, ScreenEntry, StepEnd, WriteScope, unavailable_reply,
 };
 use speedyspec_admin_privacy::{
-    PrivacyHelpers, PrivacyPorts, PrivacyRequestList, privacy_operations, privacy_registrar,
+    PhpAnswer, PrivacyHelpers, PrivacyPorts, PrivacyRequestList, RegisteredCallback, Registration,
+    privacy_operations, privacy_registrar,
 };
 use speedyspec_admin_shell::{
     DataExitAnswer, RestoreGlobals, ScreenExitAnswer, SettingsError, ShellFailure, ShellHelpers,
@@ -306,10 +307,68 @@ fn strip_tags(html: &str) -> String {
     text.trim().to_owned()
 }
 
-/// The privacy routes' own helpers: `is_email()` is any text with an `@`; `_n()` picks the singular for 1.
-#[derive(Default)]
+/// One registration of a fake registration filter: what the step sees of it, and what its callback answers.
+#[derive(Clone)]
+pub struct FakeRegistered {
+    pub registration: Registration,
+    pub answer: PhpAnswer,
+}
+
+impl FakeRegistered {
+    /// An entry `key` named `name`, its callback callable and answering `answer`.
+    pub fn callable(key: &str, name: &str, answer: Value) -> Self {
+        FakeRegistered {
+            registration: Registration::Entry {
+                key: Value::from(key),
+                friendly_name: Some(name.to_owned()),
+                callback: RegisteredCallback::Callable,
+            },
+            answer: PhpAnswer::Value(answer),
+        }
+    }
+}
+
+/// The privacy routes' own helpers: `is_email()` is any text with an `@`; `_n()` picks the singular for 1. The
+/// registration filters answer `exporters` and `erasers` (`None`: no array); every callback call and step filter is
+/// kept; the step filters answer `filter_answer`, else the response they were given.
 pub struct FakePrivacyHelpers {
     pub plurals: RefCell<Vec<(String, u64)>>,
+    pub exporters: RefCell<Option<Vec<FakeRegistered>>>,
+    pub erasers: RefCell<Option<Vec<FakeRegistered>>>,
+    /// The registration filters fired, with the friendly name's key.
+    pub registered: RefCell<Vec<(String, String)>>,
+    /// The callbacks called: `(index, email, page)`.
+    pub calls: RefCell<Vec<(usize, String, i64)>>,
+    /// The step filters fired, with their arguments.
+    pub filtered: RefCell<Vec<(String, Vec<Value>)>>,
+    pub filter_answer: RefCell<Option<PhpAnswer>>,
+    /// A failure the next callback meets.
+    pub callback_fails: RefCell<Option<ShellFailure>>,
+}
+
+impl Default for FakePrivacyHelpers {
+    fn default() -> Self {
+        FakePrivacyHelpers {
+            plurals: RefCell::default(),
+            exporters: RefCell::new(Some(Vec::new())),
+            erasers: RefCell::new(Some(Vec::new())),
+            registered: RefCell::default(),
+            calls: RefCell::default(),
+            filtered: RefCell::default(),
+            filter_answer: RefCell::default(),
+            callback_fails: RefCell::default(),
+        }
+    }
+}
+
+impl FakePrivacyHelpers {
+    fn list(&self, hook: &str) -> &RefCell<Option<Vec<FakeRegistered>>> {
+        if hook == "wp_privacy_personal_data_exporters" {
+            &self.exporters
+        } else {
+            &self.erasers
+        }
+    }
 }
 
 impl PrivacyHelpers for FakePrivacyHelpers {
@@ -319,6 +378,54 @@ impl PrivacyHelpers for FakePrivacyHelpers {
     fn translate_plural(&self, single: &str, plural: &str, number: u64) -> String {
         self.plurals.borrow_mut().push((single.to_owned(), number));
         if number == 1 { single } else { plural }.to_owned()
+    }
+    fn esc_html(&self, text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+    fn registrations(
+        &self,
+        hook: &str,
+        name_key: &str,
+    ) -> Result<Option<Vec<Registration>>, ShellFailure> {
+        self.registered
+            .borrow_mut()
+            .push((hook.to_owned(), name_key.to_owned()));
+        Ok(self
+            .list(hook)
+            .borrow()
+            .as_ref()
+            .map(|list| list.iter().map(|r| r.registration.clone()).collect()))
+    }
+    fn call_registered(
+        &self,
+        index: usize,
+        email: &str,
+        page: i64,
+    ) -> Result<PhpAnswer, ShellFailure> {
+        self.calls
+            .borrow_mut()
+            .push((index, email.to_owned(), page));
+        if let Some(failure) = self.callback_fails.borrow_mut().take() {
+            return Err(failure);
+        }
+        // The last registration filter fired decides which list the index is of.
+        let hook = self.registered.borrow().last().map(|(h, _)| h.clone());
+        let list = self.list(hook.as_deref().unwrap_or_default()).borrow();
+        Ok(list.as_ref().expect("a list was registered")[index]
+            .answer
+            .clone())
+    }
+    fn filter_step(&self, hook: &str, args: &[Value]) -> Result<PhpAnswer, ShellFailure> {
+        self.filtered
+            .borrow_mut()
+            .push((hook.to_owned(), args.to_vec()));
+        Ok(self
+            .filter_answer
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| PhpAnswer::Value(args[0].clone())))
     }
 }
 
@@ -389,13 +496,34 @@ impl WriteScope for FakeWriteScope {
     }
 }
 
-/// The exporter and eraser step bracket: no route of these tests runs a step.
+/// The exporter and eraser step bracket: runs the step and answers how it ended, as the PHP bracket does when the
+/// step neither printed nor died. `ending` stands for what the PHP bracket finds after a die (a sent JSON answer, a
+/// `wp_die()`); `rethrow` for a PHP exception the step did not throw itself.
 #[derive(Default)]
-pub struct FakeStep;
+pub struct FakeStep {
+    pub runs: Cell<usize>,
+    pub ending: RefCell<Option<StepEnd>>,
+    pub rethrow: Cell<bool>,
+}
 
 impl PrivacyStep for FakeStep {
-    fn run(&self, _: &mut dyn FnMut() -> Result<Value, StepEnd>) -> Result<StepEnd, AdminError> {
-        unimplemented!()
+    fn run(&self, step: &mut dyn FnMut() -> Result<Value, StepEnd>) -> Result<StepEnd, AdminError> {
+        self.runs.set(self.runs.get() + 1);
+        let answer = step();
+        if self.rethrow.get() {
+            return Err(AdminError::Handler {
+                code: "internal_server_error".into(),
+                message: "There has been a critical error on this website.".into(),
+                status: 500,
+            });
+        }
+        if let Some(ending) = self.ending.borrow().clone() {
+            return Ok(ending);
+        }
+        Ok(match answer {
+            Ok(value) => StepEnd::Answered(value),
+            Err(end) => end,
+        })
     }
 }
 
@@ -611,6 +739,8 @@ pub struct FakeRequests {
     pub create_falsy: Cell<bool>,
     pub refused: RefCell<BTreeSet<u64>>,
     pub fail: Cell<bool>,
+    /// The requests `wp_get_user_request()` finds.
+    pub stored: RefCell<BTreeMap<u64, UserRequest>>,
 }
 
 impl Default for FakeRequests {
@@ -626,6 +756,7 @@ impl Default for FakeRequests {
             create_falsy: Cell::new(false),
             refused: RefCell::default(),
             fail: Cell::new(false),
+            stored: RefCell::default(),
         }
     }
 }
@@ -697,15 +828,17 @@ impl UserRequests for FakeRequests {
         self.completed.borrow_mut().push(id.0);
         Ok(self.outcome(id))
     }
-    fn get(&self, _: RequestId) -> Result<Option<UserRequest>, PortError> {
-        unimplemented!()
+    fn get(&self, id: RequestId) -> Result<Option<UserRequest>, PortError> {
+        self.check()?;
+        Ok(self.stored.borrow().get(&id.0).cloned())
     }
     fn cleanup(&self) -> Result<(), PortError> {
         unimplemented!()
     }
 }
 
-/// The exporter and eraser pages: no route of these tests runs one.
+/// Core's exporter and eraser pages: the routes never call them (core's step filters, which admin-php attaches,
+/// do); bound, they let the steps run.
 #[derive(Default)]
 pub struct FakePages;
 
@@ -772,6 +905,8 @@ pub struct World {
     pub privacy_helpers: Rc<FakePrivacyHelpers>,
     pub hooks: Rc<FakeHooks>,
     pub scope: Rc<FakeWriteScope>,
+    pub step: Rc<FakeStep>,
+    pub pages_bound: Cell<bool>,
     pub posts: Rc<FakePosts>,
     pub post_writes_bound: Cell<bool>,
     pub users: Option<Rc<FakeUsers>>,
@@ -790,6 +925,8 @@ impl World {
             privacy_helpers: Rc::default(),
             hooks: Rc::default(),
             scope,
+            step: Rc::default(),
+            pages_bound: Cell::new(true),
             posts: Rc::default(),
             post_writes_bound: Cell::new(true),
             users: Some(Rc::default()),
@@ -816,6 +953,26 @@ impl World {
         self.grant(&["erase_others_personal_data", "delete_users"]);
     }
 
+    /// A request `id` of `kind` (`export_personal_data` or `remove_personal_data`) for `email`: its post, and the
+    /// request `wp_get_user_request()` finds.
+    pub fn request(&self, id: u64, kind: &str, email: &str) {
+        self.posts.add(id, "user_request", kind);
+        self.requests().stored.borrow_mut().insert(
+            id,
+            UserRequest {
+                id: RequestId(id),
+                user_id: 0,
+                email: email.to_owned(),
+                action_name: kind.to_owned(),
+                status: "request-confirmed".to_owned(),
+                created: 0,
+                modified: 0,
+                confirmed: 0,
+                completed: 0,
+            },
+        );
+    }
+
     /// The requests port.
     pub fn requests(&self) -> Rc<FakeRequests> {
         self.requests.clone().expect("the privacy area is bound")
@@ -828,7 +985,7 @@ impl World {
             hooks: self.hooks.clone(),
             text: self.helpers.clone(),
             writes_scope: self.scope.clone(),
-            step: Rc::new(FakeStep),
+            step: self.step.clone(),
             posts: self.posts.clone(),
             post_writes: self
                 .post_writes_bound
@@ -836,9 +993,7 @@ impl World {
                 .then(|| self.posts.clone() as Rc<dyn PostWrites>),
             users: self.users.clone().map(|p| p as Rc<dyn Users>),
             requests: self.requests.clone().map(|p| p as Rc<dyn UserRequests>),
-            pages: self
-                .requests
-                .is_some()
+            pages: (self.requests.is_some() && self.pages_bound.get())
                 .then(|| Rc::new(FakePages) as Rc<dyn PersonalDataPages>),
             list: self.list.clone().map(|p| p as Rc<dyn PrivacyRequestList>),
             privacy_helpers: self.privacy_helpers.clone(),
@@ -971,6 +1126,8 @@ pub fn s(text: &str) -> Value {
 pub const ADD: &str = "ss-admin-api/privacy-requests-create";
 pub const BULK: &str = "ss-admin-api/privacy-requests-bulk";
 pub const RETRY: &str = "ss-admin-api/privacy-requests-retry";
+pub const EXPORT_STEP: &str = "ss-admin-api/privacy-export";
+pub const ERASE_STEP: &str = "ss-admin-api/privacy-erase";
 
 /// A signed-in caller.
 pub const ME: Option<u64> = Some(1);

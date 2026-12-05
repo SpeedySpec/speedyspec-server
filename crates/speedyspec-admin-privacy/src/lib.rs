@@ -10,27 +10,33 @@
 //!
 //! - [`privacy_registrar`] registers the routes of the reference's `WP_REST_Admin_Privacy_Requests_Controller`: Add
 //!   (`wp_admin_privacy_add_request()`), the bulk actions (`wp_admin_privacy_bulk_requests()`) and Retry
-//!   (`wp_admin_privacy_retry_request()`), plain routes; [`privacy_operations`] gives the area's operations.
+//!   (`wp_admin_privacy_retry_request()`), plain routes; and the exporter and eraser steps
+//!   (`wp_admin_privacy_export_page()`, `wp_admin_privacy_erase_page()`), operations, since they fire the
+//!   registration and page filters and call the plugins' callables; [`privacy_operations`] gives those.
 //! - The permission check is the controller's (`permissions_check()`): signed in, then the capability of the screen
 //!   of the request type, before any id is read; then every id is kept to requests of that type, all or nothing
 //!   (`wp_admin_privacy_request_ids()`), before anything changes. An unbound area answers 501 after them.
 //!
 //! Patterns: Ports and Adapters (every dependency is a port; the PHP adapters live in `speedyspec-admin-php`);
 //! Service Locator, optional (the ports are resolved per request by the factory the registrar is given); Transaction
-//! Script (one function per reference function: `add_request`, `bulk_requests`, `retry_request`); Strategy (each
-//! bulk action); Notification (a route's refused arguments answered together); Template Method (`WriteScope::run`,
-//! the fixed bracket around every write).
+//! Script (one function per reference function: `add_request`, `bulk_requests`, `retry_request`, `export_page`,
+//! `erase_page`); Strategy (each bulk action, each step); Notification (a route's refused arguments answered
+//! together); Template Method (`WriteScope::run`, the fixed bracket around every write; `PrivacyStep::run`, the Ajax
+//! bracket around a step).
 
 mod add;
 mod answer;
 mod bulk;
+mod erase;
 mod errors;
+mod export;
 mod ids;
 mod notices;
 mod operations;
 mod permissions;
 mod ports;
 mod retry;
+mod steps;
 
 use std::rc::Rc;
 
@@ -41,9 +47,13 @@ use speedyspec_rest_contracts::RestMethod;
 
 pub use notices::PrivacyNotice;
 pub use operations::{
-    PRIVACY_REQUESTS_BULK, PRIVACY_REQUESTS_CREATE, PRIVACY_REQUESTS_RETRY, privacy_operations,
+    PRIVACY_ERASE, PRIVACY_EXPORT, PRIVACY_REQUESTS_BULK, PRIVACY_REQUESTS_CREATE,
+    PRIVACY_REQUESTS_RETRY, privacy_operations,
 };
-pub use ports::{PrivacyHelpers, PrivacyPorts, PrivacyRequestList};
+pub use ports::{
+    PhpAnswer, PrivacyHelpers, PrivacyPorts, PrivacyRequestList, RegisteredCallback, Registration,
+};
+pub use steps::StepAnswer;
 
 pub(crate) use speedyspec_admin_shell::area::{param, route_id};
 
@@ -63,6 +73,14 @@ pub fn privacy_registrar(ports: PrivacyPortsFactory) -> Registrar {
             handler: RouteHandler::Plain(handler),
             capability: None,
             hooks: Vec::new(),
+        };
+        let operation = |name: &str, route: &str, hooks: &[&str]| AdminRoute {
+            name: RouteName::new(name).expect("the privacy route names are valid"),
+            route: route.to_owned(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(name.into()),
+            capability: None,
+            hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
         };
         for route in [
             plain(
@@ -85,6 +103,16 @@ pub fn privacy_registrar(ports: PrivacyPortsFactory) -> Registrar {
                 Rc::new(retry::RetryRequest {
                     ports: ports.clone(),
                 }),
+            ),
+            operation(
+                PRIVACY_EXPORT,
+                "/privacy/requests/(?P<id>[\\d]+)/export",
+                &operations::EXPORT_HOOKS,
+            ),
+            operation(
+                PRIVACY_ERASE,
+                "/privacy/requests/(?P<id>[\\d]+)/erase",
+                &operations::ERASE_HOOKS,
             ),
         ] {
             // The area's own patterns always compile.

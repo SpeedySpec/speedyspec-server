@@ -70,8 +70,9 @@ return array( 'errors' => $out, 'user' => is_object( $user ) ? get_object_vars( 
 /// The user forms' hooks, in PHP.
 pub struct PhpFormHooks;
 
-/// Runs `code` with `input` in [`INPUT`], `wp_die()` intercepted, as a guarded call runs plugin code.
-fn run(name: &str, input: Php, code: &str) -> Result<Php, ShellFailure> {
+/// Runs `code` with `input` in [`INPUT`] (`$GLOBALS['_ss_admin_form_hook']`, which `code` reads and unsets),
+/// `wp_die()` intercepted, as a guarded call runs plugin code. Shared with the privacy steps' helpers.
+pub(crate) fn run(name: &str, input: Php, code: &str) -> Result<Php, ShellFailure> {
     if crate::exit_answer::exiting() {
         return Err(ShellFailure::Thrown {
             detail: format!("{name}: the request is exiting"),

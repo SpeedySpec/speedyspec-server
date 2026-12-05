@@ -131,3 +131,40 @@ pub fn rawurlencode(text: &str) -> String {
     }
     out
 }
+
+/// PHP's `sprintf()` for `%s`, `%d`, `%n$s`, `%n$d` and `%%`, its arguments given as text (an integer already
+/// formatted).
+pub fn sprintf(format: &str, args: &[&str]) -> String {
+    let mut out = String::with_capacity(format.len());
+    let mut next = 0;
+    let mut chars = format.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        if chars.peek() == Some(&'%') {
+            chars.next();
+            out.push('%');
+            continue;
+        }
+        let mut digits = String::new();
+        while let Some(d) = chars.peek().filter(|d| d.is_ascii_digit()) {
+            digits.push(*d);
+            chars.next();
+        }
+        let index = if !digits.is_empty() && chars.peek() == Some(&'$') {
+            chars.next();
+            digits.parse::<usize>().unwrap_or(1).saturating_sub(1)
+        } else {
+            let i = next;
+            next += 1;
+            i
+        };
+        if matches!(chars.peek(), Some('s' | 'd')) {
+            chars.next();
+        }
+        out.push_str(args.get(index).copied().unwrap_or_default());
+    }
+    out
+}
