@@ -1,0 +1,21 @@
+[package]
+name = "speedyspec-admin-members"
+version = "0.1.0"
+publish = false
+description = "Connected installations on the hub: the access policy, the connection strategies, the admit service and the HMAC identity assertion signer."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "domain"
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.3"
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-members-contracts.workspace = true
+speedyspec-jws = { path = "../speedyspec-jws" }
+speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
