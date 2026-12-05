@@ -14,17 +14,22 @@ role = "root"
 [dependencies]
 arc-swap = "1"
 bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 http = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
 percent-encoding = "2"
-salvo = { version = "1.2", default-features = false, features = ["server", "http1"] }
+salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2"] }
+speedyspec-runtime-contract.workspace = true
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 speedyspec-server-gate = { path = "../speedyspec-server-gate" }
 speedyspec-server-static = { path = "../speedyspec-server-static" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "io-util"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing = "0.1"
 
 [dev-dependencies]
-salvo = { version = "1.2", default-features = false, features = ["server", "http1", "test"] }
+salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2", "test"] }
 speedyspec-server-infra-access-dev = { path = "../speedyspec-server-infra-access-dev" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

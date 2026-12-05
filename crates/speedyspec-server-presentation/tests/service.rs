@@ -13,7 +13,8 @@ use speedyspec_server_infra_access_dev::{DenySignedIn, DevAllowAll};
 use std::time::{Duration, Instant};
 
 use speedyspec_server_presentation::{
-    AppHandle, Fallback, ForwardedHeaders, LiveApps, ServeState, StaticApp, build_router,
+    AppHandle, Fallback, ForwardedHeaders, FrameAnswer, Handshake, LiveApps, LiveEndpoint,
+    LiveRequest, PhpCall, PhpEndpoint, ServeState, StaticApp, build_router,
 };
 use speedyspec_server_static::StaticSet;
 
@@ -101,6 +102,7 @@ fn service(access: Arc<dyn AccessCheck>) -> (tempfile::TempDir, Service) {
         maintenance: Default::default(),
         maintenance_pages: Default::default(),
         gate_app: None,
+        live: Default::default(),
     };
     (dir, Service::new(build_router(Arc::new(state))))
 }
@@ -236,6 +238,7 @@ async fn no_mount() {
         maintenance: Default::default(),
         maintenance_pages: Default::default(),
         gate_app: None,
+        live: Default::default(),
     };
     let service = Service::new(build_router(Arc::new(state)));
     assert_eq!(
@@ -261,6 +264,7 @@ async fn mount_redirect_location_is_percent_encoded() {
         maintenance: Default::default(),
         maintenance_pages: Default::default(),
         gate_app: None,
+        live: Default::default(),
     };
     let service = Service::new(build_router(Arc::new(state)));
     let response = raw(&service, "/men%C3%BC").await;
@@ -289,6 +293,7 @@ fn with_fallback(current: Arc<StaticSet>, old: Arc<StaticSet>, until: Instant) -
         maintenance: Default::default(),
         maintenance_pages: Default::default(),
         gate_app: None,
+        live: Default::default(),
     };
     Service::new(build_router(Arc::new(state)))
 }
@@ -445,4 +450,182 @@ async fn missing_and_existing_paths_get_the_same_401() {
     let mut missing = raw(&service, "/admin/_astro/missing.js").await;
     assert_eq!(existing.status_code, missing.status_code);
     assert_eq!(body(&mut existing).await, body(&mut missing).await);
+}
+
+/// A PHP app that counts what reached it: plain requests answer 200 "php", every handshake is refused with 401.
+#[derive(Debug, Default)]
+struct CountingApp {
+    served: std::sync::atomic::AtomicUsize,
+    handshakes: std::sync::atomic::AtomicUsize,
+}
+
+#[salvo::async_trait]
+impl PhpEndpoint for CountingApp {
+    async fn serve(&self, _call: PhpCall, _req: &mut Request, res: &mut Response) {
+        self.served
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        res.status_code(StatusCode::OK);
+        res.render("php");
+    }
+}
+
+#[salvo::async_trait]
+impl LiveEndpoint for CountingApp {
+    async fn handshake(
+        &self,
+        _call: &PhpCall,
+        _request: &LiveRequest,
+        _offered: &[String],
+    ) -> Handshake {
+        self.handshakes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut refused = http::Response::new(bytes::Bytes::from_static(b"{}"));
+        *refused.status_mut() = StatusCode::UNAUTHORIZED;
+        Handshake::Refused(refused)
+    }
+
+    async fn frame(
+        &self,
+        _call: &PhpCall,
+        _request: &LiveRequest,
+        _body: bytes::Bytes,
+    ) -> FrameAnswer {
+        FrameAnswer::Nothing
+    }
+}
+
+/// A static app at `/`, and PHP apps at `/live/` (live, public), `/gated/` (live, signed-in) and `/plain/` (no live).
+fn live_service(app: Arc<CountingApp>) -> (tempfile::TempDir, Service) {
+    let dir = tempfile::tempdir().unwrap();
+    let public = set(
+        &dir.path().join("public"),
+        &[("index.html", "public index")],
+    );
+    let mounts = MountTable::new(vec![
+        mount("/", "site", Access::Public),
+        mount("/live/", "live", Access::Public),
+        mount("/gated/", "gated", Access::SignedIn),
+        mount("/plain/", "plain", Access::Public),
+    ])
+    .unwrap();
+    let php = |live: bool| AppHandle::Php {
+        endpoint: app.clone(),
+        live: live.then(|| app.clone() as Arc<dyn LiveEndpoint>),
+    };
+    let apps = [
+        ("site", static_app(public)),
+        ("live", php(true)),
+        ("gated", php(true)),
+        ("plain", php(false)),
+    ]
+    .into_iter()
+    .map(|(id, handle)| (AppId::parse(id).unwrap(), handle))
+    .collect();
+    let state = ServeState {
+        mounts,
+        apps: Arc::new(LiveApps::new(apps)),
+        access: Arc::new(DenySignedIn),
+        trusted_proxies: Vec::new(),
+        forwarded_headers: ForwardedHeaders::XForwarded,
+        maintenance: Default::default(),
+        maintenance_pages: Default::default(),
+        gate_app: None,
+        live: Default::default(),
+    };
+    (dir, Service::new(build_router(Arc::new(state))))
+}
+
+/// An HTTP/1.1 WebSocket upgrade request.
+fn ws_upgrade(path: &str, version: Option<&str>) -> Request {
+    let mut builder = http::Request::builder()
+        .uri(path)
+        .header("host", "example.com")
+        .header("connection", "Upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .header("sec-websocket-protocol", "ss-jsonrpc.v1");
+    if let Some(version) = version {
+        builder = builder.header("sec-websocket-version", version);
+    }
+    Request::from_hyper(builder.body(ReqBody::None).unwrap(), Scheme::HTTP)
+}
+
+/// An HTTP/2 extended CONNECT with `:protocol` `protocol`.
+fn extended_connect(path: &str, protocol: &'static str) -> Request {
+    let mut request = http::Request::builder()
+        .method(http::Method::CONNECT)
+        .version(http::Version::HTTP_2)
+        .uri(format!("http://example.com{path}"))
+        .header("sec-websocket-version", "13")
+        .body(ReqBody::None)
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(salvo::hyper::ext::Protocol::from_static(protocol));
+    Request::from_hyper(request, Scheme::HTTP)
+}
+
+fn count(counter: &std::sync::atomic::AtomicUsize) -> usize {
+    counter.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[tokio::test]
+async fn an_upgrade_to_an_app_without_live_is_a_plain_get() {
+    let app = Arc::new(CountingApp::default());
+    let (_dir, service) = live_service(app.clone());
+    let mut response = service.handle(ws_upgrade("/plain/", Some("13"))).await;
+    assert_eq!(response.status_code, Some(StatusCode::OK));
+    assert_eq!(body(&mut response).await, "php");
+    let mut response = service.handle(ws_upgrade("/", Some("13"))).await;
+    assert_eq!(response.status_code, Some(StatusCode::OK));
+    assert_eq!(body(&mut response).await, "public index");
+    assert_eq!(count(&app.handshakes), 0);
+}
+
+#[tokio::test]
+async fn a_connect_to_an_app_without_live_answers_501() {
+    let app = Arc::new(CountingApp::default());
+    let (_dir, service) = live_service(app.clone());
+    for path in ["/plain/", "/"] {
+        let response = service.handle(extended_connect(path, "websocket")).await;
+        assert_eq!(
+            response.status_code,
+            Some(StatusCode::NOT_IMPLEMENTED),
+            "{path}"
+        );
+    }
+    // WebTransport is not served yet, even on a live app.
+    let response = service
+        .handle(extended_connect("/live/", "webtransport"))
+        .await;
+    assert_eq!(response.status_code, Some(StatusCode::NOT_IMPLEMENTED));
+    assert_eq!(count(&app.served) + count(&app.handshakes), 0);
+}
+
+#[tokio::test]
+async fn the_access_check_runs_before_any_handshake() {
+    let app = Arc::new(CountingApp::default());
+    let (_dir, service) = live_service(app.clone());
+    let response = service.handle(ws_upgrade("/gated/", Some("13"))).await;
+    assert_eq!(response.status_code, Some(StatusCode::UNAUTHORIZED));
+    let response = service
+        .handle(extended_connect("/gated/", "websocket"))
+        .await;
+    assert_eq!(response.status_code, Some(StatusCode::UNAUTHORIZED));
+    assert_eq!(count(&app.handshakes), 0);
+}
+
+#[tokio::test]
+async fn a_bad_websocket_handshake_never_reaches_the_app() {
+    let app = Arc::new(CountingApp::default());
+    let (_dir, service) = live_service(app.clone());
+    for version in [None, Some("8")] {
+        let response = service.handle(ws_upgrade("/live/", version)).await;
+        assert_eq!(response.status_code, Some(StatusCode::BAD_REQUEST));
+        assert_eq!(
+            response.headers().get("sec-websocket-version").unwrap(),
+            "13"
+        );
+    }
+    assert_eq!(count(&app.handshakes) + count(&app.served), 0);
 }

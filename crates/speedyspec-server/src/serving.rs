@@ -24,6 +24,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use speedyspec_server_handoff::ResetKey;
+use speedyspec_server_presentation::LiveDrain;
 
 use crate::listeners::{BoundTcp, BoundUdp, TlsFiles};
 
@@ -82,6 +83,8 @@ pub struct Serving {
     inner: Arc<Mutex<Inner>>,
     /// Set while draining: HTTP/1.x responses carry `Connection: close`.
     closing: Arc<std::sync::atomic::AtomicBool>,
+    /// Closes this generation's live connections when it stops accepting.
+    live: LiveDrain,
 }
 
 /// How long a draining generation keeps accepting TCP (answering HTTP/1.1 with `Connection: close`) before it stops:
@@ -101,7 +104,9 @@ impl Handler for CloseWhileDraining {
         ctrl: &mut FlowCtrl,
     ) {
         ctrl.call_next(req, depot, res).await;
+        // A WebSocket upgrade keeps its `Connection: upgrade`; the drain closes the connection itself.
         if self.0.load(std::sync::atomic::Ordering::SeqCst)
+            && res.status_code != Some(salvo::http::StatusCode::SWITCHING_PROTOCOLS)
             && matches!(
                 req.version(),
                 salvo::http::Version::HTTP_10 | salvo::http::Version::HTTP_11
@@ -130,11 +135,16 @@ fn rustls_config(files: &TlsFiles) -> anyhow::Result<RustlsConfig> {
     Ok(config)
 }
 
-fn spawn<A>(acceptor: A, router: &Arc<Router>) -> Running
+/// Starts serving `router` on `acceptor`. `extended_connect` turns on HTTP/2 extended CONNECT (RFC 8441), for
+/// WebSockets over HTTP/2; QUIC listeners have their own (HTTP/3) settings.
+fn spawn<A>(acceptor: A, router: &Arc<Router>, extended_connect: bool) -> Running
 where
     A: Acceptor + Send + 'static,
 {
-    let server = Server::new(acceptor);
+    let mut server = Server::new(acceptor);
+    if extended_connect {
+        server.http2_mut().enable_connect_protocol();
+    }
     let handle = server.handle();
     let service = Service::new(router.clone());
     let task = tokio::spawn(async move {
@@ -188,7 +198,7 @@ impl TcpSlot {
     async fn start(&mut self, router: &Arc<Router>) -> anyhow::Result<()> {
         let clone = self.listener.try_clone()?;
         let running = match &self.tls {
-            None => spawn(Prebound(clone).try_bind().await?, router),
+            None => spawn(Prebound(clone).try_bind().await?, router, true),
             Some(files) => {
                 let (tx, rx) = mpsc::unbounded_channel();
                 tx.send(rustls_config(files)?).expect("receiver is alive");
@@ -199,7 +209,7 @@ impl TcpSlot {
                     .try_bind()
                     .await?;
                 self.configs = Some(tx);
-                spawn(acceptor, router)
+                spawn(acceptor, router, true)
             }
         };
         self.running = Some(running);
@@ -245,6 +255,7 @@ impl UdpSlot {
         self.running = Some(spawn(
             QuinnAcceptor::new(endpoint.clone(), local, CancellationToken::new()),
             router,
+            false,
         ));
         self.endpoint = Some(endpoint);
         Ok(())
@@ -320,10 +331,12 @@ impl Serving {
             })
             .collect();
         let closing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let live = LiveDrain::default();
         let router = Arc::new(
             Router::new()
                 .hoop(AltSvc { ports })
                 .hoop(CloseWhileDraining(closing.clone()))
+                .hoop(live.clone())
                 .push(router),
         );
 
@@ -362,6 +375,7 @@ impl Serving {
             router,
             inner: Arc::new(Mutex::new(inner)),
             closing,
+            live,
         })
     }
 
@@ -375,11 +389,12 @@ impl Serving {
     }
 
     /// Starts draining: releases UDP at once (every QUIC connection gets [`UPGRADE_CLOSE_CODE`]), answers HTTP/1.1
-    /// with `Connection: close`, and after [`TCP_GRACE`] stops accepting TCP (HTTP/2 gets `GOAWAY`). Open TCP
-    /// connections keep being served.
+    /// with `Connection: close`, closes every live connection with `1012` once its relays in flight have answered,
+    /// and after [`TCP_GRACE`] stops accepting TCP (HTTP/2 gets `GOAWAY`). Open TCP connections keep being served.
     pub async fn stop_accepting(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.live.close_all();
         let mut inner = self.inner.lock().await;
         for slot in &mut inner.udp {
             slot.release().await;
@@ -407,6 +422,7 @@ impl Serving {
     pub async fn abandon(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.live.close_all();
         let mut inner = self.inner.lock().await;
         if let Some(pending) = inner.pending_tcp_stop.take() {
             pending.abort();
@@ -435,6 +451,7 @@ impl Serving {
         }
         self.closing
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.live.reopen();
         for slot in &mut inner.tcp {
             if slot.running.is_none() {
                 slot.start(&self.router).await?;

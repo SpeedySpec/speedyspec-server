@@ -174,6 +174,18 @@ pub fn never_ready() -> bool {
     false
 }
 
+/// Under `test-hooks`: `SPEEDYSPEC_TEST_LIVE_IDLE_MS` shortens how long a live connection may stay silent.
+pub fn live_idle_timeout() -> Option<Duration> {
+    #[cfg(feature = "test-hooks")]
+    if let Some(ms) = std::env::var("SPEEDYSPEC_TEST_LIVE_IDLE_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+    {
+        return Some(Duration::from_millis(ms));
+    }
+    None
+}
+
 /// Under `test-hooks`: a generation that exits before reporting ready (`SPEEDYSPEC_TEST_CRASH_VERSION`).
 pub fn crash_before_ready() -> bool {
     #[cfg(feature = "test-hooks")]
