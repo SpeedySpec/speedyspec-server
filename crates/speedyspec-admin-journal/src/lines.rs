@@ -124,41 +124,36 @@ pub fn merge_lines(
 }
 
 /// One side's changes from its edit script.
+///
+/// Consecutive non-copy operations fold into one change, so a replacement a differ reports as a delete and an add
+/// (in either order) is the same change as one it reports as `Change`: otherwise the add's empty range could touch
+/// the other side's change and conflict falsely.
 fn changes_of(side: Side, ops: &[DiffOp]) -> Vec<Change> {
-    let mut changes = Vec::new();
+    let mut changes: Vec<Change> = Vec::new();
     let (mut at_base, mut at_lines) = (0, 0);
+    let mut after_change = false;
     for op in ops {
-        match op {
+        let (base, lines) = match op {
             DiffOp::Copy { orig, fin } => {
                 at_base = orig.end;
                 at_lines = fin.end;
+                after_change = false;
+                continue;
             }
-            DiffOp::Delete { orig } => {
-                changes.push(Change {
-                    side,
-                    base: orig.clone(),
-                    lines: at_lines..at_lines,
-                });
-                at_base = orig.end;
+            DiffOp::Delete { orig } => (orig.clone(), at_lines..at_lines),
+            DiffOp::Add { fin } => (at_base..at_base, fin.clone()),
+            DiffOp::Change { orig, fin } => (orig.clone(), fin.clone()),
+        };
+        at_base = base.end;
+        at_lines = lines.end;
+        match changes.last_mut() {
+            Some(last) if after_change => {
+                last.base.end = base.end;
+                last.lines.end = lines.end;
             }
-            DiffOp::Add { fin } => {
-                changes.push(Change {
-                    side,
-                    base: at_base..at_base,
-                    lines: fin.clone(),
-                });
-                at_lines = fin.end;
-            }
-            DiffOp::Change { orig, fin } => {
-                changes.push(Change {
-                    side,
-                    base: orig.clone(),
-                    lines: fin.clone(),
-                });
-                at_base = orig.end;
-                at_lines = fin.end;
-            }
+            _ => changes.push(Change { side, base, lines }),
         }
+        after_change = true;
     }
     changes
 }

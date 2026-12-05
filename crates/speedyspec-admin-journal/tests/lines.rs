@@ -2,6 +2,7 @@
 
 use speedyspec_admin_journal::merge_lines;
 use speedyspec_wp_text_diff::HordeSequenceDiffer;
+use speedyspec_wp_text_diff_contracts::{DiffOp, SequenceDiffer};
 
 fn lines(items: &[&str]) -> Vec<String> {
     items.iter().map(|line| (*line).to_string()).collect()
@@ -155,4 +156,64 @@ fn insertion_next_to_other_sides_change_conflicts() {
 fn utf8_round_trips() {
     let merge = merge_lines("é\nü\n", "É\nü\n", "é\nÜ\n", &HordeSequenceDiffer);
     assert_eq!(merge.merged.as_deref(), Some("É\nÜ\n"));
+}
+
+/// A differ that reports each replacement as two operations, in the given order, as a differ other than Horde may.
+struct SplitDiffer {
+    add_first: bool,
+}
+
+impl SequenceDiffer for SplitDiffer {
+    fn diff(&self, orig: &[&[u8]], fin: &[&[u8]]) -> Vec<DiffOp> {
+        HordeSequenceDiffer
+            .diff(orig, fin)
+            .into_iter()
+            .flat_map(|op| match op {
+                DiffOp::Change { orig, fin } => {
+                    let delete = DiffOp::Delete { orig };
+                    let add = DiffOp::Add { fin };
+                    if self.add_first {
+                        vec![add, delete]
+                    } else {
+                        vec![delete, add]
+                    }
+                }
+                other => vec![other],
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn split_replacements_merge_like_changes() {
+    for add_first in [false, true] {
+        let differ = SplitDiffer { add_first };
+        let merge = merge_lines("a\nb\nc", "A\nb\nc", "a\nB\nc", &differ);
+        assert_eq!(
+            merge.merged.as_deref(),
+            Some("A\nB\nc"),
+            "add_first: {add_first}"
+        );
+        assert_eq!(merge.hunks.len(), 2);
+        assert_eq!(merge.hunks[0].base, lines(&["a"]));
+        assert_eq!(merge.hunks[0].current, lines(&["A"]));
+        assert_eq!(merge.hunks[1].base_start, 1);
+        assert!(merge.hunks.iter().all(|hunk| !hunk.conflict));
+        let merge = merge_lines("a\nb\nc", "a\nX\nc", "a\nY\nc", &differ);
+        assert_eq!(merge.merged, None);
+        assert_eq!(merge.hunks.len(), 1);
+        assert_eq!(merge.hunks[0].current, lines(&["X"]));
+        assert_eq!(merge.hunks[0].offline, lines(&["Y"]));
+    }
+}
+
+#[test]
+fn delete_first_line_and_edit_last_line_merge() {
+    let merge = merge_lines("a\nb\nc", "b\nc", "a\nb\nC", &HordeSequenceDiffer);
+    assert_eq!(merge.merged.as_deref(), Some("b\nC"));
+    assert_eq!(merge.hunks.len(), 2);
+    assert_eq!(merge.hunks[0].base_start, 0);
+    assert!(merge.hunks[0].current.is_empty());
+    assert_eq!(merge.hunks[1].base_start, 2);
+    assert!(merge.hunks.iter().all(|hunk| !hunk.conflict));
 }
