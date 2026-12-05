@@ -17,23 +17,28 @@
 //! Patterns: Ports and Adapters (every dependency is a port; the PHP adapters live in `speedyspec-admin-php`);
 //! Service Locator, optional (the ports are resolved per request by the factory the registrar is given); Transaction
 //! Script (one function per reference function: `wp_admin_save_user()`, `wp_admin_create_user()`,
-//! `wp_admin_save_color_scheme()`, `wp_admin_dismiss_email_change()`); Notification (a form's errors are collected
-//! and answered together, [`FormErrors`]);
+//! `wp_admin_save_color_scheme()`, `wp_admin_dismiss_email_change()`, `wp_admin_change_roles()`,
+//! `wp_admin_delete_users()`, `wp_admin_remove_users()`); Notification (a form's errors, and a route's refused
+//! arguments, are collected and answered together, [`FormErrors`]); Strategy (each bulk action of the Users list);
 //! Template Method (`WriteScope::run`, the fixed bracket around every write).
 
 mod application_passwords;
 mod authorize;
+mod bulk;
 mod color_scheme;
 mod create_user;
+mod delete;
 mod email_change;
 mod errors;
 mod existing;
 mod form;
 mod generate_password;
+mod list_path;
 mod operations;
 mod password_reset;
 pub mod permissions;
 mod ports;
+mod remove;
 mod save_user;
 mod sessions;
 mod suggest;
@@ -51,6 +56,7 @@ use speedyspec_wp_meta_contracts::MetaType;
 use speedyspec_wp_users_contracts::{User, UserField};
 
 pub use authorize::AuthorizeAnswer;
+pub use bulk::{IdMap, absint_ids};
 pub use errors::{FormError, FormErrors};
 pub use form::{FormFields, user_field_names};
 pub use operations::{
@@ -128,13 +134,17 @@ pub fn users_registrar(ports: UsersPortsFactory) -> Registrar {
                 USERS_DELETE,
                 "/users/delete",
                 RestMethod::Post,
-                Rc::new(operations::Pending),
+                Rc::new(delete::UsersDelete {
+                    ports: ports.clone(),
+                }),
             ),
             plain(
                 USERS_REMOVE,
                 "/users/remove",
                 RestMethod::Post,
-                Rc::new(operations::Pending),
+                Rc::new(remove::UsersRemove {
+                    ports: ports.clone(),
+                }),
             ),
             operation(
                 USERS_ADD_EXISTING,

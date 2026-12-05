@@ -57,6 +57,8 @@ pub type BulkRun = (String, BTreeMap<String, String>, Vec<Value>);
 pub struct FakeIdentity {
     pub granted: RefCell<BTreeSet<String>>,
     pub editable: RefCell<BTreeSet<i64>>,
+    /// Capabilities refused for one user (the capability and the user), whatever is granted.
+    pub denied: RefCell<BTreeSet<(String, i64)>>,
     /// Every check: the user, the capability and its arguments.
     pub asked: RefCell<Vec<CapabilityCheck>>,
 }
@@ -67,6 +69,14 @@ impl Identity for FakeIdentity {
             .borrow_mut()
             .push((user, capability.to_owned(), args.to_vec()));
         if user.is_none() {
+            return false;
+        }
+        if let Some(Value::Int(target)) = args.first()
+            && self
+                .denied
+                .borrow()
+                .contains(&(capability.to_owned(), *target))
+        {
             return false;
         }
         if capability == "edit_user" {
@@ -801,6 +811,8 @@ fn strip_tags(html: &str) -> String {
 pub struct FakeBulk {
     pub runs: RefCell<Vec<BulkRun>>,
     pub outcome: RefCell<BulkOutcome>,
+    /// The error the run answers instead (the scope's, when the screen could not be entered).
+    pub error: RefCell<Option<AdminError>>,
 }
 
 impl Default for FakeBulk {
@@ -811,6 +823,7 @@ impl Default for FakeBulk {
                 result: Value::Bool(false),
                 redirect: None,
             }),
+            error: RefCell::new(None),
         }
     }
 }
@@ -825,7 +838,10 @@ impl BulkActions for FakeBulk {
         self.runs
             .borrow_mut()
             .push((screen_id.to_owned(), query.clone(), args.to_vec()));
-        Ok(self.outcome.borrow().clone())
+        match self.error.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(self.outcome.borrow().clone()),
+        }
     }
 }
 
@@ -958,6 +974,8 @@ pub struct FakeUserWrites {
     pub invalid_logins: RefCell<BTreeSet<String>>,
     /// How many times `get_editable_roles()` was asked.
     pub roles_asked: Cell<usize>,
+    /// Every `wp_delete_user()`: the user and who gets the content (`None` deletes it).
+    pub deleted: RefCell<Vec<(i64, Option<i64>)>>,
 }
 
 impl Default for FakeUserWrites {
@@ -981,6 +999,7 @@ impl Default for FakeUserWrites {
             logins: RefCell::new(BTreeSet::from(["admin".to_owned(), "editor".to_owned()])),
             invalid_logins: RefCell::new(BTreeSet::new()),
             roles_asked: Cell::new(0),
+            deleted: RefCell::new(Vec::new()),
         }
     }
 }
@@ -1030,8 +1049,17 @@ impl UserWrites for FakeUserWrites {
     ) -> Result<UserWriteResult, UserError> {
         unimplemented!()
     }
-    fn delete_user(&self, _: &PhpValue, _: &PhpValue) -> Result<bool, UserError> {
-        unimplemented!()
+    fn delete_user(&self, id: &PhpValue, reassign: &PhpValue) -> Result<bool, UserError> {
+        let PhpValue::Int(id) = id else {
+            panic!("wp_delete_user() is given an int: {id:?}")
+        };
+        let reassign = match reassign {
+            PhpValue::Null => None,
+            PhpValue::Int(to) => Some(*to),
+            other => panic!("the reassign is an int or null: {other:?}"),
+        };
+        self.deleted.borrow_mut().push((*id, reassign));
+        Ok(true)
     }
     fn editable_roles(&self) -> Result<HookValue, UserError> {
         use speedyspec_wp_hooks_contracts::{HookValue as Php, Key};
@@ -1660,6 +1688,14 @@ impl World {
             .granted
             .borrow_mut()
             .extend(capabilities.iter().map(|c| (*c).to_owned()));
+    }
+
+    /// Refuses `capability` for `user`, whatever is granted.
+    pub fn deny(&self, capability: &str, user: i64) {
+        self.identity
+            .denied
+            .borrow_mut()
+            .insert((capability.to_owned(), user));
     }
 
     /// Lets `edit_user` pass for `users`.

@@ -16,7 +16,7 @@ use speedyspec_wp_users_contracts::{Redacted, UserId, UserWrites};
 use crate::errors::{FormErrors, failed, unavailable, write_failed};
 use crate::form::{
     FormFields, array_get, contact_methods, editable_role, php_empty, php_trim, php_truthy,
-    wp_slash, wp_unslash,
+    role_promotes, wp_slash, wp_unslash,
 };
 use crate::{UsersPorts, user_by_id};
 
@@ -130,10 +130,7 @@ pub(crate) fn save_user(
                 403,
             ));
         }
-        let promotes = potential
-            .and_then(|r| array_get(r, "capabilities"))
-            .and_then(|caps| array_get(caps, "promote_users"))
-            .is_some_and(php_truthy);
+        let promotes = role_promotes(potential);
         let own = current.is_some_and(|c| c.0 == target);
         if (p.multisite && can("manage_network_users", &[])) || !own || promotes {
             user.text("role", new_role);

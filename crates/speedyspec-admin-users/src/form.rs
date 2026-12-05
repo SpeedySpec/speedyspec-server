@@ -230,6 +230,15 @@ pub(crate) fn editable_role<'a>(roles: &'a PhpValue, role: &str) -> Option<&'a P
         .filter(|v| php_truthy(v))
 }
 
+/// Whether a role's `get_editable_roles()` entry has `promote_users` (`$wp_roles->role_objects[ $role ]->has_cap(
+/// 'promote_users' )`, read from the entry's capabilities); `None`, no role, has none.
+pub(crate) fn role_promotes(entry: Option<&PhpValue>) -> bool {
+    entry
+        .and_then(|r| array_get(r, "capabilities"))
+        .and_then(|caps| array_get(caps, "promote_users"))
+        .is_some_and(php_truthy)
+}
+
 /// `$array[ $name ]` of a PHP array value.
 pub(crate) fn array_get<'a>(value: &'a PhpValue, name: &str) -> Option<&'a PhpValue> {
     let PhpValue::Array(entries) = value else {

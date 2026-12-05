@@ -4,7 +4,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 
 /// `(int) $value`.
-pub(crate) fn php_int(value: &Value) -> i64 {
+pub fn php_int(value: &Value) -> i64 {
     match value {
         Value::Bool(b) => i64::from(*b),
         Value::Int(i) => *i,
@@ -63,7 +63,7 @@ pub(crate) fn rest_boolean(value: &Value) -> Option<bool> {
 }
 
 /// A request value read as an integer argument (`rest_is_integer()`), or `None`.
-pub(crate) fn rest_integer(value: &Value) -> Option<i64> {
+pub fn rest_integer(value: &Value) -> Option<i64> {
     match value {
         Value::Int(i) => Some(*i),
         Value::Float(f) if f.fract() == 0.0 && f.is_finite() => Some(*f as i64),

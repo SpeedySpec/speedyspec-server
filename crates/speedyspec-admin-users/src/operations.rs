@@ -8,12 +8,12 @@
 
 use std::rc::Rc;
 
-use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_admin_shell::{ShellOperation, rest_operation as operation};
 use speedyspec_operation_contracts::Kind;
 
 use crate::UsersPortsFactory;
 use crate::application_passwords::ApplicationPasswordRows;
+use crate::bulk::UsersBulk;
 use crate::create_user::UsersCreate;
 use crate::email_change::EmailChangeDismiss;
 use crate::existing::AddExisting;
@@ -58,7 +58,9 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Kind::Command,
             "Users bulk action",
             "Runs a bulk action of the Users list: change the role, send password reset links, delete or remove, or a plugin's.",
-            Rc::new(Pending),
+            Rc::new(UsersBulk {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             USERS_ADD_EXISTING,
@@ -122,15 +124,4 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Rc::new(EmailChangeDismiss { ports }),
         ),
     ]
-}
-
-/// A route whose port has not landed yet: 501 `ss_admin_unavailable`, area `users`.
-pub(crate) struct Pending;
-
-impl PlainRouteHandler for Pending {
-    fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
-        Err(AdminError::Unavailable {
-            area: "users".to_owned(),
-        })
-    }
 }

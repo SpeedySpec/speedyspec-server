@@ -116,3 +116,18 @@ pub fn urlencode(text: &str) -> String {
     }
     out
 }
+
+/// PHP's `rawurlencode( $text )` (RFC 3986): letters, digits, `-`, `_`, `.` and `~` kept, every other byte as `%XX`
+/// (upper-case hex), a space included.
+pub fn rawurlencode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}

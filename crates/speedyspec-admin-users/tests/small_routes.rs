@@ -1,5 +1,4 @@
-//! `users/generate-password`, `users/me/color-scheme` and `users/me/email-change`, and the routes registered before
-//! their tasks land.
+//! `users/generate-password`, `users/me/color-scheme` and `users/me/email-change`, and the routes the area registers.
 
 mod support;
 
@@ -436,19 +435,5 @@ fn every_users_route_registered() {
             "{}",
             route.name.as_str()
         );
-    }
-}
-
-#[test]
-fn routes_before_their_task_answer_501_users() {
-    let world = Rc::new(World::new());
-    world.grant(&["exist", "list_users", "create_users"]);
-    for (name, method) in [
-        (USERS_BULK, RestMethod::Post),
-        (USERS_DELETE, RestMethod::Post),
-        (USERS_REMOVE, RestMethod::Post),
-    ] {
-        let reply = world.call(name, method, Some(1), &[("id", Value::Int(1))], &[]);
-        assert_eq!(area(&reply), "users", "{name}");
     }
 }
