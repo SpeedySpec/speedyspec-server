@@ -410,6 +410,7 @@ fn resetpassword_unbound_501() {
     inner.reset = None;
     let world = Rc::new(inner);
     world.grant(&["list_users"]);
+    world.editable(&[2]);
     let reply = bulk(
         &world,
         &[("action", s("resetpassword")), ("ids", ids(&[2]))],
@@ -870,4 +871,82 @@ fn ids_absint_filtered() {
     );
     assert_eq!(reply.status, 400, "{:?}", reply.body);
     assert_eq!(set_roles(&world).len(), 4);
+}
+
+// ---- An unbound area never hides a refusal ----------------------------------------------------------------------
+
+#[test]
+fn promote_unbound_without_promote_users_403() {
+    let body = [
+        ("action", s("promote")),
+        ("ids", ids(&[3, 2])),
+        ("role", s("editor")),
+    ];
+    // RoleWrites unbound: without promote_users, the 403, not the 501.
+    let mut inner = World::new();
+    inner.role_writes = None;
+    let world = Rc::new(inner);
+    world.grant(&["exist", "list_users", "promote_user"]);
+    assert_eq!(
+        refusal(&bulk(&world, &body)),
+        (403, "promote_users".into(), NOT_EDITABLE.into())
+    );
+    // An ID without promote_user, and one's own role removed, answer 403 too.
+    world.grant(&["promote_users"]);
+    world.deny("promote_user", 2);
+    assert_eq!(
+        refusal(&bulk(&world, &body)),
+        (403, "promote_user".into(), NOT_EDITABLE.into())
+    );
+    let own = [
+        ("action", s("promote")),
+        ("ids", ids(&[3, 1])),
+        ("role", s("none")),
+    ];
+    assert_eq!(refusal(&bulk(&world, &own)).1, "own_role");
+    // Allowed: the 501.
+    let allowed = [
+        ("action", s("promote")),
+        ("ids", ids(&[3])),
+        ("role", s("editor")),
+    ];
+    assert_eq!(area(&bulk(&world, &allowed)), "users");
+
+    // Membership unbound on a network: the same order.
+    let mut inner = World::new();
+    inner.multisite = true;
+    inner.membership = None;
+    let world = Rc::new(inner);
+    world.grant(&["exist", "list_users", "promote_user"]);
+    assert_eq!(refusal(&bulk(&world, &body)).0, 403);
+    world.grant(&["promote_users"]);
+    assert_eq!(area(&bulk(&world, &body)), "membership");
+    assert!(set_roles(&world).is_empty());
+    assert!(world.scope.runs.borrow().is_empty());
+}
+
+#[test]
+fn resetpassword_unbound_refused_id_403() {
+    let mut inner = World::new();
+    inner.reset = None;
+    let world = Rc::new(inner);
+    world.grant(&["exist", "list_users"]);
+    world.editable(&[2]);
+    let body = [("action", s("resetpassword")), ("ids", ids(&[2, 3]))];
+    assert_eq!(
+        refusal(&bulk(&world, &body)),
+        (403, "edit_user".into(), NOT_EDITABLE.into())
+    );
+    world.editable(&[3]);
+    assert_eq!(area(&bulk(&world, &body)), "password-reset");
+
+    // The users area unbound: the same.
+    let mut inner = World::new();
+    inner.users = None;
+    let world = Rc::new(inner);
+    world.grant(&["exist", "list_users"]);
+    world.editable(&[2]);
+    assert_eq!(refusal(&bulk(&world, &body)).0, 403);
+    assert!(world.reset.as_ref().unwrap().asked.borrow().is_empty());
+    assert!(world.scope.runs.borrow().is_empty());
 }

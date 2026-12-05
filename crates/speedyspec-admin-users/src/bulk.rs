@@ -370,11 +370,26 @@ impl BulkAction for Promote {
         request: &BulkRequest,
         path: &str,
     ) -> Result<AdminReply, AdminError> {
-        if p.users.is_none() || p.writes.is_none() || p.role_writes.is_none() {
-            return Err(unavailable("users"));
-        }
-        if p.multisite && p.membership.is_none() {
-            return Err(unavailable("membership"));
+        let unbound = if p.users.is_none() || p.writes.is_none() || p.role_writes.is_none() {
+            Some("users")
+        } else if p.multisite && p.membership.is_none() {
+            Some("membership")
+        } else {
+            None
+        };
+        if let Some(area) = unbound {
+            // The checks that need only the caller's capabilities answer first: an unbound area never hides a 403.
+            let caller = caller(request.user);
+            let none = request.role == "none";
+            if let Some(refused) = promote_users_refusal(p, caller) {
+                return Err(refused);
+            }
+            for id in request.ids.iter().map(|id| id_int(*id)) {
+                if let Some(refused) = promote_user_refusal(p, caller, request.user, id, none) {
+                    return Err(refused);
+                }
+            }
+            return Err(unavailable(area));
         }
         let mut update = String::new();
         run_write(p, &mut || {
@@ -396,11 +411,19 @@ impl BulkAction for ResetPasswords {
         request: &BulkRequest,
         path: &str,
     ) -> Result<AdminReply, AdminError> {
-        if p.reset.is_none() {
-            return Err(unavailable("password-reset"));
-        }
-        if p.users.is_none() {
-            return Err(unavailable("users"));
+        let unbound = if p.reset.is_none() {
+            Some("password-reset")
+        } else if p.users.is_none() {
+            Some("users")
+        } else {
+            None
+        };
+        if let Some(area) = unbound {
+            // Every ID's `edit_user` answers first: an unbound area never hides a 403.
+            if let Some(refused) = edit_users_refusal(p, caller(request.user), &request.ids) {
+                return Err(refused);
+            }
+            return Err(unavailable(area));
         }
         let mut count = 0;
         run_write(p, &mut || {
@@ -501,14 +524,13 @@ pub(crate) fn change_roles(
     ids: &[u64],
     role: &str,
 ) -> Result<String, AdminError> {
+    let caller = caller(user);
+    if let Some(refused) = promote_users_refusal(p, caller) {
+        return Err(refused);
+    }
     let (Some(writes), Some(role_writes)) = (&p.writes, &p.role_writes) else {
         return Err(unavailable("users"));
     };
-    let caller = caller(user);
-    let refused = |code: &str, message: &str| error(code, p.helpers.translate(message), 403);
-    if !p.identity.can(caller, "promote_users", &[]) {
-        return Err(refused("promote_users", NOT_EDITABLE));
-    }
 
     let roles = editable_roles(p, writes.as_ref())?;
     let none = role == "none";
@@ -524,16 +546,10 @@ pub(crate) fn change_roles(
     let mut update = "promote";
     let mut changing = Vec::new();
     for id in ids.iter().map(|id| id_int(*id)) {
-        if !p.identity.can(caller, "promote_user", &[Value::Int(id)]) {
-            return Err(refused("promote_user", NOT_EDITABLE));
+        if let Some(refused) = promote_user_refusal(p, caller, user, id, none) {
+            return Err(refused);
         }
         if id == user.0 {
-            if none {
-                return Err(refused(
-                    "own_role",
-                    "Sorry, you cannot remove your own role.",
-                ));
-            }
             if !role_promotes(entry)
                 && !(p.multisite && p.identity.can(caller, "manage_network_users", &[]))
             {
@@ -549,9 +565,11 @@ pub(crate) fn change_roles(
                 .is_member(UserId(id), p.current_blog)
                 .map_err(|_| write_failed(p))?
             {
-                return Err(refused(
+                return Err(error(
                     "not_member",
-                    "One of the selected users is not a member of this site.",
+                    p.helpers
+                        .translate("One of the selected users is not a member of this site."),
+                    403,
                 ));
             }
         }
@@ -580,13 +598,10 @@ pub(crate) fn send_password_resets(
     let Some(reset) = &p.reset else {
         return Err(unavailable("password-reset"));
     };
-    let caller = caller(user);
-    let ids: Vec<i64> = ids.iter().map(|id| id_int(*id)).collect();
-    for id in &ids {
-        if !p.identity.can(caller, "edit_user", &[Value::Int(*id)]) {
-            return Err(error("edit_user", p.helpers.translate(NOT_EDITABLE), 403));
-        }
+    if let Some(refused) = edit_users_refusal(p, caller(user), ids) {
+        return Err(refused);
     }
+    let ids: Vec<i64> = ids.iter().map(|id| id_int(*id)).collect();
     let mut count = 0;
     for id in ids {
         if id == user.0 {
@@ -605,4 +620,46 @@ pub(crate) fn send_password_resets(
         }
     }
     Ok(count)
+}
+
+/// `wp_admin_change_roles()`'s first check: without `promote_users`, 403 `promote_users`.
+fn promote_users_refusal(p: &UsersPorts, caller: Option<u64>) -> Option<AdminError> {
+    (!p.identity.can(caller, "promote_users", &[]))
+        .then(|| error("promote_users", p.helpers.translate(NOT_EDITABLE), 403))
+}
+
+/// `wp_admin_change_roles()`'s check of one ID that needs only the caller: without `promote_user`, 403
+/// `promote_user`; the caller's own role removed (`none`), 403 `own_role`.
+fn promote_user_refusal(
+    p: &UsersPorts,
+    caller: Option<u64>,
+    user: UserId,
+    id: i64,
+    none: bool,
+) -> Option<AdminError> {
+    if !p.identity.can(caller, "promote_user", &[Value::Int(id)]) {
+        return Some(error(
+            "promote_user",
+            p.helpers.translate(NOT_EDITABLE),
+            403,
+        ));
+    }
+    (id == user.0 && none).then(|| {
+        error(
+            "own_role",
+            p.helpers
+                .translate("Sorry, you cannot remove your own role."),
+            403,
+        )
+    })
+}
+
+/// `wp_admin_send_password_resets()`'s first pass: an ID without `edit_user`, 403 `edit_user`.
+fn edit_users_refusal(p: &UsersPorts, caller: Option<u64>, ids: &[u64]) -> Option<AdminError> {
+    ids.iter()
+        .any(|id| {
+            !p.identity
+                .can(caller, "edit_user", &[Value::Int(id_int(*id))])
+        })
+        .then(|| error("edit_user", p.helpers.translate(NOT_EDITABLE), 403))
 }
