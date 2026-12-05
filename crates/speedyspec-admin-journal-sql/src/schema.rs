@@ -57,7 +57,7 @@ impl JournalSchema {
             &[
                 WpValue::Str(VERSION_OPTION.into()),
                 WpValue::Str(SCHEMA_VERSION.to_string()),
-                WpValue::Str("no".into()),
+                WpValue::Str("off".into()),
             ],
         )?;
         run(&*self.wpdb, &sql)?;

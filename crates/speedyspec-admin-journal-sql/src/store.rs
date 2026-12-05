@@ -86,14 +86,15 @@ impl SqlJournalStore {
         })
     }
 
-    /// The insert that claims `entry`; `Ok(false)` when the id exists.
+    /// The insert that claims `entry`: `Ok(None)` when it went in, `Ok(Some(message))` when a constraint refused it
+    /// (in practice the id exists), with the database's own message.
     fn insert(
         &self,
         entry: &JournalEntry,
         user: u64,
         as_of_ms: i64,
         now_ms: i64,
-    ) -> Result<bool, JournalError> {
+    ) -> Result<Option<String>, JournalError> {
         let template = format!(
             "INSERT INTO {} (id, user_id, route, method, entry, as_of, status, result, received_at, updated_at) \
              VALUES (%s, %d, %s, %s, %s, %d, %s, NULL, %d, %d)",
@@ -116,8 +117,8 @@ impl SqlJournalStore {
         let outcome = self.wpdb.query_bytes(&sql);
         self.wpdb.suppress_errors(quiet);
         match outcome {
-            Ok(_) => Ok(true),
-            Err(WpDbError::Db(DbError::Constraint { .. })) => Ok(false),
+            Ok(_) => Ok(None),
+            Err(e @ WpDbError::Db(DbError::Constraint { .. })) => Ok(Some(e.to_string())),
             Err(e) => Err(JournalError::Store(e.to_string())),
         }
     }
@@ -132,9 +133,11 @@ impl JournalStore for SqlJournalStore {
         now_ms: i64,
     ) -> Result<Claim, JournalError> {
         // A row purged between the failed insert and the read is gone: insert again.
+        let mut refused = String::new();
         for _ in 0..2 {
-            if self.insert(entry, user, as_of_ms, now_ms)? {
-                return Ok(Claim::Claimed);
+            match self.insert(entry, user, as_of_ms, now_ms)? {
+                None => return Ok(Claim::Claimed),
+                Some(why) => refused = why,
             }
             let Some(existing) = self.find(&entry.id)? else {
                 continue;
@@ -171,9 +174,10 @@ impl JournalStore for SqlJournalStore {
                 None => continue,
             };
         }
-        Err(JournalError::Store(
-            "the journal row kept disappearing while it was claimed".into(),
-        ))
+        // Not a duplicate after all, or one that kept vanishing: say what the database said.
+        Err(JournalError::Store(format!(
+            "the journal row could not be claimed: {refused}"
+        )))
     }
 
     fn record(

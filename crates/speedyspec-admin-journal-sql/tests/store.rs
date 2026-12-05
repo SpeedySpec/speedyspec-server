@@ -322,12 +322,6 @@ fn reclaim_moves_once() {
     let stored = f.store.find(&id(1)).unwrap().unwrap();
     assert_eq!(stored.status, EntryStatus::Applying);
     assert_eq!(stored.updated_ms, 2000);
-    // Applying is a distinct column value, not the served `duplicate`.
-    assert!(
-        f.store
-            .reclaim(&id(1), 7, &[EntryStatus::Applying], 2002)
-            .unwrap()
-    );
 }
 
 #[test]

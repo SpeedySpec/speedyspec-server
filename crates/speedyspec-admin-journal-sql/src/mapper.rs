@@ -105,7 +105,8 @@ fn from_json(json: &serde_json::Value) -> Value {
     }
 }
 
-/// JSON text of `value`, keeping map order. Binary has no JSON form and is refused.
+/// JSON text of `value`, keeping map order. Binary has no JSON form and is refused. Lossy on the way back: a
+/// `DateTime` reads back as a `String`, a non-finite float is written as `null`, and map keys come back sorted.
 fn json_text(value: &Value) -> Result<String, JournalError> {
     let mut out = String::new();
     write_json(value, &mut out)?;
