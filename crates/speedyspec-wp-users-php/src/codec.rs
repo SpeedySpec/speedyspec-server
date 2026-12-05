@@ -247,6 +247,54 @@ pub fn copied(value: &Value) -> Result<PhpValue, NativeError> {
     })
 }
 
+/// True when a value the rules carry ([`OpaquePhpValue`]) is anywhere in a hook value.
+fn carries(value: &Value) -> bool {
+    match value {
+        Value::Opaque(any) => any.downcast_ref::<OpaquePhpValue>().is_some(),
+        Value::Array(items) => items.iter().any(|(_, v)| carries(v)),
+        _ => false,
+    }
+}
+
+/// A hook argument as a PHP callback takes it: each value the rules carry is the PHP value again (a live marker the
+/// very object, an object copied by value rebuilt by PHP); anything else, a PHP reference included, is untouched.
+pub(crate) fn hook_in(value: Value) -> Result<Value, Thrown> {
+    if !carries(&value) {
+        return Ok(value);
+    }
+    Ok(match value {
+        Value::Opaque(any) => match any.downcast_ref::<OpaquePhpValue>() {
+            Some(carried) => to_php(&carried.0)?,
+            None => Value::Opaque(any),
+        },
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|(k, v)| Ok((k, hook_in(v)?)))
+                .collect::<Result<_, Thrown>>()?,
+        ),
+        other => other,
+    })
+}
+
+/// True when a live marker is anywhere in `value`.
+fn holds_live(value: &PhpValue) -> bool {
+    match value {
+        PhpValue::Custom { data, .. } => data.starts_with(LIVE),
+        PhpValue::Array(items) => items.iter().any(|(_, v)| holds_live(v)),
+        _ => false,
+    }
+}
+
+/// A value the rules carry, as a stored copy ([`copied`]): each live marker's object copied through PHP's own
+/// `serialize()`, as `update_user_meta()` stores it. A value without live markers is itself.
+pub(crate) fn stored(value: PhpValue) -> Result<PhpValue, NativeError> {
+    if !holds_live(&value) {
+        return Ok(value);
+    }
+    copied(&to_php(&value).map_err(thrown)?)
+}
+
 /// An array key as PHP stores it: a canonical integer string is an int key.
 fn array_key(key: &PhpKey) -> Key {
     match key {

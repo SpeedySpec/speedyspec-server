@@ -24,3 +24,17 @@ fn memory_compares_bytes_exactly() {
     assert!(repo.find_by(UserField::Login, b"admin").unwrap().is_some());
     assert!(repo.find_by(UserField::Id, b"02").unwrap().is_none());
 }
+
+#[test]
+fn memory_writes_compare_bytes_exactly() {
+    use speedyspec_wp_users_contracts::conformance::sample_user;
+    use speedyspec_wp_users_contracts::{UserChanges, UserId};
+    let repo = MemoryUserRepository::new(vec![sample_user(2, b"admin"), sample_user(4, b"other")]);
+    assert_eq!(repo.nicename_owner(b"ADMIN", b"other").unwrap(), None);
+    assert_eq!(
+        repo.nicename_owner(b"admin", b"other").unwrap(),
+        Some(UserId(2))
+    );
+    let id = repo.insert(&UserChanges::default()).unwrap();
+    assert_eq!(id, UserId(5));
+}

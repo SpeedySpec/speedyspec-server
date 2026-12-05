@@ -9,7 +9,7 @@ use speedyspec_wp_users_contracts::{UserError, UserQueries, UserQueryState};
 use super::cache::{get_salted, set_salted};
 use super::vars::{set_var, var};
 use super::{RustSteps, UserQueryPorts, UserQuerySteps, prepare_query};
-use crate::php::{hook_error, hs, hv, pv, sprintf, truthy};
+use crate::php::{hook_error, hs, hv, pv, sprintf_str, truthy};
 
 /// A database failure as the user query sees it: a hook's failure is the caller's; any other is wpdb's printed
 /// error and an empty answer.
@@ -155,7 +155,7 @@ pub fn query(
             .translate("User queries should not be run before the %s hook.", None)?;
         ports.notices.doing_it_wrong(
             "WP_User_Query::query",
-            &sprintf(&format, &["<code>plugins_loaded</code>"]),
+            &sprintf_str(&format, &["<code>plugins_loaded</code>"])?,
             "6.1.1",
         )?;
     }

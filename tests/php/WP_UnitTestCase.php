@@ -462,7 +462,8 @@ abstract class WP_UnitTestCase extends TestCase
     }
 
     /**
-     * Deletes a user: through `wp_delete_user()` when wp-admin's user functions are loaded, and otherwise the
+     * Deletes a user: through `wpmu_delete_user()` on multisite when wp-admin's ms.php is loaded, as WordPress's helper
+     *  does, through `wp_delete_user()` when wp-admin's user functions are loaded, and otherwise the
      *  `wp_users` row and its meta (what includes/factory.php stores).
      *
      * @return bool
@@ -470,6 +471,12 @@ abstract class WP_UnitTestCase extends TestCase
      */
     public static function delete_user($user_id)
     {
+        // WordPress's helper: on multisite the user leaves the network (wp_delete_user() there only removes them from
+        // the current site), when wp-admin's ms.php is loaded.
+        if (function_exists('is_multisite') && is_multisite() && function_exists('wpmu_delete_user'))
+        {
+            return wpmu_delete_user($user_id);
+        }
         if (function_exists('wp_delete_user'))
         {
             return wp_delete_user($user_id);

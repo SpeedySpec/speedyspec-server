@@ -140,33 +140,70 @@ pub(crate) fn list(values: Vec<HookValue>) -> HookValue {
     )
 }
 
-/// `sprintf()` for the `%s`, `%1$s` and `%2$s` the capability messages use.
-pub(crate) fn sprintf(format: &str, args: &[&str]) -> String {
-    let mut out = String::with_capacity(format.len());
+/// PHP's `sprintf()` for the conversions WordPress's translatable formats use: `%s` takes the next argument in
+/// order, `%n$s` the n-th, and `%%` is a literal `%`; any other `%` is kept as written. Too few arguments throw
+/// PHP 8's `ArgumentCountError` (after the whole format is read, with its message), and `%0$s` its `ValueError`.
+pub fn sprintf(format: &[u8], args: &[&[u8]]) -> Result<Vec<u8>, UserError> {
+    let mut out = Vec::with_capacity(format.len());
     let mut next = 0;
-    let mut rest = format;
-    while let Some(at) = rest.find('%') {
-        out.push_str(&rest[..at]);
-        let tail = &rest[at + 1..];
-        if let Some(after) = tail.strip_prefix('s') {
-            out.push_str(args.get(next).copied().unwrap_or(""));
+    let mut needed = 0;
+    let mut take = |n: usize, out: &mut Vec<u8>| {
+        needed = needed.max(n + 1);
+        if let Some(arg) = args.get(n) {
+            out.extend_from_slice(arg);
+        }
+    };
+    let mut i = 0;
+    while i < format.len() {
+        if format[i] != b'%' {
+            out.push(format[i]);
+            i += 1;
+            continue;
+        }
+        let tail = &format[i + 1..];
+        let digits = tail.iter().take_while(|b| b.is_ascii_digit()).count();
+        if tail.first() == Some(&b's') {
+            take(next, &mut out);
             next += 1;
-            rest = after;
-        } else if let Some((n, after)) = tail.split_once("$s")
-            && let Ok(n) = n.parse::<usize>()
-        {
-            out.push_str(args.get(n - 1).copied().unwrap_or(""));
-            rest = after;
-        } else if let Some(after) = tail.strip_prefix('%') {
-            out.push('%');
-            rest = after;
+            i += 2;
+        } else if tail.first() == Some(&b'%') {
+            out.push(b'%');
+            i += 2;
+        } else if digits > 0 && tail[digits..].starts_with(b"$s") {
+            let n = std::str::from_utf8(&tail[..digits])
+                .ok()
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| (1..i32::MAX as usize).contains(n))
+                .ok_or_else(|| UserError::Thrown {
+                    class: "ValueError".into(),
+                    message:
+                        "Argument number specifier must be greater than zero and less than 2147483647"
+                            .into(),
+                })?;
+            take(n - 1, &mut out);
+            i += 1 + digits + 2;
         } else {
-            out.push('%');
-            rest = tail;
+            out.push(b'%');
+            i += 1;
         }
     }
-    out.push_str(rest);
-    out
+    if needed > args.len() {
+        return Err(UserError::Thrown {
+            class: "ArgumentCountError".into(),
+            message: format!(
+                "{} arguments are required, {} given",
+                needed + 1,
+                args.len() + 1
+            ),
+        });
+    }
+    Ok(out)
+}
+
+/// [`sprintf`] over UTF-8 text, for the capability messages.
+pub(crate) fn sprintf_str(format: &str, args: &[&str]) -> Result<String, UserError> {
+    let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
+    sprintf(format.as_bytes(), &args).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
 /// `in_array( $value, $array, true )` for a string value.
