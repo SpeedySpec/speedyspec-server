@@ -73,6 +73,9 @@ impl std::fmt::Display for ReplayReport {
 /// The request header that names a scenario's signed-in user to the admin API app the replay is served by
 /// (`fixtures/apps/admin-api`), which signs that seeded user in: Authentication's test double while the runtime binds
 /// no Authentication.
+///
+/// Only `fixtures/apps/admin-api` honours it: neither the runtime nor WordPress reads it. Replayed against any other
+/// target, a signed-in scenario is sent signed out, and fails on the answer (401 for the 403 or 200 it expects).
 pub const USER_HEADER: &str = "X-Parity-User";
 
 /// Replays one scenario against `target`: its mismatches, empty when the answers match. A scenario with a `user`
