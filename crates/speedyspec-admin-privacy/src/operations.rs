@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use speedyspec_admin_shell::{ShellOperation, rest_operation as operation};
-use speedyspec_operation_contracts::Kind;
+use speedyspec_operation_contracts::{Kind, Schema, SchemaKind};
 
 use crate::PrivacyPortsFactory;
 use crate::steps::{Step, StepRoute};
@@ -29,10 +29,17 @@ pub(crate) const EXPORT_HOOKS: [&str; 2] = [crate::export::EXPORTERS, crate::exp
 /// The hooks the erase step fires.
 pub(crate) const ERASE_HOOKS: [&str; 2] = [crate::erase::ERASERS, crate::erase::ERASURE_PAGE];
 
+/// An operation whose route carries an `id`: its input is open (`Any`), so the REST transport accepts the route
+/// parameter as an input, as it does for legacy routes (the handler reads and checks `id` itself).
+fn with_route_id(mut operation: ShellOperation) -> ShellOperation {
+    operation.spec.input.schema = Schema::of(SchemaKind::Any);
+    operation
+}
+
 /// The privacy routes' operations, answering through the ports `ports` builds: the exporter and eraser steps.
 pub fn privacy_operations(ports: PrivacyPortsFactory) -> Vec<ShellOperation> {
     vec![
-        operation(
+        with_route_id(operation(
             PRIVACY_EXPORT,
             Kind::Command,
             "Export personal data",
@@ -41,8 +48,8 @@ pub fn privacy_operations(ports: PrivacyPortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
                 step: Step::Export,
             }),
-        ),
-        operation(
+        )),
+        with_route_id(operation(
             PRIVACY_ERASE,
             Kind::Command,
             "Erase personal data",
@@ -51,6 +58,6 @@ pub fn privacy_operations(ports: PrivacyPortsFactory) -> Vec<ShellOperation> {
                 ports,
                 step: Step::Erase,
             }),
-        ),
+        )),
     ]
 }

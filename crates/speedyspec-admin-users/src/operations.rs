@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use speedyspec_admin_shell::{ShellOperation, rest_operation as operation};
-use speedyspec_operation_contracts::Kind;
+use speedyspec_operation_contracts::{Kind, Schema, SchemaKind};
 
 use crate::UsersPortsFactory;
 use crate::application_passwords::ApplicationPasswordRows;
@@ -40,6 +40,13 @@ pub const USERS_PASSWORD_RESET: &str = "ss-admin-api/users-password-reset";
 pub const USERS_APPLICATION_PASSWORDS: &str = "ss-admin-api/users-application-passwords";
 /// Cancelling a pending email change (`DELETE users/me/email-change`).
 pub const USERS_EMAIL_CHANGE_DISMISS: &str = "ss-admin-api/users-email-change-dismiss";
+
+/// An operation whose route carries an `id`: its input is open (`Any`), so the REST transport accepts the route
+/// parameter as an input, as it does for legacy routes (the handler reads and checks `id` itself).
+fn with_route_id(mut operation: ShellOperation) -> ShellOperation {
+    operation.spec.input.schema = Schema::of(SchemaKind::Any);
+    operation
+}
 
 /// The users routes' operations, answering through the ports `ports` builds.
 pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
@@ -80,7 +87,7 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
                 ports: ports.clone(),
             }),
         ),
-        operation(
+        with_route_id(operation(
             USERS_UPDATE,
             Kind::Command,
             "Save a profile",
@@ -88,8 +95,8 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Rc::new(UsersUpdate {
                 ports: ports.clone(),
             }),
-        ),
-        operation(
+        )),
+        with_route_id(operation(
             USERS_SESSIONS_DESTROY,
             Kind::Command,
             "Log a user out",
@@ -97,8 +104,8 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Rc::new(SessionsDestroy {
                 ports: ports.clone(),
             }),
-        ),
-        operation(
+        )),
+        with_route_id(operation(
             USERS_PASSWORD_RESET,
             Kind::Command,
             "Send a password reset link",
@@ -106,8 +113,8 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Rc::new(PasswordResetSend {
                 ports: ports.clone(),
             }),
-        ),
-        operation(
+        )),
+        with_route_id(operation(
             USERS_APPLICATION_PASSWORDS,
             Kind::Query,
             "Application password rows",
@@ -115,7 +122,7 @@ pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
             Rc::new(ApplicationPasswordRows {
                 ports: ports.clone(),
             }),
-        ),
+        )),
         operation(
             USERS_EMAIL_CHANGE_DISMISS,
             Kind::Command,
