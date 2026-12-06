@@ -5627,6 +5627,7 @@ dependencies = [
  "criterion",
  "futures-util",
  "libc",
+ "mysql",
  "semver",
  "serde",
  "serde_json",
