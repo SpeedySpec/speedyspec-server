@@ -182,6 +182,18 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Answers true for a verified bearer session token, and a 401 ss_admin_invalid_session WP_Error for a refused one (a rest_authentication_errors filter, at 90).",
         ),
         f(
+            "_ss_admin_member_determine_current_user",
+            vec![p("input_user", "", None)],
+            "mixed",
+            "In a connected installation's worker, the local user the runtime front's verified assertion names (linked, or created, with the grant's role applied), else false, whatever the input (a determine_current_user filter, at 19 and last).",
+        ),
+        f(
+            "_ss_admin_member_authentication_errors",
+            vec![p("result", "", None)],
+            "mixed",
+            "In a connected installation's worker, true once the front's assertion signed someone in; else its WP_Error (401 ss_admin_invalid_assertion, 403 ss_admin_no_local_user, 501 ss_admin_unavailable), whatever came before (a rest_authentication_errors filter, at 90).",
+        ),
+        f(
             "_ss_admin_no_batch",
             vec![p("endpoints", "array", None)],
             "array",

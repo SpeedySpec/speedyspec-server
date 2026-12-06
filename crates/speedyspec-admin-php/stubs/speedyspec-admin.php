@@ -111,6 +111,16 @@ function _ss_admin_bearer_determine_current_user($input_user): mixed {}
 function _ss_admin_bearer_authentication_errors($result): mixed {}
 
 /**
+ * In a connected installation's worker, the local user the runtime front's verified assertion names (linked, or created, with the grant's role applied), else false, whatever the input (a determine_current_user filter, at 19 and last).
+ */
+function _ss_admin_member_determine_current_user($input_user): mixed {}
+
+/**
+ * In a connected installation's worker, true once the front's assertion signed someone in; else its WP_Error (401 ss_admin_invalid_assertion, 403 ss_admin_no_local_user, 501 ss_admin_unavailable), whatever came before (a rest_authentication_errors filter, at 90).
+ */
+function _ss_admin_member_authentication_errors($result): mixed {}
+
+/**
  * Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).
  */
 function _ss_admin_no_batch(array $endpoints): array {}

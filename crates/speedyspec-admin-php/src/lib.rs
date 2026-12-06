@@ -2,7 +2,8 @@
 //! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
 //!
 //! The bearer authenticator (`auth`) makes an API request's `Authorization: Bearer` session token, verified through
-//! the users contracts' `SessionTokens` port, the current user.
+//! the users contracts' `SessionTokens` port, the current user. A connected installation's worker (`member`) installs
+//! no bearer: only the runtime front's assertion signs anyone in there.
 //!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
@@ -26,6 +27,7 @@ mod exit_answer;
 mod gate_dispatch;
 mod hosting;
 mod keys;
+mod member;
 mod members;
 mod menu_functions;
 mod metadata;
@@ -98,6 +100,8 @@ struct State {
     members_cleanup: RefCell<Option<Rc<members::Cleanup>>>,
     /// The hub's own installation id, when the worker's environment names one.
     hub_installation: Cell<Option<speedyspec_admin_members_contracts::InstallationId>>,
+    /// In a connected installation's worker: how it verifies the front's assertion.
+    member: RefCell<Option<Rc<member::MemberAuth>>>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -132,6 +136,8 @@ impl AdminArea {
         "_ss_admin_allowed_redirect_hosts",
         "_ss_admin_bearer_determine_current_user",
         "_ss_admin_bearer_authentication_errors",
+        "_ss_admin_member_determine_current_user",
+        "_ss_admin_member_authentication_errors",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
@@ -184,6 +190,7 @@ impl AdminArea {
                 gate: RefCell::new(None),
                 members_cleanup: RefCell::new(None),
                 hub_installation: Cell::new(None),
+                member: RefCell::new(None),
             }),
         }
     }
@@ -206,24 +213,36 @@ impl AdminArea {
         *self.state.gate.borrow_mut() = Some(ports);
     }
 
-    /// Connected installations. In every worker with a database, a deleted hub user's grants and links are removed
-    /// (`deleted_user`, `wpmu_delete_user`; nothing while the members tables do not exist). Only when `env` names the
-    /// admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none without a
-    /// database, so every route answers 501 area `members`) and the management routes registered. The hub's
+    /// Connected installations. In the hub's workers with a database, a deleted hub user's grants and links are
+    /// removed (`deleted_user`, `wpmu_delete_user`; nothing while the members tables do not exist). Only when `env`
+    /// names the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none
+    /// without a database, so every route answers 501 area `members`) and the management routes registered. The hub's
     /// installation id is read from [`INSTALLATION_ID_ENV`] there; without it the routes still work, and admitting a
     /// viewer to a member cannot (501 area `members`). The front's routes (admit, launch, link) register there too;
-    /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV), and without that key (no front
-    /// started this worker) they answer 404 with `members` unavailable.
+    /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV),
+    /// and without that key (no front started this worker) they answer 404 with `members` unavailable.
+    ///
+    /// In a connected installation's worker (`admin-api-member`) none of that: the worker reads how it verifies the
+    /// front's assertion (`SPEEDYSPEC_INSTALLATION_ID`, `SPEEDYSPEC_HUB_INSTALLATION_ID`,
+    /// `SPEEDYSPEC_MEMBER_ASSERTION_KEY`, `SPEEDYSPEC_MEMBER_ACCESS`), binds the member's `MemberRoles`, and from then
+    /// on signs in only the user an assertion names; the bearer authenticator is not installed.
     ///
     /// # Errors
     ///
     /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID, or naming
-    /// [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV) when it is set but not 64 hex characters.
+    /// [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV) when it is set but not 64 hex characters; in a member
+    /// worker, a message naming whichever of its variables is missing or malformed.
     pub fn serve_members(
         &self,
         env: &[(String, String)],
         services: MembersServices,
     ) -> Result<(), String> {
+        if speedyspec_admin_rest::is_member(env) {
+            let auth = member::auth_from_env(env)?;
+            member::bind_roles(&self.state.container, auth.read_only());
+            *self.state.member.borrow_mut() = Some(Rc::new(auth));
+            return Ok(());
+        }
         let serves = speedyspec_admin_rest::serves_admin(env);
         let (installation, front_key) = if serves {
             (installation_from_env(env)?, front_key_from_env(env)?)
@@ -430,6 +449,20 @@ impl AdminArea {
             (auth::AUTHENTICATION_ERRORS, |_, a| {
                 auth::authentication_errors(a)
             }),
+            (member::DETERMINE_CURRENT_USER, |s, _| {
+                let auth = s.member.borrow().clone();
+                match auth {
+                    Some(auth) => member::determine_current_user(&s.container, &auth),
+                    None => Ok(Value::Bool(false)),
+                }
+            }),
+            (member::AUTHENTICATION_ERRORS, |s, a| {
+                let auth = s.member.borrow().clone();
+                match auth {
+                    Some(auth) => member::authentication_errors(&s.container, &auth, a),
+                    None => Ok(a.first().cloned().unwrap_or(Value::Null)),
+                }
+            }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
@@ -527,7 +560,12 @@ impl NativeArea for AdminArea {
         // resets its status on both ends).
         self.forget_request();
         hosting::request_start(&self.state.hosting.borrow());
-        auth::request_start();
+        // A member worker trusts only the front's assertion: no bearer.
+        if self.state.member.borrow().is_some() {
+            member::request_start();
+        } else {
+            auth::request_start();
+        }
         shell::request_start();
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
@@ -564,6 +602,7 @@ fn forget_request_locals() {
     exit_answer::request_end();
     hosting::request_end();
     auth::request_end();
+    member::request_end();
     gate_dispatch::request_end();
     shell::request_end();
 }
@@ -576,6 +615,7 @@ mod tests {
     fn soil(dirty: bool) -> Vec<(&'static str, bool)> {
         vec![
             ("auth", auth::soil(dirty)),
+            ("member", member::soil(dirty)),
             ("hosting", hosting::soil(dirty)),
             ("exit_answer", exit_answer::soil(dirty)),
             ("admin_init_guard", admin_init_guard::soil(dirty)),

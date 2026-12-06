@@ -1,6 +1,7 @@
 //! The admin API over REST: `ss-admin-api/v1`'s plain routes answer as native REST routes (`NativeRoutes`), inside
 //! WordPress's serve order; its operation routes are REST bindings under the namespace, served by the operation
-//! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`), never in a public app.
+//! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) and a connected installation's worker
+//! (`admin-api-member`), never in a public app.
 //!
 //! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
 //! REST request; the composition root adapts it to the operation dispatcher).
@@ -22,13 +23,22 @@ use speedyspec_transport_contracts::BindingStore;
 
 /// The worker environment variable that names the app's role.
 pub const APP_ROLE_ENV: &str = "SPEEDYSPEC_APP_ROLE";
-/// The role of the admin API app: the only one that serves admin routes.
+/// The role of the admin API app (the hub's): it serves admin routes.
 pub const ADMIN_API_ROLE: &str = "admin-api";
+/// The role of a connected installation's worker, which the runtime front starts: it serves admin routes too, to the
+/// hub user the front's assertion names, and nothing else.
+pub const MEMBER_ROLE: &str = "admin-api-member";
 
-/// Whether a worker with `env` serves the admin API.
+/// Whether a worker with `env` serves the admin API: the admin API app or a member worker.
 pub fn serves_admin(env: &[(String, String)]) -> bool {
     env.iter()
-        .any(|(k, v)| k == APP_ROLE_ENV && v == ADMIN_API_ROLE)
+        .any(|(k, v)| k == APP_ROLE_ENV && (v == ADMIN_API_ROLE || v == MEMBER_ROLE))
+}
+
+/// Whether a worker with `env` is a connected installation's ([`MEMBER_ROLE`]).
+pub fn is_member(env: &[(String, String)]) -> bool {
+    env.iter()
+        .any(|(k, v)| k == APP_ROLE_ENV && v == MEMBER_ROLE)
 }
 
 /// The plain admin routes as native REST routes.
@@ -372,5 +382,27 @@ pub fn bind_operation_routes(
         if transport == speedyspec_rest::REST && admin && !bound.contains(&operation) {
             bindings.unbind(&operation, &transport);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{APP_ROLE_ENV, is_member, serves_admin};
+
+    fn role(value: &str) -> Vec<(String, String)> {
+        vec![(APP_ROLE_ENV.to_string(), value.to_string())]
+    }
+
+    #[test]
+    fn the_admin_api_app_and_member_workers_serve_the_admin() {
+        assert!(serves_admin(&role("admin-api")) && !is_member(&role("admin-api")));
+        assert!(serves_admin(&role("admin-api-member")) && is_member(&role("admin-api-member")));
+        for other in ["", "public", "Admin-API", "admin-api-members"] {
+            assert!(
+                !serves_admin(&role(other)) && !is_member(&role(other)),
+                "{other}"
+            );
+        }
+        assert!(!serves_admin(&[]));
     }
 }

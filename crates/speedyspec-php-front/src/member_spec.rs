@@ -16,7 +16,9 @@ use speedyspec_secrets_contracts::Secret;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::settings::FrontSettings;
-use speedyspec_front_wire::{FRONT_KEY_ENV, MEMBER_ASSERTION_KEY_ENV};
+use speedyspec_front_wire::{
+    FRONT_KEY_ENV, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV, MEMBER_ASSERTION_KEY_ENV,
+};
 use speedyspec_jws::member_assertion_secret;
 
 use crate::{DEFAULT_REST_PREFIX, FrontError, hex};
@@ -161,13 +163,13 @@ pub fn member_spec(
     set("SPEEDYSPEC_APP_ROLE", "admin-api-member");
     set("SPEEDYSPEC_INSTALLATION_ID", &launch.installation.as_str());
     set(
-        "SPEEDYSPEC_MEMBER_ACCESS",
+        MEMBER_ACCESS_ENV,
         match db.access {
             Access::ReadWrite => "read-write",
             Access::ReadOnly => "read-only",
         },
     );
-    set("SPEEDYSPEC_HUB_INSTALLATION_ID", &hub_id.as_str());
+    set(HUB_INSTALLATION_ID_ENV, &hub_id.as_str());
     set(
         "SPEEDYSPEC_REST_PREFIX",
         hub_env(REST_PREFIX_ENV).unwrap_or(DEFAULT_REST_PREFIX),

@@ -110,6 +110,8 @@ speedyspec-wp-users-contracts.workspace = true
 zeroize = "1.8"
 # The `front` subcommand: the FastCGI front over the workers, on a single-threaded runtime.
 speedyspec-php-front = { path = "../speedyspec-php-front" }
+# The front's key names, which a worker never exports to PHP's environment.
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]

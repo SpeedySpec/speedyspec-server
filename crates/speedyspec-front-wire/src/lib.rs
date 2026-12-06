@@ -19,6 +19,10 @@ pub const FRONT_KEY_ENV: &str = "SPEEDYSPEC_FRONT_KEY";
 /// A member worker's environment variable that holds its own assertion secret, 64 hex characters: the front key
 /// derived for that installation (`speedyspec_jws::member_assertion_secret`). A member never gets the front key.
 pub const MEMBER_ASSERTION_KEY_ENV: &str = "SPEEDYSPEC_MEMBER_ASSERTION_KEY";
+/// A member worker's environment variable that names the hub's installation id, the issuer of its assertions.
+pub const HUB_INSTALLATION_ID_ENV: &str = "SPEEDYSPEC_HUB_INSTALLATION_ID";
+/// A member worker's environment variable that names its connection's access: `read-write` or `read-only`.
+pub const MEMBER_ACCESS_ENV: &str = "SPEEDYSPEC_MEMBER_ACCESS";
 
 /// The param that carries the front's proof (a compact JWS over [`ProofClaims`]).
 pub const FRONT_PROOF_PARAM: &str = "SPEEDYSPEC_FRONT_PROOF";

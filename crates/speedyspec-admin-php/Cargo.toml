@@ -14,6 +14,7 @@ role = "php"
 [dependencies]
 # The native class (#[php_class]): the version speedyspec-php links.
 ext-php-rs = "=0.16.5"
+getrandom = "0.3"
 indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
@@ -75,4 +76,8 @@ harness = false
 
 [[test]]
 name = "admit"
+harness = false
+
+[[test]]
+name = "member"
 harness = false

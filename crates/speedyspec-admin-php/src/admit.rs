@@ -61,19 +61,22 @@ impl std::fmt::Debug for FrontKey {
 ///
 /// A message naming the variable, never its value, when it is not 64 hex characters.
 pub fn front_key_from_env(env: &[(String, String)]) -> Result<Option<FrontKey>, String> {
-    let Some((_, hex)) = env
-        .iter()
-        .rev()
-        .find(|(k, v)| k == FRONT_KEY_ENV && !v.is_empty())
-    else {
+    Ok(hex_key_from_env(env, FRONT_KEY_ENV)?.map(FrontKey))
+}
+
+/// The 32-byte key `env`'s `name` holds as 64 hex characters, zeroized on drop: `None` when it is unset or empty.
+///
+/// # Errors
+///
+/// A message naming the variable, never its value, when it is not 64 hex characters.
+pub(crate) fn hex_key_from_env(
+    env: &[(String, String)],
+    name: &str,
+) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    let Some((_, hex)) = env.iter().rev().find(|(k, v)| k == name && !v.is_empty()) else {
         return Ok(None);
     };
-    let refused = || {
-        format!(
-            "{FRONT_KEY_ENV} must be {} hex characters",
-            FRONT_KEY_LEN * 2
-        )
-    };
+    let refused = || format!("{name} must be {} hex characters", FRONT_KEY_LEN * 2);
     if hex.len() != FRONT_KEY_LEN * 2 {
         return Err(refused());
     }
@@ -85,7 +88,7 @@ pub fn front_key_from_env(env: &[(String, String)]) -> Result<Option<FrontKey>, 
             _ => return Err(refused()),
         }
     }
-    Ok(Some(FrontKey(key)))
+    Ok(Some(key))
 }
 
 /// The claims of `token`, when it is a proof signed under `key` and fresh at `now` (Unix seconds).

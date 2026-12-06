@@ -1,0 +1,608 @@
+//! A connected installation's worker (`SPEEDYSPEC_APP_ROLE=admin-api-member`): it trusts only the runtime front's
+//! assertion.
+//!
+//! The front sends each request the hub's assertion in [`ASSERTION_PARAM`], a param it strips from every client
+//! request. As the request starts, before any script, the assertion is taken out of `$_SERVER` (no plugin reads it)
+//! and kept for this request. `_ss_admin_member_determine_current_user` (on `determine_current_user` at 19, and again
+//! last, so that nothing after it changes the answer) verifies it with the member's own assertion secret
+//! ([`MEMBER_ASSERTION_KEY_ENV`], read once at boot), for this installation ([`INSTALLATION_ID_ENV`]) from its hub
+//! ([`HUB_INSTALLATION_ID_ENV`]), and answers the local user [`sign_in`] finds or makes, whatever user it was given:
+//! a cookie, an application password or a hub bearer never authenticates here, and the bearer authenticator is not
+//! installed. `_ss_admin_member_authentication_errors` (`rest_authentication_errors` at 90) answers 401
+//! `ss_admin_invalid_assertion` for a missing or refused assertion, 403 `ss_admin_no_local_user` when there is no
+//! local user, 501 `ss_admin_unavailable` area `users` when the users area is not bound, and `true` once signed in
+//! (an assertion is not an ambient credential, so no cookie nonce is asked for).
+//!
+//! A new link (a local user the hub does not know yet) is named in [`MEMBER_LINK_HEADER`]; the front removes it from
+//! the answer and records it at the hub.
+//!
+//! The local users are reached through [`PhpLocalUsers`] (Adapter): the users area's `UserWrites` port for logins,
+//! creation and roles (unbound: area `users` unavailable), WordPress's own functions for user meta, roles and super
+//! admins. A new local user gets a random password nobody is told, and no notification is sent.
+//!
+//! Patterns: Adapter ([`PhpLocalUsers`] behind the members crate's `LocalUsers` port), Application Service (the
+//! members crate's `sign_in`, called once per request and remembered).
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use speedyspec_admin::optional_port;
+use speedyspec_admin_contracts::{UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
+use speedyspec_admin_members::{
+    HmacAssertionSigner, LocalUsers, NewLocalUser, WordPressMemberRoles, sign_in,
+};
+use speedyspec_admin_members_contracts::{
+    AssertionSigner, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
+};
+use speedyspec_container::Container;
+use speedyspec_front_wire::{
+    ASSERTION_PARAM, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV, MEMBER_ASSERTION_KEY_ENV,
+    MEMBER_LINK_HEADER,
+};
+use speedyspec_hooks::{Key, Value};
+use speedyspec_php::native::NativeError;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_users_contracts::{USER_WRITES, UserWrites};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::admit::hex_key_from_env;
+use crate::members::{INSTALLATION_ID_ENV, installation_from_env};
+use crate::wp::{call, text_of, truthy};
+
+/// The `determine_current_user` callback.
+pub(crate) const DETERMINE_CURRENT_USER: &str = "_ss_admin_member_determine_current_user";
+/// The `rest_authentication_errors` callback.
+pub(crate) const AUTHENTICATION_ERRORS: &str = "_ss_admin_member_authentication_errors";
+
+/// The priority the brief gives the assertion on `determine_current_user`: ahead of WordPress's application passwords
+/// and logged-in cookie (20).
+const DETERMINE_PRIORITY: i64 = 19;
+
+/// The value of [`MEMBER_ACCESS_ENV`] for a connection that may write; anything else is read-only.
+const READ_WRITE: &str = "read-write";
+
+/// What a member worker verifies assertions with: its own secret, never the front key (P34).
+pub struct MemberAuth {
+    signer: HmacAssertionSigner,
+    installation: InstallationId,
+    read_only: bool,
+}
+
+impl std::fmt::Debug for MemberAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemberAuth")
+            .field("installation", &self.installation)
+            .field("read_only", &self.read_only)
+            .finish_non_exhaustive()
+    }
+}
+
+impl MemberAuth {
+    /// Whether the member's connection is read-only.
+    pub(crate) fn read_only(&self) -> bool {
+        self.read_only
+    }
+}
+
+/// A member worker's [`MemberAuth`] from `env`: this installation ([`INSTALLATION_ID_ENV`]), its hub
+/// ([`HUB_INSTALLATION_ID_ENV`]), its assertion secret ([`MEMBER_ASSERTION_KEY_ENV`], 64 hex characters) and its
+/// access ([`MEMBER_ACCESS_ENV`]; anything but `read-write` is read-only).
+///
+/// # Errors
+///
+/// A message naming the variable, never its value, when one is missing or malformed: a member worker without them
+/// must not serve.
+pub(crate) fn auth_from_env(env: &[(String, String)]) -> Result<MemberAuth, String> {
+    let installation = installation_from_env(env)?
+        .ok_or_else(|| format!("{INSTALLATION_ID_ENV} must be set in a member worker"))?;
+    let hub = env
+        .iter()
+        .rev()
+        .find(|(k, v)| k == HUB_INSTALLATION_ID_ENV && !v.is_empty())
+        .ok_or_else(|| format!("{HUB_INSTALLATION_ID_ENV} must be set in a member worker"))
+        .and_then(|(_, v)| {
+            InstallationId::parse(v).map_err(|_| {
+                format!("{HUB_INSTALLATION_ID_ENV} must be a lowercase hyphenated UUID")
+            })
+        })?;
+    let key = hex_key_from_env(env, MEMBER_ASSERTION_KEY_ENV)?
+        .ok_or_else(|| format!("{MEMBER_ASSERTION_KEY_ENV} must be set in a member worker"))?;
+    let read_only = !env
+        .iter()
+        .rev()
+        .find(|(k, _)| k == MEMBER_ACCESS_ENV)
+        .is_some_and(|(_, v)| v == READ_WRITE);
+    Ok(MemberAuth {
+        signer: HmacAssertionSigner::member(&key, installation, hub),
+        installation,
+        read_only,
+    })
+}
+
+/// Binds [`WordPressMemberRoles`] over [`PhpLocalUsers`] at [`MEMBER_ROLES`] (PHP or a plugin may bind its own).
+pub(crate) fn bind_roles(container: &Rc<Container>, read_only: bool) {
+    let users: Rc<dyn LocalUsers> = Rc::new(PhpLocalUsers {
+        container: Rc::downgrade(container),
+    });
+    let roles: Rc<dyn MemberRoles> = Rc::new(WordPressMemberRoles::new(users, read_only));
+    container.singleton_port::<dyn MemberRoles>(MEMBER_ROLES, move |_, _| Ok(roles.clone()));
+}
+
+/// Why the request has no current user.
+#[derive(Clone)]
+struct Refusal {
+    status: u16,
+    code: String,
+    message: String,
+    area: Option<&'static str>,
+}
+
+/// What the assertion decided for this request.
+#[derive(Clone)]
+enum Outcome {
+    SignedIn(i64),
+    Refused(Refusal),
+}
+
+thread_local! {
+    /// The request's assertion, until it is verified.
+    static ASSERTION: RefCell<Option<Zeroizing<String>>> = const { RefCell::new(None) };
+    /// What the assertion decided, once it is.
+    static OUTCOME: RefCell<Option<Outcome>> = const { RefCell::new(None) };
+}
+
+fn add_filter(hook: &str, callback: &str, priority: i64) {
+    let _ = call(
+        "add_filter",
+        &[
+            Value::Str(hook.to_owned()),
+            Value::Str(callback.to_owned()),
+            Value::Int(priority),
+            Value::Int(1),
+        ],
+    );
+}
+
+/// The request started: nothing a previous request kept carries over; the assertion is taken out of `$_SERVER`
+/// before any script runs; the callbacks go on their filters.
+pub(crate) fn request_start() {
+    request_end();
+    let taken = speedyspec_php::eval(
+        "speedyspec://admin/member",
+        &format!(
+            "try {{ return $_SERVER['{ASSERTION_PARAM}'] ?? null; }} finally {{ unset( $_SERVER['{ASSERTION_PARAM}'] ); }}"
+        ),
+    );
+    if let Ok(Value::Str(token)) = taken {
+        ASSERTION.with(|a| *a.borrow_mut() = Some(Zeroizing::new(token)));
+    }
+    let exists = call("function_exists", &[Value::Str("add_filter".into())]);
+    if !exists.is_ok_and(|v| truthy(&v)) {
+        return;
+    }
+    add_filter(
+        "determine_current_user",
+        DETERMINE_CURRENT_USER,
+        DETERMINE_PRIORITY,
+    );
+    add_filter("determine_current_user", DETERMINE_CURRENT_USER, i64::MAX);
+    add_filter("rest_authentication_errors", AUTHENTICATION_ERRORS, 90);
+}
+
+/// The request ended: its assertion and what it decided are forgotten.
+pub(crate) fn request_end() {
+    ASSERTION.with(|a| *a.borrow_mut() = None);
+    OUTCOME.with(|o| *o.borrow_mut() = None);
+}
+
+/// Unix seconds now.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The 401 of a missing or refused assertion.
+fn invalid_assertion() -> Outcome {
+    Outcome::Refused(Refusal {
+        status: 401,
+        code: "ss_admin_invalid_assertion".into(),
+        message: "This site accepts only requests the hub has signed for it.".into(),
+        area: None,
+    })
+}
+
+/// What a failure to sign in answers. Only a `LocalUser` error's message reaches the client; every other failure has
+/// a fixed one.
+fn refused(error: MembersError) -> Outcome {
+    Outcome::Refused(match error {
+        MembersError::Unavailable { area } => Refusal {
+            status: 501,
+            code: UNAVAILABLE_CODE.into(),
+            message: UNAVAILABLE_MESSAGE.into(),
+            area: Some(area),
+        },
+        MembersError::LocalUser { code, message } => Refusal {
+            status: 403,
+            code,
+            message,
+            area: None,
+        },
+        _ => Refusal {
+            status: 500,
+            code: "ss_admin_member_failed".into(),
+            message: "This site could not sign you in.".into(),
+            area: None,
+        },
+    })
+}
+
+/// What the request's assertion decides, decided once.
+fn outcome(container: &Container, auth: &MemberAuth) -> Outcome {
+    if let Some(decided) = OUTCOME.with(|o| o.borrow().clone()) {
+        return decided;
+    }
+    let decided = decide(container, auth);
+    OUTCOME.with(|o| *o.borrow_mut() = Some(decided.clone()));
+    decided
+}
+
+fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
+    let Some(token) = ASSERTION.with(|a| a.borrow_mut().take()) else {
+        return invalid_assertion();
+    };
+    let Ok(claims) = auth.signer.verify(&token, &auth.installation, now()) else {
+        return invalid_assertion();
+    };
+    drop(token);
+    let roles = match optional_port::<dyn MemberRoles>(container, MEMBER_ROLES) {
+        Ok(Some(roles)) => roles,
+        _ => return refused(MembersError::Unavailable { area: "users" }),
+    };
+    match sign_in(roles.as_ref(), &claims, auth.read_only) {
+        Ok(signed) if signed.user > 0 => {
+            if signed.record_link {
+                let _ = call(
+                    "header",
+                    &[Value::Str(format!("{MEMBER_LINK_HEADER}: {}", signed.user))],
+                );
+            }
+            Outcome::SignedIn(signed.user)
+        }
+        Ok(_) => refused(MembersError::Storage("no local user id")),
+        Err(error) => refused(error),
+    }
+}
+
+/// `_ss_admin_member_determine_current_user( $input_user )`: the assertion's local user, or `false`; never the input.
+pub(crate) fn determine_current_user(
+    container: &Container,
+    auth: &MemberAuth,
+) -> Result<Value, NativeError> {
+    Ok(match outcome(container, auth) {
+        Outcome::SignedIn(user) => Value::Int(user),
+        Outcome::Refused(_) => Value::Bool(false),
+    })
+}
+
+/// A PHP single-quoted string literal.
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// `_ss_admin_member_authentication_errors( $result )`: the refusal's `WP_Error` whatever came before (only the
+/// assertion authenticates), else `true` unless an earlier check answered.
+pub(crate) fn authentication_errors(
+    container: &Container,
+    auth: &MemberAuth,
+    args: &[Value],
+) -> Result<Value, NativeError> {
+    let result = args.first().cloned().unwrap_or(Value::Null);
+    match outcome(container, auth) {
+        Outcome::SignedIn(_) if truthy(&result) => Ok(result),
+        Outcome::SignedIn(_) => Ok(Value::Bool(true)),
+        Outcome::Refused(refusal) => {
+            let data = match refusal.area {
+                Some(area) => format!(
+                    "array( 'status' => {}, 'area' => {} )",
+                    refusal.status,
+                    quote(area)
+                ),
+                None => format!("array( 'status' => {} )", refusal.status),
+            };
+            let code = format!(
+                "return new WP_Error( {}, {}, {data} );",
+                quote(&refusal.code),
+                quote(&refusal.message)
+            );
+            speedyspec_php::eval("speedyspec://admin/member", &code)
+                .map_err(|e| NativeError::throw("Error", e.to_string()))
+        }
+    }
+}
+
+/// The fixed description of a failure to read or write the member's users.
+const USERS_FAILED: &str = "the member's users could not be read or written";
+
+/// The member's users through WordPress (Adapter): `UserWrites` for logins, creation and roles; WordPress's
+/// functions for user meta, roles and super admins.
+pub(crate) struct PhpLocalUsers {
+    container: Weak<Container>,
+}
+
+impl PhpLocalUsers {
+    /// The users area's writes; `Unavailable { area: "users" }` when nothing is bound.
+    fn writes(&self) -> Result<Rc<dyn UserWrites>, MembersError> {
+        self.container
+            .upgrade()
+            .and_then(|container| {
+                optional_port::<dyn UserWrites>(&container, USER_WRITES)
+                    .ok()
+                    .flatten()
+            })
+            .ok_or(MembersError::Unavailable { area: "users" })
+    }
+}
+
+/// `function( args… )` in PHP; any failure is [`USERS_FAILED`].
+fn php(function: &str, args: &[Value]) -> Result<Value, MembersError> {
+    call(function, args).map_err(|_| MembersError::Storage(USERS_FAILED))
+}
+
+/// A positive user id, from an int or a numeric string.
+fn id_of(value: &Value) -> Option<i64> {
+    match &*value.read() {
+        Value::Int(id) => Some(*id),
+        Value::Str(text) => text.trim().parse::<i64>().ok(),
+        _ => None,
+    }
+    .filter(|id| *id > 0)
+}
+
+fn text(value: &str) -> PhpValue {
+    PhpValue::Str(value.as_bytes().to_vec())
+}
+
+fn key(name: &str) -> PhpKey {
+    PhpKey::Str(name.as_bytes().to_vec())
+}
+
+/// A new user's password: 32 random bytes as hex, zeroized on drop. Nobody is told it.
+fn random_password() -> Result<Zeroizing<String>, MembersError> {
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    getrandom::fill(bytes.as_mut_slice()).map_err(|_| MembersError::Storage(USERS_FAILED))?;
+    let mut password = Zeroizing::new(String::with_capacity(64));
+    for byte in bytes.iter() {
+        password.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
+        password.push(char::from_digit(u32::from(byte & 0x0f), 16).unwrap_or('0'));
+    }
+    Ok(password)
+}
+
+impl LocalUsers for PhpLocalUsers {
+    fn by_login(&self, login: &str) -> Result<Option<i64>, MembersError> {
+        let found = self
+            .writes()?
+            .username_exists(&text(login))
+            .map_err(|_| MembersError::Storage(USERS_FAILED))?;
+        Ok(id_of(&found))
+    }
+
+    fn with_meta(&self, meta_key: &str, value: &str) -> Result<Option<i64>, MembersError> {
+        let pair = |k: &str, v: Value| (Key::Str(k.to_owned()), v);
+        let args = Value::Array(vec![
+            pair("meta_key", Value::Str(meta_key.to_owned())),
+            pair("meta_value", Value::Str(value.to_owned())),
+            pair("fields", Value::Str("ID".into())),
+            pair("number", Value::Int(1)),
+            pair("orderby", Value::Str("ID".into())),
+            pair("order", Value::Str("ASC".into())),
+            // Every user of the installation, on a network too.
+            pair("blog_id", Value::Int(0)),
+            pair("count_total", Value::Bool(false)),
+        ]);
+        Ok(match php("get_users", &[args])? {
+            Value::Array(items) => items.first().and_then(|(_, id)| id_of(id)),
+            _ => None,
+        })
+    }
+
+    fn meta(&self, user: i64, meta_key: &str) -> Result<Option<String>, MembersError> {
+        let value = php(
+            "get_user_meta",
+            &[
+                Value::Int(user),
+                Value::Str(meta_key.to_owned()),
+                Value::Bool(true),
+            ],
+        )?;
+        Ok(Some(text_of(&value)).filter(|v| !v.is_empty()))
+    }
+
+    fn set_meta(&self, user: i64, meta_key: &str, value: &str) -> Result<(), MembersError> {
+        let updated = php(
+            "update_user_meta",
+            &[
+                Value::Int(user),
+                Value::Str(meta_key.to_owned()),
+                Value::Str(value.to_owned()),
+            ],
+        )?;
+        // `false` also means the value was already there.
+        if truthy(&updated) || self.meta(user, meta_key)?.as_deref() == Some(value) {
+            Ok(())
+        } else {
+            Err(MembersError::Storage(USERS_FAILED))
+        }
+    }
+
+    fn create(&self, user: &NewLocalUser) -> Result<i64, MembersError> {
+        let writes = self.writes()?;
+        let password = random_password()?;
+        let mut userdata = PhpValue::Array(vec![
+            (key("user_login"), text(&user.login)),
+            (key("user_email"), text(&user.email)),
+            (key("display_name"), text(&user.display_name)),
+            (key("user_pass"), text(&password)),
+        ]);
+        let inserted = writes.insert_user(&userdata);
+        // The password's copy in the userdata is wiped too.
+        if let PhpValue::Array(items) = &mut userdata {
+            for (_, value) in items.iter_mut() {
+                if let PhpValue::Str(bytes) = value {
+                    bytes.zeroize();
+                }
+            }
+        }
+        match inserted {
+            Ok(Ok(id)) if id > 0 => Ok(id),
+            Ok(Err(refusal)) if refusal.code == "existing_user_email" => {
+                Err(MembersError::LocalUser {
+                    code: "ss_admin_no_local_user".into(),
+                    message: "A user on this site already has your e-mail address; a super admin can link you to that user.".into(),
+                })
+            }
+            Ok(Err(_)) => Err(MembersError::LocalUser {
+                code: "ss_admin_no_local_user".into(),
+                message: "Your local user could not be created on this site.".into(),
+            }),
+            Ok(Ok(_)) | Err(_) => Err(MembersError::Storage(USERS_FAILED)),
+        }
+    }
+
+    fn role_exists(&self, role: &str) -> Result<bool, MembersError> {
+        Ok(truthy(&php("get_role", &[Value::Str(role.to_owned())])?))
+    }
+
+    fn set_role(&self, user: i64, role: &str) -> Result<(), MembersError> {
+        let userdata = PhpValue::Array(vec![
+            (key("ID"), PhpValue::Int(user)),
+            (key("role"), text(role)),
+        ]);
+        match self.writes()?.update_user(&userdata) {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) => Err(MembersError::LocalUser {
+                code: "ss_admin_no_local_user".into(),
+                message: "Your role could not be set on this site.".into(),
+            }),
+            Err(_) => Err(MembersError::Storage(USERS_FAILED)),
+        }
+    }
+
+    fn is_network(&self) -> Result<bool, MembersError> {
+        Ok(truthy(&php("is_multisite", &[])?))
+    }
+
+    fn is_super_admin(&self, user: i64) -> Result<bool, MembersError> {
+        Ok(truthy(&php("is_super_admin", &[Value::Int(user)])?))
+    }
+
+    fn grant_super_admin(&self, user: i64) -> Result<(), MembersError> {
+        php("grant_super_admin", &[Value::Int(user)])?;
+        if self.is_super_admin(user)? {
+            Ok(())
+        } else {
+            Err(fixed_super_admins())
+        }
+    }
+
+    fn revoke_super_admin(&self, user: i64) -> Result<(), MembersError> {
+        php("revoke_super_admin", &[Value::Int(user)])?;
+        if self.is_super_admin(user)? {
+            Err(fixed_super_admins())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The 403 of a network whose super admins are fixed in code (`$super_admins`), or that refused the change.
+fn fixed_super_admins() -> MembersError {
+    MembersError::LocalUser {
+        code: "ss_admin_no_local_user".into(),
+        message: "This network's super admins cannot be changed, so your grant cannot be applied."
+            .into(),
+    }
+}
+
+/// Test only: see `auth::soil`.
+#[cfg(test)]
+pub(crate) fn soil(dirty: bool) -> bool {
+    if dirty {
+        ASSERTION.with(|a| *a.borrow_mut() = Some(Zeroizing::new("left.over.token".into())));
+        OUTCOME.with(|o| *o.borrow_mut() = Some(Outcome::SignedIn(1)));
+    }
+    ASSERTION.with(|a| a.borrow().is_none()) && OUTCOME.with(|o| o.borrow().is_none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(access: Option<&str>) -> Vec<(String, String)> {
+        let mut env = vec![
+            (
+                INSTALLATION_ID_ENV.to_string(),
+                "00000000-0000-4000-8000-000000000001".to_string(),
+            ),
+            (
+                HUB_INSTALLATION_ID_ENV.to_string(),
+                "00000000-0000-4000-8000-0000000000aa".to_string(),
+            ),
+            (MEMBER_ASSERTION_KEY_ENV.to_string(), "ab".repeat(32)),
+        ];
+        if let Some(access) = access {
+            env.push((MEMBER_ACCESS_ENV.to_string(), access.to_string()));
+        }
+        env
+    }
+
+    #[test]
+    fn a_member_worker_needs_its_ids_and_key() {
+        assert!(!auth_from_env(&env(Some("read-write"))).unwrap().read_only());
+        for access in [None, Some("read-only"), Some("READ-WRITE"), Some("")] {
+            assert!(
+                auth_from_env(&env(access)).unwrap().read_only(),
+                "{access:?}"
+            );
+        }
+        for missing in [
+            INSTALLATION_ID_ENV,
+            HUB_INSTALLATION_ID_ENV,
+            MEMBER_ASSERTION_KEY_ENV,
+        ] {
+            let env: Vec<_> = env(None)
+                .into_iter()
+                .filter(|(k, _)| k != missing)
+                .collect();
+            let err = auth_from_env(&env).unwrap_err();
+            assert!(err.contains(missing), "{err}");
+        }
+        let mut bad = env(None);
+        bad.retain(|(k, _)| k != MEMBER_ASSERTION_KEY_ENV);
+        bad.push((MEMBER_ASSERTION_KEY_ENV.to_string(), "zz".repeat(32)));
+        let err = auth_from_env(&bad).unwrap_err();
+        assert!(
+            err.contains(MEMBER_ASSERTION_KEY_ENV) && !err.contains("zz"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn member_auth_debug_shows_no_key() {
+        let auth = auth_from_env(&env(None)).unwrap();
+        let debug = format!("{auth:?}");
+        assert!(!debug.contains(&"ab".repeat(4)), "{debug}");
+        assert!(debug.contains("installation"), "{debug}");
+    }
+
+    #[test]
+    fn a_new_users_password_is_random_hex() {
+        let a = random_password().unwrap();
+        let b = random_password().unwrap();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(*a, *b);
+    }
+}

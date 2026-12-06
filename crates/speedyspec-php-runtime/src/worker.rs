@@ -267,6 +267,20 @@ fn param(params: &[(String, String)], name: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
+/// The environment variables a worker keeps from PHP: the front's key (a hub worker) and a member's assertion secret.
+/// They are read from the spec's environment at boot and never set in the process environment, so PHP's `getenv()`
+/// and `$_ENV` never see them.
+const HIDDEN_ENV: [&str; 2] = [
+    speedyspec_front_wire::FRONT_KEY_ENV,
+    speedyspec_front_wire::MEMBER_ASSERTION_KEY_ENV,
+];
+
+/// The spec's environment as the process gets it: without [`HIDDEN_ENV`].
+fn process_env(env: &[(String, String)]) -> impl Iterator<Item = &(String, String)> {
+    env.iter()
+        .filter(|(key, _)| !HIDDEN_ENV.contains(&key.as_str()))
+}
+
 /// This runtime's version, as `/versionz` and the shell report it.
 const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -276,7 +290,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         log("php_worker_contract_refused", &spec, &err);
         return 2;
     }
-    for (key, value) in &spec.env {
+    for (key, value) in process_env(&spec.env) {
         // SAFETY: the worker is single-threaded at this point, before PHP starts.
         unsafe { std::env::set_var(key, value) };
     }
@@ -396,6 +410,8 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         Rc::new(speedyspec_rest_php::rest_request_object),
     );
     let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
+    // A connected installation's worker serves the admin API to the user the front's assertion names, and nothing else.
+    let member = speedyspec_admin_rest::is_member(&spec.env);
     // The admin's origin allow list (Ruling R4): a bad pattern refuses to boot rather than allow nothing silently.
     let (cors, hosting) =
         match speedyspec_admin::cors::CorsPolicy::from_env(&spec.env).and_then(|cors| {
@@ -412,7 +428,10 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             }
         };
     // The admin base only where the admin API is served: elsewhere any client could move a public page's admin links.
-    admin.set_hosting(if serves_admin {
+    // A member worker takes it from the front, never from the client.
+    admin.set_hosting(if member {
+        hosting.with_member_admin_base()
+    } else if serves_admin {
         hosting.with_admin_base()
     } else {
         hosting
@@ -480,7 +499,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // while the native database does not answer (WordPress would only stop at its database error page). It also
     // serves the gate's endpoints and the probes at its root, from `parse_request`.
     let mut before_php: Vec<Box<dyn crate::probes::BeforePhp>> = Vec::new();
-    if serves_admin {
+    if member {
+        // Preflights and probes are the hub's: the front sends a member only admin API requests.
+        before_php.push(Box::new(crate::probes::MemberOnlyAdmin::from_env(
+            &spec.env,
+        )));
+    } else if serves_admin {
         admin.serve_gate(shell_ports.clone());
         before_php.push(Box::new(crate::preflight::PreflightChain::new(
             cors.clone(),
@@ -708,7 +732,22 @@ mod tests {
 
     use speedyspec_wp_text_diff_contracts::{TEXT_DIFFER, TextDiffer};
 
-    use super::{password_area, sodium_problem, text_diff_area};
+    use super::{password_area, process_env, sodium_problem, text_diff_area};
+
+    #[test]
+    fn the_front_key_and_a_member_secret_never_reach_the_process_environment() {
+        let env: Vec<(String, String)> = [
+            ("SPEEDYSPEC_FRONT_KEY", "a"),
+            ("SPEEDYSPEC_MEMBER_ASSERTION_KEY", "b"),
+            ("SPEEDYSPEC_INSTALLATION_ID", "c"),
+            ("DB_NAME", "d"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let exported: Vec<&str> = process_env(&env).map(|(k, _)| k.as_str()).collect();
+        assert_eq!(exported, ["SPEEDYSPEC_INSTALLATION_ID", "DB_NAME"]);
+    }
 
     #[test]
     fn text_diff_port_is_bound() {
