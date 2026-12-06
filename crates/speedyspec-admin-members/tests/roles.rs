@@ -38,6 +38,8 @@ struct FakeUsers {
     writes: RefCell<u32>,
     /// Users the network refuses to revoke (its admin e-mail, `$super_admins` in code).
     fixed_super_admins: Vec<i64>,
+    /// The network's super admins are fixed in code: `grant_super_admin` refuses everyone.
+    super_admins_in_code: bool,
 }
 
 impl FakeUsers {
@@ -154,10 +156,13 @@ impl LocalUsers for FakeUsers {
         Ok(self.super_admins.borrow().contains(&user))
     }
 
-    fn grant_super_admin(&self, user: i64) -> Result<(), MembersError> {
+    fn grant_super_admin(&self, user: i64) -> Result<bool, MembersError> {
+        if self.super_admins_in_code {
+            return Ok(false);
+        }
         self.write();
         self.super_admins.borrow_mut().push(user);
-        Ok(())
+        Ok(true)
     }
 
     fn revoke_super_admin(&self, user: i64) -> Result<bool, MembersError> {
@@ -675,4 +680,31 @@ fn the_applied_grant_marker_round_trips_and_refuses_anything_else() {
     ] {
         assert_eq!(AppliedGrant::from_json(bad), None, "{bad}");
     }
+}
+
+#[test]
+fn a_super_admin_the_network_will_not_grant_is_an_administrator() {
+    let users = Rc::new(FakeUsers {
+        network: true,
+        super_admins_in_code: true,
+        ..FakeUsers::new()
+    });
+    let roles = roles(&users, false);
+    let c = claims(
+        None,
+        Some(request("alice", None)),
+        EffectiveRole::SuperAdmin,
+    );
+    let user = sign_in(&roles, &c, false).unwrap().user;
+    assert_eq!(users.user(user).role.as_deref(), Some("administrator"));
+    assert!(users.super_admins.borrow().is_empty());
+    assert_eq!(
+        users.meta(user, GRANTED_SUPER_ADMIN_META).unwrap(),
+        None,
+        "the hub granted nothing"
+    );
+    // Recorded as applied: the next request writes nothing more.
+    let before = *users.writes.borrow();
+    assert_at(&roles, user, EffectiveRole::SuperAdmin, 1, 101);
+    assert_eq!(*users.writes.borrow(), before);
 }

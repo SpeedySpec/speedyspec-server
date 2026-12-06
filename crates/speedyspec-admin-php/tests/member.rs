@@ -112,7 +112,13 @@ function delete_user_meta($id, $key, $value = '') {
     return true;
 }
 function is_super_admin($id = false) { return in_array((int) $id, $GLOBALS['super_admins'], true); }
-function grant_super_admin($id) { $GLOBALS['super_admins'][] = (int) $id; return true; }
+// `$super_admins` defined in code: grant_super_admin() changes nothing.
+$GLOBALS['super_admins_in_code'] = false;
+function grant_super_admin($id) {
+    if ($GLOBALS['super_admins_in_code']) { return false; }
+    $GLOBALS['super_admins'][] = (int) $id;
+    return true;
+}
 // The network's admin e-mail user (or `$super_admins` in code): revoke_super_admin() refuses.
 $GLOBALS['fixed_super_admins'] = [];
 function revoke_super_admin($id) {
@@ -130,13 +136,54 @@ class Test_REST_Request {
     public function get_method() { return $this->method; }
     public function get_route() { return $this->route; }
 }
-/// The REST server's last check before a route's callbacks: null, or the WP_Error's code and status.
+/// SpeedySpec's REST server in its order: the request joins `dispatching_requests`, `rest_pre_dispatch` runs, a
+/// native (Plain) route answers before `rest_request_before_callbacks`, any other route after it.
+if (!class_exists('WP_REST_Server')) {
+    class WP_REST_Server {
+        protected $dispatching_requests = [];
+        public $native = [];
+        public function dispatch($request) {
+            $this->dispatching_requests[] = $request;
+            try {
+                $result = apply_filters('rest_pre_dispatch', null, $this, $request);
+                if (!empty($result)) { return $result; }
+                $key = strtoupper($request->get_method()) . ' ' . strtolower($request->get_route());
+                if (isset($this->native[$key])) { return call_user_func($this->native[$key], $request, $this); }
+                $before = apply_filters('rest_request_before_callbacks', null, [], $request);
+                if ($before instanceof WP_Error) { return $before; }
+                return ['served' => $request->get_route()];
+            } finally {
+                array_pop($this->dispatching_requests);
+            }
+        }
+    }
+}
+function test_sign_out($request, $server) { $GLOBALS['signed_out'] = true; return ['signed_out' => true]; }
+function test_plain($request, $server) { return ['plain' => true]; }
+/// A screen that preloads a wp/v2 route internally, as rest_preload_api_request() does through rest_do_request().
+function test_screen($request, $server) {
+    return ['inner' => member_answer($server->dispatch(new Test_REST_Request('GET', '/wp/v2/types')))];
+}
+function member_answer($result) {
+    return $result instanceof WP_Error ? ['code' => $result->code, 'status' => $result->data['status'] ?? null] : $result;
+}
+$GLOBALS['rest_server'] = new WP_REST_Server();
+$GLOBALS['rest_server']->native = [
+    'DELETE /ss-admin-api/v1/session' => 'test_sign_out',
+    'GET /ss-admin-api/v1/session' => 'test_plain',
+    'GET /wp/v2/plain' => 'test_plain',
+    'POST /wp/v2/plain' => 'test_plain',
+    'GET /ss-admin-api/v1/screens/edit' => 'test_screen',
+];
+$GLOBALS['signed_out'] = false;
+/// `method route` through the REST server: `before` is the refusal (code and status) or null, `answer` what it
+/// answered.
 function member_dispatch($method, $route) {
     $user = apply_filters('determine_current_user', false);
     $errors = apply_filters('rest_authentication_errors', null);
-    $before = apply_filters('rest_request_before_callbacks', null, [], new Test_REST_Request($method, $route));
-    if ($before instanceof WP_Error) { $before = ['code' => $before->code, 'status' => $before->data['status'] ?? null]; }
-    return json_encode(['user' => $user, 'errors' => $errors === true, 'before' => $before]);
+    $answer = member_answer($GLOBALS['rest_server']->dispatch(new Test_REST_Request($method, $route)));
+    $before = isset($answer['code']) ? $answer : null;
+    return json_encode(['user' => $user, 'errors' => $errors === true, 'before' => $before, 'answer' => $answer]);
 }
 /// WP::parse_request() firing parse_request with `rest_route` (none when null), then the front end.
 function member_parse($rest_route) {
@@ -633,6 +680,22 @@ const CASES: &[(&str, Case)] = &[
     (
         "a_matched_route_outside_the_admin_api_is_404",
         case_matched_route_outside,
+    ),
+    (
+        "a_read_only_assertion_cannot_sign_out_through_a_plain_route",
+        case_read_only_plain_write,
+    ),
+    (
+        "a_plain_route_outside_the_admin_api_is_404",
+        case_plain_route_outside,
+    ),
+    (
+        "an_internal_wp_v2_request_inside_an_admin_request_is_served",
+        case_internal_preload,
+    ),
+    (
+        "a_super_admin_the_network_will_not_grant_is_an_administrator",
+        case_super_admins_in_code,
     ),
 ];
 
@@ -1252,6 +1315,78 @@ fn case_matched_route_outside(member: &Member) -> Result<(), String> {
         )?;
     }
     Ok(())
+}
+
+fn case_read_only_plain_write(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let mut first = Assertion::first(EffectiveRole::Role("editor".into()));
+    first.access = AssertedAccess::ReadOnly;
+    let token = first.sign();
+    let got = member.dispatch(
+        Request::with(Some(token.clone())),
+        "DELETE",
+        "/ss-admin-api/v1/session",
+    )?;
+    check(
+        got["before"]["code"] == "ss_admin_read_only" && got["before"]["status"] == 403,
+        || format!("{got}"),
+    )?;
+    check(
+        member.eval("return $GLOBALS['signed_out'];")? == Value::Bool(false),
+        || "a read-only assertion signed out".into(),
+    )?;
+    // Reading the same Plain route is allowed.
+    let got = member.dispatch(
+        Request::with(Some(token)),
+        "GET",
+        "/ss-admin-api/v1/session",
+    )?;
+    check(got["answer"]["plain"] == true, || format!("{got}"))
+}
+
+fn case_plain_route_outside(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let token = Assertion::first(EffectiveRole::Role("editor".into())).sign();
+    for method in ["GET", "POST"] {
+        let got = member.dispatch(Request::with(Some(token.clone())), method, "/wp/v2/plain")?;
+        check(
+            got["before"]["code"] == "rest_no_route" && got["before"]["status"] == 404,
+            || format!("{method}: {got}"),
+        )?;
+    }
+    Ok(())
+}
+
+fn case_internal_preload(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let token = Assertion::first(EffectiveRole::Role("editor".into())).sign();
+    let got = member.dispatch(
+        Request::with(Some(token)),
+        "GET",
+        "/ss-admin-api/v1/screens/edit",
+    )?;
+    check(got["answer"]["inner"]["served"] == "/wp/v2/types", || {
+        format!("the screen's internal request was refused: {got}")
+    })
+}
+
+fn case_super_admins_in_code(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    member.eval("$GLOBALS['multisite'] = true; $GLOBALS['super_admins_in_code'] = true;")?;
+    for _ in 0..2 {
+        signed_in(
+            &member.send(Request::with(Some(
+                Assertion::first(EffectiveRole::SuperAdmin).sign(),
+            )))?,
+            1,
+        )?;
+    }
+    check(role_of(member, 1)? == "administrator", || {
+        "administrator".into()
+    })?;
+    check(super_admins(member)? == Value::Str("[]".into()), || {
+        "super admins".into()
+    })
 }
 
 fn main() -> ExitCode {

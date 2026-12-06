@@ -16,7 +16,8 @@
 //! Super admin on a network member is the hub's only where the hub granted it (P39): granting it records
 //! [`GRANTED_SUPER_ADMIN_META`], and a role revokes super admin only when that mark is there. A local super admin the
 //! hub never granted (a named `existing` user) keeps it. When the network refuses to revoke it (its admin e-mail,
-//! `$super_admins` in code), the role is applied anyway and the mark stays.
+//! `$super_admins` in code), the role is applied anyway and the mark stays. When it refuses to grant it (`$super_admins`
+//! in code), the user is an `administrator` instead, as on a single site (P40).
 //!
 //! [`WordPressMemberRoles`] is the [`MemberGrantRoles`] of a WordPress member, WordPress's rules over the
 //! [`LocalUsers`] port (its own port: the composition root adapts the member's users, meta, roles and super admins
@@ -147,8 +148,9 @@ pub trait LocalUsers {
     fn is_network(&self) -> Result<bool, MembersError>;
     /// Whether `user` is a super admin of the network.
     fn is_super_admin(&self, user: i64) -> Result<bool, MembersError>;
-    /// `grant_super_admin( $user )`: the `site_admins` network option and its actions.
-    fn grant_super_admin(&self, user: i64) -> Result<(), MembersError>;
+    /// `grant_super_admin( $user )`: the `site_admins` network option and its actions; `false` when the network
+    /// refused (`$super_admins` in code), which the adapter logs with a fixed description.
+    fn grant_super_admin(&self, user: i64) -> Result<bool, MembersError>;
     /// `revoke_super_admin( $user )`: `false` when the network refused (its admin e-mail, `$super_admins` in code),
     /// which the adapter logs with a fixed description.
     fn revoke_super_admin(&self, user: i64) -> Result<bool, MembersError>;
@@ -240,8 +242,12 @@ impl WordPressMemberRoles {
             EffectiveRole::SuperAdmin if network => {
                 // A local super admin already is one by the member's own choice: not the hub's to revoke later.
                 if !self.users.is_super_admin(user)? {
-                    self.users.grant_super_admin(user)?;
-                    self.users.set_meta(user, GRANTED_SUPER_ADMIN_META, "1")?;
+                    if self.users.grant_super_admin(user)? {
+                        self.users.set_meta(user, GRANTED_SUPER_ADMIN_META, "1")?;
+                    } else {
+                        // Super admins fixed in code: the most the member can give.
+                        self.set_only(user, "administrator")?;
+                    }
                 }
             }
             EffectiveRole::SuperAdmin => self.set_only(user, "administrator")?,

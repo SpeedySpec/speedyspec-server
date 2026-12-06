@@ -25,10 +25,12 @@
 //! - `_ss_admin_member_route_guard` (`parse_request`, first, before `rest_api_loaded` at 10) ends the request with
 //!   WordPress's 404 `rest_no_route` when the `rest_route` WordPress parsed is missing, empty or outside
 //!   `ss-admin-api/v1` (letter case ignored, as WordPress's routes match), so no other route and no front end runs;
-//! - `_ss_admin_member_request_guard` (`rest_request_before_callbacks`, last) answers 404 `rest_no_route` for a
-//!   matched route outside `ss-admin-api/v1` (a batch's sub-request too), and the hub's 403 `ss_admin_read_only` for
-//!   a write (any method but `GET`, `HEAD`, `OPTIONS`, after WordPress's method override) when the assertion's access
-//!   or the member's connection is read-only.
+//! - `_ss_admin_member_request_guard` (`rest_pre_dispatch`, last; the REST server runs it first in every dispatch,
+//!   before native (Plain) routes, operations and legacy routes alike, once the method override is applied) answers
+//!   404 `rest_no_route` for the outermost request the server serves when its route is outside `ss-admin-api/v1`
+//!   (internal `rest_do_request()` calls, such as a screen's `wp/v2` preloads, are the member's own code and pass),
+//!   and the hub's 403 `ss_admin_read_only` for any request's write (any method but `GET`, `HEAD`, `OPTIONS`) when
+//!   the assertion's access or the member's connection is read-only (P40).
 //!
 //! The local users are reached through [`PhpLocalUsers`] (Adapter): the users area's `UserWrites` port for logins,
 //! creation and roles, WordPress's own functions for user meta, roles and super admins. A linked user signs in with
@@ -76,7 +78,7 @@ pub(crate) const DETERMINE_CURRENT_USER: &str = "_ss_admin_member_determine_curr
 pub(crate) const AUTHENTICATION_ERRORS: &str = "_ss_admin_member_authentication_errors";
 /// The `parse_request` callback.
 pub(crate) const ROUTE_GUARD: &str = "_ss_admin_member_route_guard";
-/// The `rest_request_before_callbacks` callback.
+/// The `rest_pre_dispatch` callback.
 pub(crate) const REQUEST_GUARD: &str = "_ss_admin_member_request_guard";
 
 /// WordPress's answer for a route it does not have.
@@ -241,7 +243,7 @@ pub(crate) fn request_start() {
     let _ = call(
         "add_filter",
         &[
-            Value::Str("rest_request_before_callbacks".into()),
+            Value::Str("rest_pre_dispatch".into()),
             Value::Str(REQUEST_GUARD.into()),
             Value::Int(i64::MAX),
             Value::Int(3),
@@ -464,9 +466,27 @@ fn method(object: &Value, name: &str) -> Result<Value, NativeError> {
     )
 }
 
-/// `_ss_admin_member_request_guard( $response, $handler, $request )` (`rest_request_before_callbacks`, last): 404
-/// `rest_no_route` for a matched route outside the admin API; 403 `ss_admin_read_only` for a read-only user's write;
-/// else `$response` as it came.
+/// The key `get_mangled_object_vars()` gives `WP_REST_Server`'s protected `$dispatching_requests`.
+const DISPATCHING: &str = "\0*\0dispatching_requests";
+
+/// Whether `server` (the `WP_REST_Server` passed to `rest_pre_dispatch`) is dispatching its outermost request: the
+/// server puts each request on its `$dispatching_requests` before `rest_pre_dispatch` runs, so the outermost is alone
+/// there. Unknown (no server, no such stack) counts as outermost.
+fn outermost(server: &Value) -> Result<bool, NativeError> {
+    if !matches!(&*server.read(), Value::Opaque(_)) {
+        return Ok(true);
+    }
+    let vars = call("get_mangled_object_vars", std::slice::from_ref(server))?;
+    let depth = match &*prop(&object_vars(&vars)?, DISPATCHING).read() {
+        Value::Array(items) => items.len(),
+        _ => return Ok(true),
+    };
+    Ok(depth <= 1)
+}
+
+/// `_ss_admin_member_request_guard( $result, $server, $request )` (`rest_pre_dispatch`, last): 404 `rest_no_route`
+/// for the outermost request outside the admin API; 403 `ss_admin_read_only` for a read-only user's write; else
+/// `$result` as it came.
 pub(crate) fn request_guard(
     container: &Container,
     auth: &MemberAuth,
@@ -476,7 +496,8 @@ pub(crate) fn request_guard(
     let Some(request) = args.get(2) else {
         return Ok(response);
     };
-    if !admin_route(&method(request, "get_route")?) {
+    let server = args.get(1).cloned().unwrap_or(Value::Null);
+    if outermost(&server)? && !admin_route(&method(request, "get_route")?) {
         return wp_error(&no_route());
     }
     let read_only = match outcome(container, auth) {
@@ -683,12 +704,13 @@ impl LocalUsers for PhpLocalUsers {
         Ok(truthy(&php("is_super_admin", &[Value::Int(user)])?))
     }
 
-    fn grant_super_admin(&self, user: i64) -> Result<(), MembersError> {
+    fn grant_super_admin(&self, user: i64) -> Result<bool, MembersError> {
         php("grant_super_admin", &[Value::Int(user)])?;
         if self.is_super_admin(user)? {
-            Ok(())
+            Ok(true)
         } else {
-            Err(fixed_super_admins())
+            error_log(SUPER_ADMIN_NOT_GRANTED);
+            Ok(false)
         }
     }
 
@@ -703,14 +725,9 @@ impl LocalUsers for PhpLocalUsers {
     }
 }
 
-/// The 403 of a network whose super admins are fixed in code (`$super_admins`), or that refused the change.
-fn fixed_super_admins() -> MembersError {
-    MembersError::LocalUser {
-        code: "ss_admin_no_local_user".into(),
-        message: "This network's super admins cannot be changed, so your grant cannot be applied."
-            .into(),
-    }
-}
+/// What the log says when the network will not grant super admin the hub grants (a fixed description: no user, no
+/// e-mail).
+const SUPER_ADMIN_NOT_GRANTED: &str = "speedyspec member: the network would not grant super admin ($super_admins in code); the user is an administrator instead";
 
 /// What the log says when the network will not revoke a super admin the hub granted (a fixed description: no user,
 /// no e-mail).

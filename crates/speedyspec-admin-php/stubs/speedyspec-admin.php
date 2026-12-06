@@ -126,9 +126,9 @@ function _ss_admin_member_authentication_errors($result): mixed {}
 function _ss_admin_member_route_guard($wp): void {}
 
 /**
- * In a connected installation's worker, a 404 rest_no_route WP_Error for a matched route outside ss-admin-api/v1, a 403 ss_admin_read_only WP_Error for a read-only user's write (any method but GET, HEAD, OPTIONS), else the response as it came (a rest_request_before_callbacks filter, last).
+ * In a connected installation's worker, a 404 rest_no_route WP_Error when the outermost request the REST server serves is outside ss-admin-api/v1, a 403 ss_admin_read_only WP_Error for a read-only user's write (any method but GET, HEAD, OPTIONS) on any request, else the result as it came (a rest_pre_dispatch filter, last: before Plain, operation and legacy routes).
  */
-function _ss_admin_member_request_guard($response, $handler, $request): mixed {}
+function _ss_admin_member_request_guard($result, $server, $request): mixed {}
 
 /**
  * Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).
