@@ -3,6 +3,12 @@
 
 use speedyspec_php_front::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 
+/// The front's own reading of a query (percent-decoding, PHP's key naming), shared so the tests read it the same way.
+#[path = "../src/php_query.rs"]
+mod php_query;
+
+use php_query::{percent_decode, php_key};
+
 /// A request's params: `REQUEST_METHOD`, `REQUEST_URI` and the `QUERY_STRING` a web server derives from it.
 fn request(method: &str, uri: &str) -> Vec<(String, String)> {
     let query = uri.split_once('?').map_or("", |(_, q)| q);
@@ -213,17 +219,9 @@ fn table() -> Vec<(String, FrontRoute)> {
                 "/?rest_route=/ss-admin-api/v1/sites/12/",
             ),
         ),
-        (
-            // PHP's last wins: the first pair stays, ignored.
-            "/?rest_route=/ss-admin-api/v1/sites/13/x&rest_route=/ss-admin-api/v1/sites/12/router"
-                .into(),
-            member(
-                12,
-                None,
-                "/?rest_route=/ss-admin-api/v1/sites/13/x&rest_route=/ss-admin-api/v1/router",
-                "/?rest_route=/ss-admin-api/v1/sites/12/",
-            ),
-        ),
+        // More than one `rest_route` pair: PHP's last would win, but which spelling is which is not the front's to
+        // guess.
+        hub("/?rest_route=/ss-admin-api/v1/sites/13/x&rest_route=/ss-admin-api/v1/sites/12/router"),
         (
             "/?rest_route=/ss-admin-api/v1/sites/12/posts%3Fx%3D1%26y".into(),
             member(
@@ -274,6 +272,87 @@ fn table() -> Vec<(String, FrontRoute)> {
         hub("/?rest_route=/ss-admin-api/v1/sites"),
         hub("/?rest_route=/ss-admin-api/v1/router"),
         hub("/?route=/ss-admin-api/v1/sites/12/router"),
+        // Keys as PHP names them (`php_register_variable_ex`), on a member path: any that PHP reads as `rest_route`
+        // makes the path ambiguous.
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest_route%00junk=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest_route%00=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest[route=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest%5Broute=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest%20route=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest+route=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?%20rest_route=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest.route=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest_route[]=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest_route[a]b=/ss-admin-api/v1/sites/13/y"),
+        hub("/wp-json/ss-admin-api/v1/sites/12/x?rest_route[[]=/ss-admin-api/v1/sites/13/y"),
+        // ... and keys PHP names otherwise leave the member path alone.
+        (
+            // `[` then `]`: `$_GET['rest']['route']`.
+            "/wp-json/ss-admin-api/v1/sites/12/x?rest[route]=y".into(),
+            member(
+                12,
+                None,
+                "/wp-json/ss-admin-api/v1/x?rest[route]=y",
+                &root12,
+            ),
+        ),
+        (
+            // An unmatched `[` at the end: `$_GET['rest_route_']`.
+            "/wp-json/ss-admin-api/v1/sites/12/x?rest_route[=y".into(),
+            member(
+                12,
+                None,
+                "/wp-json/ss-admin-api/v1/x?rest_route[=y",
+                &root12,
+            ),
+        ),
+        (
+            // A NUL before `_route`: `$_GET['rest']`.
+            "/wp-json/ss-admin-api/v1/sites/12/x?rest%00_route=y".into(),
+            member(
+                12,
+                None,
+                "/wp-json/ss-admin-api/v1/x?rest%00_route=y",
+                &root12,
+            ),
+        ),
+        // The same keys naming a member's route in the query.
+        (
+            "/?rest_route%00junk=/ss-admin-api/v1/sites/12/router".into(),
+            member(
+                12,
+                None,
+                "/?rest_route=/ss-admin-api/v1/router",
+                "/?rest_route=/ss-admin-api/v1/sites/12/",
+            ),
+        ),
+        (
+            "/?rest[route=/ss-admin-api/v1/sites/12/router".into(),
+            member(
+                12,
+                None,
+                "/?rest_route=/ss-admin-api/v1/router",
+                "/?rest_route=/ss-admin-api/v1/sites/12/",
+            ),
+        ),
+        (
+            "/?%20%20rest%20route=/ss-admin-api/v1/sites/12/router".into(),
+            member(
+                12,
+                None,
+                "/?rest_route=/ss-admin-api/v1/router",
+                "/?rest_route=/ss-admin-api/v1/sites/12/",
+            ),
+        ),
+        hub("/?rest_route[=/ss-admin-api/v1/sites/12/router"),
+        hub("/?rest[route]=/ss-admin-api/v1/sites/12/router"),
+        hub("/?rest_route%5B%5D=/ss-admin-api/v1/sites/12/router"),
+        // A second pair PHP reads as `rest_route`, after a member's: PHP's last would win, unrewritten.
+        hub("/?rest_route=/ss-admin-api/v1/sites/12/y&rest[route=/ss-admin-api/v1/sites/13/z"),
+        hub("/?rest_route=/ss-admin-api/v1/sites/12/y&rest_route%00=/ss-admin-api/v1/sites/13/z"),
+        hub("/?rest_route=/ss-admin-api/v1/sites/12/y&rest.route=/ss-admin-api/v1/sites/13/z"),
+        hub("/?rest_route=/ss-admin-api/v1/sites/12/y&%20rest_route=/ss-admin-api/v1/sites/13/z"),
+        hub("/?rest_route=/ss-admin-api/v1/sites/12/y&rest_route[]=/ss-admin-api/v1/sites/13/z"),
         hub("/"),
         hub(""),
     ]
@@ -346,7 +425,7 @@ fn assert_rewrite_keeps_the_site(client_route: &str, routed: &FrontRoute) {
             .split('&')
             .filter_map(|pair| {
                 let (key, value) = pair.split_once('=')?;
-                (key.replace('.', "_") == "rest_route").then_some(value)
+                (php_key(&percent_decode(key)) == (b"rest_route".to_vec(), false)).then_some(value)
             })
             .next_back()
             .unwrap();
@@ -362,30 +441,9 @@ fn assert_rewrite_keeps_the_site(client_route: &str, routed: &FrontRoute) {
     assert_eq!(rebuilt, client, "{client_route}: {rewritten:?}");
 }
 
-/// `%XX` and `+` decoded, as PHP decodes a query value.
+/// A query value decoded as PHP decodes it (the test inputs decode to UTF-8).
 fn decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'+' {
-            out.push(b' ');
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'%'
-            && let Some(byte) = value
-                .get(i + 1..i + 3)
-                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-        {
-            out.push(byte);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap()
+    String::from_utf8(percent_decode(value)).unwrap()
 }
 
 #[test]
@@ -689,4 +747,90 @@ fn repeated_or_missing_routing_params_are_the_hub() {
     }
     let no_uri = vec![("REQUEST_METHOD".to_owned(), "GET".to_owned())];
     assert_eq!(route(&no_uri, DEFAULT_REST_PREFIX), FrontRoute::Hub);
+}
+
+#[test]
+fn a_rest_route_php_may_not_read_is_the_hub() {
+    // Past PHP's default max_input_vars (1000), PHP stops reading the query before the `rest_route`.
+    let padding = vec!["a=1"; 1000].join("&");
+    assert_eq!(
+        get(&format!(
+            "/?{padding}&rest_route=/ss-admin-api/v1/sites/12/router"
+        )),
+        FrontRoute::Hub
+    );
+    let padding = vec!["a=1"; 999].join("&");
+    assert!(matches!(
+        get(&format!(
+            "/?{padding}&rest_route=/ss-admin-api/v1/sites/12/router"
+        )),
+        FrontRoute::Member { site: 12, .. }
+    ));
+}
+
+/// `php_key` names each key as PHP itself does: checked against `$PHP`'s `parse_str` when the build environment
+/// names a PHP binary (`server-env*.sh` does), skipped otherwise.
+#[test]
+fn php_key_names_keys_as_php_does() {
+    const KEYS: [&str; 34] = [
+        "rest_route",
+        "rest%00x",
+        "rest_route%00x",
+        "re%00st_route",
+        "rest[route",
+        "rest_route[",
+        "rest_route[]",
+        "rest_route[a]",
+        "rest_route[a]b",
+        "rest_route[[]",
+        "rest_route[[",
+        "rest_route[a",
+        "rest_route[%20x",
+        "rest_route%20[x]",
+        "rest[route]",
+        "rest[]route",
+        "rest[ro.ute",
+        "rest[route[",
+        "rest.route[",
+        "rest_r[o.ute]",
+        "%20rest_route",
+        "%20%20rest.route",
+        "+rest_route",
+        "rest.route",
+        "rest%20route",
+        "rest+route",
+        "rest_route%20",
+        "rest_route.",
+        "rest_route]",
+        "rest_route%5B%5D",
+        "rest%5Broute",
+        "x[rest_route]",
+        "_rest_route",
+        "rest_ro[ute",
+    ];
+    let Some(php) = std::env::var_os("PHP").filter(|php| std::path::Path::new(php).is_file())
+    else {
+        eprintln!("PHP is not set: skipping the comparison with parse_str");
+        return;
+    };
+    let script = r#"foreach (array_slice($argv, 1) as $k) { parse_str($k . '=V', $o); $n = array_key_first($o); echo json_encode([$n, is_array($o[$n])]), "\n"; }"#;
+    let output = std::process::Command::new(php)
+        .arg("-n")
+        .arg("-r")
+        .arg(script)
+        .args(KEYS)
+        .output()
+        .expect("PHP runs");
+    assert!(output.status.success(), "{output:?}");
+    let lines: Vec<String> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(lines.len(), KEYS.len(), "{lines:?}");
+    for (key, line) in KEYS.iter().zip(&lines) {
+        let (name, array) = php_key(&percent_decode(key));
+        let ours = serde_json::json!([String::from_utf8(name).unwrap(), array]).to_string();
+        assert_eq!(&ours, line, "{key}");
+    }
 }

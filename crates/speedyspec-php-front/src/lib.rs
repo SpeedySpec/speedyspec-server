@@ -13,6 +13,7 @@
 
 mod listen;
 mod params;
+mod php_query;
 mod proxy;
 mod route;
 mod settings;

@@ -5,16 +5,25 @@
 //! - in the path, after `SPEEDYSPEC_MOUNT`: `{rest_prefix}ss-admin-api/v1/sites/{site}/{rest}` or
 //!   `{rest_prefix}ss-admin-api/v1/sites/{site}/sites/{blog}/{rest}`, matched as sent, before any decoding;
 //! - or in the query, when the path is not a member route: `rest_route=/ss-admin-api/v1/sites/{site}/…`, decoded as
-//!   PHP decodes `$_GET` (`/` written raw or as `%2F`, nothing else encoded in the member part).
+//!   PHP decodes `$_GET` (`/` written raw or as `%2F`, nothing else encoded in the member part), its key named as
+//!   PHP names it (see `php_query`).
 //!
 //! Each id is 1–20 ASCII digits with no leading zero that fit a `u64` (as `MemberId::parse`). Anything else is not a
 //! member route, and goes to the hub, which answers it as WordPress would: `.` or `..` segments, an empty segment
 //! (`//`), an encoded `/`, `.` or `\` in the path, any case variant, a missing slash after an id, a repeated
-//! request param, a `rest_route` key PHP would read as an array, and a member path that also carries `rest_route`
-//! (WordPress would let the query override the path).
+//! request param, a `rest_route` key PHP would read as an array, more than one `rest_route` pair, a query longer than
+//! PHP's default `max_input_vars` that carries one, and a member path that also carries `rest_route` (WordPress would
+//! let the query override the path).
 //!
 //! The rewrite removes `sites/{site}/` (and `sites/{blog}/`) and keeps everything else as sent, so the member's
 //! worker sees an ordinary admin API request; a further `sites/…` in the rest is then an ordinary path to it.
+//!
+//! "One member" holds for the pool, not for the route the member's PHP ends up serving: WordPress also reads
+//! `rest_route` from a form-encoded POST body, which the front never reads, so a body can name another route (even
+//! `sites/{n}/…`) inside the member the URL named. The member's identity therefore comes only from the front's
+//! assertion (Tasks 12 and 13), never from the route it serves, and a `sites/{n}/` there is an ordinary path to it.
+
+use crate::php_query::{percent_decode, php_key};
 
 /// The REST prefix when `SPEEDYSPEC_REST_PREFIX` is unset.
 pub const DEFAULT_REST_PREFIX: &str = "/wp-json/";
@@ -25,6 +34,8 @@ const NAMESPACE: &str = "ss-admin-api/v1/";
 const SITES: &[u8] = b"sites/";
 /// `rest_route`'s value for a member route starts with this.
 const ROUTE_NAMESPACE: &str = "/ss-admin-api/v1/";
+/// PHP's default `max_input_vars`: the `$_GET` entries PHP registers before it stops reading a query.
+const MAX_INPUT_VARS: usize = 1000;
 
 /// Where the front sends a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +220,9 @@ fn path_member(
         request_uri.push('?');
         request_uri.push_str(query);
     }
+    // PATH_INFO is not what routes the request, but WordPress prefers it to the request path when it is set. With
+    // stock Nginx it is empty here; when a server sets it to the same path, it gets the same rewrite. Otherwise it is
+    // passed on unchanged: whatever it says is served inside this member's pool, never another's.
     let path_info = request.path_info.map(|info| {
         let needle = format!("{NAMESPACE}{member}");
         match info.find(&needle) {
@@ -242,62 +256,35 @@ fn mount_relative<'a>(path: &'a str, mount: &str) -> Option<&'a str> {
 enum RestRoute {
     /// No `rest_route` key.
     Absent,
-    /// A `rest_route[…]` key (an array to PHP) is present: not the front's to read.
+    /// Not the front's to read: a `rest_route` that PHP makes an array, more than one `rest_route` pair, or a query
+    /// PHP may stop reading before its `rest_route`.
     Ambiguous,
-    /// The last `rest_route` pair (PHP's last wins): its index among the `&`-separated pairs, and its decoded value.
+    /// The one `rest_route` pair: its index among the `&`-separated pairs, and its decoded value.
     Value { pair: usize, value: Vec<u8> },
 }
 
 fn rest_route(query: &str) -> RestRoute {
     let mut found = RestRoute::Absent;
+    let mut pairs = 0;
     for (index, pair) in query.split('&').enumerate() {
-        let key = pair.split_once('=').map_or(pair, |(key, _)| key);
-        let key = php_key(&percent_decode(key));
-        if key == b"rest_route" {
-            if !matches!(found, RestRoute::Ambiguous) {
-                let value = pair.split_once('=').map_or("", |(_, value)| value);
-                found = RestRoute::Value {
-                    pair: index,
-                    value: percent_decode(value),
-                };
-            }
-        } else if key.starts_with(b"rest_route[") {
-            found = RestRoute::Ambiguous;
+        pairs += 1;
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let (name, array) = php_key(&percent_decode(key));
+        if name != b"rest_route" {
+            continue;
         }
+        found = match (found, array) {
+            (RestRoute::Absent, false) => RestRoute::Value {
+                pair: index,
+                value: percent_decode(value),
+            },
+            _ => RestRoute::Ambiguous,
+        };
     }
-    found
-}
-
-/// A `$_GET` key as PHP names it: leading spaces dropped, `.` and ` ` made `_`.
-fn php_key(key: &[u8]) -> Vec<u8> {
-    let start = key.iter().position(|&b| b != b' ').unwrap_or(key.len());
-    key[start..]
-        .iter()
-        .map(|&b| if b == b'.' || b == b' ' { b'_' } else { b })
-        .collect()
-}
-
-/// `%XX` and `+` decoded, as PHP decodes a query key or value.
-fn percent_decode(value: &str) -> Vec<u8> {
-    let hex = |b: u8| (b as char).to_digit(16);
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let escaped = bytes
-            .get(i + 1..i + 3)
-            .and_then(|pair| Some(hex(pair[0])? * 16 + hex(pair[1])?));
-        match (bytes[i], escaped) {
-            (b'+', _) => out.push(b' '),
-            (b'%', Some(byte)) => {
-                out.push(byte as u8);
-                i += 2;
-            }
-            (b, _) => out.push(b),
-        }
-        i += 1;
+    match found {
+        RestRoute::Value { .. } if pairs > MAX_INPUT_VARS => RestRoute::Ambiguous,
+        found => found,
     }
-    out
 }
 
 /// `bytes` with everything but unreserved characters and `/` percent-encoded, so PHP decodes it back exactly.
@@ -313,7 +300,8 @@ fn percent_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// The member a `rest_route` query names (pair `pair`, decoded `value`), and its rewrite.
+/// The member a `rest_route` query names (pair `pair`, decoded `value`), and its rewrite. The pair is rewritten as
+/// `rest_route=…` whatever spelling of the key the client used.
 fn query_member(
     request: &Request<'_>,
     pair: usize,
