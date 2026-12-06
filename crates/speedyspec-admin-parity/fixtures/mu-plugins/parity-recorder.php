@@ -2,12 +2,10 @@
 /**
  * Plugin Name: Parity Recorder (parity fixture)
  * Description: Test data for speedyspec-admin-parity. On a request that carries `X-Parity-Request`, loads the plugins
- *              the scenario names, notes the watched hooks as they fire and the watched options as they change, reads
- *              the watched tables' rows before the request and after it, and writes them to
- *              `<trace dir>/<request id>.json` when the request ends. It sends no mail (wp_mail() answers sent), and
- *              application passwords are available, as on a site served over HTTPS.
- *              Without the header it does nothing, except answer `?parity_nonce=<action>` for a signed-in user.
- *              Never loaded by the runtime outside tests.
+ *              the scenario names, notes the watched hooks as they fire and the watched options as they change, and
+ *              writes them to `<trace dir>/<request id>.json` when the request ends. Without the header it does
+ *              nothing, except answer `?parity_nonce=<action>` for a signed-in user. Never loaded by the runtime
+ *              outside tests.
  */
 
 /**
@@ -29,7 +27,6 @@ function parity_recorder_trace() {
 		'id'      => $id,
 		'watch'   => parity_recorder_list( 'HTTP_X_PARITY_WATCH_HOOKS' ),
 		'options' => parity_recorder_list( 'HTTP_X_PARITY_WATCH_OPTIONS' ),
-		'rows'    => parity_recorder_row_watches(),
 	);
 	return $trace;
 }
@@ -43,58 +40,6 @@ function parity_recorder_trace() {
 function parity_recorder_list( $key ) {
 	$value = $_SERVER[ $key ] ?? '';
 	return is_string( $value ) && '' !== $value ? array_values( array_filter( array_map( 'trim', explode( ',', $value ) ) ) ) : array();
-}
-
-/**
- * The watched tables (`X-Parity-Watch-Rows`: a JSON list of `{table, key, where}`), each a table name without the
- * prefix and a key column, both plain identifiers; anything else is dropped.
- *
- * @return array[]
- */
-function parity_recorder_row_watches() {
-	// Read as mu-plugins load, before wp_magic_quotes() slashes $_SERVER.
-	$watches = json_decode( $_SERVER['HTTP_X_PARITY_WATCH_ROWS'] ?? '', true );
-	$out     = array();
-	foreach ( is_array( $watches ) ? $watches : array() as $watch ) {
-		if ( ! is_array( $watch ) || ! is_string( $watch['table'] ?? null ) || ! is_string( $watch['key'] ?? null ) ) {
-			continue;
-		}
-		if ( ! preg_match( '/^[a-z_]+$/', $watch['table'] ) || ! preg_match( '/^[A-Za-z_]+$/', $watch['key'] ) ) {
-			continue;
-		}
-		$out[] = array(
-			'table' => $watch['table'],
-			'key'   => $watch['key'],
-			'where' => is_string( $watch['where'] ?? null ) ? $watch['where'] : '',
-		);
-	}
-	return $out;
-}
-
-/**
- * Every watched table's rows now: `[{table, key, rows}]`, each row's columns as `$wpdb` reads them, by key.
- *
- * The condition is the scenario's own SQL: scenarios are test data, and this plugin only ever runs in tests.
- *
- * @return array[]
- */
-function parity_recorder_read_rows() {
-	global $wpdb;
-	$out = array();
-	foreach ( parity_recorder_trace()['rows'] as $watch ) {
-		$sql = 'SELECT * FROM `' . $wpdb->prefix . $watch['table'] . '`';
-		if ( '' !== $watch['where'] ) {
-			$sql .= ' WHERE ' . $watch['where'];
-		}
-		$sql  .= ' ORDER BY `' . $watch['key'] . '`';
-		$rows  = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB -- the scenario's own condition, in tests.
-		$out[] = array(
-			'table' => $watch['table'],
-			'key'   => $watch['key'],
-			'rows'  => is_array( $rows ) ? $rows : array(),
-		);
-	}
-	return $out;
 }
 
 /**
@@ -135,8 +80,6 @@ final class ParityRecorderLog {
 	public $html = null;
 	/** @var string The page hook whose callback is captured. */
 	public $page_hook = '';
-	/** @var array[] The watched tables' rows before the request, from parity_recorder_read_rows(). */
-	public $rows_before = array();
 }
 
 /**
@@ -219,17 +162,6 @@ function parity_recorder_write() {
 		'hooks'      => $log->hooks,
 		'db_changes' => $log->changes,
 	);
-	if ( array() !== $trace['rows'] ) {
-		$out['rows'] = array();
-		foreach ( parity_recorder_read_rows() as $i => $after ) {
-			$out['rows'][] = array(
-				'table'  => $after['table'],
-				'key'    => $after['key'],
-				'before' => $log->rows_before[ $i ]['rows'] ?? array(),
-				'after'  => $after['rows'],
-			);
-		}
-	}
 	if ( null !== $log->html ) {
 		$out['screen'] = array(
 			'body'    => $log->html,
@@ -282,8 +214,6 @@ function parity_recorder_setup() {
 
 if ( null !== parity_recorder_trace() ) {
 	parity_recorder_setup();
-	// After the setup, so the rows' changes are the request's own.
-	parity_recorder_log()->rows_before = parity_recorder_read_rows();
 	add_action( 'all', 'parity_recorder_all' );
 	add_action( 'added_option', 'parity_recorder_option_set' );
 	add_action( 'updated_option', 'parity_recorder_option_set' );

@@ -1,10 +1,8 @@
 //! One scenario sent to one side and its answer observed: the request a scenario makes of stock WordPress or of
 //! SpeedySpec, and the [`Recorded`] answer read back from the response and the recorder's trace.
 //!
-//! Patterns: Builder ([`build_request`]); Adapter ([`observe`]: a raw response and trace as a [`Recorded`], the
-//! watched rows' snapshots diffed by [`row_changes`]).
+//! Patterns: Builder ([`build_request`]); Adapter ([`observe`]: a raw response and trace as a [`Recorded`]).
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -12,8 +10,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::scenario::{
-    ADMIN_NAMESPACE, MASKED, Mount, Projection, REFERENCE_NAMESPACE, Recorded, RowWatch, Scenario,
-    fill_route,
+    ADMIN_NAMESPACE, Mount, Projection, REFERENCE_NAMESPACE, Recorded, Scenario, fill_route,
 };
 use crate::transport::{Request, Response};
 
@@ -142,12 +139,6 @@ pub fn build_request(
             headers.push((name.into(), list.join(",")));
         }
     }
-    if !scenario.watch.rows.is_empty() {
-        headers.push((
-            "X-Parity-Watch-Rows".into(),
-            serde_json::to_string(&scenario.watch.rows).map_err(|e| e.to_string())?,
-        ));
-    }
     if !scenario.setup.is_empty() {
         headers.push((
             "X-Parity-Setup".into(),
@@ -194,71 +185,6 @@ pub struct Trace {
     pub db_changes: Vec<String>,
     #[serde(default)]
     pub screen: Option<Value>,
-    /// Each watched table's rows before the request and after it.
-    #[serde(default)]
-    pub rows: Vec<RowTrace>,
-}
-
-/// One watched table's rows as the recorder read them, before the request and after it.
-#[derive(Clone, Debug, Default, serde::Deserialize)]
-pub struct RowTrace {
-    pub table: String,
-    pub key: String,
-    #[serde(default)]
-    pub before: Vec<serde_json::Map<String, Value>>,
-    #[serde(default)]
-    pub after: Vec<serde_json::Map<String, Value>>,
-}
-
-/// The rows' changes the scenario watches, as sorted `row …` lines. A table the scenario does not watch is skipped.
-pub fn row_changes(watch: &[RowWatch], rows: &[RowTrace]) -> Vec<String> {
-    let mut lines = Vec::new();
-    for trace in rows {
-        let Some(watch) = watch
-            .iter()
-            .find(|w| w.table == trace.table && w.key == trace.key)
-        else {
-            continue;
-        };
-        let index = |rows: &[serde_json::Map<String, Value>]| -> BTreeMap<String, serde_json::Map<String, Value>> {
-            rows.iter()
-                .map(|row| (scalar(row.get(&trace.key).unwrap_or(&Value::Null)), row.clone()))
-                .collect()
-        };
-        let (before, after) = (index(&trace.before), index(&trace.after));
-        let value = |column: &str, value: &Value| -> String {
-            if watch.masks(column) {
-                Value::from(MASKED).to_string()
-            } else {
-                value.to_string()
-            }
-        };
-        let ids: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-        for id in ids {
-            let row = format!("row {} {}={id}", trace.table, trace.key);
-            match (before.get(id), after.get(id)) {
-                (None, Some(new)) => {
-                    lines.push(format!("{row} inserted"));
-                    for (column, v) in new.iter().filter(|(c, _)| **c != trace.key) {
-                        lines.push(format!("{row} {column} = {}", value(column, v)));
-                    }
-                }
-                (Some(_), None) => lines.push(format!("{row} deleted")),
-                (Some(old), Some(new)) => {
-                    let columns: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
-                    for column in columns {
-                        let now = new.get(column).unwrap_or(&Value::Null);
-                        if old.get(column).unwrap_or(&Value::Null) != now {
-                            lines.push(format!("{row} {column} = {}", value(column, now)));
-                        }
-                    }
-                }
-                (None, None) => {}
-            }
-        }
-    }
-    lines.sort();
-    lines
 }
 
 /// The trace `id` in `dir`, removed once read; empty when there is none.
@@ -357,11 +283,6 @@ pub fn observe(scenario: &Scenario, side: Side, response: &Response, trace: &Tra
             .filter_map(|name| response.header(name).map(|v| (name.clone(), v.to_owned())))
             .collect(),
         hooks: trace.hooks.clone(),
-        db_changes: trace
-            .db_changes
-            .iter()
-            .cloned()
-            .chain(row_changes(&scenario.watch.rows, &trace.rows))
-            .collect(),
+        db_changes: trace.db_changes.clone(),
     }
 }
