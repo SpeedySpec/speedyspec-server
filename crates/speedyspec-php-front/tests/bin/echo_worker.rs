@@ -3,7 +3,12 @@
 //! request with a JSON line (its pid, argv, environment and params) followed by the request body as received.
 //!
 //! A request with the param `ECHO_SLEEP_MS` waits that long before answering; one with `ECHO_NO_READ` answers without
-//! reading its body.
+//! reading its body; one with `ECHO_HEADERS` adds its lines (`Name: value`, one per line) to the answer's head.
+//!
+//! A hub worker (its spec names no site directory) whose environment names `ECHO_HUB_SCRIPT` (a directory) is a
+//! scripted hub for requests carrying a front proof: it checks the proof under `SPEEDYSPEC_FRONT_KEY` (a bad one is
+//! WordPress's 404 `rest_no_route`), logs the request to `hub-log`, and answers the admit request from `admit.json`
+//! (signing the assertion it names), a launch from `launch.json`, and a link with 204. See `tests/admit.rs`.
 //!
 //! A worker whose spec names a site directory appends a line to `{site_dir}/echo-boots` as it starts, and exits at
 //! once if `{site_dir}/echo-exit-at-boot` exists (a member's environment is built by the front alone, so a marker
@@ -76,6 +81,19 @@ fn main() {
             if let Some((_, ms)) = params.iter().find(|(k, _)| k == "ECHO_SLEEP_MS") {
                 std::thread::sleep(Duration::from_millis(ms.parse().unwrap_or(0)));
             }
+            if spec.site_dir.is_none()
+                && let Some(script) = std::env::var_os("ECHO_HUB_SCRIPT")
+                && params.iter().any(|(k, _)| k == "SPEEDYSPEC_FRONT_PROOF")
+            {
+                let out = hub::answer(std::path::Path::new(&script), &params, &body);
+                if responder.write_stdout(&out).is_err() || responder.end_request(0).is_err() {
+                    break;
+                }
+                if !head.keep_conn {
+                    break;
+                }
+                continue;
+            }
             let env: Vec<(String, String)> = std::env::vars().collect();
             let line = serde_json::json!({
                 "pid": std::process::id(),
@@ -83,7 +101,14 @@ fn main() {
                 "env": env,
                 "params": params,
             });
-            let mut out = b"Content-Type: application/json\r\n\r\n".to_vec();
+            let mut out = Vec::new();
+            if let Some((_, headers)) = params.iter().find(|(k, _)| k == "ECHO_HEADERS") {
+                for line in headers.lines() {
+                    out.extend_from_slice(line.as_bytes());
+                    out.extend_from_slice(b"\r\n");
+                }
+            }
+            out.extend_from_slice(b"Content-Type: application/json\r\n\r\n");
             out.extend_from_slice(line.to_string().as_bytes());
             out.push(b'\n');
             out.extend_from_slice(&body);
@@ -110,4 +135,118 @@ fn exit_with_parent() {
             }
         }
     });
+}
+
+/// The scripted hub.
+mod hub {
+    use std::io::Write;
+    use std::path::Path;
+
+    use speedyspec_jws::{ASSERTION_CONTEXT, FRONT_PROOF_CONTEXT, Hs256};
+
+    fn param<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn key() -> Vec<u8> {
+        let hex = std::env::var("SPEEDYSPEC_FRONT_KEY").unwrap_or_default();
+        (0..hex.len() / 2)
+            .filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok())
+            .collect()
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    }
+
+    fn cgi(status: u16, headers: &[(String, String)], body: &str) -> Vec<u8> {
+        let mut out = format!("Status: {status}\r\n");
+        for (name, value) in headers {
+            out.push_str(&format!("{name}: {value}\r\n"));
+        }
+        out.push_str("\r\n");
+        out.push_str(body);
+        out.into_bytes()
+    }
+
+    fn script(dir: &Path, name: &str) -> serde_json::Value {
+        std::fs::read_to_string(dir.join(name))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(serde_json::Value::Null)
+    }
+
+    /// The scripted answer to a proven request.
+    pub fn answer(dir: &Path, params: &[(String, String)], body: &[u8]) -> Vec<u8> {
+        let key = key();
+        let proof = param(params, "SPEEDYSPEC_FRONT_PROOF").unwrap_or("");
+        let fresh = Hs256::derive(&key, FRONT_PROOF_CONTEXT)
+            .verify::<serde_json::Value>(proof, 512)
+            .ok()
+            .and_then(|claims| claims["iat"].as_i64())
+            .is_some_and(|iat| (now() - iat).abs() <= 30);
+        if key.len() != 32 || !fresh {
+            return cgi(404, &[], r#"{"code":"rest_no_route"}"#);
+        }
+        if let Ok(mut log) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("hub-log"))
+        {
+            let line = serde_json::json!({
+                "params": params,
+                "body": String::from_utf8_lossy(body),
+            });
+            let _ = writeln!(log, "{line}");
+        }
+        let uri = param(params, "REQUEST_URI").unwrap_or("");
+        let headers = |answer: &serde_json::Value| -> Vec<(String, String)> {
+            serde_json::from_value(answer["headers"].clone()).unwrap_or_default()
+        };
+        if param(params, "SPEEDYSPEC_ADMIT") == Some("1") {
+            let admit = script(dir, "admit.json");
+            let mut out = headers(&admit);
+            let decision = &admit["decision"];
+            if let Some(claims) = decision.get("claims") {
+                let mut claims = claims.clone();
+                claims["iss"] = std::env::var("SPEEDYSPEC_INSTALLATION_ID")
+                    .unwrap_or_default()
+                    .into();
+                claims["iat"] = now().into();
+                claims["exp"] = (now() + 30).into();
+                claims["jti"] = "j".into();
+                let assertion = Hs256::derive(&key, ASSERTION_CONTEXT).sign(&claims);
+                let header = serde_json::json!({
+                    "kind": "database",
+                    "installation": decision["installation"],
+                    "revision": decision["revision"],
+                    "assertion": assertion,
+                });
+                out.push(("X-SS-Admit".into(), header.to_string()));
+            } else if !decision.is_null() {
+                out.push(("X-SS-Admit".into(), decision.to_string()));
+            }
+            let status = admit["status"].as_u64().unwrap_or(204) as u16;
+            return cgi(status, &out, admit["body"].as_str().unwrap_or(""));
+        }
+        if uri.ends_with("/launch") {
+            let launch = script(dir, "launch.json");
+            let status = launch["status"].as_u64().unwrap_or(200) as u16;
+            let body = match &launch["body"] {
+                serde_json::Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            return cgi(status, &headers(&launch), &body);
+        }
+        if uri.contains("/links/") {
+            return cgi(204, &[], "");
+        }
+        cgi(404, &[], r#"{"code":"rest_no_route"}"#)
+    }
 }

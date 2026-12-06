@@ -37,6 +37,7 @@ pub enum PoolKey {
 }
 
 /// The front's pools.
+#[derive(Clone)]
 pub struct PoolSupervisor {
     inner: Arc<Inner>,
 }

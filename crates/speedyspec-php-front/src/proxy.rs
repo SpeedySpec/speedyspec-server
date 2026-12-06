@@ -1,23 +1,25 @@
 //! One request's hop to a worker: its route ([`route`]), its pool ([`PoolSupervisor`]), and its exchange with one
 //! worker, all within the request timeout.
 //!
-//! A member route needs to know which installation serves the site it names: the [`MemberDirectory`] port answers
-//! that, and gives the member's connection when its pool must start (Task 12's adapter asks the hub). With no
-//! directory bound, member routes go to the hub as sent.
+//! A member route is admitted by the hub first ([`MemberDirectory`], whose adapter asks a hub worker): the front
+//! holds the request's body for that, then sends the request, rewritten, to the pool the hub's decision names. Every
+//! answer a client gets loses the front's own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also
+//! loses its own CORS headers, replaced by the hub's (the admit answer's), and a new local user it names is recorded
+//! at the hub before the answer goes on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::Stream;
-use futures_util::future::BoxFuture;
+use futures_util::{Stream, StreamExt};
 use speedyspec_admin_members_contracts::InstallationId;
-use speedyspec_fastcgi::{Client, Event, Response};
+use speedyspec_fastcgi::{Client, EndRequest, Event, Response};
 use tokio::time::{Instant, timeout_at};
 
-use crate::member_spec::MemberLaunch;
+use crate::admit::{Admission, AdmitRequest, MemberAdmission, MemberDirectory};
+use crate::cgi::{self, MEMBER_LINK_HEADER};
 use crate::pool::{Fate, Lease};
 use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
@@ -25,22 +27,14 @@ use crate::{FrontError, log};
 
 /// How long the front answers 502 without fetching again a launch that came back older than the admitted revision.
 const STALE_PAUSE: Duration = Duration::from_secs(1);
-
-/// The installation that serves a member site, at its record's revision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Admitted {
-    pub installation: InstallationId,
-    pub revision: u64,
-}
-
-/// Which installation serves a member site (port; the hub knows its members).
-pub trait MemberDirectory: Send + Sync {
-    /// The installation behind `site`; `None` when no member has that id (the hub then answers the request).
-    fn admit(&self, site: u64) -> BoxFuture<'_, Result<Option<Admitted>, FrontError>>;
-
-    /// What starting `site`'s workers needs: its connection, password revealed.
-    fn launch(&self, site: u64) -> BoxFuture<'_, Result<MemberLaunch, FrontError>>;
-}
+/// The longest body of a member request: the front holds it whole, to send it to the hub and then to the member.
+pub const MAX_MEMBER_BODY: usize = 64 * 1024 * 1024;
+/// The longest answer head the front reads before passing an answer on.
+const MAX_HEAD: usize = 64 * 1024;
+/// The param that carries the assertion to a member's worker.
+const ASSERTION_PARAM: &str = "SPEEDYSPEC_ASSERTION";
+/// The param that carries the admin base the hub accepted to a member's worker.
+const ADMIN_BASE_PARAM: &str = "SPEEDYSPEC_ADMIN_BASE";
 
 /// Which pools' answer the front gives when it answers a request itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +56,8 @@ pub(crate) enum Gateway {
     MemberTimeout,
     /// No member pool may start (members off, or every pool busy): 503 `ss_admin_member_unreachable`.
     MemberBusy,
+    /// A member request's body is longer than [`MAX_MEMBER_BODY`]: 413 `ss_admin_request_too_large`.
+    TooLarge,
 }
 
 impl Gateway {
@@ -102,6 +98,12 @@ impl Gateway {
                 "ss_admin_member_unreachable",
                 SITE,
             ),
+            Gateway::TooLarge => (
+                413,
+                "Content Too Large",
+                "ss_admin_request_too_large",
+                "The request is too large.",
+            ),
         };
         let body = serde_json::json!({
             "code": code,
@@ -120,7 +122,7 @@ impl Gateway {
 /// Routes each request to its pool (Front Controller) and proxies it, within the request timeout.
 pub(crate) struct Proxy {
     pools: PoolSupervisor,
-    directory: Option<Arc<dyn MemberDirectory>>,
+    directory: Arc<dyn MemberDirectory>,
     timeout: Duration,
     rest_prefix: String,
     /// Installations whose launch came back older than the admitted revision, and until when the front answers 502
@@ -131,7 +133,7 @@ pub(crate) struct Proxy {
 impl Proxy {
     pub(crate) fn new(
         pools: PoolSupervisor,
-        directory: Option<Arc<dyn MemberDirectory>>,
+        directory: Arc<dyn MemberDirectory>,
         timeout: Duration,
         rest_prefix: String,
     ) -> Proxy {
@@ -145,7 +147,7 @@ impl Proxy {
     }
 
     /// Routes the request (its params already through `strip_reserved`), leases a worker of its pool and sends it the
-    /// request: `params` at once, `body` as it arrives.
+    /// request: `params` at once, `body` as it arrives (a member request's body is held whole first, for the hub).
     pub(crate) async fn open<B>(
         &self,
         params: Vec<(String, String)>,
@@ -155,20 +157,34 @@ impl Proxy {
         B: Stream<Item = io::Result<Bytes>> + Send + 'static,
     {
         let deadline = Instant::now() + self.timeout;
-        let (key, params) = match route(&params, &self.rest_prefix) {
-            FrontRoute::Hub | FrontRoute::Preflight => (PoolKey::Hub, params),
+        match route(&params, &self.rest_prefix) {
+            FrontRoute::Hub | FrontRoute::Preflight => {
+                self.send(PoolKey::Hub, params, body, Policy::Hub, deadline)
+                    .await
+            }
             FrontRoute::Member {
                 site,
                 blog,
                 rewritten,
-            } => match self.member(site, deadline).await? {
-                Some(installation) => (
-                    PoolKey::Member(installation),
-                    rewrite(params, rewritten, blog),
-                ),
-                None => (PoolKey::Hub, params),
-            },
-        };
+            } => {
+                self.member(site, blog, rewritten, params, body, deadline)
+                    .await
+            }
+        }
+    }
+
+    /// Leases a worker of `key`'s pool and sends it the request.
+    async fn send<B>(
+        &self,
+        key: PoolKey,
+        params: Vec<(String, String)>,
+        body: B,
+        policy: Policy,
+        deadline: Instant,
+    ) -> Result<Exchange, Gateway>
+    where
+        B: Stream<Item = io::Result<Bytes>> + Send + 'static,
+    {
         let scope = match key {
             PoolKey::Hub => Scope::Hub,
             PoolKey::Member(_) => Scope::Member,
@@ -185,16 +201,93 @@ impl Proxy {
             .await
             .map_err(|_| Gateway::timeout(scope))?
             .map_err(|_| Gateway::unavailable(scope))?;
-        Ok(Exchange {
-            lease: Some(lease),
-            response,
+        Ok(Exchange::new(
+            Source::Worker {
+                lease: Some(lease),
+                response,
+            },
             deadline,
             scope,
-        })
+            policy,
+        ))
+    }
+
+    /// A member route: held, admitted by the hub, then sent where the hub's decision says.
+    async fn member<B>(
+        &self,
+        site: u64,
+        blog: Option<u64>,
+        rewritten: RewrittenRequest,
+        params: Vec<(String, String)>,
+        body: B,
+        deadline: Instant,
+    ) -> Result<Exchange, Gateway>
+    where
+        B: Stream<Item = io::Result<Bytes>> + Send + 'static,
+    {
+        if !self.pools.members_enabled() {
+            return Err(Gateway::MemberBusy);
+        }
+        let body = timeout_at(deadline, hold(body))
+            .await
+            .map_err(|_| Gateway::Timeout)??;
+        let request = Arc::new(AdmitRequest {
+            site,
+            blog,
+            params,
+            body,
+        });
+        let admission = match timeout_at(deadline, self.directory.admit(&request)).await {
+            Err(_) => return Err(Gateway::Timeout),
+            Ok(Err(err)) => {
+                failed(site, "php_front_admit_failed", &err);
+                return Err(Gateway::of(&err, Scope::Hub));
+            }
+            Ok(Ok(admission)) => admission,
+        };
+        match admission {
+            Admission::Answered(answer) => Ok(Exchange::new(
+                Source::Held(Some(answer.bytes().to_vec())),
+                deadline,
+                Scope::Hub,
+                Policy::Hub,
+            )),
+            Admission::Blog { blog } => {
+                let params = rewrite(request.params.clone(), rewritten, Some(blog));
+                let body = held(&request.body);
+                self.send(PoolKey::Hub, params, body, Policy::Hub, deadline)
+                    .await
+            }
+            Admission::Database(admitted) => {
+                self.ensure(&request, &admitted, deadline).await?;
+                let mut params = rewrite(request.params.clone(), rewritten, blog);
+                set(&mut params, ASSERTION_PARAM, admitted.assertion.clone());
+                if let Some(base) = &admitted.admin_base {
+                    set(&mut params, ADMIN_BASE_PARAM, base.clone());
+                }
+                let body = held(&request.body);
+                let policy = Policy::Member {
+                    cors: admitted.cors.clone(),
+                    link: LinkRecorder {
+                        directory: self.directory.clone(),
+                        request: request.clone(),
+                        hub_user: admitted.hub_user,
+                    },
+                };
+                self.send(
+                    PoolKey::Member(admitted.installation),
+                    params,
+                    body,
+                    policy,
+                    deadline,
+                )
+                .await
+            }
+        }
     }
 
     /// Whether a launch for `admitted` came back stale within the last [`STALE_PAUSE`].
-    fn recently_stale(&self, admitted: &Admitted) -> bool {
+    fn recently_stale(&self, admitted: &MemberAdmission) -> bool {
         let mut stale = self.stale.lock().unwrap();
         let now = Instant::now();
         stale.retain(|_, (_, until)| *until > now);
@@ -203,61 +296,88 @@ impl Proxy {
             .is_some_and(|(revision, _)| *revision == admitted.revision)
     }
 
-    /// The installation whose pool serves `site`, that pool running at the directory's revision; `None` when no
-    /// directory is bound or no member has that id (the hub answers).
-    async fn member(
+    /// The admitted member's pool, running at the admitted revision or a newer one: started from the hub's launch
+    /// when it does not run yet.
+    async fn ensure(
         &self,
-        site: u64,
+        request: &AdmitRequest,
+        admitted: &MemberAdmission,
         deadline: Instant,
-    ) -> Result<Option<InstallationId>, Gateway> {
-        if !self.pools.members_enabled() {
-            return Err(Gateway::MemberBusy);
+    ) -> Result<(), Gateway> {
+        if self
+            .pools
+            .has_member(&admitted.installation, admitted.revision)
+        {
+            return Ok(());
         }
-        let Some(directory) = &self.directory else {
-            return Ok(None);
-        };
-        let found = async {
-            let Some(admitted) = directory.admit(site).await? else {
-                return Ok(None);
-            };
-            if !self
-                .pools
-                .has_member(&admitted.installation, admitted.revision)
-            {
-                if self.recently_stale(&admitted) {
-                    return Err(FrontError::StaleLaunch);
-                }
-                let launch = directory.launch(site).await?;
-                if launch.installation != admitted.installation {
-                    return Err(FrontError::Member(format!(
-                        "site {site}'s launch names another installation"
-                    )));
-                }
-                // Revisions only move forward: a launch older than the admitted revision is refused, not retried,
-                // and is not fetched again for a while.
-                if launch.revision < admitted.revision {
-                    self.stale.lock().unwrap().insert(
-                        admitted.installation,
-                        (admitted.revision, Instant::now() + STALE_PAUSE),
-                    );
-                    return Err(FrontError::StaleLaunch);
-                }
-                self.pools.ensure_member(launch).await?;
+        let started = async {
+            if self.recently_stale(admitted) {
+                return Err(FrontError::StaleLaunch);
             }
-            Ok(Some(admitted.installation))
-        };
-        match timeout_at(deadline, found).await {
-            Err(_) => Err(Gateway::MemberTimeout),
-            Ok(Ok(found)) => Ok(found),
-            Ok(Err(err)) => {
-                // A fixed description only: a directory adapter's message is not the front's to log.
-                log(
-                    "php_front_member_failed",
-                    serde_json::json!({ "site": site, "error": err.fixed_description() }),
+            let launch = self.directory.launch(request).await?;
+            if launch.installation != admitted.installation {
+                return Err(FrontError::Member(
+                    "the launch names another installation".into(),
+                ));
+            }
+            // Revisions only move forward: a launch older than the admitted revision is refused, not retried, and
+            // is not fetched again for a while.
+            if launch.revision < admitted.revision {
+                self.stale.lock().unwrap().insert(
+                    admitted.installation,
+                    (admitted.revision, Instant::now() + STALE_PAUSE),
                 );
+                return Err(FrontError::StaleLaunch);
+            }
+            self.pools.ensure_member(launch).await
+        };
+        match timeout_at(deadline, started).await {
+            Err(_) => Err(Gateway::MemberTimeout),
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(err)) => {
+                failed(request.site, "php_front_member_failed", &err);
                 Err(Gateway::of(&err, Scope::Member))
             }
         }
+    }
+}
+
+/// Logs a member request's failure with a fixed description only: an adapter's message is not the front's to log.
+fn failed(site: u64, event: &str, err: &FrontError) {
+    log(
+        event,
+        serde_json::json!({ "site": site, "error": err.fixed_description() }),
+    );
+}
+
+/// The whole of `body`, up to [`MAX_MEMBER_BODY`].
+async fn hold<B>(body: B) -> Result<Bytes, Gateway>
+where
+    B: Stream<Item = io::Result<Bytes>> + Send,
+{
+    let mut body = std::pin::pin!(body);
+    let mut held = Vec::new();
+    while let Some(chunk) = body.next().await {
+        // The client went away: nobody reads the answer.
+        let chunk = chunk.map_err(|_| Gateway::Unavailable)?;
+        if held.len() + chunk.len() > MAX_MEMBER_BODY {
+            return Err(Gateway::TooLarge);
+        }
+        held.extend_from_slice(&chunk);
+    }
+    Ok(Bytes::from(held))
+}
+
+/// A held body as a stream.
+fn held(body: &Bytes) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static {
+    futures_util::stream::iter((!body.is_empty()).then(|| Ok(body.clone())))
+}
+
+/// Sets `name` to `value` in `params`, replacing any.
+fn set(params: &mut Vec<(String, String)>, name: &str, value: String) {
+    match params.iter_mut().find(|(key, _)| key == name) {
+        Some((_, old)) => *old = value,
+        None => params.push((name.to_string(), value)),
     }
 }
 
@@ -268,46 +388,189 @@ fn rewrite(
     rewritten: RewrittenRequest,
     blog: Option<u64>,
 ) -> Vec<(String, String)> {
-    let mut set = |name: &str, value: String| match params.iter_mut().find(|(key, _)| key == name) {
-        Some((_, old)) => *old = value,
-        None => params.push((name.to_string(), value)),
-    };
-    set("REQUEST_URI", rewritten.request_uri);
-    set("QUERY_STRING", rewritten.query_string);
+    set(&mut params, "REQUEST_URI", rewritten.request_uri);
+    set(&mut params, "QUERY_STRING", rewritten.query_string);
     if let Some(path_info) = rewritten.path_info {
-        set("PATH_INFO", path_info);
+        set(&mut params, "PATH_INFO", path_info);
     }
-    set("SPEEDYSPEC_MEMBER_ROOT", rewritten.member_root);
+    set(&mut params, "SPEEDYSPEC_MEMBER_ROOT", rewritten.member_root);
     if let Some(blog) = blog {
-        set("SPEEDYSPEC_MEMBER_BLOG", blog.to_string());
+        set(&mut params, "SPEEDYSPEC_MEMBER_BLOG", blog.to_string());
     }
     params
 }
 
-/// One request's answer, read from its worker as it comes.
+/// Records a member's new link at the hub.
+struct LinkRecorder {
+    directory: Arc<dyn MemberDirectory>,
+    request: Arc<AdmitRequest>,
+    hub_user: u64,
+}
+
+impl LinkRecorder {
+    /// Records `local_user`; a failure is logged and the answer goes on (the member finds its link again).
+    async fn record(&self, local_user: i64, deadline: Instant) {
+        let recorded = timeout_at(
+            deadline,
+            self.directory
+                .record_link(&self.request, self.hub_user, local_user),
+        )
+        .await;
+        if !matches!(recorded, Ok(Ok(()))) {
+            log(
+                "php_front_link_failed",
+                serde_json::json!({ "site": self.request.site }),
+            );
+        }
+    }
+}
+
+/// What the front does to an answer's head before a client gets it.
+enum Policy {
+    /// The hub's answer: the front's own headers go.
+    Hub,
+    /// A member's answer: the front's own headers and the member's CORS headers go, the hub's CORS headers come, and
+    /// a new link is recorded.
+    Member {
+        cors: Vec<(String, String)>,
+        link: LinkRecorder,
+    },
+}
+
+impl Policy {
+    /// `headers` as the client gets them, and the local user a member linked, if it named one.
+    fn apply(&self, headers: Vec<(String, String)>) -> (Vec<(String, String)>, Option<i64>) {
+        let linked = cgi::values(&headers, MEMBER_LINK_HEADER)
+            .first()
+            .and_then(|id| id.parse::<i64>().ok())
+            .filter(|id| *id > 0);
+        let mut kept: Vec<(String, String)> = headers
+            .into_iter()
+            .filter(|(name, _)| !cgi::is_internal(name))
+            .collect();
+        match self {
+            Policy::Hub => (kept, None),
+            Policy::Member { cors, .. } => {
+                kept.retain(|(name, _)| !cgi::is_cors(name));
+                kept.extend(cors.iter().cloned());
+                (kept, linked)
+            }
+        }
+    }
+}
+
+/// Where an answer comes from.
+enum Source {
+    /// A worker, as it answers.
+    Worker {
+        lease: Option<Lease>,
+        response: Response,
+    },
+    /// An answer the front already holds; `None` once given.
+    Held(Option<Vec<u8>>),
+}
+
+/// One request's answer, read from its worker as it comes, its head rewritten by the front's policy.
 pub(crate) struct Exchange {
-    lease: Option<Lease>,
-    response: Response,
+    source: Source,
     deadline: Instant,
     scope: Scope,
+    policy: Policy,
+    /// The head as it arrives; `None` once it has been passed on.
+    head: Option<Vec<u8>>,
+    /// Events ready for the client.
+    ready: VecDeque<Event>,
 }
 
 impl Exchange {
+    fn new(source: Source, deadline: Instant, scope: Scope, policy: Policy) -> Exchange {
+        Exchange {
+            source,
+            deadline,
+            scope,
+            policy,
+            head: Some(Vec::new()),
+            ready: VecDeque::new(),
+        }
+    }
+
     /// The next part of the answer; after `End`, the worker is back in its pool.
     pub(crate) async fn next(&mut self) -> Result<Event, Gateway> {
-        let event = match timeout_at(self.deadline, self.response.next()).await {
+        loop {
+            if let Some(event) = self.ready.pop_front() {
+                return Ok(event);
+            }
+            let event = self.read().await?;
+            let Some(head) = &mut self.head else {
+                return Ok(event);
+            };
+            match event {
+                Event::Stdout(bytes) => {
+                    head.extend_from_slice(&bytes);
+                    if let Some((len, body)) = cgi::head_end(head) {
+                        let held = std::mem::take(head);
+                        self.head = None;
+                        let out = self.pass(&held[..len], &held[body..]).await;
+                        self.ready.push_back(Event::Stdout(out.into()));
+                    } else if head.len() > MAX_HEAD {
+                        self.source = Source::Held(None);
+                        return Err(Gateway::unavailable(self.scope));
+                    }
+                }
+                Event::Stderr(bytes) => return Ok(Event::Stderr(bytes)),
+                Event::End(end) => {
+                    // The answer ended within its head: what arrived is its head.
+                    let held = std::mem::take(head);
+                    self.head = None;
+                    if !held.is_empty() {
+                        let out = self.pass(&held, &[]).await;
+                        self.ready.push_back(Event::Stdout(out.into()));
+                    }
+                    self.ready.push_back(Event::End(end));
+                }
+            }
+        }
+    }
+
+    /// The head `head` under the policy, followed by the start of the body; a link the member named is recorded
+    /// first.
+    async fn pass(&self, head: &[u8], body: &[u8]) -> Vec<u8> {
+        let (headers, linked) = self.policy.apply(cgi::headers(head));
+        if let (Policy::Member { link, .. }, Some(local_user)) = (&self.policy, linked) {
+            link.record(local_user, self.deadline).await;
+        }
+        let mut out = cgi::write_head(&headers);
+        out.extend_from_slice(body);
+        out
+    }
+
+    /// The next event from the source.
+    async fn read(&mut self) -> Result<Event, Gateway> {
+        let (lease, response) = match &mut self.source {
+            Source::Held(bytes) => {
+                return Ok(match bytes.take() {
+                    Some(bytes) => Event::Stdout(bytes.into()),
+                    None => Event::End(EndRequest {
+                        app_status: 0,
+                        protocol_status: 0,
+                    }),
+                });
+            }
+            Source::Worker { lease, response } => (lease, response),
+        };
+        let event = match timeout_at(self.deadline, response.next()).await {
             Err(_) => Err(Gateway::timeout(self.scope)),
             Ok(Some(Ok(event))) => Ok(event),
             Ok(Some(Err(_)) | None) => Err(Gateway::unavailable(self.scope)),
         };
         match &event {
             Ok(Event::End(_)) => {
-                if let Some(lease) = self.lease.take() {
+                if let Some(lease) = lease.take() {
                     lease.finish(Fate::Answered);
                 }
             }
             Ok(_) => {}
-            Err(_) => drop(self.lease.take()),
+            Err(_) => drop(lease.take()),
         }
         event
     }

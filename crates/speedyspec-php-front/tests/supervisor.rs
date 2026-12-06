@@ -1,5 +1,6 @@
 //! The `PoolSupervisor` (an Object Pool per installation) and the front's member routing, with `echo_worker` standing
-//! in for the PHP worker and a fake `MemberDirectory` standing in for the hub's admit (Task 12).
+//! in for the PHP worker and a fake `MemberDirectory` standing in for the hub's admit (`tests/admit.rs` drives the
+//! hub's own).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -12,8 +13,8 @@ use futures_util::future::BoxFuture;
 use speedyspec_admin_members_contracts::{Access, DatabaseConnection, InstallationId};
 use speedyspec_fastcgi::{Client, Event};
 use speedyspec_php_front::{
-    Admitted, Fate, FrontError, FrontSettings, MemberDirectory, MemberLaunch, PoolKey,
-    PoolSupervisor, run_front_with,
+    Admission, AdmitRequest, Fate, FrontError, FrontSettings, HubAnswer, MemberAdmission,
+    MemberDirectory, MemberLaunch, PoolKey, PoolSupervisor, run_front_with,
 };
 use speedyspec_runtime_contract::{CONTRACT_MAJOR, WorkerSpec};
 use speedyspec_secrets_contracts::Secret;
@@ -171,19 +172,37 @@ impl FakeDirectory {
 }
 
 impl MemberDirectory for FakeDirectory {
-    fn admit(&self, site: u64) -> BoxFuture<'_, Result<Option<Admitted>, FrontError>> {
+    fn admit<'a>(
+        &'a self,
+        request: &'a AdmitRequest,
+    ) -> BoxFuture<'a, Result<Admission, FrontError>> {
         self.admits.fetch_add(1, Ordering::SeqCst);
+        let site = request.site;
         let revision = self.revisions.lock().unwrap().get(&site).copied();
         Box::pin(async move {
-            Ok(revision.map(|revision| Admitted {
-                installation: installation(u32::try_from(site).unwrap()),
-                revision,
-            }))
+            Ok(match revision {
+                Some(revision) => Admission::Database(MemberAdmission {
+                    installation: installation(u32::try_from(site).unwrap()),
+                    revision,
+                    assertion: "an-assertion".into(),
+                    admin_base: None,
+                    hub_user: 1,
+                    cors: Vec::new(),
+                }),
+                None => Admission::Answered(HubAnswer::new(
+                    b"Status: 404 Not Found\r\nContent-Type: application/json\r\n\r\n{\"code\":\"ss_admin_member_not_found\"}"
+                        .to_vec(),
+                )),
+            })
         })
     }
 
-    fn launch(&self, site: u64) -> BoxFuture<'_, Result<MemberLaunch, FrontError>> {
+    fn launch<'a>(
+        &'a self,
+        request: &'a AdmitRequest,
+    ) -> BoxFuture<'a, Result<MemberLaunch, FrontError>> {
         self.launches.fetch_add(1, Ordering::SeqCst);
+        let site = request.site;
         let mut revision = self.revisions.lock().unwrap()[&site];
         if self.stale_launches.load(Ordering::SeqCst) {
             revision -= 1;
@@ -197,6 +216,15 @@ impl MemberDirectory for FakeDirectory {
             }
             Ok(launch(u32::try_from(site).unwrap(), revision))
         })
+    }
+
+    fn record_link<'a>(
+        &'a self,
+        _: &'a AdmitRequest,
+        _: u64,
+        _: i64,
+    ) -> BoxFuture<'a, Result<(), FrontError>> {
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -441,48 +469,12 @@ async fn the_hub_and_preflights_stay_with_the_hub() {
 }
 
 #[tokio::test]
-async fn an_unknown_site_goes_to_the_hub() {
+async fn an_unknown_site_gets_the_hubs_answer() {
     let place = Place::new(0);
     let front = start_front(&place, &[], FakeDirectory::with(&[])).await;
     let answer = get(&front.socket, &member_uri(7), &[]).await;
-    assert_eq!(
-        answer.env("SPEEDYSPEC_INSTALLATION_ID").as_deref(),
-        Some(HUB)
-    );
-    assert_eq!(
-        answer.param("REQUEST_URI").as_deref(),
-        Some(member_uri(7).as_str())
-    );
-}
-
-#[tokio::test]
-async fn without_a_directory_member_routes_go_to_the_hub_as_sent() {
-    let place = Place::new(1);
-    let env = place.env(&[]);
-    let settings = FrontSettings::from_env(&env).unwrap();
-    let spec = place.hub_spec(env);
-    let socket = spec.socket.clone();
-    let task = tokio::spawn(async move {
-        let _ = run_front_with(spec, settings, echo_worker(), None).await;
-    });
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Client::get_values(&socket, &["FCGI_MPXS_CONNS"])
-        .await
-        .is_err()
-    {
-        assert!(Instant::now() < deadline);
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let answer = get(&socket, &member_uri(1), &[]).await;
-    assert_eq!(
-        answer.env("SPEEDYSPEC_INSTALLATION_ID").as_deref(),
-        Some(HUB)
-    );
-    assert_eq!(
-        answer.param("REQUEST_URI").as_deref(),
-        Some(member_uri(1).as_str())
-    );
-    task.abort();
+    assert_eq!(answer.status, 404, "{}", answer.body);
+    assert_eq!(answer.code(), "ss_admin_member_not_found");
 }
 
 #[tokio::test]

@@ -87,6 +87,11 @@ pub fn request_admin_origin() -> Option<String> {
     BASE.with(|b| b.borrow().as_deref().map(|base| split(base).0.to_owned()))
 }
 
+/// The current request's accepted admin base (`scheme://host[:port]/path/`), from `X-SS-Admin-Base`.
+pub(crate) fn request_admin_base() -> Option<String> {
+    BASE.with(|b| b.borrow().clone())
+}
+
 /// `url` (`scheme://authority/path…`) as its origin and the rest from the path's `/`.
 fn split(url: &str) -> (&str, &str) {
     let after = url.find("://").map_or(0, |i| i + 3);

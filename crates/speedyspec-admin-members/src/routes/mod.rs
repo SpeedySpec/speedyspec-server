@@ -6,6 +6,7 @@
 //! Patterns: Registrar (the routes register themselves), Command (one [`Action`] per route over a shared handler),
 //! Repository and Gateway ports (members, grants, links, secrets, users).
 
+mod front;
 mod grants;
 mod members;
 
@@ -21,6 +22,10 @@ use speedyspec_admin_members_contracts::{
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_users_contracts::UserLookup;
+
+pub use front::{
+    ADMIT_HEADER, ADMIT_ROUTE, FrontPorts, FrontRequest, LAUNCH_ROUTE, LINK_ROUTE, front_registrar,
+};
 
 /// The stores the routes need together: a member without its secret is unusable, so they bind as one.
 pub struct MembersStore {
@@ -221,7 +226,7 @@ fn authorize(ports: &MembersPorts, call: &AdminCall) -> Out<u64> {
 }
 
 /// A path parameter as text (a router may hand it over as a string or an integer).
-fn path_param(call: &AdminCall, name: &str) -> Option<String> {
+pub(crate) fn path_param(call: &AdminCall, name: &str) -> Option<String> {
     match call.path_params.get(name)? {
         Value::String(s) => Some(s.clone()),
         Value::Int(n) => Some(n.to_string()),

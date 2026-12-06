@@ -4,10 +4,17 @@
 const MOUNT: &str = "SPEEDYSPEC_MOUNT";
 /// The prefix of the params the front and the hub set.
 const RESERVED_PREFIX: &str = "SPEEDYSPEC_";
-/// The header a member reads its identity assertion from, were a client to send it.
-const ASSERTION_HEADER: &str = "HTTP_X_SS_ASSERTION";
+/// The headers only the front and its workers speak: the identity assertion, the hub's admit decision and a member's
+/// new link, were a client to send them.
+const INTERNAL_HEADERS: [&str; 3] = [
+    "HTTP_X_SS_ASSERTION",
+    "HTTP_X_SS_ADMIT",
+    "HTTP_X_SS_MEMBER_LINK",
+];
 
-/// Removes every `SPEEDYSPEC_*` param except `SPEEDYSPEC_MOUNT`, and `HTTP_X_SS_ASSERTION`, from a client's request.
+/// Removes every `SPEEDYSPEC_*` param except `SPEEDYSPEC_MOUNT` (among them `SPEEDYSPEC_ADMIT`,
+/// `SPEEDYSPEC_FRONT_PROOF`, `SPEEDYSPEC_ASSERTION`, `SPEEDYSPEC_ADMIN_BASE`, `SPEEDYSPEC_MEMBER_ROOT` and
+/// `SPEEDYSPEC_MEMBER_BLOG`), and the front's own headers ([`INTERNAL_HEADERS`]), from a client's request.
 ///
 /// Names are compared ignoring ASCII case, so no spelling of a reserved name gets through.
 pub fn strip_reserved(params: &mut Vec<(String, String)>) {
@@ -15,7 +22,10 @@ pub fn strip_reserved(params: &mut Vec<(String, String)>) {
 }
 
 fn is_reserved(name: &str) -> bool {
-    if name.eq_ignore_ascii_case(ASSERTION_HEADER) {
+    if INTERNAL_HEADERS
+        .iter()
+        .any(|header| name.eq_ignore_ascii_case(header))
+    {
         return true;
     }
     name.len() >= RESERVED_PREFIX.len()
@@ -54,6 +64,26 @@ mod tests {
     }
 
     #[test]
+    fn every_param_the_front_sets_and_every_internal_header_goes() {
+        let mut params: Vec<(String, String)> = [
+            "SPEEDYSPEC_ADMIT",
+            "SPEEDYSPEC_FRONT_PROOF",
+            "SPEEDYSPEC_ASSERTION",
+            "SPEEDYSPEC_ADMIN_BASE",
+            "SPEEDYSPEC_MEMBER_ROOT",
+            "SPEEDYSPEC_MEMBER_BLOG",
+            "HTTP_X_SS_ASSERTION",
+            "HTTP_X_SS_ADMIT",
+            "http_x_ss_member_link",
+        ]
+        .iter()
+        .map(|k| ((*k).to_string(), "v".to_string()))
+        .collect();
+        strip_reserved(&mut params);
+        assert!(params.is_empty(), "{params:?}");
+    }
+
+    #[test]
     fn any_case_of_a_reserved_name_goes() {
         let mut params: Vec<(String, String)> = [
             "speedyspec_assertion",
@@ -70,12 +100,16 @@ mod tests {
 
     #[test]
     fn look_alikes_stay() {
-        let mut params: Vec<(String, String)> =
-            ["SPEEDYSPE", "HTTP_X_SS_ASSERTIONS", "X_SPEEDYSPEC_A"]
-                .iter()
-                .map(|k| ((*k).to_string(), "v".to_string()))
-                .collect();
+        let mut params: Vec<(String, String)> = [
+            "SPEEDYSPE",
+            "HTTP_X_SS_ASSERTIONS",
+            "X_SPEEDYSPEC_A",
+            "HTTP_X_SS_ADMIN_BASE",
+        ]
+        .iter()
+        .map(|k| ((*k).to_string(), "v".to_string()))
+        .collect();
         strip_reserved(&mut params);
-        assert_eq!(params.len(), 3);
+        assert_eq!(params.len(), 4);
     }
 }

@@ -135,7 +135,7 @@ impl<'a> Request<'a> {
 }
 
 /// `/{prefix}/`, or `/` for an empty one, as the worker's preflight normalizes it.
-fn normalized_prefix(rest_prefix: &str) -> String {
+pub(crate) fn normalized_prefix(rest_prefix: &str) -> String {
     match rest_prefix.trim_matches('/') {
         "" => "/".to_owned(),
         inner => format!("/{inner}/"),

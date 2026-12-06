@@ -5,6 +5,9 @@
 //! - `listen`: the listening socket, and the FastCGI server side of each client connection.
 //! - `params`: the params a client may not set ([`strip_reserved`]).
 //! - `proxy`: each request's hop: its route, its pool, and the FastCGI client side of the exchange.
+//! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker ([`HubAdmit`]).
+//! - `proof`: the front proof a hub worker checks before it admits, launches or links anything.
+//! - `cgi`: an answer's head, and the front's header policy.
 //! - `route`: which pool a request goes to, the hub's or one member's ([`route`]), and the member's rewrite.
 //! - `supervisor`: the pools, the hub's and one per member installation ([`PoolSupervisor`]).
 //! - `pool`: one pool of worker processes ([`Lease`], [`Fate`]).
@@ -12,13 +15,17 @@
 //!
 //! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to every worker it starts
 //! as `SPEEDYSPEC_FRONT_KEY` (hex), in the spec it writes on the worker's standard input: never in argv, a log, an
-//! error or `Debug` output. A member's database password travels the same way.
+//! error or `Debug` output. A member's database password travels the same way. The hub's workers verify the front
+//! proof with it, and members verify the hub's assertion with it.
 
+mod admit;
+mod cgi;
 mod listen;
 mod member_spec;
 mod params;
 mod php_query;
 mod pool;
+mod proof;
 mod proxy;
 mod route;
 mod settings;
@@ -31,14 +38,16 @@ use std::time::Duration;
 use speedyspec_runtime_contract::WorkerSpec;
 use zeroize::Zeroizing;
 
+pub use admit::{Admission, AdmitRequest, HubAnswer, MemberAdmission, MemberDirectory};
 pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
 pub use params::strip_reserved;
 pub use pool::{Fate, Lease};
-pub use proxy::{Admitted, MemberDirectory};
+pub use proxy::MAX_MEMBER_BODY;
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
 pub use supervisor::{PoolKey, PoolSupervisor};
 
+use crate::admit::HubAdmit;
 use crate::listen::Listener;
 use crate::pool::WorkerDir;
 use crate::proxy::Proxy;
@@ -78,6 +87,8 @@ pub enum FrontError {
     Stopped,
     /// The member's launch is older than the revision the hub admitted.
     StaleLaunch,
+    /// A hub worker gave no answer the front can act on, for one of its own requests (admit, launch, link).
+    Hub(&'static str),
 }
 
 impl FrontError {
@@ -98,6 +109,7 @@ impl FrontError {
             FrontError::UnknownMember => "no pool runs for the member",
             FrontError::Stopped => "the pool was stopped",
             FrontError::StaleLaunch => "the member's launch is older than its admitted revision",
+            FrontError::Hub(_) => "the hub gave no usable answer",
         }
     }
 }
@@ -106,6 +118,7 @@ impl std::fmt::Display for FrontError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FrontError::Setting { name, why } => write!(f, "{name} {why}"),
+            FrontError::Hub(why) => f.write_str(why),
             FrontError::Spec(why)
             | FrontError::Listen(why)
             | FrontError::Workers(why)
@@ -156,8 +169,8 @@ impl std::fmt::Debug for FrontKey {
 }
 
 /// Serves until the process exits: binds the listening socket, starts the hub pool from `spec` (each worker
-/// `worker_exe worker --spec-stdin`), and proxies every accepted connection's requests to it. With no
-/// [`MemberDirectory`], member routes go to the hub as sent (which answers that members are unavailable).
+/// `worker_exe worker --spec-stdin`), and proxies every accepted connection's requests to it. Every member route is
+/// admitted by a hub worker first ([`MemberDirectory`] over the hub's pool).
 pub async fn run_front(
     spec: WorkerSpec,
     settings: FrontSettings,
@@ -166,7 +179,8 @@ pub async fn run_front(
     run_front_with(spec, settings, worker_exe, None).await
 }
 
-/// [`run_front`], with `directory` naming the installation behind each member route.
+/// [`run_front`], with `directory` deciding member routes in place of the hub's workers when given (`None`: the hub
+/// decides, as [`run_front`]).
 pub async fn run_front_with(
     spec: WorkerSpec,
     settings: FrontSettings,
@@ -185,9 +199,21 @@ pub async fn run_front_with(
         .map_or(DEFAULT_REST_PREFIX, |(_, value)| value.as_str())
         .to_owned();
     let timeout = settings.request_timeout;
-    let supervisor =
-        PoolSupervisor::start_with_key(spec, settings, worker_exe, dir.path().to_path_buf(), key)
-            .await?;
+    let supervisor = PoolSupervisor::start_with_key(
+        spec,
+        settings,
+        worker_exe,
+        dir.path().to_path_buf(),
+        key.clone(),
+    )
+    .await?;
+    let directory = directory.unwrap_or_else(|| {
+        Arc::new(HubAdmit::new(
+            supervisor.clone(),
+            key.clone(),
+            rest_prefix.clone(),
+        ))
+    });
     let proxy = Arc::new(Proxy::new(supervisor, directory, timeout, rest_prefix));
     exit_with_parent();
     loop {

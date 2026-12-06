@@ -14,6 +14,7 @@
 //! menu sets and puts back, and everything entering a classic screen changes).
 
 mod admin_init_guard;
+mod admit;
 mod auth;
 mod callables;
 mod classic;
@@ -50,6 +51,10 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use admit::{
+    ADMIT_PARAM, FRONT_KEY_ENV, FRONT_PROOF_PARAM, FrontKey, MEMBER_BLOG_PARAM, PROOF_LEEWAY_SECS,
+    PROOF_TTL_SECS, front_key_from_env, verify_proof,
+};
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
@@ -209,21 +214,24 @@ impl AdminArea {
     /// admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none without a
     /// database, so every route answers 501 area `members`) and the management routes registered. The hub's
     /// installation id is read from [`INSTALLATION_ID_ENV`] there; without it the routes still work, and admitting a
-    /// viewer to a member cannot.
+    /// viewer to a member cannot (501 area `members`). The front's routes (admit, launch, link) register there too;
+    /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`], and without that key (no front
+    /// started this worker) they answer 404 with `members` unavailable.
     ///
     /// # Errors
     ///
-    /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID.
+    /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID, or naming
+    /// [`FRONT_KEY_ENV`] when it is set but not 64 hex characters.
     pub fn serve_members(
         &self,
         env: &[(String, String)],
         services: MembersServices,
     ) -> Result<(), String> {
         let serves = speedyspec_admin_rest::serves_admin(env);
-        let installation = if serves {
-            installation_from_env(env)?
+        let (installation, front_key) = if serves {
+            (installation_from_env(env)?, front_key_from_env(env)?)
         } else {
-            None
+            (None, None)
         };
         if let Some(database) = services.database {
             *self.state.members_cleanup.borrow_mut() =
@@ -239,6 +247,11 @@ impl AdminArea {
         }
         if serves {
             self.add_registrar(members::registrar(self.state.container.clone()));
+            self.add_registrar(admit::registrar(
+                self.state.container.clone(),
+                front_key.map(Rc::new),
+                installation,
+            ));
             self.state.hub_installation.set(installation);
         }
         Ok(())
