@@ -170,6 +170,11 @@ const CASES: &[(&str, Case)] = &[
         "bulk_handlers_run_isolated_in_the_plugins_screen",
         case_bulk_isolated,
     ),
+    ("bulk_inside_write_runner", case_bulk_inside_write_runner),
+    (
+        "guard_inside_write_runner_records_the_redirect_and_dies_as_the_write",
+        case_guard_inside_write_runner,
+    ),
     // These serve web requests: no request is open afterwards, so they run last.
     (
         "write_runner_drops_redirects_when_recording",
@@ -1081,6 +1086,105 @@ fn case_bulk_isolated(php: &Php) -> Result<(), String> {
         outcome.location.as_deref() == Some("https://site.test/wp-admin/plugins.php?x=1"),
         || format!("{outcome:?}"),
     )
+}
+
+/// As `plugins/bulk` runs them: inside the write runner (dies only, redirects passed on), in the classic screen, each
+/// handler isolated. A handler's `wp_die()`, its `wp_redirect()` + `exit` and its throw each fail that handler alone:
+/// the others run, the write is neither `plugin_write_died` nor `plugin_write_failed`, nothing is sent, and the write
+/// runner still takes a `wp_die()` once the handlers are done (the nested interceptions left its slot innermost).
+/// Afterwards the die and redirect filters, the buffers, `$_POST` and `$_REQUEST` are as they were, and a later
+/// recording write records its redirect (the redirect filter's users are back to none).
+fn case_bulk_inside_write_runner(php: &Php) -> Result<(), String> {
+    let (answer, outcome, ran) = restored(php, || {
+        run(
+            php,
+            r#"
+            add_filter('handle_bulk_actions-plugins', function ($url) { $GLOBALS['ran'][] = 'die'; wp_die('no'); }, 10);
+            add_filter('handle_bulk_actions-plugins', function ($url) { $GLOBALS['ran'][] = 'redirect'; wp_redirect('https://site.test/wp-admin/admin.php?page=mine'); exit; }, 11);
+            add_filter('handle_bulk_actions-plugins', function ($url) { $GLOBALS['ran'][] = 'throw'; throw new RuntimeException('boom'); }, 12);
+            add_filter('handle_bulk_actions-plugins', function ($url) { $GLOBALS['ran'][] = 'last'; return $url . '&last=1'; }, 13);
+            "#,
+        )?;
+        let mut outcome = None;
+        let answer = PhpWriteRunner.run("plugin", false, &mut || {
+            let ran = run_bulk("mine").map_err(|why| ExtError::new("not_run", why, 500))?;
+            outcome = Some(ran);
+            Ok(Neutral::Null)
+        });
+        let ran = run(php, "return implode(',', $GLOBALS['ran'] ?? []);")?;
+        Ok((answer, outcome, text(&ran)))
+    })?;
+    check(answer == Ok(Neutral::Null), || {
+        format!("the write: {answer:?}")
+    })?;
+    check(ran == "die,redirect,throw,last", || format!("ran {ran}"))?;
+    let want = BulkOutcome {
+        location: Some("https://site.test/wp-admin/plugins.php?x=1&last=1".into()),
+        redirect: Some("https://site.test/wp-admin/admin.php?page=mine".into()),
+        exited: false,
+    };
+    check(outcome.as_ref() == Some(&want), || format!("{outcome:?}"))?;
+    let sent = run(php, "return serialize($GLOBALS['redirected'] ?? null);")?;
+    check(text(&sent) == "N;", || format!("sent {sent:?}"))?;
+
+    // The write runner's own slot is innermost again once the handlers are done.
+    let answer = restored(php, || {
+        Ok(PhpWriteRunner.run("plugin", false, &mut || {
+            run_bulk("mine").map_err(|why| ExtError::new("not_run", why, 500))?;
+            extension_code("wp_die('after');")
+        }))
+    })?;
+    check(
+        answer == Err(ExtError::new("plugin_write_died", "after", 500)),
+        || format!("a die after the handlers: {answer:?}"),
+    )?;
+
+    // The redirect filter's users are back to none: a recording write adds it again and records.
+    let answer = restored(php, || {
+        Ok(PhpWriteRunner.run("plugin", true, &mut || {
+            extension_code("return var_export(wp_redirect('/x'), true);")
+        }))
+    })?;
+    check(answer == Ok(Neutral::from("false")), || {
+        format!("a later recording write: {answer:?}")
+    })?;
+    let sent = run(php, "return serialize($GLOBALS['redirected'] ?? null);")?;
+    check(text(&sent) == "N;", || format!("sent {sent:?}"))
+}
+
+/// The extension guard inside the write runner, as `plugins/activate` runs it: the guard records the first redirect
+/// (nothing is sent, the code goes on), and a `wp_die()` after it is the write runner's (`plugin_write_died`), since
+/// the guard takes no dies. Everything is put back afterwards.
+fn case_guard_inside_write_runner(php: &Php) -> Result<(), String> {
+    let guard = PhpExtensionGuard::new();
+    let answer = restored(php, || {
+        Ok(PhpWriteRunner.run("plugin", true, &mut || match guard.run(
+            GuardContext::Activate,
+            exit_answer(),
+            &mut || {
+                extension_code(
+                    "$GLOBALS['went_on'] = wp_redirect('https://site.test/a'); wp_die('<b>No</b>', '', 403);",
+                )
+            },
+        ) {
+            Guarded::Done(result) => result,
+            other => Ok(Neutral::from(format!("{other:?}"))),
+        }))
+    })?;
+    check(
+        answer == Err(ExtError::new("plugin_write_died", "No", 403)),
+        || format!("{answer:?}"),
+    )?;
+    check(
+        guard.redirected() == Some("https://site.test/a".into()),
+        || format!("redirected {:?}", guard.redirected()),
+    )?;
+    let went_on = run(php, "return var_export($GLOBALS['went_on'] ?? null, true);")?;
+    check(text(&went_on) == "false", || {
+        format!("wp_redirect gave {went_on:?}")
+    })?;
+    let sent = run(php, "return serialize($GLOBALS['redirected'] ?? null);")?;
+    check(text(&sent) == "N;", || format!("sent {sent:?}"))
 }
 
 /// A handler that prints and exits under the native callback: the script ends, and the shutdown function answers the
