@@ -181,16 +181,17 @@ fn toggle_theme(p: &ExtensionPorts, call: &AdminCall) -> Given {
         };
         let user = call.user.filter(|u| *u > 0);
         check_capability(p, user, "update_themes", &[], refused, "theme_forbidden")?;
-        let auto_updates = require(&p.auto_updates, "updates")?;
+        let forbidden =
+            || ExtError::new("theme_forbidden", p.helpers.translate(refused, None), 403);
+        // The 403s come before the areas, as far as they can: a network needs no port.
+        if p.multisite {
+            return Err(forbidden());
+        }
+        if !require(&p.auto_updates, "updates")?.enabled_for(ExtensionKind::Theme) {
+            return Err(forbidden());
+        }
         // The answer reads the update checks: part of the same area.
         let update_checks = require(&p.update_checks, "updates")?.clone();
-        if !auto_updates.enabled_for(ExtensionKind::Theme) || p.multisite {
-            return Err(ExtError::new(
-                "theme_forbidden",
-                p.helpers.translate(refused, None),
-                403,
-            ));
-        }
         let stylesheet = string_param(call, "stylesheet", "");
         check_theme(p, &stylesheet)?;
         let themes = require(&p.themes, "themes")?.clone();

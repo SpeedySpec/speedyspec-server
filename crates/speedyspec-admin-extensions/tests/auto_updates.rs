@@ -342,6 +342,13 @@ fn arguments_are_checked_as_the_rest_server_does() {
         data(&reply, "params").and_then(|p| p.get("state")),
         Some(&s("state is not one of enable and disable."))
     );
+    // `rest_not_in_enum` carries no data in the reference.
+    assert_eq!(
+        data(&reply, "details")
+            .and_then(|d| d.get("state"))
+            .and_then(|d| d.get("data")),
+        Some(&Value::Null)
+    );
 }
 
 #[test]
@@ -376,6 +383,36 @@ fn bad_paths_answer_the_path_errors() {
     let reply = setup.theme("missing", "enable");
     assert_eq!(code(&reply), Some("theme_not_found"));
     assert!(setup.world.writes.runs.borrow().is_empty());
+}
+
+/// A plugin that is not installed answers `plugin_not_found` before the toggle's `auto_updates_invalid`, as
+/// `check_plugin()` runs before `toggle_auto_updates()` in the reference.
+#[test]
+fn plugin_not_installed_is_plugin_not_found() {
+    let setup = Setup::new();
+    let reply = setup.plugin("gone/gone.php", "enable");
+    assert_eq!(reply.status, 400, "{reply:?}");
+    assert_eq!(code(&reply), Some("plugin_not_found"));
+    assert!(setup.world.writes.runs.borrow().is_empty());
+    assert!(setup.option_writes().is_empty());
+}
+
+/// The themes route's 403s come before the `updates` area's update checks (R-ORD): auto-updates off answers
+/// `theme_forbidden` with the update checks unbound, and a network answers it with no `updates` port at all.
+#[test]
+fn theme_forbidden_comes_before_the_update_checks() {
+    let mut setup = Setup::new();
+    setup.auto_updates = Some(Rc::new(FakeAutoUpdates { enabled: false }));
+    setup.update_checks = None;
+    let reply = setup.theme("one", "enable");
+    assert_eq!(reply.status, 403, "{reply:?}");
+    assert_eq!(code(&reply), Some("theme_forbidden"));
+
+    let mut setup = Setup::multisite();
+    (setup.auto_updates, setup.update_checks) = (None, None);
+    let reply = setup.theme("one", "enable");
+    assert_eq!(reply.status, 403, "{reply:?}");
+    assert_eq!(code(&reply), Some("theme_forbidden"));
 }
 
 #[test]
