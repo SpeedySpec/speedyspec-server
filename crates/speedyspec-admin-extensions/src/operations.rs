@@ -32,6 +32,7 @@ use crate::routes::plugins::ActivateRoute;
 use crate::routes::theme_install::{
     DirectoryRoute as ThemesDirectoryRoute, InstallRoute as ThemesInstallRoute,
 };
+use crate::routes::uploads::{PLUGIN_UPLOADS, StoredRoute, THEME_UPLOADS, UploadRoute};
 
 /// The Connection Information form of the package pages (`GET filesystem-credentials`).
 pub const FILESYSTEM_CREDENTIALS: &str = "ss-admin-api/filesystem-credentials";
@@ -47,6 +48,18 @@ pub const PLUGINS_BULK: &str = "ss-admin-api/plugins-bulk";
 
 /// Install a plugin from WordPress.org (`POST plugins/install`).
 pub const PLUGINS_INSTALL: &str = "ss-admin-api/plugins-install";
+
+/// Install an uploaded plugin package (`POST plugins/upload`, multipart `pluginzip`).
+pub const PLUGINS_UPLOAD: &str = "ss-admin-api/plugins-upload";
+
+/// Install a stored plugin package again: a credentials retry or the overwrite (`POST plugins/upload/{package}`).
+pub const PLUGINS_UPLOAD_PACKAGE: &str = "ss-admin-api/plugins-upload-package";
+
+/// Install an uploaded theme package (`POST themes/upload`, multipart `themezip`).
+pub const THEMES_UPLOAD: &str = "ss-admin-api/themes-upload";
+
+/// Install a stored theme package again: a credentials retry or the overwrite (`POST themes/upload/{package}`).
+pub const THEMES_UPLOAD_PACKAGE: &str = "ss-admin-api/themes-upload-package";
 
 /// Update a plugin (`POST plugins/update`).
 pub const PLUGINS_UPDATE: &str = "ss-admin-api/plugins-update";
@@ -169,7 +182,49 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
             Kind::Command,
             "Install a theme",
             "Installs a theme from WordPress.org by its slug with the request's filesystem credentials, as Add Themes' Install does, and answers its name, whether it may be activated or customized, with the screen's part.",
-            Rc::new(ThemesInstallRoute { ports }),
+            Rc::new(ThemesInstallRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            PLUGINS_UPLOAD,
+            Kind::Command,
+            "Upload a plugin",
+            "Stores an uploaded plugin package and installs it with the request's filesystem credentials, as Add Plugins' upload form does, and answers the install's log and actions, or the comparison with the installed plugin, with the package's ID.",
+            Rc::new(UploadRoute {
+                ports: ports.clone(),
+                routes: &PLUGIN_UPLOADS,
+            }),
+        ),
+        operation(
+            PLUGINS_UPLOAD_PACKAGE,
+            Kind::Command,
+            "Install an uploaded plugin",
+            "Installs the current user's uploaded plugin package again, with the request's filesystem credentials or replacing the installed plugin as the comparison offered, and answers as the upload does.",
+            Rc::new(StoredRoute {
+                ports: ports.clone(),
+                routes: &PLUGIN_UPLOADS,
+            }),
+        ),
+        operation(
+            THEMES_UPLOAD,
+            Kind::Command,
+            "Upload a theme",
+            "Stores an uploaded theme package and installs it with the request's filesystem credentials, as Add Themes' upload form does, and answers the install's log and actions, or the comparison with the installed theme, with the package's ID.",
+            Rc::new(UploadRoute {
+                ports: ports.clone(),
+                routes: &THEME_UPLOADS,
+            }),
+        ),
+        operation(
+            THEMES_UPLOAD_PACKAGE,
+            Kind::Command,
+            "Install an uploaded theme",
+            "Installs the current user's uploaded theme package again, with the request's filesystem credentials or replacing the installed theme as the comparison offered, and answers as the upload does.",
+            Rc::new(StoredRoute {
+                ports,
+                routes: &THEME_UPLOADS,
+            }),
         ),
     ]
 }

@@ -87,6 +87,17 @@ impl RestUpgraderSkin {
         self.messages.borrow().clone()
     }
 
+    /// Why the run stopped for its credentials, as an upload's install answers it: a failure met resolving them (an
+    /// unbound filesystem answers `ss_admin_unavailable`), else the recorded form
+    /// (`_wp_admin_credentials_required( $skin->get_credentials_form() )`, [`crate::credentials_required`]).
+    pub(crate) fn credentials_error(&self) -> Option<ExtError> {
+        if let Some(failure) = self.failure.borrow().clone() {
+            return Some(failure);
+        }
+        let form = self.form.borrow().clone()?;
+        Some(crate::credentials_required(&self.ports, form))
+    }
+
     /// `$this->redact( $text )`: `text` without the request's secrets and the `FTP_*` ones.
     fn redact(&self, text: &str) -> String {
         let constants = self

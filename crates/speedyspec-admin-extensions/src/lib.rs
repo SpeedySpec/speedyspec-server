@@ -33,7 +33,12 @@
 //!   `install_themes_table_api_args_{browse}`) reads a page of the theme directory as cards; `themes/install`
 //!   (`POST`, [`THEMES_INSTALL`], an operation, with the theme builders and credentials hooks) installs a theme from
 //!   WordPress.org as `plugins/install` does; `themes/favorites-user` (`POST`, [`THEMES_FAVORITES_USER`], plain)
-//!   saves the Favorites browse's username. Those that run extension code run it under the write
+//!   saves the Favorites browse's username; the uploads `plugins/upload`, `themes/upload` and their
+//!   `upload/{package}` (`POST`, [`PLUGINS_UPLOAD`], [`PLUGINS_UPLOAD_PACKAGE`], [`THEMES_UPLOAD`],
+//!   [`THEMES_UPLOAD_PACKAGE`], operations: they fire `install_{plugin,theme}_overwrite_comparison`,
+//!   `install_{plugin,theme}_overwrite_actions`, `install_{plugin,theme}_complete_actions` and the credentials hooks)
+//!   store an uploaded package and install it, and `DELETE …/upload/{package}` ([`PLUGINS_UPLOAD_CANCEL`],
+//!   [`THEMES_UPLOAD_CANCEL`], plain) deletes it. Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - It also registers the data of the core pages `themes.php` and `theme-install.php` ([`ThemesPage`],
 //!   [`ThemeInstallPage`]) as `PageData::Source`s (R12): PHP still registers the pages themselves, without a
@@ -88,8 +93,9 @@ pub use errors::{
 pub use locations::plugin_list_location;
 pub use operations::{
     FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_AUTO_UPDATES, PLUGINS_BULK, PLUGINS_DELETE,
-    PLUGINS_INSTALL, PLUGINS_UPDATE, THEMES_DELETE, THEMES_DIRECTORY, THEMES_INSTALL,
-    THEMES_UPDATE, extensions_operations,
+    PLUGINS_INSTALL, PLUGINS_UPDATE, PLUGINS_UPLOAD, PLUGINS_UPLOAD_PACKAGE, THEMES_DELETE,
+    THEMES_DIRECTORY, THEMES_INSTALL, THEMES_UPDATE, THEMES_UPLOAD, THEMES_UPLOAD_PACKAGE,
+    extensions_operations,
 };
 pub use package_write::{PackageWrite, PackageWriteFn};
 pub use pages::{
@@ -120,6 +126,9 @@ pub const PLUGINS_INFORMATION: &str = "ss-admin-api/plugins-information";
 /// Empty the recently active plugins (`DELETE plugins/recent`), a plain route.
 pub const PLUGINS_RECENT: &str = "ss-admin-api/plugins-recent";
 
+/// Cancel an uploaded plugin's install and delete its package (`DELETE plugins/upload/{package}`), a plain route.
+pub const PLUGINS_UPLOAD_CANCEL: &str = "ss-admin-api/plugins-upload-cancel";
+
 /// Resume a paused plugin (`POST plugins/resume`), a plain route.
 pub const PLUGINS_RESUME: &str = "ss-admin-api/plugins-resume";
 
@@ -134,6 +143,9 @@ pub const THEMES_FAVORITES_USER: &str = "ss-admin-api/themes-favorites-user";
 
 /// Resume a paused theme (`POST themes/resume`), a plain route.
 pub const THEMES_RESUME: &str = "ss-admin-api/themes-resume";
+
+/// Cancel an uploaded theme's install and delete its package (`DELETE themes/upload/{package}`), a plain route.
+pub const THEMES_UPLOAD_CANCEL: &str = "ss-admin-api/themes-upload-cancel";
 
 /// The extension routes, registered at the start of every request. The operation routes are answered by
 /// [`extensions_operations`]' handlers, which the runtime binds; `ports` serves the plain routes' handlers.
@@ -339,6 +351,59 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             capability: None,
             hooks: Vec::new(),
         };
+        let upload_hooks = |kind: &str| {
+            vec![
+                format!("install_{kind}_overwrite_comparison"),
+                format!("install_{kind}_overwrite_actions"),
+                format!("install_{kind}_complete_actions"),
+                "request_filesystem_credentials".to_owned(),
+                "fs_ftp_connection_types".to_owned(),
+            ]
+        };
+        let upload_route = |name: &str, route: &str, kind: &str| AdminRoute {
+            name: route_name(name),
+            route: route.into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(name.into()),
+            capability: None,
+            hooks: upload_hooks(kind),
+        };
+        let cancel_route =
+            |name: &str, route: &str, routes: &'static crate::routes::uploads::UploadRoutes| {
+                AdminRoute {
+                    name: route_name(name),
+                    route: route.into(),
+                    methods: vec![RestMethod::Delete],
+                    handler: RouteHandler::Plain(Rc::new(crate::routes::uploads::CancelRoute {
+                        ports: ports.clone(),
+                        routes,
+                    })),
+                    capability: None,
+                    hooks: Vec::new(),
+                }
+            };
+        let plugins_upload = upload_route(PLUGINS_UPLOAD, "/plugins/upload", "plugin");
+        let plugins_upload_package = upload_route(
+            PLUGINS_UPLOAD_PACKAGE,
+            r"/plugins/upload/(?P<package>\d+)",
+            "plugin",
+        );
+        let plugins_upload_cancel = cancel_route(
+            PLUGINS_UPLOAD_CANCEL,
+            r"/plugins/upload/(?P<package>\d+)",
+            &crate::routes::uploads::PLUGIN_UPLOADS,
+        );
+        let themes_upload = upload_route(THEMES_UPLOAD, "/themes/upload", "theme");
+        let themes_upload_package = upload_route(
+            THEMES_UPLOAD_PACKAGE,
+            r"/themes/upload/(?P<package>\d+)",
+            "theme",
+        );
+        let themes_upload_cancel = cancel_route(
+            THEMES_UPLOAD_CANCEL,
+            r"/themes/upload/(?P<package>\d+)",
+            &crate::routes::uploads::THEME_UPLOADS,
+        );
         for route in [
             filesystem_credentials,
             plugins_activate,
@@ -352,6 +417,9 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             plugins_install,
             plugins_information,
             plugins_favorites_user,
+            plugins_upload,
+            plugins_upload_package,
+            plugins_upload_cancel,
             themes_activate,
             themes_resume,
             themes_auto_updates,
@@ -360,6 +428,9 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             themes_directory,
             themes_install,
             themes_favorites_user,
+            themes_upload,
+            themes_upload_package,
+            themes_upload_cancel,
         ] {
             // The extension routes' own patterns always compile.
             let _ = routes.register(route);

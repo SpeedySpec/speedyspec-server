@@ -35,8 +35,8 @@ use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_themes_contracts::{ThemeData, ThemeDeleteOutcome, ThemeError, Themes};
 use speedyspec_wp_updates_contracts::{AutoUpdates, ExtensionKind, UpdateChecks, UpdateCounts};
 use speedyspec_wp_upgrader_contracts::{
-    InstallOutcome, PackageSource, UpgradeOutcome, Upgrader, UpgraderError, UpgraderSkin,
-    UploadedFile,
+    InstallOutcome, PackageError, PackageSource, StoredPackage, UpgradeOutcome, Upgrader,
+    UpgraderError, UpgraderSkin, UploadedFile, UploadedPackages,
 };
 use speedyspec_wp_users_contracts::{Nonces, UserId};
 
@@ -1482,6 +1482,65 @@ impl Upgrader for FakeUpgrader {
             ExtensionKind::Plugin => "The plugin is at the latest version.".into(),
             ExtensionKind::Theme => "The theme is at the latest version.".into(),
         }
+    }
+}
+
+/// The private `upgrader` attachments: `store()` keeps the file as package 100, 101, … owned by its owner, private,
+/// in the `upgrader` context (or answers `store_error`); `delete()` removes it (or answers `false` with
+/// `delete_fails`). Each call is recorded.
+#[derive(Default)]
+pub struct FakePackages {
+    pub packages: RefCell<Vec<StoredPackage>>,
+    pub calls: RefCell<Vec<String>>,
+    pub store_error: RefCell<Option<PackageError>>,
+    pub delete_fails: Cell<bool>,
+}
+
+impl FakePackages {
+    /// A package already stored, as a test sets it.
+    pub fn keep(&self, id: u64, owner: u64, private: bool, upgrader_context: bool) {
+        self.packages.borrow_mut().push(StoredPackage {
+            id,
+            path: format!("/uploads/package-{id}.zip").into(),
+            filename: format!("package-{id}.zip"),
+            owner,
+            private,
+            upgrader_context,
+        });
+    }
+}
+
+impl UploadedPackages for FakePackages {
+    fn store(&self, file: &UploadedFile, owner: u64) -> Result<StoredPackage, PackageError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("store {} {owner}", file.name));
+        if let Some(error) = self.store_error.borrow().clone() {
+            return Err(error);
+        }
+        let id = 100 + self.packages.borrow().len() as u64;
+        let package = StoredPackage {
+            id,
+            path: format!("/uploads/{}", file.name).into(),
+            filename: file.name.clone(),
+            owner,
+            private: true,
+            upgrader_context: true,
+        };
+        self.packages.borrow_mut().push(package.clone());
+        Ok(package)
+    }
+    fn find(&self, id: u64) -> Option<StoredPackage> {
+        self.calls.borrow_mut().push(format!("find {id}"));
+        self.packages.borrow().iter().find(|p| p.id == id).cloned()
+    }
+    fn delete(&self, id: u64) -> bool {
+        self.calls.borrow_mut().push(format!("delete {id}"));
+        if self.delete_fails.get() {
+            return false;
+        }
+        self.packages.borrow_mut().retain(|p| p.id != id);
+        true
     }
 }
 
