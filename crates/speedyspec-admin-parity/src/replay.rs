@@ -93,7 +93,13 @@ pub fn replay_one(
     let response = target.send(&request)?;
     let trace = take_trace(trace_dir, id);
     let actual = observe(scenario, Side::Admin, &response, &trace);
-    compare_masked(&scenario.expect, &actual, &scenario.ignore, &scenario.mask)
+    compare_masked(
+        &scenario.expect,
+        &actual,
+        &scenario.ignore,
+        &scenario.mask,
+        &scenario.extra_fields,
+    )
 }
 
 /// Replays every scenario in `files` against `target`.
