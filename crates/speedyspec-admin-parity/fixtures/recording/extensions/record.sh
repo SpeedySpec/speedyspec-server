@@ -14,7 +14,7 @@
 #     file-editor-save-theme edits parity-broken before themes-delete-administrator deletes it;
 #   - plugins-upload-package-1-compare reads package 5 before -2-update installs it (themes: package 6);
 #   - the cancel scenarios delete packages 7 and 8, which nothing else uses.
-# - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
+# - Takes the project down with its volumes when it ends, failed or not (KEEP=1 leaves it up). The site dir stays.
 #
 # PARITY names the parity binary (default: `cargo run --quiet -p speedyspec-admin-parity --`).
 set -eu
@@ -34,6 +34,25 @@ PIN=$(sed -n 's/^ *"reference_commit": "\([0-9a-f]*\)".*/\1/p' "$CRATE/inventory
 compose() {
 	(cd "$SITE" && docker compose -p wp-record-extensions "$@")
 }
+# Starts the project and waits until MySQL answers.
+up() {
+	compose up -d wordpress-develop php mysql cli
+	tries=0
+	until compose exec -T mysql mysqladmin ping -uroot -ppassword --silent >/dev/null 2>&1; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 60 ]; then
+			echo "MySQL did not start" >&2
+			exit 1
+		fi
+		sleep 1
+	done
+}
+# Takes the project down on any exit, a failure included, unless KEEP=1.
+down() {
+	if [ "${KEEP:-}" != 1 ] && [ -d "$SITE" ]; then
+		compose down -v
+	fi
+}
 
 if [ ! -e "$SITE" ]; then
 	if [ "$(git -C "$REF" rev-parse HEAD)" != "$PIN" ]; then
@@ -52,7 +71,8 @@ if [ ! -e "$SITE" ]; then
 	cp "$HERE/local.env" "$SITE/.env"
 	mkdir -p "$SITE/parity-trace" "$SITE/parity-plugins" "$SITE/src/wp-content/mu-plugins"
 	chmod 777 "$SITE/parity-trace"
-	compose up -d wordpress-develop php mysql cli
+	trap down EXIT
+	up
 	"$HERE/seed.sh" "$SITE"
 	compose exec -T mysql sh -c 'mysqldump -uroot -ppassword --skip-dump-date --databases wordpress_develop 2>/dev/null' \
 		>"$SITE/seed.sql"
@@ -62,7 +82,8 @@ else
 		echo "$SITE has no seed.sql: record into a new folder" >&2
 		exit 1
 	fi
-	compose up -d wordpress-develop php mysql cli
+	trap down EXIT
+	up
 	compose exec -T mysql sh -c 'mysql -uroot -ppassword 2>/dev/null' <"$SITE/seed.sql"
 	"$HERE/seed.sh" "$SITE" files
 fi
@@ -72,6 +93,3 @@ cp -R "$CRATE/fixtures/plugins/"* "$SITE/parity-plugins/"
 
 (cd "$CRATE" && PARITY_TRACE_DIR="$SITE/parity-trace" $PARITY record http://localhost:8975 "$CRATE/scenarios/extensions")
 
-if [ "${KEEP:-}" != 1 ]; then
-	compose down -v
-fi

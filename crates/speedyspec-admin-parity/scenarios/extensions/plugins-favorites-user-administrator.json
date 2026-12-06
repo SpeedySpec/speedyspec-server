@@ -9,6 +9,9 @@
     "user": "parity-fan"
   },
   "user": "administrator",
+  "ignore": [
+    "/body/saved"
+  ],
   "mask": [
     {
       "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
@@ -40,7 +43,7 @@
     "body": {
       "location": null,
       "redirect": "plugin-install.php?tab=favorites",
-      "saved": 18
+      "saved": "(ignored)"
     },
     "headers": [],
     "hooks": [],

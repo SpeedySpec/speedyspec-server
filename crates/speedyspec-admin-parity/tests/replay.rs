@@ -140,8 +140,8 @@ fn every_area_scenario(root: &Path) -> Vec<speedyspec_admin_parity::scenario::Sc
         .collect()
 }
 
-/// Every route the inventory marks ported has its scenarios, in whichever area's folder: one for each of its methods,
-/// and one signed out and one as an administrator. Every scenario file holds an expectation, and a disabled one says
+/// Every route the inventory marks ported has its scenarios, in whichever area's folder: for each of its methods, one
+/// signed out and one as an administrator. Every scenario file holds an expectation, and a disabled one says
 /// why.
 #[test]
 fn scenarios_cover_the_ported_routes() {
@@ -172,22 +172,15 @@ fn scenarios_cover_the_ported_routes() {
     assert!(!ported.is_empty());
     for route in ported {
         for method in &route.methods {
-            assert!(
-                files
-                    .iter()
-                    .any(|f| f.scenario.route == route.path && &f.scenario.method == method),
-                "{} has no scenario for {method}",
-                route.path
-            );
-        }
-        for user in [None, Some("administrator")] {
-            assert!(
-                files
-                    .iter()
-                    .any(|f| f.scenario.route == route.path && f.scenario.user.as_deref() == user),
-                "{} has no scenario for {user:?}",
-                route.path
-            );
+            for user in [None, Some("administrator")] {
+                assert!(
+                    files.iter().any(|f| f.scenario.route == route.path
+                        && &f.scenario.method == method
+                        && f.scenario.user.as_deref() == user),
+                    "{} has no {method} scenario for {user:?}",
+                    route.path
+                );
+            }
         }
     }
 }

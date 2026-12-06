@@ -26,9 +26,6 @@
   "plugins": [
     "parity-no-caps"
   ],
-  "ignore": [
-    "/body/package"
-  ],
   "mask": [
     {
       "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
