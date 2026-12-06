@@ -4929,6 +4929,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-admin-members-http"
+version = "0.1.0"
+dependencies = [
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-members",
+ "speedyspec-admin-members-contracts",
+ "speedyspec-operation-contracts",
+ "speedyspec-secrets-contracts",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "speedyspec-admin-members-sql"
 version = "0.1.0"
 dependencies = [
