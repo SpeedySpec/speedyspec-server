@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use speedyspec_admin_parity::replay::{Outcome, replay};
-use speedyspec_admin_parity::scenario::{Mismatch, load_dir};
+use speedyspec_admin_parity::scenario::{Mismatch, Scenario, load_dir};
 use speedyspec_admin_parity::transport::HttpTarget;
 
 /// A one-route admin API: `GET /wp-json/ss-admin-api/v1/session` answers 401 signed out (with a fresh nonce the
@@ -125,8 +125,45 @@ fn disabled_scenarios_are_skipped_with_their_note() {
     );
 }
 
-/// Every route the inventory marks ported has its scenarios (shell, people), signed out and signed in, and every
-/// scenario file holds an expectation.
+/// Why a scenario may be disabled: an unbound area (phase 2's capitalised names, phase 8's lowercase ones), a gap of
+/// the replay's stand-in app, or a network the stand-in is not.
+const DISABLED_BECAUSE: &[&str] = &[
+    "Authentication",
+    "Screens",
+    "Dependencies",
+    "Nonces",
+    "users",
+    "membership",
+    "signups",
+    "sessions",
+    "password-reset",
+    "application-passwords",
+    "passwords",
+    "mail",
+    "privacy",
+    "language-packs",
+    "posts",
+    "screen",
+    // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
+    "stand-in",
+];
+
+/// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).
+fn names_an_area(note: Option<&str>) -> bool {
+    let first = note
+        .unwrap_or_default()
+        .split([':', ',', ' '])
+        .next()
+        .unwrap_or_default();
+    DISABLED_BECAUSE.contains(&first)
+}
+
+/// Every route the inventory marks ported has its scenarios (shell, people), and every scenario file holds an
+/// expectation. For each ported route and each of its methods:
+/// - an enabled scenario, so the replay checks it;
+/// - a signed-out and a signed-in scenario, each enabled or disabled with a note naming what it waits for.
+///
+/// No scenario is disabled without such a note.
 #[test]
 fn scenarios_cover_the_ported_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -139,10 +176,13 @@ fn scenarios_cover_the_ported_routes() {
         files.extend(load_dir(&root.join(dir)).unwrap());
     }
     for file in &files {
-        assert_ne!(
-            file.scenario.expect.status, 0,
-            "{}: nothing recorded",
-            file.scenario.name
+        let s = &file.scenario;
+        assert_ne!(s.expect.status, 0, "{}: nothing recorded", s.name);
+        assert!(
+            s.enabled || names_an_area(s.note.as_deref()),
+            "{}: disabled without a note naming an area: {:?}",
+            s.name,
+            s.note
         );
     }
     let inventory: speedyspec_admin_parity::Inventory =
@@ -155,12 +195,28 @@ fn scenarios_cover_the_ported_routes() {
         .collect();
     assert!(!ported.is_empty());
     for route in ported {
+        let of = |method: &str| -> Vec<&Scenario> {
+            files
+                .iter()
+                .map(|f| &f.scenario)
+                .filter(|s| s.route == route.path && s.method == method)
+                .collect()
+        };
+        for method in &route.methods {
+            assert!(
+                of(method).iter().any(|s| s.enabled),
+                "{method} {} has no enabled scenario",
+                route.path
+            );
+        }
+        // Signed in and out across the route's methods: a sign-in route (`POST /session`) has no signed-in POST.
         for signed_in in [false, true] {
             assert!(
-                files
+                route
+                    .methods
                     .iter()
-                    .any(|f| f.scenario.route == route.path
-                        && f.scenario.user.is_some() == signed_in),
+                    .flat_map(|m| of(m))
+                    .any(|s| s.user.is_some() == signed_in),
                 "{} has no scenario {}",
                 route.path,
                 if signed_in { "signed in" } else { "signed out" }
