@@ -33,6 +33,30 @@ fn without_php_errors(step: &StepResult) -> StepResult {
     step
 }
 
+/// Whether `wp_salt()` is the area's (keys.php), not pluggable.php's, in a request with users-keys' setup: without it,
+/// the replay would pass against WordPress's own copies.
+fn keys_are_native(
+    runner: &speedyspec_compat::PhpRunner,
+    root: &std::path::Path,
+    multisite: bool,
+) -> bool {
+    let php = runner.php();
+    php.restart_request().is_ok()
+        && php
+            .eval(
+                "speedyspec://users/keys_setup",
+                &support::area_fixture_code("users-keys", root, multisite),
+            )
+            .is_ok()
+        && matches!(
+            php.eval(
+                "speedyspec://users/keys_native",
+                "return (new ReflectionFunction('wp_salt'))->getFileName() === 'speedyspec://wp-users-keys';",
+            ),
+            Ok(speedyspec_php_ext::Value::Bool(true))
+        )
+}
+
 fn main() {
     let Some(url) = support::mysql("users_read") else {
         return;
@@ -41,12 +65,8 @@ fn main() {
     let booted_container = booted.container.clone();
     let multisite = Rc::new(Cell::new(false));
     let area = Rc::new(Cell::new("users-capabilities"));
-    let mut runner = support::runner(
-        booted.php,
-        support::prepared(),
-        multisite.clone(),
-        area.clone(),
-    );
+    let root = support::prepared();
+    let mut runner = support::runner(booted.php, root.clone(), multisite.clone(), area.clone());
     let only = std::env::var("SPEEDYSPEC_COMPAT_ONLY").ok();
     let only_area = std::env::var("SPEEDYSPEC_COMPAT_AREA").ok();
     let mut failed = 0;
@@ -71,6 +91,13 @@ fn main() {
         multisite.set(network);
         let (catalogue, fixture, breaks) =
             speedyspec_compat::load_for(name, network).expect("the compat files load");
+        if name == "users-keys" && !keys_are_native(&runner, &root, network) {
+            eprintln!(
+                "FAIL: {name}: wp_salt() is not the area's: the replay would run pluggable.php's"
+            );
+            failed += 1;
+            continue;
+        }
         let (mut steps, mut equal, mut field_breaks) = (0, 0, BTreeMap::<String, usize>::new());
         for scenario in catalogue
             .scenarios

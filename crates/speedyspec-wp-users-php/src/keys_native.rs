@@ -28,7 +28,6 @@ use speedyspec_wp_users_contracts::{
 
 use crate::Shared;
 use crate::adapters::{call_helper, rust_entry, rust_value};
-use crate::keys_adapters::stopped;
 use crate::native::{Native, R, a, back, port_error, rust};
 use crate::query_native::QueryHooks;
 use crate::user_native::unavailable;
@@ -259,7 +258,13 @@ impl AjaxRefererCheck for NativeAjaxRefererCheck {
     }
 }
 
-/// The keys from Rust, bound at `KEYS`: the same rule as `wp_salt()`, failing closed. A stand-in is never answered.
+/// The keys from Rust, bound at `KEYS`, through the same door as `wp_salt()` and `wp_hash()`: both read the port at
+/// `SALT_SOURCE`, so a PHP-bound `SaltSource` is honoured by [`Keys::salt`] and [`Keys::hash`] alike. Both fail
+/// closed: a stand-in key (the Secrets API could not answer) is never answered.
+///
+/// The stand-in flag lives in the request's [`SaltCache`], which only the native `SaltSource` fills. A PHP-bound
+/// `SaltSource` leaves no entry there, so its answer is trusted as the key it gives. `hash` computes before it checks
+/// the flag (the rule fills the cache); a stand-in's HMAC is dropped, never answered.
 pub struct NativeKeys;
 
 /// The error of a key that is only a stand-in.
@@ -269,21 +274,33 @@ fn stand_in(scheme: &str) -> UserError {
     ))
 }
 
+/// The key `hash_hmac()` would be given, as `wp_hash()` hands it over: a string as itself, a scalar as PHP converts
+/// it (`true` is `1`, `null` and `false` are `''`, a number its digits), an array or an object refused with
+/// `hash_hmac()`'s `TypeError`, as [`speedyspec_wp_users::hash`] refuses them.
+fn hmac_key(answer: PhpValue) -> Result<Vec<u8>, UserError> {
+    let given = |kind: &str| {
+        UserError::Type(format!(
+            "hash_hmac(): Argument #3 ($key) must be of type string, {kind} given"
+        ))
+    };
+    match answer {
+        PhpValue::Str(bytes) => Ok(bytes),
+        PhpValue::Array(_) => Err(given("array")),
+        PhpValue::Null | PhpValue::Bool(_) | PhpValue::Int(_) | PhpValue::Float(_) => {
+            Ok(to_php_string(&answer))
+        }
+        _ => Err(given("object")),
+    }
+}
+
 impl Keys for NativeKeys {
     fn salt(&self, scheme: &str) -> Result<Redacted, UserError> {
         keyed(|shared, ports| {
-            let scheme_value = PhpValue::Str(scheme.as_bytes().to_vec());
-            let (value, is_stand_in) =
-                speedyspec_wp_users::salt(&scheme_value, &shared.salt_cache(), ports)?;
-            if is_stand_in {
+            let answer = ports.salt.wp_salt(&HookValue::Str(scheme.into()))?;
+            if shared.salt_cache().stand_in(scheme.as_bytes()) == Some(true) {
                 return Err(stand_in(scheme));
             }
-            match value {
-                PhpValue::Str(bytes) => Ok(Redacted::new(bytes)),
-                _ => Err(UserError::Hook(
-                    "the salt filter answered a value that isn't a string".into(),
-                )),
-            }
+            Ok(Redacted::new(hmac_key(rust_value(&answer)?)?))
         })
     }
 
@@ -316,7 +333,8 @@ impl Keys for NativeKeys {
 }
 
 /// The admin shell's nonces, bound at `NONCES`: `wp_create_nonce()` and `wp_verify_nonce()` through their ports, for
-/// the current user and session. A key failure makes a nonce that never verifies.
+/// the current user and session. A key failure makes a nonce that never verifies. A nonce that can't be made (a hook
+/// threw, a port failed) is `""`, and [`crate::NONCE_FAILED`] goes to the area's log with the error's `Display`.
 pub struct NativeNonces;
 
 impl Nonces for NativeNonces {
@@ -328,10 +346,17 @@ impl Nonces for NativeNonces {
                     .wp_create_nonce(&HookValue::Str(action.into()))?,
             )
         });
-        match made {
-            Ok(PhpValue::Str(nonce)) => String::from_utf8_lossy(&nonce).into_owned(),
-            _ => String::new(),
+        let failure = match made {
+            Ok(PhpValue::Str(nonce)) => return String::from_utf8_lossy(&nonce).into_owned(),
+            Ok(_) => "wp_create_nonce() answered a value that isn't a string".to_owned(),
+            Err(error) => error.to_string(),
+        };
+        // The contract answers a string: an empty nonce, which never verifies. The cause goes to the area's log.
+        if let Ok(shared) = shared() {
+            let log = shared.log.borrow().clone();
+            log(crate::NONCE_FAILED, &failure);
         }
+        String::new()
     }
 
     fn verify(&self, nonce: &str, action: &str) -> Option<u8> {
@@ -351,11 +376,9 @@ impl Nonces for NativeNonces {
 
 // ----- The natives keys.php calls.
 
-/// A port's failure as PHP sees it; nothing when PHP's `die` ended the request.
+/// A port's failure as PHP sees it. While PHP's `die` unwinds, the engine throws nothing over it, so a stop ends the
+/// native quietly; any later error (a shutdown function's, a destructor's) is thrown as RC2 throws it.
 fn key_error(error: UserError) -> NativeError {
-    if stopped() {
-        return NativeError::Silent;
-    }
     port_error(error)
 }
 

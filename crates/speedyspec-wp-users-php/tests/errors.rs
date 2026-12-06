@@ -402,6 +402,13 @@ fn main() {
     }
     // The keys' and nonces' hooks: the very object thrown reaches the caller, through the native functions.
     let keys_setup = support::area_fixture_code("users-keys", &support::prepared(), false);
+    support::yes(
+        php,
+        &keys_setup,
+        &mut failures,
+        "keys_are_the_areas",
+        "return (new ReflectionFunction('wp_salt'))->getFileName() === 'speedyspec://wp-users-keys';",
+    );
     let admin = "wp_set_current_user($GLOBALS['speedyspec_compat_keys_ids']['user:admin'])";
     for (hook, accepted, call) in [
         ("salt", 2, "wp_salt('auth')".to_owned()),

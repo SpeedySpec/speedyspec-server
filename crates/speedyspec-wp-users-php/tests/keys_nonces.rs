@@ -2,15 +2,27 @@
 //! fixed master key, over the prepared release with `compat/users-keys`' fixture loaded: the seven functions have
 //! WordPress 7.2-RC2's shape and come from the area's file, every port's PHP interface is declared, a nonce made as a user (or logged out) verifies as that
 //! user only, the keys live in the Secrets API and never in an option row, the referer checks stop through
-//! `wp_die()`'s handler as RC2 stops, and the admin shell's `Nonces` agree with the PHP functions. PHP boots once per
+//! `wp_die()`'s handler as RC2 stops, and the admin shell's `Nonces` agree with the PHP functions.
+//!
+//! The in-process stops (a `wp_nonce_ays()` that returns, then `die`; a `wp_die` handler that dies) end the request
+//! with nothing after the call run, and the shutdown functions still get every error as RC2 raises it. The admin
+//! shell's `Nonces::create` logs what it can't make. Rust's `Keys` honour a PHP-bound `SaltSource`. With the Secrets
+//! API down, the keys fail closed: per-request stand-ins never stored, no nonce verifying, `Keys` refusing, and one
+//! `users_keys_unavailable` line per request with no key in it. PHP boots once per
 //! process (`harness = false`); each case is a request.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
 mod support;
 
+use std::rc::Rc;
+
 use speedyspec_php_ext::Value;
-use speedyspec_wp_users_contracts::{NONCES, Nonces};
+use speedyspec_secrets_contracts::{
+    SECRETS_STORE, Scope, Secret, SecretName, SecretsError, SecretsStore, Zeroizing,
+};
+use speedyspec_wp_users::KEYS_UNAVAILABLE;
+use speedyspec_wp_users_contracts::{KEYS, Keys, NONCES, Nonces};
 
 /// The fixture's administrator's id, as PHP code.
 const ADMIN: &str = "$GLOBALS['speedyspec_compat_keys_ids']['user:admin']";
@@ -180,5 +192,246 @@ fn main() {
         answers,
     );
 
+    // ----- The stops that end the request in-process: PHP's `die` reached through the `Die` port
+    // (`SpeedySpec\WpUsers\Php\stop()`). Nothing after the call runs, and the shutdown functions that run after it
+    // get every error as RC2 raises it: the stop is silent only while it unwinds. (A bare `die( '-1' )` outside Ajax
+    // ends the worker's process: Task 9's worker test, `ajax_die`, covers it.)
+    let report = std::env::temp_dir().join("speedyspec-users-keys-shutdown.json");
+    for (name, handler) in [
+        // wp_nonce_ays()'s wp_die() returns; RC2 then calls die().
+        (
+            "die_after_a_returning_nonce_ays",
+            "function guide_die_handler() { return 'guide_returning_die'; } \
+            function guide_returning_die($message, $title = '', $args = array()) { $GLOBALS['guide_died'][] = 'returned'; }",
+        ),
+        // The wp_die handler itself ends the request, as WordPress's default handler does.
+        (
+            "die_in_the_wp_die_handler",
+            "function guide_die_handler() { return 'guide_dying_die'; } \
+            function guide_dying_die($message, $title = '', $args = array()) { $GLOBALS['guide_died'][] = 'died'; die(); }",
+        ),
+    ] {
+        let _ = std::fs::remove_file(&report);
+        support::fresh_secrets(container);
+        php.restart_request().unwrap();
+        php.eval("speedyspec://users/setup", &single).unwrap();
+        let code = format!(
+            "{handler} add_filter('wp_die_handler', 'guide_die_handler', 99); \
+             $GLOBALS['guide_died'] = array(); \
+             register_shutdown_function(function () {{ \
+                 $out = array('died' => $GLOBALS['guide_died'], 'after' => isset($GLOBALS['guide_after'])); \
+                 try {{ wp_hash('guide', 'auth', 'not-an-algorithm'); $out['hash'] = 'returned'; }} \
+                 catch (InvalidArgumentException $e) {{ $out['hash'] = get_class($e); }} \
+                 add_filter('nonce_life', '__return_zero'); \
+                 try {{ wp_nonce_tick('guide'); $out['tick'] = 'returned'; }} \
+                 catch (DivisionByZeroError $e) {{ $out['tick'] = get_class($e); }} \
+                 remove_filter('nonce_life', '__return_zero'); \
+                 $out['verify'] = wp_verify_nonce(wp_create_nonce('guide'), 'guide'); \
+                 file_put_contents({}, json_encode($out)); \
+             }}); \
+             $_REQUEST = array('_wpnonce' => 'not-a-nonce'); \
+             check_admin_referer('guide'); \
+             $GLOBALS['guide_after'] = true; \
+             return 'returned';",
+            support::literal(&report.display().to_string())
+        );
+        let ended = php.eval("speedyspec://users/case", &code);
+        // The shutdown functions run as the request ends.
+        php.restart_request().unwrap();
+        let seen = std::fs::read_to_string(&report).unwrap_or_default();
+        let want_died = if name == "die_after_a_returning_nonce_ays" {
+            "returned"
+        } else {
+            "died"
+        };
+        let want = format!(
+            "{{\"died\":[\"{want_died}\"],\"after\":false,\"hash\":\"InvalidArgumentException\",\
+             \"tick\":\"DivisionByZeroError\",\"verify\":1}}"
+        );
+        support::check(
+            &mut failures,
+            name,
+            seen == want && !matches!(ended, Ok(Value::Str(ref s)) if s == "returned"),
+            (&seen, ended.is_ok()),
+        );
+    }
+    let _ = std::fs::remove_file(&report);
+    // Ajax: wp_die( -1, 403 ) that returns lets check_ajax_referer() return false, as RC2 does (no die after it).
+    support::yes(
+        php,
+        &single,
+        &mut failures,
+        "ajax_referer_returns_after_a_returning_wp_die",
+        "function guide_ajax_handler() { return 'guide_ajax_returning'; } \
+         function guide_ajax_returning($message, $title = '', $args = array()) { $GLOBALS['guide_ajax'][] = array($message, $args); } \
+         add_filter('wp_die_ajax_handler', 'guide_ajax_handler', 99); add_filter('wp_doing_ajax', '__return_true'); \
+         $_REQUEST = array('_ajax_nonce' => 'not-a-nonce'); \
+         $r = check_ajax_referer('guide', false, true); \
+         return false === $r && array(array(-1, array('response' => 403))) === $GLOBALS['guide_ajax'] \
+             ?: var_export(array($r, $GLOBALS['guide_ajax']), true);",
+    );
+
+    // ----- The admin shell's Nonces: a nonce that can't be made is "", and its cause goes to the area's log.
+    support::fresh_secrets(container);
+    php.restart_request().unwrap();
+    php.eval("speedyspec://users/setup", &single).unwrap();
+    php.eval(
+        "speedyspec://users/throwing_life",
+        "function guide_life_throws() { throw new RuntimeException('guide nonce_life failed'); } \
+         add_filter('nonce_life', 'guide_life_throws'); return true;",
+    )
+    .unwrap();
+    let before = support::logged(&booted.log, speedyspec_wp_users_php::NONCE_FAILED);
+    let made = nonces.create("guide-admin");
+    let lines: Vec<String> = booted
+        .log
+        .borrow()
+        .iter()
+        .filter(|(e, _)| e == speedyspec_wp_users_php::NONCE_FAILED)
+        .map(|(_, d)| d.clone())
+        .collect();
+    let after_php = php.eval(
+        "speedyspec://users/after",
+        "remove_filter('nonce_life', 'guide_life_throws'); return 10 === strlen(wp_create_nonce('guide-admin'));",
+    );
+    support::check(
+        &mut failures,
+        "admin_nonce_failure_is_logged",
+        made.is_empty()
+            && lines.len() == before + 1
+            && lines
+                .last()
+                .is_some_and(|d| d.contains("guide nonce_life failed"))
+            && matches!(after_php, Ok(Value::Bool(true))),
+        (made.len(), lines.len() - before, &after_php),
+    );
+
+    // ----- Keys from Rust honour a PHP-bound SaltSource, as wp_salt() and wp_hash() do.
+    php.restart_request().unwrap();
+    php.eval("speedyspec://users/setup", &single).unwrap();
+    php.eval(
+        "speedyspec://users/bind_salt",
+        "final class Guide_Rust_Salt implements SpeedySpec\\WpUsers\\SaltSource { \
+             public function wp_salt($scheme) { return 'guide-salt-' . $scheme; } } \
+         SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\SaltSource', fn () => new Guide_Rust_Salt(), true); \
+         return true;",
+    )
+    .unwrap();
+    let keys = container
+        .make_port::<dyn Keys>(KEYS)
+        .expect("the area binds the keys");
+    let bound_salt = keys.salt("auth").map(|k| k.expose() == b"guide-salt-auth");
+    let bound_hash = keys.hash(b"guide", "auth", "md5");
+    let php_hash = php.eval(
+        "speedyspec://users/hash",
+        "return hash_hmac('md5', 'guide', 'guide-salt-auth') === wp_hash('guide');",
+    );
+    let want_hash = php.eval(
+        "speedyspec://users/want",
+        "return hash_hmac('md5', 'guide', 'guide-salt-auth');",
+    );
+    support::check(
+        &mut failures,
+        "rust_keys_honour_a_bound_salt_source",
+        matches!(bound_salt, Ok(true))
+            && matches!(&want_hash, Ok(Value::Str(w)) if bound_hash.as_deref().ok() == Some(w.as_str()))
+            && matches!(php_hash, Ok(Value::Bool(true))),
+        (bound_salt.is_ok(), bound_hash.is_ok()),
+    );
+
+    // ----- Fail closed: with no Secrets API, each request has stand-in keys of its own that are never stored, a
+    // nonce never verifies (not even in its own request), Rust's Keys refuse, and the area logs the failure once per
+    // request, with no key in it.
+    let store = container
+        .make_port::<dyn SecretsStore>(SECRETS_STORE)
+        .expect("the Secrets area binds its store");
+    let failing: Rc<dyn SecretsStore> = Rc::new(Unavailable);
+    container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(failing.clone()));
+    let mut previous: Option<(String, String)> = None;
+    for request in ["first", "second"] {
+        support::fresh_secrets(container);
+        php.restart_request().unwrap();
+        php.eval("speedyspec://users/setup", &single).unwrap();
+        let before = support::logged(&booted.log, KEYS_UNAVAILABLE);
+        let earlier = previous
+            .as_ref()
+            .map(|(_, nonce)| support::literal(nonce))
+            .unwrap_or_else(|| "null".into());
+        let answer = php.eval(
+            "speedyspec://users/fail_closed",
+            &format!(
+                "wp_set_current_user({ADMIN}); $salt = wp_salt('auth'); $nonce = wp_create_nonce('guide'); \
+                 $checks = array(128 === strlen($salt), $salt === wp_salt('auth'), $salt !== wp_salt('nonce'), \
+                     false === wp_verify_nonce($nonce, 'guide'), \
+                     null === {earlier} || false === wp_verify_nonce({earlier}, 'guide'), \
+                     false === get_site_option('auth_key'), false === get_option('auth_key'), \
+                     null === SpeedySpec\\Secrets\\get_secret('speedyspec.salt.auth_key')); \
+                 return in_array(false, $checks, true) ? array_keys($checks, false, true) : array($salt, $nonce);"
+            ),
+        );
+        let (salt, nonce) = match &answer {
+            Ok(Value::Array(pair)) if pair.len() == 2 => match (&pair[0].1, &pair[1].1) {
+                (Value::Str(salt), Value::Str(nonce)) => (salt.clone(), nonce.clone()),
+                _ => (String::new(), String::new()),
+            },
+            _ => (String::new(), String::new()),
+        };
+        let rust_salt = keys.salt("auth").is_err();
+        let rust_hash = keys.hash(b"guide", "nonce", "md5").is_err();
+        let available = keys.available();
+        let lines: Vec<String> = booted
+            .log
+            .borrow()
+            .iter()
+            .filter(|(e, _)| e == KEYS_UNAVAILABLE)
+            .map(|(_, d)| d.clone())
+            .collect();
+        let fresh = &lines[before..];
+        let differs = previous.as_ref().is_none_or(|(s, _)| *s != salt);
+        // Only whether each check held is printed: never the stand-in itself.
+        let held = (
+            !salt.is_empty(),
+            differs,
+            rust_salt,
+            rust_hash,
+            matches!(available, Ok(false)),
+            fresh.len() == 1,
+            salt.len() == 128
+                && fresh
+                    .iter()
+                    .all(|d| !d.contains(&salt[..64]) && !d.contains(&salt[64..])),
+        );
+        support::check(
+            &mut failures,
+            &format!("fail_closed_{request}_request"),
+            held == (true, true, true, true, true, true, true),
+            (held, answer.as_ref().err().map(|e| e.to_string())),
+        );
+        previous = Some((salt, nonce));
+    }
+    container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(store.clone()));
+
     support::finish(failures);
+}
+
+/// A Secrets API whose backend never answers.
+struct Unavailable;
+
+impl SecretsStore for Unavailable {
+    fn get(&self, _: &Scope, _: &SecretName) -> Result<Option<Secret>, SecretsError> {
+        Err(SecretsError::Unavailable(
+            "the guide's backend is down".into(),
+        ))
+    }
+
+    fn get_or_create(
+        &self,
+        _: &Scope,
+        _: &SecretName,
+        _: &dyn Fn() -> Result<Zeroizing<Vec<u8>>, SecretsError>,
+    ) -> Result<Secret, SecretsError> {
+        Err(SecretsError::Unavailable(
+            "the guide's backend is down".into(),
+        ))
+    }
 }

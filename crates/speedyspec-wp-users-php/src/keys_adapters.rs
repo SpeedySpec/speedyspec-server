@@ -6,8 +6,6 @@
 //! Each adapter calls WordPress's function when it is declared and gives the contracts' neutral answer otherwise. None
 //! of them logs what it is given: `hash_hmac()`'s key is a salt.
 
-use std::cell::Cell;
-
 use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_php_serialize::semantics::to_php_string;
@@ -26,21 +24,6 @@ use crate::adapters::{
 };
 use crate::codec::{Thrown, string};
 use crate::write_adapters::live;
-
-thread_local! {
-    /// Whether PHP's `die` ran in this request: the native that reached it throws nothing, as PHP is unwinding.
-    static STOPPED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether a stop of [`PhpDie`] ended the request.
-pub(crate) fn stopped() -> bool {
-    STOPPED.with(Cell::get)
-}
-
-/// Forgets the last request's stop.
-pub(crate) fn reset_stopped() {
-    STOPPED.with(|s| s.set(false));
-}
 
 fn word(text: &str) -> Value {
     Value::Str(text.into())
@@ -111,18 +94,18 @@ impl Redirects for PhpRedirects {
 pub struct PhpDie;
 
 impl PhpDie {
-    /// Calls `function`, a stop: when PHP unwinds (`die` ran) nothing is parked, and the native throws nothing.
+    /// Calls `function`, a stop. When PHP unwinds (`die` ran) nothing is parked, and the error only ends the rule:
+    /// the engine holds PHP's exit until the native returns, and throws nothing over it, so the native that reached
+    /// the stop throws nothing. The stop is the engine's, scoped to its own unwinding: once PHP has ended the request,
+    /// shutdown functions and destructors get every error as PHP raises it.
     fn stop(&self, function: &str, args: &[Value]) -> Result<(), UserError> {
         not_parked()?;
         match crate::codec::php(function, args) {
             Ok(_) => Ok(()),
-            Err(Thrown(None)) => {
-                STOPPED.with(|s| s.set(true));
-                Err(UserError::Thrown {
-                    class: "Error".into(),
-                    message: "PHP stopped the request".into(),
-                })
-            }
+            Err(Thrown(None)) => Err(UserError::Thrown {
+                class: "Error".into(),
+                message: "PHP stopped the request".into(),
+            }),
             Err(thrown) => Err(failed(thrown)),
         }
     }

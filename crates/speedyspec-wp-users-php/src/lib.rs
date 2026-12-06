@@ -183,6 +183,13 @@ pub const KEYS_KEYS: [&str; 11] = [
     "SpeedySpec\\WpUsers\\Die",
 ];
 
+/// The log event of a request whose `keys.php` failed to install: pluggable.php's own keys and nonces then run.
+pub const KEYS_INSTALL_FAILED: &str = "users_keys_install_failed";
+
+/// The log event of a nonce the admin shell's [`Nonces::create`] could not make (it answers `""`, which never
+/// verifies). The detail is the error's `Display`: a class and message, never a key.
+pub const NONCE_FAILED: &str = "users_nonce_failed";
+
 /// Where the area finds the Secrets API's store: the secrets contracts' key, resolved on every call.
 pub const SECRETS_STORE_KEY: &str = SECRETS_STORE;
 
@@ -807,7 +814,6 @@ impl NativeArea for UsersArea {
         codec::reset_depth();
         native::reset_depth();
         let _ = adapters::take_parked();
-        keys_adapters::reset_stopped();
         // RC2's `static $cached_salts` and `$duplicated_keys` live for one request.
         SHARED.with(|s| {
             if let Some(shared) = s.borrow().as_ref() {
@@ -839,7 +845,16 @@ impl NativeArea for UsersArea {
             return;
         }
         if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-keys", KEYS_SHIM) {
-            eprintln!("speedyspec_wordpress: installing the keys and nonces failed: {err}");
+            // Without keys.php, pluggable.php's own copies would run over WordPress's option rows: the worker's log
+            // must show it.
+            let detail = format!("installing the keys and nonces failed: {err}");
+            SHARED.with(|s| match s.borrow().as_ref() {
+                Some(shared) => {
+                    let log = shared.log.borrow().clone();
+                    log(KEYS_INSTALL_FAILED, &detail);
+                }
+                None => eprintln!("speedyspec_wordpress: {detail}"),
+            });
             return;
         }
         // default-filters.php L790-L792.

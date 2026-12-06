@@ -86,6 +86,16 @@ pub fn prepared() -> PathBuf {
 pub struct Booted {
     pub php: Php,
     pub container: Rc<Container>,
+    /// The users area's log lines, `(event, detail)`, as the worker's `with_log` callback gets them.
+    pub log: Log,
+}
+
+/// The users area's log lines, in order.
+pub type Log = Rc<std::cell::RefCell<Vec<(String, String)>>>;
+
+/// How many lines of `log` have `event`.
+pub fn logged(log: &Log, event: &str) -> usize {
+    log.borrow().iter().filter(|(e, _)| e == event).count()
 }
 
 /// The master key the Secrets area seals with in every test: fixed, so a run is repeatable.
@@ -200,6 +210,8 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
     });
     let taxonomy = TaxonomyArea::new(container.clone(), hooks.api(), options.api());
     let secrets = secrets(&container, &hooks);
+    let log: Log = Rc::default();
+    let kept = log.clone();
     let users = UsersArea::new(
         container.clone(),
         hooks.api(),
@@ -208,7 +220,12 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         cache.api(),
         wpdb.api(),
         meta.api(),
-    );
+    )
+    .with_log(move |event, detail| {
+        eprintln!("speedyspec_wordpress: {event}: {detail}");
+        kept.borrow_mut()
+            .push((event.to_owned(), detail.to_owned()));
+    });
     let base = PostsArea::ports(MetaArea::ports(ContainerArea::new(
         "tests",
         container.clone(),
@@ -243,7 +260,11 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         areas,
     })
     .expect("PHP boots");
-    Booted { php, container }
+    Booted {
+        php,
+        container,
+        log,
+    }
 }
 
 /// [`boot_with`], without the Hook API's testing class.
