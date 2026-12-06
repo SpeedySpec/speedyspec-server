@@ -248,7 +248,16 @@ impl Worker {
             _socket_dir: socket_dir,
         };
         loop {
-            if worker.target.send(probe).is_ok() {
+            if let Ok(answer) = worker.target.send(probe) {
+                // A first answer that is not a 200 (the database unreachable, a route regressing) is no cold sample.
+                assert_eq!(
+                    answer.status,
+                    200,
+                    "the probe {} {}: {}",
+                    probe.method,
+                    probe.path,
+                    String::from_utf8_lossy(&answer.body)
+                );
                 break;
             }
             if let Ok(Some(status)) = worker.child.try_wait() {
@@ -438,7 +447,32 @@ fn criterion() -> Criterion {
         .configure_from_args()
 }
 
+/// Why the SpeedySpec side cannot run here, if it cannot: no worker binary, or the database does not accept a
+/// connection.
+fn speedyspec_missing() -> Option<String> {
+    let worker = worker_binary();
+    if !worker.is_file() {
+        return Some(format!(
+            "no worker at {} (cargo build --release -p speedyspec-php-runtime, or SPEEDYSPEC_BENCH_WORKER)",
+            worker.display()
+        ));
+    }
+    let host = env_or("SPEEDYSPEC_BENCH_DB_HOST", "127.0.0.1:8976");
+    let reachable = std::net::ToSocketAddrs::to_socket_addrs(host.as_str())
+        .ok()
+        .into_iter()
+        .flatten()
+        .any(|address| {
+            std::net::TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok()
+        });
+    (!reachable).then(|| format!("the database at {host} does not accept a connection"))
+}
+
 fn run_speedyspec() {
+    if let Some(why) = speedyspec_missing() {
+        eprintln!("the speedyspec side is skipped: {why}");
+        return;
+    }
     let app = App::new();
     let first = Side::SpeedySpec.request(&CASES[0], None);
     let (worker, up) = Worker::start(&app, &first);
@@ -485,6 +519,11 @@ fn run_stock(url: &str) {
 }
 
 fn main() {
+    // `cargo test --benches` and `--all-targets` run this binary without `--bench`: there is nothing to test.
+    if !std::env::args().any(|arg| arg == "--bench") {
+        println!("the extension routes bench runs only under cargo bench");
+        return;
+    }
     if let Ok(side) = std::env::var("SPEEDYSPEC_BENCH_SIDE") {
         match Side::from_name(&side) {
             Side::SpeedySpec => run_speedyspec(),
