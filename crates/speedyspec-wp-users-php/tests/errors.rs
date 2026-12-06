@@ -1,4 +1,5 @@
-//! An exception thrown in a role or capability hook reaches the caller unchanged, and leaves what WordPress leaves.
+//! An exception thrown in a role, capability, user, key or nonce hook reaches the caller unchanged, and leaves what
+//! WordPress leaves.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -396,6 +397,55 @@ fn main() {
             &write_setup,
             &mut failures,
             &format!("{hook}_throws_from_the_writes"),
+            &code,
+        );
+    }
+    // The keys' and nonces' hooks: the very object thrown reaches the caller, through the native functions.
+    let keys_setup = support::area_fixture_code("users-keys", &support::prepared(), false);
+    let admin = "wp_set_current_user($GLOBALS['speedyspec_compat_keys_ids']['user:admin'])";
+    for (hook, accepted, call) in [
+        ("salt", 2, "wp_salt('auth')".to_owned()),
+        ("nonce_life", 2, "wp_create_nonce('guide')".to_owned()),
+        (
+            "nonce_user_logged_out",
+            2,
+            "wp_set_current_user(0); wp_create_nonce('guide')".to_owned(),
+        ),
+        (
+            "wp_verify_nonce_failed",
+            4,
+            format!("{admin}; wp_verify_nonce('not-a-nonce', 'guide')"),
+        ),
+        (
+            "check_admin_referer",
+            2,
+            format!(
+                "{admin}; $_REQUEST = array('_wpnonce' => wp_create_nonce('guide')); \
+                 check_admin_referer('guide')"
+            ),
+        ),
+        (
+            "check_ajax_referer",
+            2,
+            format!(
+                "{admin}; $_REQUEST = array('_ajax_nonce' => wp_create_nonce('guide')); \
+                 check_ajax_referer('guide')"
+            ),
+        ),
+    ] {
+        let code = format!(
+            "class Guide_Thrown extends RuntimeException {{}} \
+             function guide_throw(...$a) {{ throw $GLOBALS['guide_thrown'] = new Guide_Thrown('from {hook}'); }} \
+             add_filter('{hook}', 'guide_throw', 10, {accepted}); \
+             try {{ {call}; return false; }} \
+             catch (Guide_Thrown $e) {{ remove_filter('{hook}', 'guide_throw', 10); \
+                 return $GLOBALS['guide_thrown'] === $e && 'from {hook}' === $e->getMessage(); }}"
+        );
+        support::yes(
+            php,
+            &keys_setup,
+            &mut failures,
+            &format!("{hook}_throws_from_the_keys"),
             &code,
         );
     }
