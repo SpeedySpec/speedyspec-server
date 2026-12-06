@@ -553,7 +553,7 @@ pub(crate) fn action_button(
                     ),
                     classes: vec!["install-now", "button", "button-compact"],
                     disabled: false,
-                    aria: Some(aria),
+                    aria: Some(attribute_value(h, &aria)),
                     file: None,
                     slug: Some(slug),
                 }
@@ -584,7 +584,7 @@ pub(crate) fn action_button(
                         "aria-button-if-js",
                     ],
                     disabled: false,
-                    aria: Some(aria),
+                    aria: Some(attribute_value(h, &aria)),
                     file: Some(file),
                     slug: Some(slug),
                 }
@@ -624,7 +624,7 @@ pub(crate) fn action_button(
                         ),
                         classes: vec!["button", "button-compact", "button-primary", "activate-now"],
                         disabled: false,
-                        aria: Some(aria),
+                        aria: Some(attribute_value(h, &aria)),
                         file: Some(file),
                         slug: Some(slug),
                     }
@@ -642,6 +642,12 @@ pub(crate) fn action_button(
             }
         }
     }
+}
+
+/// The value an attribute escaped with `esc_attr()` holds as `WP_HTML_Tag_Processor::get_attribute()` reads it back:
+/// its character references decoded (`Hello &amp; Co` reads as `Hello & Co`).
+fn attribute_value(h: &dyn ExtensionHelpers, text: &str) -> String {
+    h.html_entity_decode(&h.esc_attr(text))
 }
 
 /// `wp_create_nonce( $action )`, as `wp_nonce_url()` adds it to an address.

@@ -438,6 +438,30 @@ fn card_hooks_fire_only_with_callbacks() {
 }
 
 #[test]
+fn card_button_label_is_decoded_as_get_attribute_reads_it() {
+    // wp_kses leaves `&` as `&amp;`; the reference reads the label back with
+    // `WP_HTML_Tag_Processor::get_attribute()`, which decodes it.
+    let setup = Setup::new();
+    let p = (setup.factory())();
+    let mut plugin = card_plugin();
+    if let Value::Map(map) = &mut plugin {
+        map.insert("name".into(), s("Hello &amp; Co"));
+        map.insert(
+            "download_link".into(),
+            s("https://downloads.wordpress.org/plugin/hello.zip"),
+        );
+    }
+    let card = plugin_install_card(&p, &plugin, &IndexMap::new()).expect("a card");
+    let button = card.get("button").cloned().unwrap();
+    assert_eq!(button.get("action"), Some(&s("install")));
+    assert_eq!(button.get("disabled"), Some(&Value::Bool(false)));
+    assert_eq!(
+        button.get("ariaLabel"),
+        Some(&s("Install Hello & Co 1.0 now"))
+    );
+}
+
+#[test]
 fn information_kses_and_links() {
     let setup = Setup::new();
     setup
