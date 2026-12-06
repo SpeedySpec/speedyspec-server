@@ -1,14 +1,11 @@
 //! The comparison's pieces: ignored pointers (with `*` and escaped segments), masks, route filling, and reading HTTP
-//! and CGI answers; and replay refusing a signed-in scenario it cannot sign in for.
+//! and CGI answers.
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use speedyspec_admin_parity::replay::{Outcome, replay, replay_one};
-use speedyspec_admin_parity::scenario::{
-    Mask, Recorded, Scenario, ScenarioFile, compare, compare_masked, fill_route,
-};
-use speedyspec_admin_parity::transport::{HttpTarget, parse_cgi, parse_http};
+use speedyspec_admin_parity::scenario::{Mask, Recorded, compare, compare_masked, fill_route};
+use speedyspec_admin_parity::transport::{parse_cgi, parse_http};
 
 fn answer(body: serde_json::Value) -> Recorded {
     Recorded {
@@ -89,35 +86,4 @@ fn http_and_cgi_answers() {
     assert_eq!(cgi.header("Allow"), Some("GET"));
     assert!(cgi.header("Status").is_none());
     assert_eq!(parse_cgi(b"Content-Type: text/plain\r\n\r\nok").status, 200);
-}
-
-/// An enabled scenario signed in as a user is never replayed signed out: with no session source it is skipped, and
-/// `replay_one` refuses it, so it cannot pass by accident.
-#[test]
-fn signed_in_scenarios_are_not_replayed_signed_out() {
-    let scenario: Scenario = serde_json::from_value(json!({
-        "name": "session-get-administrator",
-        "route": "/session",
-        "method": "GET",
-        "user": "administrator",
-        "expect": {"status": 200, "body": {}}
-    }))
-    .unwrap();
-    assert!(scenario.enabled);
-    // Nothing is listening: nothing may be sent.
-    let target = HttpTarget::new("http://127.0.0.1:9").unwrap();
-    assert!(
-        replay_one(&target, &scenario, "x", None)
-            .unwrap_err()
-            .contains("no session source")
-    );
-    let files = [ScenarioFile {
-        path: "x.json".into(),
-        scenario,
-    }];
-    let report = replay(&target, &files, None);
-    assert!(matches!(
-        &report.outcomes[0].outcome,
-        Outcome::Skipped(why) if why.contains("no session source for administrator")
-    ));
 }

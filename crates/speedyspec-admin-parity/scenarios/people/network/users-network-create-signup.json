@@ -1,0 +1,85 @@
+{
+  "name": "users-network-create-signup",
+  "enabled": false,
+  "note": "multisite: the replay's stand-in app is a single site, and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users",
+  "method": "POST",
+  "body": {
+    "fields": {
+      "email": "signee@example.com",
+      "role": "subscriber",
+      "user_login": "signee"
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      },
+      {
+        "table": "signups",
+        "key": "signup_id",
+        "mask": [
+          "registered",
+          "activated",
+          "activation_key"
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "user-new.php?update=newuserconfirmation"
+    },
+    "headers": [],
+    "hooks": [
+      "wp_mail"
+    ],
+    "db_changes": [
+      "row signups signup_id=2 activated = \"(masked)\"",
+      "row signups signup_id=2 activation_key = \"(masked)\"",
+      "row signups signup_id=2 active = \"0\"",
+      "row signups signup_id=2 domain = \"\"",
+      "row signups signup_id=2 inserted",
+      "row signups signup_id=2 meta = \"a:2:{s:11:\\\"add_to_blog\\\";i:1;s:8:\\\"new_role\\\";s:10:\\\"subscriber\\\";}\"",
+      "row signups signup_id=2 path = \"\"",
+      "row signups signup_id=2 registered = \"(masked)\"",
+      "row signups signup_id=2 title = \"\"",
+      "row signups signup_id=2 user_email = \"signee@example.com\"",
+      "row signups signup_id=2 user_login = \"signee\""
+    ]
+  }
+}

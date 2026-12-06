@@ -1,0 +1,53 @@
+{
+  "name": "privacy-bulk-subscriber",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/bulk",
+  "method": "POST",
+  "body": {
+    "type": "export_personal_data",
+    "action": "complete",
+    "ids": [
+      5
+    ]
+  },
+  "user": "subscriber",
+  "watch": {
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'user_request'",
+        "mask": [
+          "post_date",
+          "post_date_gmt",
+          "post_modified",
+          "post_modified_gmt",
+          "post_password"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "post_id IN (SELECT ID FROM wp_posts WHERE post_type = 'user_request')",
+        "mask": [
+          "meta_value"
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "privacy_requests_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to export personal data on this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

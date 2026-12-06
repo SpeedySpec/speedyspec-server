@@ -1,0 +1,50 @@
+{
+  "name": "users-network-delete-refused",
+  "enabled": false,
+  "note": "multisite: the replay's stand-in app is a single site, and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/delete",
+  "method": "POST",
+  "body": {
+    "ids": [
+      2
+    ],
+    "options": {
+      "2": "delete"
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "delete_users",
+      "data": {
+        "status": 400
+      },
+      "message": "User deletion is not allowed from this screen."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "privacy-bulk-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/bulk",
+  "method": "POST",
+  "body": {
+    "type": "export_personal_data",
+    "action": "complete",
+    "ids": [
+      5
+    ]
+  },
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

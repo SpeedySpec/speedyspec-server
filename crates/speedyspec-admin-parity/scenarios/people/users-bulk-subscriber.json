@@ -1,0 +1,48 @@
+{
+  "name": "users-bulk-subscriber",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/bulk",
+  "method": "POST",
+  "body": {
+    "action": "promote",
+    "ids": [
+      4
+    ],
+    "role": "author"
+  },
+  "user": "subscriber",
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "user_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to list users."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

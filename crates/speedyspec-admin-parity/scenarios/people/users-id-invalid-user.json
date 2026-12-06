@@ -1,0 +1,31 @@
+{
+  "name": "users-id-invalid-user",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "999"
+  },
+  "body": {
+    "fields": {
+      "first_name": "Pat"
+    }
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 404,
+    "body": {
+      "code": "invalid_user",
+      "data": {
+        "status": 404
+      },
+      "message": "Invalid user ID."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

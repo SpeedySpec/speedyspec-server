@@ -1,0 +1,29 @@
+{
+  "name": "privacy-erase-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/(?P<id>[\\d]+)/erase",
+  "method": "POST",
+  "path_params": {
+    "id": "6"
+  },
+  "body": {
+    "eraser": 1,
+    "page": 1
+  },
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

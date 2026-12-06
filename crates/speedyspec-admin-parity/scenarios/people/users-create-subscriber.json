@@ -1,0 +1,63 @@
+{
+  "name": "users-create-subscriber",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users",
+  "method": "POST",
+  "body": {
+    "fields": {
+      "user_login": "newbie",
+      "email": "newbie@example.com"
+    }
+  },
+  "user": "subscriber",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "user_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to create users."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

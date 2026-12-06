@@ -1,0 +1,69 @@
+{
+  "name": "users-network-id-other-site-refused",
+  "enabled": false,
+  "note": "multisite: the replay's stand-in app is a single site, and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "2"
+  },
+  "body": {
+    "fields": {
+      "first_name": "Pat"
+    }
+  },
+  "user": "siteadmin",
+  "plugins": [
+    "acme-people"
+  ],
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "edit_user",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to edit this user."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

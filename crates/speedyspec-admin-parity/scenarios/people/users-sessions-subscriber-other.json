@@ -1,0 +1,26 @@
+{
+  "name": "users-sessions-subscriber-other",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)/sessions",
+  "method": "DELETE",
+  "path_params": {
+    "id": "6"
+  },
+  "user": "subscriber",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "edit_user",
+      "data": {
+        "status": 403
+      },
+      "message": "Could not log out user sessions. Please try again."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

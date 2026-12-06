@@ -1,0 +1,34 @@
+{
+  "name": "users-delete-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/users/delete",
+  "method": "POST",
+  "body": {
+    "ids": [
+      5
+    ],
+    "options": {
+      "5": "reassign"
+    },
+    "reassign": {
+      "5": 1
+    }
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "users",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

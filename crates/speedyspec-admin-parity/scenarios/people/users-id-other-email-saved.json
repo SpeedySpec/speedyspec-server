@@ -1,0 +1,76 @@
+{
+  "name": "users-id-other-email-saved",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "7"
+  },
+  "body": {
+    "fields": {
+      "email": "profiled-new@example.com",
+      "first_name": "Pat",
+      "nickname": "profiled",
+      "display_name": "profiled"
+    },
+    "referer": "/wp-admin/users.php?update=add&id=7"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "user-edit.php?user_id=7&updated=1&wp_http_referer=%2Fwp-admin%2Fusers.php%3Fid%3D7"
+    },
+    "headers": [],
+    "hooks": [
+      "check_passwords",
+      "user_profile_update_errors",
+      "profile_update",
+      "wp_mail"
+    ],
+    "db_changes": [
+      "row usermeta umeta_id=102 meta_value = \"false\"",
+      "row usermeta umeta_id=93 meta_value = \"Pat\"",
+      "row users ID=7 user_email = \"profiled-new@example.com\""
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "users-remove-subscriber",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/remove",
+  "method": "POST",
+  "body": {
+    "ids": [
+      3
+    ]
+  },
+  "user": "subscriber",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "user_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to list users."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

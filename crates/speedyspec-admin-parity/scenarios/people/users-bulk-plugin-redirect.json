@@ -1,0 +1,74 @@
+{
+  "name": "users-bulk-plugin-redirect",
+  "enabled": false,
+  "note": "screen: unbound on the replay's worker, so a plugin's bulk action answers 501 screen",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/bulk",
+  "method": "POST",
+  "body": {
+    "action": "acme_flag",
+    "ids": [
+      8
+    ],
+    "list": {
+      "orderby": "email"
+    }
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-people"
+  ],
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "users.php?orderby=email&acme_flagged=1"
+    },
+    "headers": [],
+    "hooks": [
+      "handle_bulk_actions-users"
+    ],
+    "db_changes": [
+      "row usermeta umeta_id=125 inserted",
+      "row usermeta umeta_id=125 meta_key = \"acme_flagged\"",
+      "row usermeta umeta_id=125 meta_value = \"1\"",
+      "row usermeta umeta_id=125 user_id = \"8\""
+    ]
+  }
+}

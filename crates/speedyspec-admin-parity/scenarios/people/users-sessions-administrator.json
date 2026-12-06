@@ -1,0 +1,40 @@
+{
+  "name": "users-sessions-administrator",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)/sessions",
+  "method": "DELETE",
+  "path_params": {
+    "id": "6"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "message": "resettee has been logged out."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

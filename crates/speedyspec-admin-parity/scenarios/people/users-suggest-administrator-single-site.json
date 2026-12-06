@@ -1,0 +1,28 @@
+{
+  "name": "users-suggest-administrator-single-site",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/suggest",
+  "method": "GET",
+  "query": [
+    [
+      "term",
+      "kee"
+    ]
+  ],
+  "user": "administrator",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "user_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to do that."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "privacy-add-missing-type",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests",
+  "method": "POST",
+  "body": {
+    "user": "newperson@example.com"
+  },
+  "user": null,
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_missing_callback_param",
+      "data": {
+        "params": [
+          "type"
+        ],
+        "status": 400
+      },
+      "message": "Missing parameter(s): type"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

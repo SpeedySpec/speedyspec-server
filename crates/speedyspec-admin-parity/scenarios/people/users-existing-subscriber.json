@@ -1,0 +1,26 @@
+{
+  "name": "users-existing-subscriber",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/existing",
+  "method": "POST",
+  "body": {
+    "email": "outsider@example.com",
+    "role": "subscriber"
+  },
+  "user": "subscriber",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "user_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to add users to this network."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

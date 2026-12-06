@@ -1,0 +1,42 @@
+{
+  "name": "users-delete-no-ids",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/delete",
+  "method": "POST",
+  "body": {
+    "ids": [],
+    "referer": "users.php?paged=2"
+  },
+  "user": "administrator",
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "users.php?paged=2"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

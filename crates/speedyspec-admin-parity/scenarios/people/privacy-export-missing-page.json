@@ -1,0 +1,31 @@
+{
+  "name": "privacy-export-missing-page",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/(?P<id>[\\d]+)/export",
+  "method": "POST",
+  "path_params": {
+    "id": "5"
+  },
+  "body": {
+    "exporter": 1
+  },
+  "user": null,
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_missing_callback_param",
+      "data": {
+        "params": [
+          "page"
+        ],
+        "status": 400
+      },
+      "message": "Missing parameter(s): page"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

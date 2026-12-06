@@ -1,0 +1,90 @@
+{
+  "name": "privacy-export-plugin",
+  "enabled": false,
+  "note": "posts: unbound on the replay's worker, which has no database, so the route answers 501 posts",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/(?P<id>[\\d]+)/export",
+  "method": "POST",
+  "path_params": {
+    "id": "8"
+  },
+  "body": {
+    "exporter": 4,
+    "page": 1
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-people"
+  ],
+  "watch": {
+    "hooks": [
+      "user_request_action_confirmed",
+      "wp_privacy_personal_data_exporters",
+      "wp_privacy_personal_data_erasers",
+      "wp_privacy_personal_data_export_page",
+      "wp_privacy_personal_data_erased",
+      "wp_mail"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'user_request'",
+        "mask": [
+          "post_date",
+          "post_date_gmt",
+          "post_modified",
+          "post_modified_gmt",
+          "post_password"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "post_id IN (SELECT ID FROM wp_posts WHERE post_type = 'user_request')",
+        "mask": [
+          "meta_value"
+        ]
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "wp-personal-data-file-[A-Za-z0-9]+\\.zip",
+      "replace": "wp-personal-data-file-{random}.zip"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "data": [
+        {
+          "data": [
+            {
+              "name": "Email",
+              "value": "keeper@example.com"
+            }
+          ],
+          "group_id": "acme",
+          "group_label": "Acme",
+          "item_id": "acme-1"
+        }
+      ],
+      "done": true,
+      "url": "http://localhost:8990/wp-content/uploads/wp-personal-data-exports/wp-personal-data-file-D4dqhk8s6YCPRKKNxRP8oxxyUsem2S2P.zip"
+    },
+    "headers": [],
+    "hooks": [
+      "wp_privacy_personal_data_exporters",
+      "wp_privacy_personal_data_export_page"
+    ],
+    "db_changes": [
+      "row postmeta meta_id=6 deleted",
+      "row postmeta meta_id=8 inserted",
+      "row postmeta meta_id=8 meta_key = \"_export_file_name\"",
+      "row postmeta meta_id=8 meta_value = \"(masked)\"",
+      "row postmeta meta_id=8 post_id = \"8\""
+    ]
+  }
+}

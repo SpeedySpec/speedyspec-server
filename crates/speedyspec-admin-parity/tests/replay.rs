@@ -125,12 +125,19 @@ fn disabled_scenarios_are_skipped_with_their_note() {
     );
 }
 
-/// Every route the inventory marks ported has its shell scenarios, signed out and as an administrator, and every
+/// Every route the inventory marks ported has its scenarios (shell, people), signed out and signed in, and every
 /// scenario file holds an expectation.
 #[test]
-fn shell_scenarios_cover_the_ported_routes() {
+fn scenarios_cover_the_ported_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let files = load_dir(&root.join("scenarios/shell")).unwrap();
+    let mut files = Vec::new();
+    for dir in [
+        "scenarios/shell",
+        "scenarios/people",
+        "scenarios/people/network",
+    ] {
+        files.extend(load_dir(&root.join(dir)).unwrap());
+    }
     for file in &files {
         assert_ne!(
             file.scenario.expect.status, 0,
@@ -148,14 +155,73 @@ fn shell_scenarios_cover_the_ported_routes() {
         .collect();
     assert!(!ported.is_empty());
     for route in ported {
-        for user in [None, Some("administrator")] {
+        for signed_in in [false, true] {
             assert!(
                 files
                     .iter()
-                    .any(|f| f.scenario.route == route.path && f.scenario.user.as_deref() == user),
-                "{} has no scenario for {user:?}",
-                route.path
+                    .any(|f| f.scenario.route == route.path
+                        && f.scenario.user.is_some() == signed_in),
+                "{} has no scenario {}",
+                route.path,
+                if signed_in { "signed in" } else { "signed out" }
             );
         }
     }
+}
+
+/// A scenario signed in as a user is sent with the user named in `X-Parity-User`, which the replay's admin API app
+/// signs in; a signed-out one carries no such header.
+#[test]
+fn signed_in_scenarios_name_their_user() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&seen);
+    thread::spawn(move || {
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+            }
+            let user = String::from_utf8_lossy(&raw)
+                .lines()
+                .find_map(|l| l.strip_prefix("X-Parity-User: ").map(str::to_owned));
+            noted.lock().unwrap().push(user);
+            let body = r#"{"code":"user_forbidden"}"#;
+            write!(
+                stream,
+                "HTTP/1.0 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let scenario =
+        |name: &str, user: Option<&str>| speedyspec_admin_parity::scenario::ScenarioFile {
+            path: format!("{name}.json").into(),
+            scenario: serde_json::from_value(serde_json::json!({
+                "name": name,
+                "route": "/users/bulk",
+                "method": "POST",
+                "user": user,
+                "expect": {"status": 403, "body": {"code": "user_forbidden"}}
+            }))
+            .unwrap(),
+        };
+    let files = [
+        scenario("bulk-subscriber", Some("subscriber")),
+        scenario("bulk-signed-out", None),
+    ];
+    let report = replay(&HttpTarget::new(&url).unwrap(), &files, None);
+    assert!(report.passed(), "{report}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![Some("subscriber".to_owned()), None]
+    );
 }

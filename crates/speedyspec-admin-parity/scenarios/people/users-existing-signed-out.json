@@ -1,0 +1,26 @@
+{
+  "name": "users-existing-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/existing",
+  "method": "POST",
+  "body": {
+    "email": "outsider@example.com",
+    "role": "subscriber"
+  },
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

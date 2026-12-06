@@ -3,7 +3,8 @@
 //! as they are.
 //!
 //! The recording site loads `fixtures/mu-plugins/parity-recorder.php`, which writes each request's watched hooks,
-//! option changes and rendered screen to the trace directory; without one, those record empty.
+//! option changes, rendered screen and watched tables' rows (before and after) to the trace directory; without one,
+//! those record empty.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -20,6 +21,20 @@ use crate::transport::{Request, Response, Target};
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+impl Credentials {
+    /// Who signs in for a scenario's `user`: `administrator` is this user; any other is the seeded user of that login
+    /// (`editor`, `subscriber`), with the same password.
+    pub fn of(&self, user: &str) -> Credentials {
+        if user == "administrator" {
+            return self.clone();
+        }
+        Credentials {
+            username: user.to_owned(),
+            password: self.password.clone(),
+        }
+    }
 }
 
 /// What a recording did with each scenario.
@@ -47,8 +62,7 @@ pub fn record_dir(
         // A session of its own for each scenario, so one that signs out leaves the others signed in.
         let session = match &scenario.user {
             None => None,
-            Some(role) if role == "administrator" => Some(sign_in(target, credentials)?),
-            Some(role) => return Err(format!("{}: no test user for {role}", scenario.name)),
+            Some(user) => Some(sign_in(target, &credentials.of(user))?),
         };
         let signed_in = session.as_ref();
         let id = format!("record-{n}-{}", std::process::id());

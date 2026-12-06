@@ -1,0 +1,47 @@
+{
+  "name": "users-bulk-remove-single-site",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/bulk",
+  "method": "POST",
+  "body": {
+    "action": "remove",
+    "ids": [
+      8
+    ]
+  },
+  "user": "administrator",
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "remove_users",
+      "data": {
+        "status": 400
+      },
+      "message": "You cannot remove users."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "users-network-bulk-delete-refused",
+  "enabled": false,
+  "note": "multisite: the replay's stand-in app is a single site, and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/bulk",
+  "method": "POST",
+  "body": {
+    "action": "delete",
+    "ids": [
+      2
+    ]
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "delete_users",
+      "data": {
+        "status": 400
+      },
+      "message": "User deletion is not allowed from this screen."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

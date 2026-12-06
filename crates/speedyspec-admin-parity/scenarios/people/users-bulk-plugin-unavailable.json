@@ -1,0 +1,29 @@
+{
+  "name": "users-bulk-plugin-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/users/bulk",
+  "method": "POST",
+  "body": {
+    "action": "acme_flag",
+    "ids": [
+      8
+    ]
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "screen",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

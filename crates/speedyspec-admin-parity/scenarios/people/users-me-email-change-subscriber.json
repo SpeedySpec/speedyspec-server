@@ -1,0 +1,39 @@
+{
+  "name": "users-me-email-change-subscriber",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/me/email-change",
+  "method": "DELETE",
+  "user": "subscriber",
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "profile.php?updated=true"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
