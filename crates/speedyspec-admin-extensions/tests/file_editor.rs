@@ -223,9 +223,40 @@ fn edit_needs_the_kind_capability_403_unauthorized() {
     assert_eq!(code(&missing), "rest_missing_callback_param");
     let wrong = setup.save(Some(ADMIN), save_body("widget", THEME, "style.css"));
     assert_eq!(code(&wrong), "rest_invalid_param");
+    // `rest_not_in_enum` carries no data in the reference.
+    let kind = data(&wrong).get("details").and_then(|d| d.get("kind"));
+    assert_eq!(
+        kind.and_then(|d| d.get("code")),
+        Some(&s("rest_not_in_enum"))
+    );
+    assert_eq!(kind.and_then(|d| d.get("data")), Some(&Value::Null));
     assert!(setup.themes().calls.borrow().is_empty());
     setup.assert_untouched();
     only_themes.assert_untouched();
+}
+
+/// A theme's name and file that leave their folder are refused before the `themes` area: with nothing bound, the
+/// answer is the path error, not 501 `themes`.
+#[test]
+fn theme_path_errors_come_before_the_themes_area() {
+    let mut setup = Setup::new();
+    (setup.themes, setup.plugins, setup.editor) = (None, None, None);
+    refused(
+        &setup.save(Some(ADMIN), save_body("theme", THEME, "../wp-config.php")),
+        403,
+        "disallowed_theme_file",
+        CANNOT_EDIT,
+    );
+    refused(
+        &setup.save(Some(ADMIN), save_body("theme", "../other", "style.css")),
+        404,
+        "non_existent_theme",
+        NO_THEME,
+    );
+    // A file that stays in its folder needs the theme: the area is asked for.
+    let reply = setup.save(Some(ADMIN), save_body("theme", THEME, "style.css"));
+    assert_eq!(reply.status, 501, "{reply:?}");
+    assert_eq!(code(&reply), "ss_admin_unavailable");
 }
 
 #[test]

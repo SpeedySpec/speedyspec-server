@@ -145,6 +145,8 @@ fn save_item(p: &ExtensionPorts, call: &AdminCall) -> Result<AdminReply, ExtErro
     // Whether the editor will scrape the file through the loopback (its `$is_active && 'php' === $extension`), read
     // only once the file resolves.
     let scraped: Box<dyn Fn() -> bool + '_> = if theme {
+        // The theme's name and the file are checked before the `themes` area: they need no port.
+        check_theme_paths(h, &owner, &file).map_err(|error| error.text(h))?;
         let themes = require(&p.themes, "themes")?.clone();
         resolve_theme(h, themes.as_ref(), &owner, &file).map_err(|error| error.text(h))?;
         let (owner, php) = (owner.clone(), is_php(&file));
@@ -334,8 +336,22 @@ fn positional(format: &str, args: &[&str]) -> String {
     out
 }
 
-/// `_wp_admin_file_editor_native_resolve( 'theme', … )`: the theme's name and the file checked by
-/// [`validate_file`] before the theme is read, then `wp_admin_resolve_theme_editor_file()`.
+/// The first part of `_wp_admin_file_editor_native_resolve( 'theme', … )`: the theme's name and the file checked by
+/// [`validate_file`] before the theme is read (`non_existent_theme`, 404; `disallowed_theme_file`, 403). It needs no
+/// port, so it runs before the `themes` area is required.
+fn check_theme_paths(h: &dyn ExtensionHelpers, owner: &str, file: &str) -> Result<(), ExtError> {
+    let t = |text: &str| h.translate(text, None);
+    if !owner.is_empty() && validate_file(owner, &[]) != 0 {
+        return Err(ExtError::new("non_existent_theme", t(NO_THEME), 404));
+    }
+    if validate_file(file, &[]) != 0 {
+        return Err(ExtError::new("disallowed_theme_file", t(CANNOT_EDIT), 403));
+    }
+    Ok(())
+}
+
+/// The rest of `_wp_admin_file_editor_native_resolve( 'theme', … )`, after [`check_theme_paths`]:
+/// `wp_admin_resolve_theme_editor_file()`.
 fn resolve_theme(
     h: &dyn ExtensionHelpers,
     themes: &dyn Themes,
@@ -343,13 +359,7 @@ fn resolve_theme(
     file: &str,
 ) -> Result<(), ExtError> {
     let t = |text: &str| h.translate(text, None);
-    if !owner.is_empty() && validate_file(owner, &[]) != 0 {
-        return Err(ExtError::new("non_existent_theme", t(NO_THEME), 404));
-    }
     let disallowed = || ExtError::new("disallowed_theme_file", t(CANNOT_EDIT), 403);
-    if validate_file(file, &[]) != 0 {
-        return Err(disallowed());
-    }
     let stylesheet = if owner.is_empty() {
         themes.stylesheet()
     } else {
