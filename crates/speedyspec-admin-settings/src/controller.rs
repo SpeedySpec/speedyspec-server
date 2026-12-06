@@ -24,8 +24,8 @@ use crate::notices::{SettingsNotice, notice};
 use crate::operations::route_hooks;
 use crate::save::checked;
 use crate::{
-    SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues, parse_legacy_names,
-    parse_legacy_values,
+    ArgSchema, SettingsPage, SettingsPorts, SettingsPortsFactory, SubmittedValues,
+    parse_legacy_names, parse_legacy_values,
 };
 
 /// The arguments every save declares with a schema; the page's value properties join them.
@@ -64,10 +64,11 @@ impl SettingsController {
     /// pipeline.
     pub fn update(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        if let Some(refusal) = missing_args(self.page.as_ref(), &p, call) {
+        let properties = self.page.value_properties();
+        if let Some(refusal) = missing_args(&p, call, properties) {
             return Ok(refusal);
         }
-        if let Some(refusal) = invalid_args(self.page.as_ref(), &p, call) {
+        if let Some(refusal) = invalid_args(&p, call, properties, self.page.legacy_args()) {
             return Ok(refusal);
         }
         // The group's `sanitize_option_*` hooks are learned while authorizing (`authorized_hooks`).
@@ -138,20 +139,16 @@ fn write_steps(
     })
 }
 
-/// `WP_REST_Request::sanitize_params()` over the arguments the route declares (the page's value properties, `legacy`,
-/// `legacyNames`), in the request's order: 400 `rest_invalid_param` listing each refused one, or `None`. A plugin
-/// failure in `wp_sprintf()`'s filters (an `enum` refusal) is answered as it failed.
-fn invalid_args(
-    page: &dyn SettingsPage,
+/// `WP_REST_Request::sanitize_params()` over the arguments the route declares (`properties`, then `legacy` and
+/// `legacyNames` when it takes them), in the request's order: 400 `rest_invalid_param` listing each refused one, or
+/// `None`. A plugin failure in `wp_sprintf()`'s filters (an `enum` refusal) is answered as it failed.
+pub(crate) fn invalid_args(
     p: &SettingsPorts,
     call: &AdminCall,
+    properties: &[(&str, ArgSchema)],
+    legacy: bool,
 ) -> Option<AdminReply> {
-    let properties = page.value_properties();
-    let legacy: &[&str] = if page.legacy_args() {
-        &DECLARED_ARGS
-    } else {
-        &[]
-    };
+    let legacy: &[&str] = if legacy { &DECLARED_ARGS } else { &[] };
     let declared = properties
         .iter()
         .map(|(name, _)| *name)
@@ -188,14 +185,14 @@ fn invalid_args(
 }
 
 /// `WP_REST_Request::has_valid_params()`'s first check: 400 `rest_missing_callback_param` listing each `required`
-/// argument the request does not give (or gives as null), in the order the route declares them, or `None`.
-fn missing_args(
-    page: &dyn SettingsPage,
+/// argument of `properties` the request does not give (or gives as null), in the order the route declares them, or
+/// `None`.
+pub(crate) fn missing_args(
     p: &SettingsPorts,
     call: &AdminCall,
+    properties: &[(&str, ArgSchema)],
 ) -> Option<AdminReply> {
-    let missing: Vec<&str> = page
-        .value_properties()
+    let missing: Vec<&str> = properties
         .iter()
         .filter(|(name, schema)| {
             schema.required && matches!(param(call, name), None | Some(Value::Null))
@@ -265,12 +262,13 @@ pub(crate) fn check_args(
 
 /// `rest_forbidden` with `rest_authorization_required_code()`: 401 signed out, 403 signed in.
 pub(crate) fn forbidden(p: &SettingsPorts, call: &AdminCall) -> AdminError {
+    forbidden_because(p, call, FORBIDDEN)
+}
+
+/// [`forbidden`] with the refusal `text` (untranslated).
+pub(crate) fn forbidden_because(p: &SettingsPorts, call: &AdminCall, text: &str) -> AdminError {
     let status = if call.user.is_some() { 403 } else { 401 };
-    error(
-        "rest_forbidden",
-        p.shell.helpers.translate(FORBIDDEN),
-        status,
-    )
+    error("rest_forbidden", p.shell.helpers.translate(text), status)
 }
 
 /// A save's steps (the pipeline's hooks). `authorize` reads the request once; a refusal with a body

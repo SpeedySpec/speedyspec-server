@@ -1,5 +1,6 @@
-//! The admin's settings screens over `ss-admin-api/v1` (`settings/{general,media,writing,reading,discussion,all}`),
-//! as WordPress's `wp-admin/v1` settings controllers answer them.
+//! The admin's settings screens over `ss-admin-api/v1`
+//! (`settings/{general,media,writing,reading,discussion,all,privacy}`), as WordPress's `wp-admin/v1` settings
+//! controllers answer them.
 //!
 //! - [`SettingsPage`] is one screen (Strategy): its fields, its body and its save.
 //! - [`SettingsController`] is the reference's base controller (Template Method): the permission checks, `get_item`,
@@ -15,6 +16,9 @@
 //!   [`DismissPendingAdminEmail`]; [`MediaSettings`] is `settings/media`; [`WritingSettings`] is `settings/writing`;
 //!   [`ReadingSettings`] is `settings/reading`; [`DiscussionSettings`] is `settings/discussion`; [`AllSettings`] is
 //!   `settings/all` (the option group `options`), which answers its save itself.
+//! - [`PrivacySettings`], [`SetPrivacyPage`] and [`CreatePrivacyPage`] are `settings/privacy` and
+//!   `settings/privacy/page`: their own handlers, not a [`SettingsPage`], as the reference's privacy controller does
+//!   not extend the settings base.
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
 //!   and bind.
 //!
@@ -42,8 +46,9 @@ pub use notices::{SettingsNotice, notice, prepare_notice};
 pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
 pub use page::{SettingsPage, SubmittedValues};
 pub use pages::{
-    AllSettings, DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings,
-    MediaSettings, ReadingSettings, WritingSettings,
+    AllSettings, CreatePrivacyPage, DiscussionSettings, DismissPendingAdminEmail, GeneralPreview,
+    GeneralSettings, MediaSettings, PrivacySettings, ReadingSettings, SetPrivacyPage,
+    WritingSettings,
 };
 pub use ports::{
     ActionPrinter, SettingsHelpers, SettingsPorts, SettingsPortsFactory, TagAttributes,

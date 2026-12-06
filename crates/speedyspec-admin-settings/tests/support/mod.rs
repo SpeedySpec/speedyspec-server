@@ -7,6 +7,7 @@ pub mod all;
 pub mod classic;
 pub mod discussion;
 pub mod general;
+pub mod privacy;
 pub mod reading;
 pub mod writing;
 
@@ -162,6 +163,12 @@ pub struct World {
     pub utf8: std::cell::Cell<bool>,
     /// The action callbacks `print_on_action` added and not removed yet.
     pub printers: Printers,
+    /// The posts `get_post()` finds, by id: each one's `post_status` column.
+    pub posts: RefCell<HashMap<u64, String>>,
+    /// The features `current_theme_supports()` answers true for.
+    pub theme_supports: RefCell<HashSet<String>>,
+    /// Loading the menu fails as an `admin_init` callback's `wp_die()` does.
+    pub menu_dies: std::cell::Cell<bool>,
 }
 
 impl World {
@@ -207,6 +214,9 @@ impl World {
             dying_updates: RefCell::default(),
             utf8: std::cell::Cell::new(true),
             printers: Rc::default(),
+            posts: RefCell::default(),
+            theme_supports: RefCell::default(),
+            menu_dies: std::cell::Cell::new(false),
         })
     }
 
@@ -312,6 +322,7 @@ impl World {
             locales: None,
             translations: None,
             post_writes: None,
+            privacy: None,
             skipped: Rc::default(),
         }
     }
@@ -406,6 +417,13 @@ impl ShellHooks for World {
 impl MenuSource for World {
     fn entries(&self, user: Option<u64>) -> Result<Vec<MenuEntry>, AdminError> {
         self.note(&format!("menu {user:?}"));
+        if self.menu_dies.get() {
+            return Err(AdminError::Handler {
+                code: "wp_die".into(),
+                message: "admin_init died".into(),
+                status: 500,
+            });
+        }
         Ok(Vec::new())
     }
 }
@@ -761,6 +779,29 @@ impl SettingsHelpers for World {
         self.note("force_show_avatars");
         Box::new(Logged(self.log.clone(), "unforce_show_avatars"))
     }
+    fn post_row_status(&self, id: u64) -> Option<String> {
+        self.note(&format!("get_post {id}"));
+        self.posts.borrow().get(&id).cloned()
+    }
+    fn get_post_status(&self, id: u64) -> Option<String> {
+        self.note(&format!("get_post_status {id}"));
+        self.dies_in("get_post_status");
+        self.posts.borrow().get(&id).cloned()
+    }
+    /// `https://site.test/?page_id={id}` for a post that exists.
+    fn get_permalink(&self, id: u64) -> Option<String> {
+        self.note(&format!("get_permalink {id}"));
+        self.dies_in("get_permalink");
+        self.posts
+            .borrow()
+            .contains_key(&id)
+            .then(|| format!("https://site.test/?page_id={id}"))
+    }
+    fn current_theme_supports(&self, feature: &str) -> bool {
+        self.note(&format!("current_theme_supports {feature}"));
+        self.dies_in("current_theme_supports");
+        self.theme_supports.borrow().contains(feature)
+    }
     fn print_on_action(&self, hook: &str, print: ActionPrinter) -> Box<dyn Restore> {
         self.note(&format!("print_on_action {hook}"));
         self.printers.borrow_mut().insert(hook.to_owned(), print);
@@ -950,8 +991,10 @@ impl ShellHelpers for World {
     fn timezone_string(&self) -> String {
         unimplemented!()
     }
-    fn add_query_arg(&self, _: &str, _: &str, _: &str) -> String {
-        unimplemented!()
+    /// `url` with `key=value` added, unencoded.
+    fn add_query_arg(&self, key: &str, value: &str, url: &str) -> String {
+        let separator = if url.contains('?') { '&' } else { '?' };
+        format!("{url}{separator}{key}={value}")
     }
     fn remove_query_args(&self, _: &[&str], _: &str) -> String {
         unimplemented!()
@@ -973,17 +1016,18 @@ impl ShellHelpers for World {
     fn post_type_meta_caps(&self) -> Vec<String> {
         unimplemented!()
     }
-    /// A stand-in for `html_entity_decode()`: `&amp;`, `&quot;`, `&#039;`, `&#8212;`, `&lt;` and `&gt;`.
+    /// A stand-in for `html_entity_decode()`: `&amp;`, `&quot;`, `&#039;`, `&#8212;`, `&mdash;`, `&lt;` and `&gt;`.
     fn html_entity_decode(&self, s: &str) -> String {
         s.replace("&quot;", "\"")
             .replace("&#8212;", "\u{2014}")
+            .replace("&mdash;", "\u{2014}")
             .replace("&#039;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&amp;", "&")
     }
-    fn admin_url_to(&self, _: &str) -> String {
-        unimplemented!()
+    fn admin_url_to(&self, path: &str) -> String {
+        format!("{ADMIN}{path}")
     }
     fn user_admin_url(&self) -> String {
         unimplemented!()

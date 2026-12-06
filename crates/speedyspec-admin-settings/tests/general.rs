@@ -1385,6 +1385,9 @@ fn general_routes_and_operations() {
             "ss-admin-api/settings-discussion-update /settings/discussion",
             "ss-admin-api/settings-all-read /settings/all",
             "ss-admin-api/settings-all-update /settings/all",
+            "ss-admin-api/settings-privacy-read /settings/privacy",
+            "ss-admin-api/settings-privacy-update /settings/privacy",
+            "ss-admin-api/settings-privacy-page-create /settings/privacy/page",
             "ss-admin-api/settings-general-preview /settings/general/preview",
             "ss-admin-api/settings-general-pending-admin-email /settings/general/pending-admin-email",
         ]
@@ -1407,6 +1410,9 @@ fn general_routes_and_operations() {
             "ss-admin-api/settings-discussion-update",
             "ss-admin-api/settings-all-read",
             "ss-admin-api/settings-all-update",
+            "ss-admin-api/settings-privacy-read",
+            "ss-admin-api/settings-privacy-update",
+            "ss-admin-api/settings-privacy-page-create",
         ]
     );
     let SchemaKind::Object { properties, .. } = &operations[1].spec.input.schema.kind else {

@@ -27,6 +27,7 @@ speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-media-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-privacy-contracts.workspace = true
 speedyspec-wp-settings-contracts.workspace = true
 speedyspec-wp-taxonomy-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true

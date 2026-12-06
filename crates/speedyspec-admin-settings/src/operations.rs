@@ -1,6 +1,7 @@
 //! The settings routes and their operations. Each screen is read with `GET` and saved with `POST`, `PUT` or `PATCH`
 //! on `/settings/{segment}`, as the operations `ss-admin-api/settings-{segment}-read` and `…-update`, which fire the
-//! hooks the route table gives (the reference's, plus each option's `sanitize_option_{option}` on a save).
+//! hooks the route table gives (the reference's, plus each option's `sanitize_option_{option}` on a save). The privacy
+//! screen's three routes are operations over its own handlers.
 
 use std::rc::Rc;
 
@@ -13,10 +14,11 @@ use speedyspec_admin_shell::{ShellOperation, admin_operation};
 use speedyspec_operation_contracts::{Kind, Property, Schema, SchemaKind};
 use speedyspec_rest_contracts::RestMethod;
 
+use crate::pages::privacy_page_args;
 use crate::{
-    AllSettings, DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings,
-    MediaSettings, ReadingSettings, SettingsController, SettingsPage, SettingsPortsFactory,
-    WritingSettings,
+    AllSettings, ArgSchema, CreatePrivacyPage, DiscussionSettings, DismissPendingAdminEmail,
+    GeneralPreview, GeneralSettings, MediaSettings, PrivacySettings, ReadingSettings,
+    SetPrivacyPage, SettingsController, SettingsPage, SettingsPortsFactory, WritingSettings,
 };
 
 /// The general screen's preview, a plain route.
@@ -24,6 +26,26 @@ pub const GENERAL_PREVIEW: &str = "ss-admin-api/settings-general-preview";
 
 /// The general screen's pending admin email, a plain route.
 pub const GENERAL_PENDING_ADMIN_EMAIL: &str = "ss-admin-api/settings-general-pending-admin-email";
+
+/// The privacy screen's read (`GET settings/privacy`).
+pub const PRIVACY_READ: &str = "ss-admin-api/settings-privacy-read";
+
+/// The privacy screen's page choice (`POST settings/privacy`).
+pub const PRIVACY_UPDATE: &str = "ss-admin-api/settings-privacy-update";
+
+/// The privacy screen's page creation (`POST settings/privacy/page`).
+pub const PRIVACY_PAGE_CREATE: &str = "ss-admin-api/settings-privacy-page-create";
+
+/// The hooks of `settings/privacy`: the page load's, then the select's.
+const PRIVACY_HOOKS: [&str; 4] = [
+    "admin_menu",
+    "admin_init",
+    "wp_dropdown_pages",
+    "list_pages",
+];
+
+/// The hooks of `settings/privacy/page`: the page load's.
+const PRIVACY_PAGE_HOOKS: [&str; 2] = ["admin_menu", "admin_init"];
 
 /// One settings screen's routes: its path segment, its option group and the hooks its routes fire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,8 +174,9 @@ fn screens() -> Vec<(&'static SettingsRoute, Rc<dyn SettingsPage>)> {
         .collect()
 }
 
-/// The settings routes, registered at the start of every request: each screen's read and update routes, then the
-/// plain routes (the general screen's preview and pending admin email), which answer through `ports`.
+/// The settings routes, registered at the start of every request: each screen's read and update routes, the privacy
+/// screen's routes, then the plain routes (the general screen's preview and pending admin email), which answer through
+/// `ports`.
 pub fn settings_registrar(ports: SettingsPortsFactory) -> Registrar {
     Rc::new(move |_pages, routes| {
         for (route, _) in screens() {
@@ -161,6 +184,9 @@ pub fn settings_registrar(ports: SettingsPortsFactory) -> Registrar {
                 // The settings routes' patterns always compile.
                 let _ = routes.register(admin_route);
             }
+        }
+        for admin_route in privacy_routes() {
+            let _ = routes.register(admin_route);
         }
         for admin_route in plain_routes(&ports) {
             let _ = routes.register(admin_route);
@@ -201,12 +227,80 @@ fn plain_routes(ports: &SettingsPortsFactory) -> [AdminRoute; 2] {
     ]
 }
 
-/// The settings operations, answering through the ports `ports` builds.
+/// The settings operations, answering through the ports `ports` builds: each screen's, then the privacy screen's.
 pub fn settings_operations(ports: SettingsPortsFactory) -> Vec<ShellOperation> {
-    screens()
+    let mut operations: Vec<ShellOperation> = screens()
         .into_iter()
         .flat_map(|(route, page)| screen_operations(route, page, ports.clone()))
-        .collect()
+        .collect();
+    operations.extend(privacy_operations(ports));
+    operations
+}
+
+/// The privacy screen's routes: `GET` and `POST` on `/settings/privacy`, `POST` on `/settings/privacy/page`.
+fn privacy_routes() -> [AdminRoute; 3] {
+    let admin_route = |name: &str, route: &str, method: RestMethod, hooks: &[&str]| AdminRoute {
+        name: RouteName::new(name).expect("the settings route names are valid"),
+        route: route.into(),
+        methods: vec![method],
+        handler: RouteHandler::Operation(name.to_owned()),
+        capability: None,
+        hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
+    };
+    [
+        admin_route(
+            PRIVACY_READ,
+            "/settings/privacy",
+            RestMethod::Get,
+            &PRIVACY_HOOKS,
+        ),
+        admin_route(
+            PRIVACY_UPDATE,
+            "/settings/privacy",
+            RestMethod::Post,
+            &PRIVACY_HOOKS,
+        ),
+        admin_route(
+            PRIVACY_PAGE_CREATE,
+            "/settings/privacy/page",
+            RestMethod::Post,
+            &PRIVACY_PAGE_HOOKS,
+        ),
+    ]
+}
+
+/// The privacy screen's operations; the update's input declares `page` (not constrained: the handler checks it as the
+/// reference's REST server does, with its codes and messages).
+fn privacy_operations(ports: SettingsPortsFactory) -> [ShellOperation; 3] {
+    let read = admin_operation(
+        PRIVACY_READ,
+        Kind::Query,
+        "Privacy settings",
+        "The Privacy Policy page, its state, the pages to choose from and the notices about it.",
+        Rc::new(PrivacySettings {
+            ports: ports.clone(),
+        }),
+    );
+    let mut update = admin_operation(
+        PRIVACY_UPDATE,
+        Kind::Command,
+        "Set the Privacy Policy page",
+        "Sets the Privacy Policy page, or none.",
+        Rc::new(SetPrivacyPage {
+            ports: ports.clone(),
+        }),
+    );
+    if let SchemaKind::Object { properties, .. } = &mut update.spec.input.schema.kind {
+        properties.extend(described_args(privacy_page_args()));
+    }
+    let create = admin_operation(
+        PRIVACY_PAGE_CREATE,
+        Kind::Command,
+        "Create a Privacy Policy page",
+        "Creates a draft Privacy Policy page with the suggested text, and sets it.",
+        Rc::new(CreatePrivacyPage { ports }),
+    );
+    [read, update, create]
 }
 
 /// A screen's read and update routes.
@@ -267,8 +361,12 @@ fn screen_operations(
 /// The page's value properties (`get_value_properties()`), declared with their descriptions and not constrained
 /// (`Any`): the controller checks them as the reference's REST server does, with its codes and messages.
 fn value_args(page: &dyn SettingsPage) -> IndexMap<String, Property> {
-    page.value_properties()
-        .iter()
+    described_args(page.value_properties())
+}
+
+/// Each of `args` declared with its description and not constrained (`Any`).
+fn described_args(args: &[(&str, ArgSchema)]) -> IndexMap<String, Property> {
+    args.iter()
         .map(|(name, schema)| {
             let property = Property {
                 schema: Schema {

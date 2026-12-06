@@ -1,10 +1,12 @@
-//! The settings screens (one [`SettingsPage`](crate::SettingsPage) Strategy each) and their plain routes.
+//! The settings screens (one [`SettingsPage`](crate::SettingsPage) Strategy each), their plain routes, and the
+//! privacy screen's own handlers.
 
 mod all;
 mod discussion;
 mod general;
 mod general_preview;
 mod media;
+mod privacy;
 mod reading;
 mod writing;
 
@@ -13,6 +15,8 @@ pub use discussion::DiscussionSettings;
 pub use general::GeneralSettings;
 pub use general_preview::{DismissPendingAdminEmail, GeneralPreview};
 pub use media::MediaSettings;
+pub(crate) use privacy::page_args as privacy_page_args;
+pub use privacy::{CreatePrivacyPage, PrivacySettings, SetPrivacyPage};
 pub use reading::ReadingSettings;
 pub use writing::WritingSettings;
 
@@ -116,6 +120,13 @@ fn label(p: &SettingsPorts, html: &str) -> String {
     p.shell
         .helpers
         .html_entity_decode(&p.shell.helpers.strip_tags(html))
+}
+
+/// A page select's option text as the Tag Processor reads what `Walker_PageDropdown` prints: three no-break spaces
+/// (`&nbsp;`) per `depth`, then the label `esc_html()`'d (which keeps the entities it already has) and decoded back to
+/// text, so the label decoded (`ShellHelpers::html_entity_decode`, the same known drift as [`label`]).
+fn indented_label(p: &SettingsPorts, label: &str, depth: u32) -> String {
+    "\u{a0}".repeat(3 * depth as usize) + &p.shell.helpers.html_entity_decode(label)
 }
 
 /// PHP's `trim()`.

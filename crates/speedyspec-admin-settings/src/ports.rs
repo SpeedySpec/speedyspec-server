@@ -11,6 +11,7 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_i18n_contracts::AvailableTranslations;
 use speedyspec_wp_media_contracts::SiteIcons;
 use speedyspec_wp_posts_contracts::{PageChoices, PostFormats, PostWrites};
+use speedyspec_wp_privacy_contracts::PrivacyPolicy;
 use speedyspec_wp_settings_contracts::{
     AllowedOptions, OptionRows, SettingsErrors, SettingsSections,
 };
@@ -19,8 +20,8 @@ use speedyspec_wp_users_contracts::{Avatars, Locales, UserWrites};
 
 /// Everything a settings screen reads through, resolved for one request.
 ///
-/// The language packs (`LanguagePacks`, sites contracts) and the privacy policy (`PrivacyPolicy`, privacy contracts)
-/// join when phase 8's platform release publishes them; until then nothing is bound for them.
+/// The language packs (`LanguagePacks`, sites contracts) join when phase 8's platform release publishes them; until
+/// then nothing is bound for them.
 #[derive(Clone)]
 pub struct SettingsPorts {
     pub shell: ShellPorts,
@@ -49,6 +50,8 @@ pub struct SettingsPorts {
     pub translations: Option<Rc<dyn AvailableTranslations>>,
     /// The privacy screen's page insert.
     pub post_writes: Option<Rc<dyn PostWrites>>,
+    /// The `privacy` area: the privacy policy's suggested text, for the privacy screen's page insert.
+    pub privacy: Option<Rc<dyn PrivacyPolicy>>,
     /// The areas a save skipped because they are unbound (a partial write: the rest was saved), which the answer
     /// lists as `unavailable` (Collecting Parameter, one per request).
     pub skipped: Rc<RefCell<Vec<&'static str>>>,
@@ -120,6 +123,17 @@ pub trait SettingsHelpers {
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;
+    /// `get_post( $id )->post_status`: the status column of the post `get_post()` finds, `None` when it finds none.
+    fn post_row_status(&self, id: u64) -> Option<String>;
+    /// `get_post_status( $id )`, its `get_post_status` filter included, `None` for `false`. A plugin filter's failure
+    /// is kept for [`ShellHelpers::take_failure`](speedyspec_admin_shell::ShellHelpers::take_failure).
+    fn get_post_status(&self, id: u64) -> Option<String>;
+    /// `get_permalink( $id )`, its filters included, `None` for `false`. A plugin filter's failure is kept for
+    /// [`ShellHelpers::take_failure`](speedyspec_admin_shell::ShellHelpers::take_failure).
+    fn get_permalink(&self, id: u64) -> Option<String>;
+    /// `current_theme_supports( $feature )`, its `current_theme_supports-{$feature}` filter included. A plugin
+    /// filter's failure is kept for [`ShellHelpers::take_failure`](speedyspec_admin_shell::ShellHelpers::take_failure).
+    fn current_theme_supports(&self, feature: &str) -> bool;
     /// `add_filter( 'pre_option_show_avatars', '__return_true', 100 )` until the guard drops, which removes it
     /// (`remove_filter()`, on every path: Memento): avatars forced on while the Discussion screen lists them.
     fn force_show_avatars(&self) -> Box<dyn Restore>;
