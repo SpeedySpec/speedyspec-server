@@ -7,9 +7,9 @@
   "route": "/privacy/requests",
   "method": "POST",
   "body": {
+    "confirm": false,
     "type": "export_personal_data",
-    "user": "newperson@example.com",
-    "confirm": false
+    "user": "newperson@example.com"
   },
   "user": "administrator",
   "watch": {
@@ -47,307 +47,16 @@
   "ignore": [
     "/body/list"
   ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
   "expect": {
     "status": 200,
     "body": {
-      "list": {
-        "bulkActions": [
-          {
-            "label": "Resend confirmation requests",
-            "value": "resend"
-          },
-          {
-            "label": "Mark requests as completed",
-            "value": "complete"
-          },
-          {
-            "label": "Delete requests",
-            "value": "delete"
-          }
-        ],
-        "caption": null,
-        "classes": [
-          "widefat",
-          "fixed",
-          "striped",
-          "table-view-list",
-          "privacy_requests"
-        ],
-        "columns": [
-          {
-            "core": true,
-            "hidden": false,
-            "key": "cb",
-            "label": "",
-            "labelHtml": null,
-            "num": false,
-            "primary": false,
-            "sortable": null,
-            "sorted": null
-          },
-          {
-            "core": true,
-            "hidden": false,
-            "key": "email",
-            "label": "Requester",
-            "labelHtml": null,
-            "num": false,
-            "primary": true,
-            "sortable": {
-              "abbr": null,
-              "description": null,
-              "initialDesc": false,
-              "orderby": "requester",
-              "url": "export-personal-data.php?orderby=requester&order=asc"
-            },
-            "sorted": null
-          },
-          {
-            "core": true,
-            "hidden": false,
-            "key": "status",
-            "label": "Status",
-            "labelHtml": null,
-            "num": false,
-            "primary": false,
-            "sortable": null,
-            "sorted": null
-          },
-          {
-            "core": true,
-            "hidden": false,
-            "key": "created_timestamp",
-            "label": "Requested",
-            "labelHtml": null,
-            "num": false,
-            "primary": false,
-            "sortable": {
-              "abbr": null,
-              "description": null,
-              "initialDesc": false,
-              "orderby": "requested",
-              "url": "export-personal-data.php?orderby=requested&order=asc"
-            },
-            "sorted": null
-          },
-          {
-            "core": true,
-            "hidden": false,
-            "key": "next_steps",
-            "label": "Next steps",
-            "labelHtml": null,
-            "num": false,
-            "primary": false,
-            "sortable": null,
-            "sorted": null
-          }
-        ],
-        "headings": {
-          "list": "Export personal data list",
-          "pagination": "Export personal data list navigation",
-          "views": "Filter export personal data list"
-        },
-        "items": [
-          {
-            "actions": {
-              "complete": {
-                "label": "Mark export request for “newperson@example.com” as completed.",
-                "request": {
-                  "body": {
-                    "action": "complete",
-                    "ids": [
-                      9
-                    ],
-                    "type": "export_personal_data"
-                  },
-                  "method": "POST",
-                  "path": "privacy/requests/bulk"
-                }
-              },
-              "download": true,
-              "forceErase": false
-            },
-            "cells": [],
-            "checkboxLabel": "Select newperson@example.com",
-            "email": "newperson@example.com",
-            "id": 9,
-            "mailto": "mailto:newperson@example.com",
-            "nextStep": {
-              "kind": "send-export"
-            },
-            "requested": "1 second ago",
-            "rowClasses": [
-              "status-request-confirmed"
-            ],
-            "rowHeaderLabel": "newperson@example.com",
-            "status": {
-              "date": null,
-              "key": "request-confirmed",
-              "label": "Confirmed"
-            }
-          },
-          {
-            "actions": {
-              "complete": {
-                "label": "Mark export request for “keeper@example.com” as completed.",
-                "request": {
-                  "body": {
-                    "action": "complete",
-                    "ids": [
-                      8
-                    ],
-                    "type": "export_personal_data"
-                  },
-                  "method": "POST",
-                  "path": "privacy/requests/bulk"
-                }
-              },
-              "download": true,
-              "forceErase": false
-            },
-            "cells": [],
-            "checkboxLabel": "Select keeper@example.com",
-            "email": "keeper@example.com",
-            "id": 8,
-            "mailto": "mailto:keeper@example.com",
-            "nextStep": {
-              "kind": "waiting"
-            },
-            "requested": "39 seconds ago",
-            "rowClasses": [
-              "status-request-pending"
-            ],
-            "rowHeaderLabel": "keeper@example.com",
-            "status": {
-              "date": null,
-              "key": "request-pending",
-              "label": "Pending"
-            }
-          },
-          {
-            "actions": {
-              "complete": {
-                "label": "Mark export request for “subscriber@example.com” as completed.",
-                "request": {
-                  "body": {
-                    "action": "complete",
-                    "ids": [
-                      5
-                    ],
-                    "type": "export_personal_data"
-                  },
-                  "method": "POST",
-                  "path": "privacy/requests/bulk"
-                }
-              },
-              "download": true,
-              "forceErase": false
-            },
-            "cells": [],
-            "checkboxLabel": "Select subscriber@example.com",
-            "email": "subscriber@example.com",
-            "id": 5,
-            "mailto": "mailto:subscriber@example.com",
-            "nextStep": {
-              "kind": "waiting"
-            },
-            "requested": "10 minutes ago",
-            "rowClasses": [
-              "status-request-pending"
-            ],
-            "rowHeaderLabel": "subscriber@example.com",
-            "status": {
-              "date": null,
-              "key": "request-pending",
-              "label": "Pending"
-            }
-          }
-        ],
-        "noItems": "No items found.",
-        "pagination": {
-          "links": {
-            "first": null,
-            "last": null,
-            "next": null,
-            "prev": null
-          },
-          "page": 1,
-          "pages": 1,
-          "pagesText": "1",
-          "perPage": 20,
-          "total": 3,
-          "totalText": "3 items"
-        },
-        "query": [],
-        "screenOptions": {
-          "legend": "Columns",
-          "perPage": {
-            "label": "Number of items per page:",
-            "max": 999,
-            "min": 1,
-            "option": "export_personal_data_requests_per_page",
-            "value": 20
-          },
-          "settingsHtml": null,
-          "tableColumns": [
-            {
-              "hidden": false,
-              "key": "email",
-              "label": "Requester"
-            },
-            {
-              "hidden": false,
-              "key": "status",
-              "label": "Status"
-            },
-            {
-              "hidden": false,
-              "key": "created_timestamp",
-              "label": "Requested"
-            },
-            {
-              "hidden": false,
-              "key": "next_steps",
-              "label": "Next steps"
-            }
-          ],
-          "viewMode": null
-        },
-        "search": {
-          "inputId": "requests-search-input",
-          "keep": [],
-          "label": "Search Requests",
-          "shown": true,
-          "value": ""
-        },
-        "views": [
-          {
-            "count": 3,
-            "current": true,
-            "key": "all",
-            "label": "All (3)",
-            "labelHtml": "All <span class=\"count\">(3)</span>",
-            "url": "export-personal-data.php"
-          },
-          {
-            "count": 2,
-            "current": false,
-            "key": "request-pending",
-            "label": "Pending (2)",
-            "labelHtml": "Pending <span class=\"count\">(2)</span>",
-            "url": "export-personal-data.php?filter-status=request-pending"
-          },
-          {
-            "count": 1,
-            "current": false,
-            "key": "request-confirmed",
-            "label": "Confirmed (1)",
-            "labelHtml": "Confirmed <span class=\"count\">(1)</span>",
-            "url": "export-personal-data.php?filter-status=request-confirmed"
-          }
-        ],
-        "viewsHtml": null
-      },
+      "list": "(ignored)",
       "notices": [
         {
           "code": "username_or_email_for_privacy_request",
@@ -363,7 +72,7 @@
     "db_changes": [
       "row posts ID=9 comment_count = \"0\"",
       "row posts ID=9 comment_status = \"closed\"",
-      "row posts ID=9 guid = \"http://localhost:8990/?p=9\"",
+      "row posts ID=9 guid = \"{site}/?p=9\"",
       "row posts ID=9 inserted",
       "row posts ID=9 menu_order = \"0\"",
       "row posts ID=9 ping_status = \"closed\"",

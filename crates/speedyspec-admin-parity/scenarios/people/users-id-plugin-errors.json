@@ -11,10 +11,10 @@
   },
   "body": {
     "fields": {
-      "email": "keeper@example.com",
-      "nickname": "keeper",
       "display_name": "keeper",
-      "first_name": "Forbidden"
+      "email": "keeper@example.com",
+      "first_name": "Forbidden",
+      "nickname": "keeper"
     }
   },
   "user": "administrator",
@@ -56,6 +56,12 @@
       }
     ]
   },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
   "expect": {
     "status": 400,
     "body": {

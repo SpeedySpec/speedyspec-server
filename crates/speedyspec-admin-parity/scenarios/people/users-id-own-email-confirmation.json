@@ -11,9 +11,9 @@
   },
   "body": {
     "fields": {
+      "display_name": "admin",
       "email": "admin-new@example.com",
-      "nickname": "admin",
-      "display_name": "admin"
+      "nickname": "admin"
     },
     "screen": "profile"
   },
@@ -57,6 +57,10 @@
     {
       "pattern": "[0-9a-f]{32}",
       "replace": "{hash}"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
     }
   ],
   "expect": {
@@ -76,7 +80,7 @@
       "row usermeta umeta_id=11 meta_value = \"false\"",
       "row usermeta umeta_id=141 inserted",
       "row usermeta umeta_id=141 meta_key = \"_new_email\"",
-      "row usermeta umeta_id=141 meta_value = \"a:2:{s:4:\\\"hash\\\";s:32:\\\"7a8aa3340b9086c26fb668c90ccb9d73\\\";s:8:\\\"newemail\\\";s:21:\\\"admin-new@example.com\\\";}\"",
+      "row usermeta umeta_id=141 meta_value = \"a:2:{s:4:\\\"hash\\\";s:32:\\\"{hash}\\\";s:8:\\\"newemail\\\";s:21:\\\"admin-new@example.com\\\";}\"",
       "row usermeta umeta_id=141 user_id = \"1\""
     ]
   }

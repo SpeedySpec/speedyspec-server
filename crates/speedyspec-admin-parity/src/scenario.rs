@@ -293,6 +293,73 @@ impl Recorded {
     }
 }
 
+/// What an ignored value is stored as.
+pub const IGNORED: &str = "(ignored)";
+
+/// `recorded` as a scenario stores it: `masks` applied to every string, and each value at an `ignore` pointer replaced
+/// with [`IGNORED`]. A recording keeps no generated secret, token or run-dependent value, and still compares the same:
+/// masks are applied to both answers again, and an ignored value is compared for presence only.
+pub fn scrubbed(
+    recorded: &Recorded,
+    ignore: &[String],
+    masks: &[Mask],
+) -> Result<Recorded, String> {
+    let mut document = recorded.to_document();
+    apply_masks(&mut document, masks)?;
+    let ignore: Vec<Vec<&str>> = ignore.iter().map(|p| split_pointer(p)).collect();
+    fn walk(value: &mut Value, path: &mut Vec<String>, ignore: &[Vec<&str>]) {
+        if !path.is_empty() && ignored(path, ignore) {
+            *value = Value::from(IGNORED);
+            return;
+        }
+        match value {
+            Value::Object(fields) => {
+                for (key, item) in fields.iter_mut() {
+                    path.push(key.clone());
+                    walk(item, path, ignore);
+                    path.pop();
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter_mut().enumerate() {
+                    path.push(i.to_string());
+                    walk(item, path, ignore);
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(&mut document, &mut Vec::new(), &ignore);
+    let strings = |key: &str| -> Vec<String> {
+        document[key]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Ok(Recorded {
+        status: recorded.status,
+        body: document["body"].clone(),
+        headers: recorded
+            .headers
+            .iter()
+            .map(|(name, _)| {
+                let value = document["headers"][name.as_str()]
+                    .as_str()
+                    .unwrap_or_default();
+                (name.clone(), value.to_owned())
+            })
+            .collect(),
+        hooks: strings("hooks"),
+        db_changes: strings("db_changes"),
+    })
+}
+
 /// Every difference between `expected` and `actual`, skipping the values at `ignore`.
 pub fn compare(expected: &Recorded, actual: &Recorded, ignore: &[String]) -> Vec<Mismatch> {
     compare_documents(expected.to_document(), actual.to_document(), ignore)

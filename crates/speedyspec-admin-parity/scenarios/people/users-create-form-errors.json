@@ -8,10 +8,10 @@
   "method": "POST",
   "body": {
     "fields": {
-      "user_login": "",
       "email": "not-an-email",
       "pass1": "a",
-      "pass2": "b"
+      "pass2": "b",
+      "user_login": ""
     }
   },
   "user": "administrator",
@@ -50,6 +50,12 @@
       }
     ]
   },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
   "expect": {
     "status": 400,
     "body": {

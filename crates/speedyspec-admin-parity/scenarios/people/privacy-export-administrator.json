@@ -46,6 +46,16 @@
       }
     ]
   },
+  "mask": [
+    {
+      "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
   "expect": {
     "status": 200,
     "body": {
@@ -70,7 +80,7 @@
             },
             {
               "name": "User Registration Date",
-              "value": "2026-12-06 07:20:10"
+              "value": "{date}"
             },
             {
               "name": "User Display Name",

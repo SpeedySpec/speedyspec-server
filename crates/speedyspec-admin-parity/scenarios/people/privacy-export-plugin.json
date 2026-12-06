@@ -53,6 +53,10 @@
     {
       "pattern": "wp-personal-data-file-[A-Za-z0-9]+\\.zip",
       "replace": "wp-personal-data-file-{random}.zip"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
     }
   ],
   "expect": {
@@ -72,7 +76,7 @@
         }
       ],
       "done": true,
-      "url": "http://localhost:8990/wp-content/uploads/wp-personal-data-exports/wp-personal-data-file-D4dqhk8s6YCPRKKNxRP8oxxyUsem2S2P.zip"
+      "url": "{site}/wp-content/uploads/wp-personal-data-exports/wp-personal-data-file-{random}.zip"
     },
     "headers": [],
     "hooks": [

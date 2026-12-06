@@ -30,6 +30,10 @@
     {
       "pattern": "[0-9a-f]{32}",
       "replace": "{hash}"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
     }
   ],
   "expect": {

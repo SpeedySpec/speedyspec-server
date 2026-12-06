@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use speedyspec_admin_parity::scenario::{Mask, Recorded, compare, compare_masked, fill_route};
+use speedyspec_admin_parity::scenario::{
+    IGNORED, Mask, Recorded, compare, compare_masked, fill_route, scrubbed,
+};
 use speedyspec_admin_parity::transport::{parse_cgi, parse_http};
 
 fn answer(body: serde_json::Value) -> Recorded {
@@ -86,4 +88,43 @@ fn http_and_cgi_answers() {
     assert_eq!(cgi.header("Allow"), Some("GET"));
     assert!(cgi.header("Status").is_none());
     assert_eq!(parse_cgi(b"Content-Type: text/plain\r\n\r\nok").status, 200);
+}
+
+/// A recording is stored scrubbed: masks applied to every string, ignored values replaced, and it still compares equal
+/// to the raw answer it came from.
+#[test]
+fn recordings_are_stored_scrubbed() {
+    let mut raw = answer(
+        json!({"password": "s3cret", "location": "https://a.test/?password=s3cret&x=1", "n": 3}),
+    );
+    raw.db_changes =
+        vec!["row usermeta umeta_id=9 meta_value = \"0123456789abcdef0123456789abcdef\"".into()];
+    let ignore = vec!["/body/password".to_owned()];
+    let masks = [
+        Mask {
+            pattern: "password=[^&\"]+".into(),
+            replace: "password={password}".into(),
+        },
+        Mask {
+            pattern: "[0-9a-f]{32}".into(),
+            replace: "{hash}".into(),
+        },
+    ];
+    let stored = scrubbed(&raw, &ignore, &masks).unwrap();
+    assert_eq!(stored.body["password"], IGNORED);
+    assert_eq!(
+        stored.body["location"],
+        "https://a.test/?password={password}&x=1"
+    );
+    assert_eq!(stored.body["n"], 3);
+    assert_eq!(
+        stored.db_changes,
+        ["row usermeta umeta_id=9 meta_value = \"{hash}\""]
+    );
+    assert!(!serde_json::to_string(&stored).unwrap().contains("s3cret"));
+    assert!(
+        compare_masked(&stored, &raw, &ignore, &masks)
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -1,7 +1,7 @@
 {
   "name": "users-network-existing",
   "enabled": false,
-  "note": "multisite: the replay's stand-in app is a single site, and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "note": "stand-in: the replay's stand-in app is a single site (no multisite), and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/users/existing",
@@ -47,6 +47,12 @@
       }
     ]
   },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
   "expect": {
     "status": 200,
     "body": {
@@ -65,7 +71,7 @@
       "row usermeta umeta_id=126 user_id = \"5\"",
       "row usermeta umeta_id=127 inserted",
       "row usermeta umeta_id=127 meta_key = \"source_domain\"",
-      "row usermeta umeta_id=127 meta_value = \"localhost:8992\"",
+      "row usermeta umeta_id=127 meta_value = \"{site}\"",
       "row usermeta umeta_id=127 user_id = \"5\"",
       "row usermeta umeta_id=128 inserted",
       "row usermeta umeta_id=128 meta_key = \"wp_capabilities\"",
