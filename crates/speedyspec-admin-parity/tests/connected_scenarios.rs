@@ -61,3 +61,56 @@ fn admit_without_a_proof_is_a_plain_no_route_in_every_case() {
         assert_eq!(file.scenario.expect.body["code"], "rest_no_route");
     }
 }
+
+#[test]
+fn routes_unbound_is_enabled_signed_out_and_replays_against_the_unbound_answer() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    use speedyspec_admin_parity::replay::{Outcome, replay};
+    use speedyspec_admin_parity::transport::HttpTarget;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = load_dir(&root.join("scenarios/members")).unwrap();
+    let file = files
+        .into_iter()
+        .find(|f| f.scenario.name == "member-routes-unbound")
+        .unwrap();
+    assert!(file.scenario.enabled && file.scenario.user.is_none());
+
+    // A stand-in worker with no front key, answering as case_no_front says.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&buf[..n]);
+        }
+        let line = String::from_utf8_lossy(&raw)
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned();
+        let body = r#"{"code":"rest_no_route","message":"No route was found matching the URL and request method.","data":{"status":404},"unavailable":["members"]}"#;
+        write!(
+            stream,
+            "HTTP/1.0 404 Not Found\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        line
+    });
+    let report = replay(&HttpTarget::new(&url).unwrap(), &[file], None);
+    assert_eq!(report.outcomes[0].outcome, Outcome::Passed, "{report}");
+    assert_eq!(
+        server.join().unwrap(),
+        "GET /wp-json/ss-admin-api/v1/sites/12/posts HTTP/1.0"
+    );
+}
