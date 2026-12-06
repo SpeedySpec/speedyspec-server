@@ -5,7 +5,10 @@
 //! A request authenticated by a fine-grained API token ([`AdminRestRoutes::with_token_scopes`]) reaches only what its
 //! scopes allow: after route matching and before the permission check, a plain or operation route whose name,
 //! write-ness or current blog the scopes do not cover answers 403 `ss_admin_token_scope`. The token user's
-//! capabilities still apply after that.
+//! capabilities still apply after that. Any other path in the namespace (a plugin's `register_rest_route()` there, or
+//! no route at all) answers the same 403 to a token, since no scope can name it; only the namespace index stays open.
+//! A token request never embeds (Ruling P53): its `_embed` is dropped, so no linked resource (`wp/v2`, which tokens
+//! never authenticate, R10) is fetched as the token's user.
 //!
 //! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
 //! REST request; the composition root adapts it to the operation dispatcher).
@@ -82,17 +85,14 @@ impl AdminRestRoutes {
         self
     }
 
-    /// Whether the request's token, if any, allows calling `route` with `method` on the current blog. A write is any
-    /// method but `GET`, `HEAD` and `OPTIONS` (the method after WordPress's `_method` / `X-HTTP-Method-Override`).
-    fn token_allows(&self, route: &RouteName, method: RestMethod) -> bool {
-        let Some(scopes) = (self.token_scopes)() else {
-            return true;
-        };
+    /// Whether a token with `scopes` may call `route` with `method` on the current blog. A write is any method but
+    /// `GET`, `HEAD` and `OPTIONS` (the method after WordPress's `_method` / `X-HTTP-Method-Override`).
+    fn token_allows(&self, scopes: &[TokenScope], route: &RouteName, method: RestMethod) -> bool {
         let write = !matches!(
             method,
             RestMethod::Get | RestMethod::Head | RestMethod::Options
         );
-        scopes_allow(&scopes, route.as_str(), write, (self.current_blog)())
+        scopes_allow(scopes, route.as_str(), write, (self.current_blog)())
     }
 
     /// The REST root the namespace index links to (`up`, and its own route's `self`): WordPress's `rest_url()`.
@@ -323,6 +323,14 @@ fn operation_error(error: AdminError) -> OperationError {
     out
 }
 
+/// Whether `path` is in the admin namespace (`/ss-admin-api/v1` or below it), in any letter case, as WordPress
+/// matches routes.
+fn in_namespace(path: &str) -> bool {
+    let path = path.trim_start_matches('/').to_ascii_lowercase();
+    path.strip_prefix(NAMESPACE)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// The answer to a token request its scopes do not allow.
 fn token_scope_refused() -> RestResponse {
     reply_response(AdminReply {
@@ -368,12 +376,25 @@ impl NativeRoutes for AdminRestRoutes {
             let r = request.borrow();
             (r.method, r.path.clone())
         };
+        let token = (self.token_scopes)();
         let Some(found) = self.router.find(method, &path) else {
-            return self.namespace_index(method, &path);
+            if let Some(index) = self.namespace_index(method, &path) {
+                return Some(index);
+            }
+            // Not an admin route but in its namespace: served by the operation route table (a plugin's legacy
+            // route), out of every token's reach.
+            if token.is_some() && in_namespace(&path) {
+                return Some(token_scope_refused());
+            }
+            return None;
         };
-        // Before any permission check: a plain route's capability and an operation route's own permission alike.
-        if !self.token_allows(&found.route.name, method) {
-            return Some(token_scope_refused());
+        if let Some(scopes) = &token {
+            // Before any permission check: a plain route's capability and an operation route's own permission alike.
+            if !self.token_allows(scopes, &found.route.name, method) {
+                return Some(token_scope_refused());
+            }
+            // Ruling P53: nothing is embedded for a token.
+            request.borrow_mut().query_params.shift_remove("_embed");
         }
         let RouteHandler::Plain(handler) = &found.route.handler else {
             // Operation routes are served by the operation route table.
