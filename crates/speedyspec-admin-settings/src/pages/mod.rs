@@ -1,5 +1,6 @@
 //! The settings screens (one [`SettingsPage`](crate::SettingsPage) Strategy each) and their plain routes.
 
+mod all;
 mod discussion;
 mod general;
 mod general_preview;
@@ -7,6 +8,7 @@ mod media;
 mod reading;
 mod writing;
 
+pub use all::AllSettings;
 pub use discussion::DiscussionSettings;
 pub use general::GeneralSettings;
 pub use general_preview::{DismissPendingAdminEmail, GeneralPreview};

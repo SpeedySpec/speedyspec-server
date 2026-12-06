@@ -114,6 +114,9 @@ pub trait SettingsHelpers {
     /// `wp_generate_password( $length, $special_chars )`, its `random_password` filter included. A plugin filter's
     /// failure is kept for [`ShellHelpers::take_failure`](speedyspec_admin_shell::ShellHelpers::take_failure).
     fn wp_generate_password(&self, length: u32, special_chars: bool) -> String;
+    /// `_wp_connectors_mask_api_key( $key )`: all but the last four characters as bullets (at most 16), a key of four
+    /// characters or fewer as it is.
+    fn connectors_mask_api_key(&self, key: &str) -> String;
     /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
     /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;

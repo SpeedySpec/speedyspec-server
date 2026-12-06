@@ -14,8 +14,9 @@ use speedyspec_operation_contracts::{Kind, Property, Schema, SchemaKind};
 use speedyspec_rest_contracts::RestMethod;
 
 use crate::{
-    DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings,
-    ReadingSettings, SettingsController, SettingsPage, SettingsPortsFactory, WritingSettings,
+    AllSettings, DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings,
+    MediaSettings, ReadingSettings, SettingsController, SettingsPage, SettingsPortsFactory,
+    WritingSettings,
 };
 
 /// The general screen's preview, a plain route.
@@ -138,6 +139,7 @@ fn strategy(page: &str) -> Option<Rc<dyn SettingsPage>> {
         "writing" => Some(Rc::new(WritingSettings::default())),
         "reading" => Some(Rc::new(ReadingSettings)),
         "discussion" => Some(Rc::new(DiscussionSettings)),
+        "options" => Some(Rc::new(AllSettings)),
         _ => None,
     }
 }
@@ -233,6 +235,7 @@ fn screen_operations(
     ports: SettingsPortsFactory,
 ) -> [ShellOperation; 2] {
     let values = value_args(page.as_ref());
+    let legacy = page.legacy_args();
     let controller = Rc::new(SettingsController { page, ports });
     let read = admin_operation(
         &route.read_name(),
@@ -245,12 +248,18 @@ fn screen_operations(
         &route.update_name(),
         Kind::Command,
         &format!("Save {} settings", route.segment),
-        "Saves the fields given, and the controls plugins added to the screen.",
+        if legacy {
+            "Saves the fields given, and the controls plugins added to the screen."
+        } else {
+            "Saves the rows given."
+        },
         Rc::new(Update(controller)),
     );
     if let SchemaKind::Object { properties, .. } = &mut update.spec.input.schema.kind {
         properties.extend(values);
-        properties.extend(legacy_args());
+        if legacy {
+            properties.extend(legacy_args());
+        }
     }
     [read, update]
 }

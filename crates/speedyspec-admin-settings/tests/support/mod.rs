@@ -3,6 +3,7 @@
 //! what it is asked in one shared log.
 #![allow(dead_code)]
 
+pub mod all;
 pub mod classic;
 pub mod discussion;
 pub mod general;
@@ -739,6 +740,15 @@ impl SettingsHelpers for World {
             .borrow()
             .clone()
             .unwrap_or_else(|| format!("pw{:06}", self.passwords.get()))
+    }
+    /// `_wp_connectors_mask_api_key()`: bullets for all but the last four characters (at most 16), a key of four
+    /// characters or fewer as it is.
+    fn connectors_mask_api_key(&self, key: &str) -> String {
+        self.note("connectors_mask_api_key");
+        if key.len() <= 4 {
+            return key.to_owned();
+        }
+        "\u{2022}".repeat((key.len() - 4).min(16)) + &key[key.len() - 4..]
     }
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore> {
         self.note("fill_post");

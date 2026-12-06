@@ -140,6 +140,8 @@ pub enum ArgKind {
     StringOrInteger,
     /// `['string', 'integer', 'boolean']`.
     StringIntegerOrBoolean,
+    /// `object` whose `additionalProperties` are strings (`{ "type": "string" }`), each checked as `{param}[{key}]`.
+    StringMap,
 }
 
 impl ArgKind {
@@ -153,6 +155,7 @@ impl ArgKind {
             ArgKind::IntegerOrString => "integer,string",
             ArgKind::StringOrInteger => "string,integer",
             ArgKind::StringIntegerOrBoolean => "string,integer,boolean",
+            ArgKind::StringMap => "object",
         }
     }
 
@@ -220,6 +223,8 @@ pub struct ArgSchema {
     pub pattern: Option<ArgPattern>,
     /// `enum`, of strings.
     pub enum_values: Option<&'static [&'static str]>,
+    /// `required`: a request without the argument (or with it null) is refused with `rest_missing_callback_param`.
+    pub required: bool,
 }
 
 impl ArgSchema {
@@ -233,6 +238,7 @@ impl ArgSchema {
             maximum: None,
             pattern: None,
             enum_values: None,
+            required: false,
         }
     }
 }
@@ -310,6 +316,14 @@ pub(crate) fn validate_value(
                 return Err(invalid_type(kind));
             }
         }
+        ArgKind::StringMap => {
+            let entries = rest_object(value).ok_or_else(|| invalid_type(kind))?;
+            let property = ArgSchema::of(ArgKind::String, "");
+            for (key, item) in &entries {
+                let param = format!("{param}[{key}]");
+                validate_value(item, &property, &param, translate, plural, sprintf)?;
+            }
+        }
         // `resolve()` answers one type.
         ArgKind::IntegerOrString | ArgKind::StringOrInteger | ArgKind::StringIntegerOrBoolean => {}
     }
@@ -369,6 +383,14 @@ pub(crate) fn sanitize_value(value: &Value, schema: &ArgSchema) -> Value {
             ArgKind::IntegerOrString | ArgKind::StringOrInteger | ArgKind::StringIntegerOrBoolean,
         ) => value.clone(),
         Some(ArgKind::String) => Value::String(php_text(value)),
+        // `rest_sanitize_object()`, then each property as a string.
+        Some(ArgKind::StringMap) => Value::Map(
+            rest_object(value)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(key, item)| (key, Value::String(php_text(&item))))
+                .collect(),
+        ),
         Some(ArgKind::Integer) => Value::Int(numeric(value).map_or(0, |n| n as i64)),
         Some(ArgKind::Number) => Value::Float(numeric(value).unwrap_or(0.0)),
         Some(ArgKind::Boolean) => Value::Bool(match value {
@@ -483,6 +505,28 @@ pub(crate) fn rest_list(value: &Value) -> Option<Vec<Value>> {
             Some(split(&php_text(value)))
         }
         Value::Null | Value::DateTime(_) => None,
+    }
+}
+
+/// `rest_is_object()` then `rest_sanitize_object()`: a map's entries, a list's by index (a PHP array), `''` as no entry;
+/// `None` for anything else.
+fn rest_object(value: &Value) -> Option<Vec<(String, Value)>> {
+    match value {
+        Value::Map(entries) => Some(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        ),
+        Value::List(items) => Some(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v.clone()))
+                .collect(),
+        ),
+        Value::String(s) if s.is_empty() => Some(Vec::new()),
+        _ => None,
     }
 }
 

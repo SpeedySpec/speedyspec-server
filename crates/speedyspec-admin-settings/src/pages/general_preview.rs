@@ -67,11 +67,11 @@ impl PlainRouteHandler for GeneralPreview {
         if !invalid.is_empty() {
             return Ok(invalid_param_details(&p.shell, &invalid));
         }
-        if !p
-            .shell
-            .identity
-            .can(call.user, &GeneralSettings.read_capability(&p), &[])
-        {
+        let capability = match GeneralSettings.read_capability(&p, call.user) {
+            Ok(capability) => capability,
+            Err(error) => return Ok(error_reply(error)),
+        };
+        if !p.shell.identity.can(call.user, &capability, &[]) {
             return Ok(error_reply(forbidden(&p, call)));
         }
         let given = |name: &str| {
@@ -101,11 +101,11 @@ impl PlainRouteHandler for DismissPendingAdminEmail {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
         let page = GeneralSettings;
-        if !p
-            .shell
-            .identity
-            .can(call.user, &page.read_capability(&p), &[])
-        {
+        let capability = match page.read_capability(&p, call.user) {
+            Ok(capability) => capability,
+            Err(error) => return Ok(error_reply(error)),
+        };
+        if !p.shell.identity.can(call.user, &capability, &[]) {
             return Ok(error_reply(forbidden(&p, call)));
         }
         let dismissed = checked(&p, p.shell.options.delete_option("adminhash"))

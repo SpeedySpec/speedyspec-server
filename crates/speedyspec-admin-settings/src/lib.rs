@@ -13,7 +13,8 @@
 //!   settings screen, captured on the classic screen.
 //! - [`GeneralSettings`] is `settings/general`, with its plain routes [`GeneralPreview`] and
 //!   [`DismissPendingAdminEmail`]; [`MediaSettings`] is `settings/media`; [`WritingSettings`] is `settings/writing`;
-//!   [`ReadingSettings`] is `settings/reading`; [`DiscussionSettings`] is `settings/discussion`.
+//!   [`ReadingSettings`] is `settings/reading`; [`DiscussionSettings`] is `settings/discussion`; [`AllSettings`] is
+//!   `settings/all` (the option group `options`), which answers its save itself.
 //! - [`settings_registrar`] and [`settings_operations`] give the routes and operations for the runtime to register
 //!   and bind.
 //!
@@ -41,8 +42,8 @@ pub use notices::{SettingsNotice, notice, prepare_notice};
 pub use operations::{SETTINGS_ROUTES, SettingsRoute, settings_operations, settings_registrar};
 pub use page::{SettingsPage, SubmittedValues};
 pub use pages::{
-    DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings, MediaSettings,
-    ReadingSettings, WritingSettings,
+    AllSettings, DiscussionSettings, DismissPendingAdminEmail, GeneralPreview, GeneralSettings,
+    MediaSettings, ReadingSettings, WritingSettings,
 };
 pub use ports::{
     ActionPrinter, SettingsHelpers, SettingsPorts, SettingsPortsFactory, TagAttributes,

@@ -3,7 +3,7 @@
 
 use indexmap::IndexMap;
 use speedyspec_admin::Restore;
-use speedyspec_admin_contracts::AdminError;
+use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply};
 use speedyspec_admin_shell::SettingsError;
 use speedyspec_operation_contracts::Value;
 
@@ -14,9 +14,47 @@ pub trait SettingsPage {
     /// The option group, e.g. `general` (`options` for `settings/all`).
     fn page(&self) -> &'static str;
 
-    /// `get_read_capability()`: who may read the screen.
-    fn read_capability(&self, _p: &SettingsPorts) -> String {
-        "manage_options".into()
+    /// `get_read_capability()`: who may read the screen, for `user` (the current user). A screen whose capability
+    /// follows a filter runs it, so a plugin failure there is the caller's failure.
+    fn read_capability(
+        &self,
+        _p: &SettingsPorts,
+        _user: Option<u64>,
+    ) -> Result<String, AdminError> {
+        Ok("manage_options".into())
+    }
+
+    /// Whether a save takes the plugins' controls, `legacy` and `legacyNames` (`get_update_args()` declares them).
+    /// Default yes; All Settings has no plugin controls.
+    fn legacy_args(&self) -> bool {
+        true
+    }
+
+    /// `update_item_permissions_check()`'s own refusals, once the caller has the save capability
+    /// (`option_page_capability_{page}`), and the areas the screen's save needs beyond `settings` (answered 501 before
+    /// anything is written). Default none.
+    fn authorize_save(&self, _p: &SettingsPorts, _call: &AdminCall) -> Result<(), AdminError> {
+        Ok(())
+    }
+
+    /// The values of a save whose request does not give the screen's fields (All Settings' `changed` rows), already
+    /// checked and sanitized against their schema, in the request's order: they are what the bridge posts and what
+    /// the save may write (each one's `sanitize_option_{option}` is a hook of the save). `None` (the default): the
+    /// fields given.
+    fn submitted_values(&self, _call: &AdminCall) -> Option<Vec<(String, Value)>> {
+        None
+    }
+
+    /// `update_item()`, for a screen that answers its save itself (All Settings): the save of `values` and its
+    /// answer, in the write pipeline. `None` (the default): the controller saves through [`save`](Self::save) and
+    /// answers as the reference's base controller.
+    fn update(
+        &self,
+        _p: &SettingsPorts,
+        _call: &AdminCall,
+        _values: &SubmittedValues,
+    ) -> Option<Result<AdminReply, AdminError>> {
+        None
     }
 
     /// `get_fields()`: the fields the site has, in screen order. A screen whose fields follow options or filters reads

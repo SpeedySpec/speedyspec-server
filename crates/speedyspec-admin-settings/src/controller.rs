@@ -44,17 +44,18 @@ impl SettingsController {
     /// `get_item_permissions_check()` and `get_item()`: the screen's settings, for a user with its read capability.
     pub fn read(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        let answer = if p
-            .shell
-            .identity
-            .can(call.user, &self.page.read_capability(&p), &[])
-        {
-            self.page
-                .settings(&p, call.user)
-                .map(|settings| AdminReply::ok(Value::Map(settings)))
-        } else {
-            Err(forbidden(&p, call))
-        };
+        let answer = self
+            .page
+            .read_capability(&p, call.user)
+            .and_then(|capability| {
+                if p.shell.identity.can(call.user, &capability, &[]) {
+                    self.page
+                        .settings(&p, call.user)
+                        .map(|settings| AdminReply::ok(Value::Map(settings)))
+                } else {
+                    Err(forbidden(&p, call))
+                }
+            });
         Ok(answer.unwrap_or_else(error_reply))
     }
 
@@ -63,6 +64,9 @@ impl SettingsController {
     /// pipeline.
     pub fn update(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
+        if let Some(refusal) = missing_args(self.page.as_ref(), &p, call) {
+            return Ok(refusal);
+        }
         if let Some(refusal) = invalid_args(self.page.as_ref(), &p, call) {
             return Ok(refusal);
         }
@@ -103,11 +107,12 @@ impl SettingsController {
 
 /// See [`SettingsController::write_steps`]: `fields` are the page's fields as the save's authorization read them, so
 /// a save reads its fields no more often than the reference's `update_item()` (directly, through
-/// `get_unavailable_fields()` and through `save()`).
+/// `get_unavailable_fields()` and through `save()`); for a screen whose save is not its fields
+/// ([`SettingsPage::submitted_values`]), the names it was given.
 fn write_steps(
     page: &dyn SettingsPage,
     p: &SettingsPorts,
-    fields: &[&'static str],
+    fields: &[&str],
 ) -> Result<WriteSteps, AdminError> {
     let group_name = page.page();
     let mut hooks = route_hooks(group_name);
@@ -142,10 +147,15 @@ fn invalid_args(
     call: &AdminCall,
 ) -> Option<AdminReply> {
     let properties = page.value_properties();
+    let legacy: &[&str] = if page.legacy_args() {
+        &DECLARED_ARGS
+    } else {
+        &[]
+    };
     let declared = properties
         .iter()
         .map(|(name, _)| *name)
-        .chain(DECLARED_ARGS)
+        .chain(legacy.iter().copied())
         .collect::<Vec<_>>();
     // A plugin failure in `wp_sprintf()`: the arguments after it are not checked.
     let died = RefCell::new(None);
@@ -175,6 +185,38 @@ fn invalid_args(
         return Some(error_reply(failed(&p.shell, failure)));
     }
     (!invalid.is_empty()).then(|| invalid_param_details(&p.shell, &invalid))
+}
+
+/// `WP_REST_Request::has_valid_params()`'s first check: 400 `rest_missing_callback_param` listing each `required`
+/// argument the request does not give (or gives as null), in the order the route declares them, or `None`.
+fn missing_args(
+    page: &dyn SettingsPage,
+    p: &SettingsPorts,
+    call: &AdminCall,
+) -> Option<AdminReply> {
+    let missing: Vec<&str> = page
+        .value_properties()
+        .iter()
+        .filter(|(name, schema)| {
+            schema.required && matches!(param(call, name), None | Some(Value::Null))
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    let message = p
+        .shell
+        .helpers
+        .translate("Missing parameter(s): %s")
+        .replacen("%s", &missing.join(", "), 1);
+    let params = Value::List(missing.iter().map(|name| Value::from(*name)).collect());
+    Some(error_body_reply(
+        400,
+        "rest_missing_callback_param",
+        message,
+        Value::map([("status", Value::Int(400)), ("params", params)]),
+    ))
 }
 
 /// Each of `declared` the request gives (the body's keys, then the query's, in order), checked by `check`: the refused
@@ -246,13 +288,14 @@ struct SettingsStage<'a> {
 
 impl SettingsStage<'_> {
     /// `update_item()`'s first steps: refuse the unavailable fields given, keep the fields given (of `available`) and
-    /// not null, parse `legacy` and `legacyNames`.
+    /// not null (or the page's own values, [`SettingsPage::submitted_values`]), parse `legacy` and `legacyNames` (when
+    /// the route takes them). With the names the save may write: `available`, or the page's values' names.
     fn submitted(
         &self,
         call: &AdminCall,
         available: &[&'static str],
         unavailable: Vec<&'static str>,
-    ) -> Result<SubmittedValues, AdminReply> {
+    ) -> Result<(SubmittedValues, Vec<String>), AdminReply> {
         let p = self.p;
         let invalid: Vec<&str> = unavailable
             .into_iter()
@@ -276,9 +319,41 @@ impl SettingsStage<'_> {
                 Value::map([("status", Value::Int(400)), ("params", params)]),
             ));
         }
-        // Checked against their schema already: sanitized as `rest_sanitize_value_from_schema()` does.
+        let (values, written) = match self.page.submitted_values(call) {
+            Some(values) => {
+                let written = values.iter().map(|(name, _)| name.clone()).collect();
+                (values, written)
+            }
+            None => {
+                let written = available.iter().map(|field| (*field).to_owned()).collect();
+                (self.field_values(call, available), written)
+            }
+        };
+        // Checked against their schema already: lists (`rest_sanitize_array()`).
+        let (legacy, legacy_names) = if self.page.legacy_args() {
+            let legacy = param(call, "legacy")
+                .map(|pairs| parse_legacy_values(&rest_list(pairs).unwrap_or_default()));
+            let legacy_names = param(call, "legacyNames")
+                .map(|names| parse_legacy_names(&rest_list(names).unwrap_or_default()))
+                .unwrap_or_default();
+            (legacy, legacy_names)
+        } else {
+            (None, Vec::new())
+        };
+        let submitted = SubmittedValues {
+            values,
+            legacy,
+            legacy_names,
+            user: call.user,
+        };
+        Ok((submitted, written))
+    }
+
+    /// The fields given (of `available`, then the page's extra values) and not null, sanitized as
+    /// `rest_sanitize_value_from_schema()` does (they were checked against their schema already).
+    fn field_values(&self, call: &AdminCall, available: &[&'static str]) -> Vec<(String, Value)> {
         let properties = self.page.value_properties();
-        let values = available
+        available
             .iter()
             .chain(self.page.extra_values())
             .filter_map(|field| match param(call, field) {
@@ -291,19 +366,7 @@ impl SettingsStage<'_> {
                     Some(((*field).to_owned(), value))
                 }
             })
-            .collect();
-        // Checked against their schema already: lists (`rest_sanitize_array()`).
-        let legacy = param(call, "legacy")
-            .map(|pairs| parse_legacy_values(&rest_list(pairs).unwrap_or_default()));
-        let legacy_names = param(call, "legacyNames")
-            .map(|names| parse_legacy_names(&rest_list(names).unwrap_or_default()))
-            .unwrap_or_default();
-        Ok(SubmittedValues {
-            values,
-            legacy,
-            legacy_names,
-            user: call.user,
-        })
+            .collect()
     }
 
     /// The bridge's `$_POST`: the fields as the classic form posts them (a boolean is a checkbox: its on-value, or
@@ -332,26 +395,32 @@ impl SettingsStage<'_> {
         }
         post
     }
+}
 
-    /// `prepare_settings_errors()`.
-    fn prepared(&self, errors: &[SettingsError]) -> Result<Vec<PreparedError>, AdminError> {
-        errors
-            .iter()
-            .map(|e| {
-                Ok(PreparedError {
-                    setting: e.setting.clone(),
-                    code: e.code.clone(),
-                    notice: notice(self.p, &e.message, &e.kind, true),
-                    field: self.page.field_for_error(self.p, e)?,
-                })
+/// `prepare_settings_errors()`: each error's notice (with its markup) and the field of the screen it is about
+/// (`field_for`, the page's `get_field_for_error()`).
+pub(crate) fn prepare_errors(
+    p: &SettingsPorts,
+    errors: &[SettingsError],
+    field_for: impl Fn(&SettingsError) -> Result<Option<String>, AdminError>,
+) -> Result<Vec<PreparedError>, AdminError> {
+    errors
+        .iter()
+        .map(|e| {
+            Ok(PreparedError {
+                setting: e.setting.clone(),
+                code: e.code.clone(),
+                notice: notice(p, &e.message, &e.kind, true),
+                field: field_for(e)?,
             })
-            .collect()
-    }
+        })
+        .collect()
 }
 
 impl WriteStage for SettingsStage<'_> {
-    /// `update_item_permissions_check()`: the capability `option_page_capability_{page}` gives; then the `settings`
-    /// area (a save cannot run without it: 501, nothing written); then the request's fields.
+    /// `update_item_permissions_check()`: the capability `option_page_capability_{page}` gives, then the page's own
+    /// checks ([`SettingsPage::authorize_save`]); then the `settings` area (a save cannot run without it: 501, nothing
+    /// written); then the request's fields.
     fn authorize(&self, call: &AdminCall) -> Result<(), AdminError> {
         let p = self.p;
         let capability = p
@@ -369,6 +438,7 @@ impl WriteStage for SettingsStage<'_> {
         if !p.shell.identity.can(call.user, &capability, &[]) {
             return Err(forbidden(p, call));
         }
+        self.page.authorize_save(p, call)?;
         if p.allowed.is_none() || p.errors.is_none() {
             return Err(AdminError::Unavailable {
                 area: "settings".into(),
@@ -378,9 +448,10 @@ impl WriteStage for SettingsStage<'_> {
         let available = self.page.fields(p)?;
         let unavailable = self.page.unavailable_fields(p)?;
         match self.submitted(call, &available, unavailable) {
-            Ok(submitted) => {
+            Ok((submitted, written)) => {
                 *self.submitted.borrow_mut() = Some(submitted);
-                *self.hooks.borrow_mut() = write_steps(self.page, p, &available)?.hooks;
+                let written: Vec<&str> = written.iter().map(String::as_str).collect();
+                *self.hooks.borrow_mut() = write_steps(self.page, p, &written)?.hooks;
                 Ok(())
             }
             Err(refusal) => {
@@ -419,7 +490,7 @@ impl WriteStage for SettingsStage<'_> {
 
     /// The save, then the reference's answer: 400 `admin_settings_errors` for an `error` item (with the fresh settings
     /// when the user may read them), else the fresh settings (or nothing, for a user who may not read them) plus the
-    /// save's notices.
+    /// save's notices. A page that answers its save itself ([`SettingsPage::update`]) answers instead.
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = self.p;
         let submitted = self.submitted.take().unwrap_or(SubmittedValues {
@@ -428,13 +499,13 @@ impl WriteStage for SettingsStage<'_> {
             legacy_names: Vec::new(),
             user: call.user,
         });
+        if let Some(answer) = self.page.update(p, call, &submitted) {
+            return answer;
+        }
         let errors = self.page.save(p, submitted)?;
-        let items = self.prepared(&errors)?;
-        let mut fresh = if p
-            .shell
-            .identity
-            .can(call.user, &self.page.read_capability(p), &[])
-        {
+        let items = prepare_errors(p, &errors, |e| self.page.field_for_error(p, e))?;
+        let capability = self.page.read_capability(p, call.user)?;
+        let mut fresh = if p.shell.identity.can(call.user, &capability, &[]) {
             self.page.settings(p, call.user)?
         } else {
             IndexMap::new()
@@ -495,16 +566,16 @@ fn list_unavailable(body: &mut IndexMap<String, Value>, skipped: &[&'static str]
 }
 
 /// One settings error as the answer gives it.
-struct PreparedError {
+pub(crate) struct PreparedError {
     setting: String,
     code: String,
-    notice: SettingsNotice,
+    pub(crate) notice: SettingsNotice,
     field: Option<String>,
 }
 
 impl PreparedError {
     /// `{setting, code, message, type, field, markup?}`.
-    fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         let mut entries = vec![
             ("setting", Value::from(self.setting.as_str())),
             ("code", Value::from(self.code.as_str())),
