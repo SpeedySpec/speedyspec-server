@@ -33,7 +33,7 @@ use speedyspec_wp_plugins_contracts::{PluginError, PluginFile, Plugins};
 
 use super::guarded::{EXITED, GuardedRun, exit_answer_without_fatal, route_error};
 use crate::builders::{BuilderFamily, INLINE_MARKUP, add_query_arg, builder_for};
-use crate::value::scalar_string;
+use crate::value::{float_value, is_numeric, scalar_string};
 use crate::{
     CREDENTIAL_FIELDS, ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, Guarded,
     check_capability, checked, invalid_params, list_query, missing_params, php_value,
@@ -52,6 +52,10 @@ pub(crate) enum ArgKind {
     Enum(&'static [&'static str]),
     /// An array of strings.
     StringList,
+    /// An integer of at least `minimum` (`rest_validate_integer_value_from_schema()`).
+    Integer {
+        minimum: i64,
+    },
     /// The Connection Information fields (`get_credentials_arg()`): an object of the [`CREDENTIAL_FIELDS`], each a
     /// string, no other property.
     Credentials,
@@ -135,6 +139,7 @@ fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<(&'static str
         )),
         (ArgKind::String, _) => None,
         (ArgKind::StringList, value) => list_refusal(p, arg.name, value),
+        (ArgKind::Integer { minimum }, value) => integer_refusal(p, arg.name, value, minimum),
         (ArgKind::Credentials, value) => credentials_refusal(p, arg.name, value),
     }
 }
@@ -208,6 +213,57 @@ fn list_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<(&'stat
                 not_of_type(&format!("{name}[{at}]"), "string"),
             )
         })
+}
+
+/// Why `rest_validate_integer_value_from_schema()` refuses `value` for an integer of at least `minimum`: not numeric
+/// (`rest_invalid_type`), below the minimum (`rest_out_of_bounds`), then not whole (`rest_is_integer()`, a
+/// `rest_invalid_type` again).
+fn integer_refusal(
+    p: &ExtensionPorts,
+    name: &str,
+    value: &Value,
+    minimum: i64,
+) -> Option<(&'static str, String)> {
+    let t = |text: &str| p.helpers.translate(text, None);
+    let not_integer = || {
+        (
+            "rest_invalid_type",
+            t("%1$s is not of type %2$s.")
+                .replacen("%1$s", name, 1)
+                .replacen("%2$s", "integer", 1),
+        )
+    };
+    let numeric = match value {
+        Value::Int(_) | Value::Float(_) => true,
+        Value::String(text) => is_numeric(text),
+        _ => false,
+    };
+    if !numeric {
+        return Some(not_integer());
+    }
+    let number = float_value(value);
+    if number < minimum as f64 {
+        return Some((
+            "rest_out_of_bounds",
+            t("%1$s must be greater than or equal to %2$d")
+                .replacen("%1$s", name, 1)
+                .replacen("%2$d", &minimum.to_string(), 1),
+        ));
+    }
+    let whole = match value {
+        Value::Int(_) => true,
+        // A canonical integer string of any magnitude.
+        Value::String(text)
+            if {
+                let digits = text.trim().trim_start_matches(['+', '-']);
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            } =>
+        {
+            true
+        }
+        _ => number.floor() == number,
+    };
+    (!whole).then(not_integer)
 }
 
 /// An array-of-strings argument as the REST server hands it over (`(array)`, after `rest_sanitize_array()`): a list's

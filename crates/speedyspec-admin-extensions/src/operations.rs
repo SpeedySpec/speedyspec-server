@@ -29,6 +29,9 @@ use crate::routes::packages::{
 use crate::routes::plugin_bulk::BulkRoute;
 use crate::routes::plugin_install::InstallRoute;
 use crate::routes::plugins::ActivateRoute;
+use crate::routes::theme_install::{
+    DirectoryRoute as ThemesDirectoryRoute, InstallRoute as ThemesInstallRoute,
+};
 
 /// The Connection Information form of the package pages (`GET filesystem-credentials`).
 pub const FILESYSTEM_CREDENTIALS: &str = "ss-admin-api/filesystem-credentials";
@@ -56,6 +59,12 @@ pub const THEMES_UPDATE: &str = "ss-admin-api/themes-update";
 
 /// Delete a theme (`POST themes/delete`).
 pub const THEMES_DELETE: &str = "ss-admin-api/themes-delete";
+
+/// Read a page of the theme directory (`GET themes/directory`).
+pub const THEMES_DIRECTORY: &str = "ss-admin-api/themes-directory";
+
+/// Install a theme from WordPress.org (`POST themes/install`).
+pub const THEMES_INSTALL: &str = "ss-admin-api/themes-install";
 
 /// The transport the extension operations are served on.
 const REST: &str = "rest";
@@ -141,9 +150,27 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
             Kind::Command,
             "Delete a theme",
             "Deletes a theme that is neither active nor the active theme's parent, with the request's filesystem credentials, as the Themes screen does, and answers with the screen's part.",
-            Rc::new(ThemeDeleteRoute { ports }),
+            Rc::new(ThemeDeleteRoute {
+                ports: ports.clone(),
+            }),
         )
         .destructive(),
+        operation(
+            THEMES_DIRECTORY,
+            Kind::Query,
+            "Read the theme directory",
+            "Reads a page of the WordPress.org theme directory as Add Themes asks for it, 100 themes per page, each theme as the card the screen shows.",
+            Rc::new(ThemesDirectoryRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            THEMES_INSTALL,
+            Kind::Command,
+            "Install a theme",
+            "Installs a theme from WordPress.org by its slug with the request's filesystem credentials, as Add Themes' Install does, and answers its name, whether it may be activated or customized, with the screen's part.",
+            Rc::new(ThemesInstallRoute { ports }),
+        ),
     ]
 }
 

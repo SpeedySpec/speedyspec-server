@@ -244,7 +244,15 @@ pub fn invalid_params(p: &ExtensionPorts, invalid: &[(&str, &str, String)]) -> E
             Value::map([
                 ("code", Value::from(*code)),
                 ("message", Value::from(why.as_str())),
-                ("data", Value::map([("param", Value::from(*name))])),
+                // A bound's error carries no data (`rest_validate_number_value_from_schema()`).
+                (
+                    "data",
+                    if *code == "rest_out_of_bounds" {
+                        Value::Null
+                    } else {
+                        Value::map([("param", Value::from(*name))])
+                    },
+                ),
             ]),
         )
     }));

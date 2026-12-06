@@ -29,7 +29,11 @@
 //!   [`PLUGINS_INSTALL`], an operation, with the same hooks and `wp_plugin_dependencies_slug`) installs from
 //!   WordPress.org the same way; `plugins/information` (`GET`, [`PLUGINS_INFORMATION`], plain) reads the plugin
 //!   information dialog; `plugins/favorites-user` (`POST`, [`PLUGINS_FAVORITES_USER`], plain) saves the Favorites
-//!   tab's username. Those that run extension code run it under the write
+//!   tab's username; `themes/directory` (`GET`, [`THEMES_DIRECTORY`], an operation: it fires
+//!   `install_themes_table_api_args_{browse}`) reads a page of the theme directory as cards; `themes/install`
+//!   (`POST`, [`THEMES_INSTALL`], an operation, with the theme builders and credentials hooks) installs a theme from
+//!   WordPress.org as `plugins/install` does; `themes/favorites-user` (`POST`, [`THEMES_FAVORITES_USER`], plain)
+//!   saves the Favorites browse's username. Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - It also registers the data of the core pages `themes.php` and `theme-install.php` ([`ThemesPage`],
 //!   [`ThemeInstallPage`]) as `PageData::Source`s (R12): PHP still registers the pages themselves, without a
@@ -80,7 +84,8 @@ pub use errors::{
 pub use locations::plugin_list_location;
 pub use operations::{
     FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_AUTO_UPDATES, PLUGINS_BULK, PLUGINS_DELETE,
-    PLUGINS_INSTALL, PLUGINS_UPDATE, THEMES_DELETE, THEMES_UPDATE, extensions_operations,
+    PLUGINS_INSTALL, PLUGINS_UPDATE, THEMES_DELETE, THEMES_DIRECTORY, THEMES_INSTALL,
+    THEMES_UPDATE, extensions_operations,
 };
 pub use package_write::{PackageWrite, PackageWriteFn};
 pub use pages::{
@@ -115,6 +120,9 @@ pub const THEMES_ACTIVATE: &str = "ss-admin-api/themes-activate";
 
 /// Enable or disable a theme's auto-updates (`POST themes/auto-updates`), a plain route.
 pub const THEMES_AUTO_UPDATES: &str = "ss-admin-api/themes-auto-updates";
+
+/// Save the Favorites browse's WordPress.org username (`POST themes/favorites-user`), a plain route.
+pub const THEMES_FAVORITES_USER: &str = "ss-admin-api/themes-favorites-user";
 
 /// Resume a paused theme (`POST themes/resume`), a plain route.
 pub const THEMES_RESUME: &str = "ss-admin-api/themes-resume";
@@ -296,6 +304,33 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             capability: None,
             hooks: Vec::new(),
         };
+        let themes_directory = AdminRoute {
+            name: route_name(THEMES_DIRECTORY),
+            route: "/themes/directory".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Operation(THEMES_DIRECTORY.into()),
+            capability: None,
+            hooks: vec!["install_themes_table_api_args_{browse}".into()],
+        };
+        let themes_install = package_route(
+            THEMES_INSTALL,
+            "/themes/install",
+            &[
+                "wp_admin_theme_answer_builders",
+                "request_filesystem_credentials",
+                "fs_ftp_connection_types",
+            ],
+        );
+        let themes_favorites_user = AdminRoute {
+            name: route_name(THEMES_FAVORITES_USER),
+            route: "/themes/favorites-user".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::theme_install::FavoritesRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
         for route in [
             filesystem_credentials,
             plugins_activate,
@@ -314,6 +349,9 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             themes_auto_updates,
             themes_update,
             themes_delete,
+            themes_directory,
+            themes_install,
+            themes_favorites_user,
         ] {
             // The extension routes' own patterns always compile.
             let _ = routes.register(route);

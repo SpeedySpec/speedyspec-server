@@ -34,7 +34,7 @@ pub use plugin_install::{plugin_install_card, plugin_install_part};
 pub use plugins_list::{PluginsList, plugins_list, plugins_part};
 pub(crate) use plugins_list::{as_map, header, incompatible as plugin_incompatible};
 pub use theme_card::theme_card;
-pub(crate) use theme_card::{INLINE_MARKUP, add_query_arg, list_table_text};
+pub(crate) use theme_card::{INLINE_MARKUP, add_query_arg, list_table_text, relative_url};
 pub use theme_install::theme_install_part;
 pub(crate) use themes_list::{InScreen, can, confirm_delete, in_themes_screen};
 pub use themes_list::{ThemesRead, themes_broken, themes_cards, themes_part, themes_read};

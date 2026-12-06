@@ -59,6 +59,12 @@ impl FakeIdentity {
             .or_default()
             .push(cap.to_owned());
     }
+
+    pub fn revoke(&self, user: u64, cap: &str) {
+        if let Some(caps) = self.caps.borrow_mut().get_mut(&user) {
+            caps.retain(|c| c != cap);
+        }
+    }
 }
 
 impl Identity for FakeIdentity {
@@ -1428,8 +1434,37 @@ impl Upgrader for FakeUpgrader {
             ..not_installed
         })
     }
-    fn install_theme(&self, _: &PackageSource, _: &str, _: &dyn UpgraderSkin) -> InstallOutcome {
-        unimplemented!()
+    fn install_theme(
+        &self,
+        source: &PackageSource,
+        overwrite: &str,
+        skin: &dyn UpgraderSkin,
+    ) -> InstallOutcome {
+        self.calls.borrow_mut().push(format!(
+            "install_theme {source:?} {overwrite:?} api {}",
+            skin.api().is_some()
+        ));
+        let not_installed = InstallOutcome {
+            installed: false,
+            skin_result: None,
+            source_selection_error: None,
+            item: None,
+            destination_name: None,
+            new_data: None,
+        };
+        if self.asks_credentials.get() && skin.request_credentials(None, "", false).is_none() {
+            return not_installed;
+        }
+        for error in self.skin_errors.borrow().iter() {
+            skin.error(error);
+        }
+        if let Some(on_upgrade) = self.on_upgrade.borrow().as_ref() {
+            on_upgrade();
+        }
+        self.installed.borrow().clone().unwrap_or(InstallOutcome {
+            installed: true,
+            ..not_installed
+        })
     }
     fn strings_up_to_date(&self, kind: ExtensionKind) -> String {
         match kind {
@@ -1552,6 +1587,12 @@ impl Metadata for FakeMeta {
 pub struct FakeDirectory {
     pub plugins: RefCell<HashMap<String, Result<PhpValue, DirectoryError>>>,
     pub calls: RefCell<Vec<(String, PhpValue)>>,
+    /// What `themes_api( 'theme_information' )` answers, by slug (`themes_api_failed` when unset).
+    pub themes: RefCell<HashMap<String, Result<PhpValue, DirectoryError>>>,
+    /// What `themes_api( 'query_themes' )` answers (an empty object when unset).
+    pub query: RefCell<Option<Result<PhpValue, DirectoryError>>>,
+    /// Each `query_themes()` call's arguments.
+    pub queries: RefCell<Vec<PhpValue>>,
 }
 
 impl ExtensionDirectory for FakeDirectory {
@@ -1571,11 +1612,24 @@ impl ExtensionDirectory for FakeDirectory {
             })
         })
     }
-    fn query_themes(&self, _: &PhpValue) -> Result<PhpValue, DirectoryError> {
-        unimplemented!()
+    fn query_themes(&self, args: &PhpValue) -> Result<PhpValue, DirectoryError> {
+        self.queries.borrow_mut().push(args.clone());
+        self.query
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| Ok(php_object(Vec::new())))
     }
-    fn theme_information(&self, _: &str, _: &PhpValue) -> Result<PhpValue, DirectoryError> {
-        unimplemented!()
+    fn theme_information(&self, slug: &str, fields: &PhpValue) -> Result<PhpValue, DirectoryError> {
+        self.calls
+            .borrow_mut()
+            .push((slug.to_owned(), fields.clone()));
+        self.themes.borrow().get(slug).cloned().unwrap_or_else(|| {
+            Err(DirectoryError {
+                code: "themes_api_failed".into(),
+                message: "Theme not found.".into(),
+                data: PhpValue::Null,
+            })
+        })
     }
 }
 

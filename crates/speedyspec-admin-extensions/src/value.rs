@@ -175,6 +175,81 @@ pub(crate) fn float_of(s: &str) -> f64 {
     s[..end].parse().unwrap_or(0.0)
 }
 
+/// `is_numeric( $string )`: an optional sign, digits with an optional fraction (or a fraction alone), an optional
+/// exponent, with whitespace allowed before and after.
+pub(crate) fn is_numeric(s: &str) -> bool {
+    const WHITESPACE: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
+    let s = s
+        .trim_start_matches(WHITESPACE)
+        .trim_end_matches(WHITESPACE);
+    let bytes = s.as_bytes();
+    let digits = |from: usize| {
+        bytes[from.min(bytes.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let whole = digits(end);
+    end += whole;
+    let mut fraction = 0;
+    if bytes.get(end) == Some(&b'.') {
+        fraction = digits(end + 1);
+        end += 1 + fraction;
+    }
+    if whole + fraction == 0 {
+        return false;
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+        let exponent = digits(end + 1 + sign);
+        if exponent == 0 {
+            return false;
+        }
+        end += 1 + sign + exponent;
+    }
+    end == bytes.len()
+}
+
+/// An operation value handed to PHP as an array: a list with the keys `0..n`, a map with its keys (a decimal
+/// integer key as an integer, as PHP casts it).
+pub(crate) fn php_array(value: &Value) -> PhpValue {
+    match value {
+        Value::Null => PhpValue::Null,
+        Value::Bool(b) => PhpValue::Bool(*b),
+        Value::Int(i) => PhpValue::Int(*i),
+        Value::Float(f) => PhpValue::Float(*f),
+        Value::String(s) => PhpValue::Str(s.clone().into_bytes()),
+        Value::Binary(b) => PhpValue::Str(b.clone()),
+        Value::DateTime(d) => PhpValue::Str(d.to_string().into_bytes()),
+        Value::List(items) => PhpValue::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    (
+                        PhpKey::Int(i64::try_from(i).unwrap_or(i64::MAX)),
+                        php_array(v),
+                    )
+                })
+                .collect(),
+        ),
+        Value::Map(map) => PhpValue::Array(
+            map.iter()
+                .map(|(k, v)| (array_key(k), php_array(v)))
+                .collect(),
+        ),
+    }
+}
+
+/// An array key as PHP casts a string key: a canonical decimal integer is an integer.
+fn array_key(key: &str) -> PhpKey {
+    match key.parse::<i64>() {
+        Ok(i) if i.to_string() == key => PhpKey::Int(i),
+        _ => PhpKey::Str(key.as_bytes().to_vec()),
+    }
+}
+
 /// `(float) $value` for a scalar; 0 for anything else.
 pub(crate) fn float_value(value: &Value) -> f64 {
     match value {

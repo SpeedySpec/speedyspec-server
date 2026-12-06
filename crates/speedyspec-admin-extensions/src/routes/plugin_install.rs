@@ -760,7 +760,30 @@ fn save_favorites_user(p: &ExtensionPorts, call: &AdminCall) -> Result<AdminRepl
         ));
     }
     let username = string_param(call, "user", "");
-    let saved = p.writes.run(PREFIX, true, &mut || {
+    save_wporg_username(
+        p,
+        PREFIX,
+        current,
+        &username,
+        "plugin-install.php?tab=favorites",
+        "plugin-install.php",
+    )
+}
+
+/// `wp_admin_save_wporg_username( $user )` for the signed-in `current` user, under the write runner (`prefix`'s
+/// codes), past the route's own permission check: `{saved, redirect, location}`, `saved` as `update_user_meta()`
+/// answers (the new meta ID, `true` for a change, `false` for none), the target `favorites` in the admin
+/// (`fallback` when it is not allowed).
+pub(super) fn save_wporg_username(
+    p: &ExtensionPorts,
+    prefix: &str,
+    current: u64,
+    username: &str,
+    favorites: &str,
+    fallback: &str,
+) -> Result<AdminReply, ExtError> {
+    let h = p.helpers.as_ref();
+    let saved = p.writes.run(prefix, true, &mut || {
         if username.is_empty() || username == "0" {
             return Err(ExtError::new(
                 "wporg_username_missing",
@@ -785,11 +808,7 @@ fn save_favorites_user(p: &ExtensionPorts, call: &AdminCall) -> Result<AdminRepl
         })
     });
     let saved = saved.map_err(|error| super::guarded::route_error(p, error))?;
-    let target = redirect_target(
-        &h.admin_url_to("plugin-install.php?tab=favorites"),
-        &h.admin_url_to("plugin-install.php"),
-        h,
-    );
+    let target = redirect_target(&h.admin_url_to(favorites), &h.admin_url_to(fallback), h);
     let mut answer = IndexMap::from([("saved".to_owned(), saved)]);
     if let Value::Map(target) = target.to_value() {
         answer.extend(target);
