@@ -24,7 +24,9 @@ use crate::pool::{Fate, Lease};
 use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, log};
-use speedyspec_front_wire::{ADMIN_BASE_PARAM, ASSERTION_PARAM, MEMBER_LINK_HEADER};
+use speedyspec_front_wire::{
+    ADMIN_BASE_PARAM, ASSERTION_PARAM, MEMBER_BLOG_PARAM, MEMBER_LINK_HEADER, MEMBER_ROOT_PARAM,
+};
 
 /// How long the front answers 502 without fetching again a launch that came back older than the admitted revision.
 const STALE_PAUSE: Duration = Duration::from_secs(1);
@@ -390,9 +392,9 @@ fn rewrite(
     if let Some(path_info) = rewritten.path_info {
         set(&mut params, "PATH_INFO", path_info);
     }
-    set(&mut params, "SPEEDYSPEC_MEMBER_ROOT", rewritten.member_root);
+    set(&mut params, MEMBER_ROOT_PARAM, rewritten.member_root);
     if let Some(blog) = blog {
-        set(&mut params, "SPEEDYSPEC_MEMBER_BLOG", blog.to_string());
+        set(&mut params, MEMBER_BLOG_PARAM, blog.to_string());
     }
     params
 }

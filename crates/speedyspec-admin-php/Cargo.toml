@@ -81,3 +81,7 @@ harness = false
 [[test]]
 name = "member"
 harness = false
+
+[[test]]
+name = "member_blog"
+harness = false

@@ -67,8 +67,10 @@ const PASSWORD: &str = "member-db-password-1";
 /// The hub's own blog.
 const HUB_BLOG: u64 = 1;
 
-/// The hub's one blog, which every user is on.
-struct HubSites;
+/// The hub's one blog, which every user is on. It records the blogs it is asked to enter and restore.
+struct HubSites {
+    log: Rc<RefCell<Vec<String>>>,
+}
 
 impl MySites for HubSites {
     fn blogs_of_user(&self, _: UserId) -> Vec<UserSite> {
@@ -90,9 +92,13 @@ impl MySites for HubSites {
         "https://hub.test/wp-json/".into()
     }
 
-    fn switch_to(&self, _: u64) {}
+    fn switch_to(&self, id: u64) {
+        self.log.borrow_mut().push(format!("switch_to({id})"));
+    }
 
-    fn restore(&self) {}
+    fn restore(&self) {
+        self.log.borrow_mut().push("restore()".into());
+    }
 }
 
 fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -269,6 +275,8 @@ struct Hub {
     read_write: (MemberId, InstallationId),
     /// A read-only member user 1 is linked on.
     read_only: (MemberId, InstallationId),
+    /// What the hub's `MySites` was asked to enter and restore.
+    sites_log: Rc<RefCell<Vec<String>>>,
 }
 
 fn member(n: u8, access: Access) -> NewMember {
@@ -439,6 +447,77 @@ fn decision(response: &RestResponse) -> Result<serde_json::Value, String> {
 
 type Case = fn(&Php, &Hub) -> Result<(), String>;
 
+/// A hub request the front resent for hub blog `blog` (`SPEEDYSPEC_MEMBER_BLOG`, no admit mark unless `admitting`),
+/// signed in as `user`: what `rest_pre_dispatch` answered (the refusal's code and status, or `null`), and what the
+/// hub's `MySites` was asked while it ran and once it ended.
+fn hub_blog(
+    php: &Php,
+    hub: &Hub,
+    blog: &str,
+    user: i64,
+    admitting: bool,
+) -> Result<(serde_json::Value, Vec<String>, Vec<String>), String> {
+    php.restart_request().map_err(|e| e.to_string())?;
+    run(
+        php,
+        &format!(
+            "if (!class_exists('WP_Error')) {{ class WP_Error {{ public function __construct(public $code = '', public $message = '', public $data = '') {{}} }} }}
+             if (!function_exists('is_super_admin')) {{ function is_super_admin($u) {{ return 1 === (int) $u; }} }}
+             if (!function_exists('get_current_user_id')) {{ function get_current_user_id() {{ return $GLOBALS['hub_user']; }} }}
+             $GLOBALS['hub_user'] = {user};"
+        ),
+    )?;
+    for name in FRONT_PARAMS {
+        run(php, &format!("unset($_SERVER['{name}']);"))?;
+    }
+    run(
+        php,
+        &format!("$_SERVER['SPEEDYSPEC_MEMBER_BLOG'] = '{blog}';"),
+    )?;
+    if admitting {
+        run(php, "$_SERVER['SPEEDYSPEC_ADMIT'] = '1';")?;
+    }
+    hub.sites_log.borrow_mut().clear();
+    NativeArea::request_start(&hub.area);
+    let answered = run(
+        php,
+        "$r = apply_filters('rest_pre_dispatch', null, null, null);
+         return json_encode($r instanceof WP_Error ? ['code' => $r->code, 'status' => $r->data['status'] ?? null] : $r);",
+    );
+    let during = hub.sites_log.borrow().clone();
+    hub.area.request_end();
+    let after = hub.sites_log.borrow().clone();
+    let answered = match answered? {
+        Value::Str(json) => serde_json::from_str(&json).map_err(|e| format!("{e}: {json}"))?,
+        other => return Err(format!("{other:?}")),
+    };
+    Ok((answered, during, after))
+}
+
+fn case_hub_blog_entered(php: &Php, hub: &Hub) -> Result<(), String> {
+    // User 2 is on the hub's blog 1: entered while the request runs, restored as it ends.
+    let (answered, during, after) = hub_blog(php, hub, "1", 2, false)?;
+    check(
+        answered.is_null() && during == ["switch_to(1)"] && after == ["switch_to(1)", "restore()"],
+        || format!("not entered and restored: {answered} {during:?} {after:?}"),
+    )?;
+    let forbidden = |answered: &serde_json::Value| {
+        answered["code"] == "ss_admin_site_forbidden" && answered["status"] == 403
+    };
+    // A blog the hub does not have, for a user and for a super admin; a malformed id; nobody signed in.
+    for (blog, user) in [("5", 2), ("5", 1), ("01", 2), ("1", 0)] {
+        let (answered, _, after) = hub_blog(php, hub, blog, user, false)?;
+        check(forbidden(&answered) && after.is_empty(), || {
+            format!("blog {blog} for user {user}: {answered} {after:?}")
+        })?;
+    }
+    // The admit request carries the blog for the admit route, and is never entered.
+    let (answered, _, after) = hub_blog(php, hub, "1", 2, true)?;
+    check(answered.is_null() && after.is_empty(), || {
+        format!("the admit request entered the blog: {answered} {after:?}")
+    })
+}
+
 const CASES: &[(&str, Case)] = &[
     ("no_proof_is_no_route_in_any_case", case_no_proof),
     ("an_old_or_foreign_proof_is_no_route", case_bad_proof),
@@ -454,6 +533,10 @@ const CASES: &[(&str, Case)] = &[
         case_override,
     ),
     ("a_hub_blog_cannot_address_a_blog", case_hub_blog_with_blog),
+    (
+        "a_hub_blog_is_entered_for_its_user_and_restored",
+        case_hub_blog_entered,
+    ),
     ("launch_answers_only_the_front", case_launch),
     ("link_records_only_for_the_front", case_link),
     (
@@ -1028,7 +1111,10 @@ fn main() -> ExitCode {
         println!("FAILED: serve_members: {err}");
         return ExitCode::FAILURE;
     }
-    let sites: Rc<dyn MySites> = Rc::new(HubSites);
+    let sites_log = Rc::new(RefCell::new(Vec::new()));
+    let sites: Rc<dyn MySites> = Rc::new(HubSites {
+        log: sites_log.clone(),
+    });
     container.bind_port::<dyn MySites>(MY_SITES, move |_, _| Ok(sites.clone()));
     let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(area.clone())];
     let php = match Php::boot(BootOptions {
@@ -1054,6 +1140,7 @@ fn main() -> ExitCode {
         area,
         read_write,
         read_only,
+        sites_log,
     };
     let mut failed = 0;
     for (name, case) in CASES {

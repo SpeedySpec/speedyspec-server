@@ -3,8 +3,12 @@
 //! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) and a connected installation's worker
 //! (`admin-api-member`), never in a public app.
 //!
+//! A read-only worker wraps them in [`ReadOnlyRoutes`] ([`AdminRestRoutes::with_read_only`]): the REST server asks its
+//! native routes first for every request it dispatches, so the decorator refuses a write to any route (plain,
+//! operation or legacy) before route matching, permission checks and handlers, whatever PHP filters did before it.
+//!
 //! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
-//! REST request; the composition root adapts it to the operation dispatcher).
+//! REST request; the composition root adapts it to the operation dispatcher), Decorator ([`ReadOnlyRoutes`]).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -14,6 +18,7 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, NAMESPACE, PlainRouteHandler, RouteHandler, RouteName,
     RouteRegistry, unavailable_reply,
 };
+use speedyspec_admin_members::{is_write, read_only_refusal};
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
 use speedyspec_rest::{NativeRoutes, answer, current_request};
 use speedyspec_rest_contracts::{
@@ -67,6 +72,12 @@ impl AdminRestRoutes {
     pub fn with_rest_url(mut self, rest_url: RestUrl) -> Self {
         self.rest_url = rest_url;
         self
+    }
+
+    /// These routes, refusing every write while `read_only` answers `true` (asked once per request): see
+    /// [`ReadOnlyRoutes`].
+    pub fn with_read_only(self, read_only: ReadOnlyWhen) -> ReadOnlyRoutes<Self> {
+        ReadOnlyRoutes::new(self, read_only)
     }
 
     /// `GET /ss-admin-api/v1`: WordPress's namespace index (`WP_REST_Server::get_namespace_index()`). The namespace's
@@ -351,6 +362,37 @@ impl NativeRoutes for AdminRestRoutes {
             Ok(reply) => reply_response(reply),
             Err(error) => error_response(error),
         })
+    }
+}
+
+/// Whether the worker is read-only for the request being dispatched (a member worker: its connection or the request's
+/// assertion).
+pub type ReadOnlyWhen = Rc<dyn Fn() -> bool>;
+
+/// Native routes that refuse a write while the worker is read-only (Decorator): a request whose effective method
+/// (after WordPress's `_method` and `X-HTTP-Method-Override`) writes, by the members crate's [`is_write`], answers 403
+/// `ss_admin_read_only` ([`read_only_refusal`]) whatever route it names, before the wrapped routes, route matching,
+/// permission checks and handlers. Reads (and `OPTIONS`) pass to the wrapped routes, as does everything while the
+/// worker may write.
+pub struct ReadOnlyRoutes<R: NativeRoutes> {
+    inner: R,
+    read_only: ReadOnlyWhen,
+}
+
+impl<R: NativeRoutes> ReadOnlyRoutes<R> {
+    /// `inner`, read-only while `read_only` says so.
+    pub fn new(inner: R, read_only: ReadOnlyWhen) -> Self {
+        ReadOnlyRoutes { inner, read_only }
+    }
+}
+
+impl<R: NativeRoutes> NativeRoutes for ReadOnlyRoutes<R> {
+    fn answer(&self, request: &SharedRequest, caller: &Caller) -> Option<RestResponse> {
+        let method = request.borrow().method;
+        if is_write(method.as_str()) && (self.read_only)() {
+            return Some(error_response(read_only_refusal()));
+        }
+        self.inner.answer(request, caller)
     }
 }
 

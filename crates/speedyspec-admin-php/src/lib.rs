@@ -17,6 +17,7 @@
 mod admin_init_guard;
 mod admit;
 mod auth;
+mod blog;
 mod callables;
 mod classic;
 mod classic_admin;
@@ -62,6 +63,7 @@ pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
+pub use member::connection_read_only;
 pub use members::{
     BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, SecretsApiSource,
     SecretsConnectionSecrets, installation_from_env,
@@ -140,6 +142,8 @@ impl AdminArea {
         "_ss_admin_member_authentication_errors",
         "_ss_admin_member_route_guard",
         "_ss_admin_member_request_guard",
+        "_ss_admin_blog_guard",
+        "_ss_admin_restore_blog",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
@@ -280,6 +284,20 @@ impl AdminArea {
     /// environment names one.
     pub fn hub_installation(&self) -> Option<speedyspec_admin_members_contracts::InstallationId> {
         self.state.hub_installation.get()
+    }
+
+    /// Whether the request being served may only read, for the admin routes' read-only decorator
+    /// (`AdminRestRoutes::with_read_only`): in a member worker, while its connection or the request's assertion is
+    /// read-only (or nobody is signed in), by the same answer as its REST guard; never elsewhere.
+    pub fn read_only_when(&self) -> speedyspec_admin_rest::ReadOnlyWhen {
+        let state = Rc::downgrade(&self.state);
+        Rc::new(move || {
+            let Some(state) = state.upgrade() else {
+                return true;
+            };
+            let auth = state.member.borrow().clone();
+            auth.is_some_and(|auth| member::read_only(&state.container, &auth))
+        })
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -480,6 +498,18 @@ impl AdminArea {
                     None => Ok(a.first().cloned().unwrap_or(Value::Null)),
                 }
             }),
+            (blog::BLOG_GUARD, |s, a| {
+                let auth = s.member.borrow().clone();
+                let entrant = match auth {
+                    Some(auth) => blog::Entrant::Member(member::signed_in(&s.container, &auth)),
+                    None => blog::Entrant::Hub(wp::current_user_id().unwrap_or(0)),
+                };
+                blog::guard(&s.container, entrant, a)
+            }),
+            (blog::RESTORE_BLOG, |_, _| {
+                blog::restore();
+                Ok(Value::Null)
+            }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
@@ -578,11 +608,14 @@ impl NativeArea for AdminArea {
         self.forget_request();
         hosting::request_start(&self.state.hosting.borrow());
         // A member worker trusts only the front's assertion: no bearer.
-        if self.state.member.borrow().is_some() {
+        let is_member = self.state.member.borrow().is_some();
+        if is_member {
             member::request_start();
         } else {
             auth::request_start();
         }
+        // The addressed blog, entered once the user is known (after the member's own guards).
+        blog::request_start(is_member);
         shell::request_start();
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
@@ -611,8 +644,10 @@ impl AdminArea {
     }
 }
 
-/// Every per-request thread-local of the area, reset.
+/// Every per-request thread-local of the area, reset. A blog the request entered is restored through the port it was
+/// entered with (the only call out of this function).
 fn forget_request_locals() {
+    blog::request_end();
     admin_init_guard::request_end();
     classic_menu::request_end();
     classic::die::request_end();
@@ -633,6 +668,7 @@ mod tests {
         vec![
             ("auth", auth::soil(dirty)),
             ("member", member::soil(dirty)),
+            ("blog", blog::soil(dirty)),
             ("hosting", hosting::soil(dirty)),
             ("exit_answer", exit_answer::soil(dirty)),
             ("admin_init_guard", admin_init_guard::soil(dirty)),

@@ -131,6 +131,16 @@ function _ss_admin_member_route_guard($wp): void {}
 function _ss_admin_member_request_guard($result, $server, $request): mixed {}
 
 /**
+ * Enters the blog the request addresses (SPEEDYSPEC_MEMBER_BLOG) for the signed-in user, once per request: a 403 ss_admin_site_forbidden WP_Error unless the user is on that blog or is a super admin of an existing one (and, in a connected installation's worker, the assertion was signed for that blog), a 501 ss_admin_unavailable WP_Error when MySites is not bound, else the result as it came (a rest_pre_dispatch filter, last).
+ */
+function _ss_admin_blog_guard($result, $server, $request): mixed {}
+
+/**
+ * Restores the blog _ss_admin_blog_guard entered (a shutdown function; the request's end restores it too).
+ */
+function _ss_admin_restore_blog(): void {}
+
+/**
  * Removes allow_batch from every ss-admin-api/v1 route and its handlers, so /batch/v1 refuses them (a rest_endpoints filter, last).
  */
 function _ss_admin_no_batch(array $endpoints): array {}

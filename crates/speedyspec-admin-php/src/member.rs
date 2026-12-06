@@ -51,7 +51,7 @@ use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::{UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
 use speedyspec_admin_members::{
     HmacAssertionSigner, LocalUsers, MEMBER_GRANT_ROLES, MemberGrantRoles, NewLocalUser,
-    READ_ONLY_CODE, READ_ONLY_MESSAGE, WordPressMemberRoles, sign_in,
+    READ_ONLY_CODE, READ_ONLY_MESSAGE, WordPressMemberRoles, is_write, sign_in,
 };
 use speedyspec_admin_members_contracts::{
     AssertedAccess, AssertionSigner, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
@@ -85,8 +85,6 @@ pub(crate) const REQUEST_GUARD: &str = "_ss_admin_member_request_guard";
 const NO_ROUTE_CODE: &str = "rest_no_route";
 /// WordPress's message for [`NO_ROUTE_CODE`].
 const NO_ROUTE_MESSAGE: &str = "No route was found matching the URL and request method.";
-/// The methods a read-only grant may use.
-const SAFE_METHODS: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
 
 /// The priority the brief gives the assertion on `determine_current_user`: ahead of WordPress's application passwords
 /// and logged-in cookie (20).
@@ -141,16 +139,21 @@ pub(crate) fn auth_from_env(env: &[(String, String)]) -> Result<MemberAuth, Stri
         })?;
     let key = hex_key_from_env(env, MEMBER_ASSERTION_KEY_ENV)?
         .ok_or_else(|| format!("{MEMBER_ASSERTION_KEY_ENV} must be set in a member worker"))?;
-    let read_only = !env
-        .iter()
-        .rev()
-        .find(|(k, _)| k == MEMBER_ACCESS_ENV)
-        .is_some_and(|(_, v)| v == READ_WRITE);
+    let read_only = connection_read_only(env);
     Ok(MemberAuth {
         signer: HmacAssertionSigner::member(&key, installation, hub),
         installation,
         read_only,
     })
+}
+
+/// Whether a member worker with `env` is read-only by its connection: its [`MEMBER_ACCESS_ENV`] (the last one) is
+/// anything but `read-write`, unset included. The worker's routes and its database session both follow it.
+pub fn connection_read_only(env: &[(String, String)]) -> bool {
+    !env.iter()
+        .rev()
+        .find(|(k, _)| k == MEMBER_ACCESS_ENV)
+        .is_some_and(|(_, v)| v == READ_WRITE)
 }
 
 /// Binds [`WordPressMemberRoles`] over [`PhpLocalUsers`] at [`MEMBER_ROLES`] (PHP or a plugin may bind its own).
@@ -166,22 +169,24 @@ pub(crate) fn bind_roles(container: &Rc<Container>, read_only: bool) {
     container.singleton_port::<dyn MemberRoles>(MEMBER_ROLES, move |_, _| Ok(contract.clone()));
 }
 
-/// Why the request has no current user.
+/// Why the request is refused: its status, code, message and unavailable area.
 #[derive(Clone)]
-struct Refusal {
-    status: u16,
-    code: String,
-    message: String,
-    area: Option<&'static str>,
+pub(crate) struct Refusal {
+    pub(crate) status: u16,
+    pub(crate) code: String,
+    pub(crate) message: String,
+    pub(crate) area: Option<&'static str>,
 }
 
 /// What the assertion decided for this request.
 #[derive(Clone)]
 enum Outcome {
-    /// The local user, and whether it may only read (the assertion's access or the member's connection).
+    /// The local user, whether it may only read (the assertion's access or the member's connection), and the blog of
+    /// the network the assertion was signed for.
     SignedIn {
         user: i64,
         read_only: bool,
+        blog: Option<u64>,
     },
     Refused(Refusal),
 }
@@ -339,6 +344,7 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
             Outcome::SignedIn {
                 user: signed.user,
                 read_only: auth.read_only || claims.access == AssertedAccess::ReadOnly,
+                blog: claims.blog,
             }
         }
         Ok(_) => refused(MembersError::Storage("no local user id")),
@@ -379,7 +385,7 @@ pub(crate) fn authentication_errors(
 }
 
 /// `new WP_Error( code, message, array( 'status' => …[, 'area' => …] ) )`.
-fn wp_error(refusal: &Refusal) -> Result<Value, NativeError> {
+pub(crate) fn wp_error(refusal: &Refusal) -> Result<Value, NativeError> {
     let data = match refusal.area {
         Some(area) => format!(
             "array( 'status' => {}, 'area' => {} )",
@@ -484,6 +490,23 @@ fn outermost(server: &Value) -> Result<bool, NativeError> {
     Ok(depth <= 1)
 }
 
+/// Whether this request may only read: the member's connection is read-only, or the assertion's access is, or no user
+/// is signed in (nothing decided yet counts as read-only).
+pub(crate) fn read_only(container: &Container, auth: &MemberAuth) -> bool {
+    match outcome(container, auth) {
+        Some(Outcome::SignedIn { read_only, .. }) => read_only,
+        _ => true,
+    }
+}
+
+/// The local user the assertion signed in and the blog it was signed for, once it is decided.
+pub(crate) fn signed_in(container: &Container, auth: &MemberAuth) -> Option<(i64, Option<u64>)> {
+    match outcome(container, auth) {
+        Some(Outcome::SignedIn { user, blog, .. }) => Some((user, blog)),
+        _ => None,
+    }
+}
+
 /// `_ss_admin_member_request_guard( $result, $server, $request )` (`rest_pre_dispatch`, last): 404 `rest_no_route`
 /// for the outermost request outside the admin API; 403 `ss_admin_read_only` for a read-only user's write; else
 /// `$result` as it came.
@@ -500,12 +523,8 @@ pub(crate) fn request_guard(
     if outermost(&server)? && !admin_route(&method(request, "get_route")?) {
         return wp_error(&no_route());
     }
-    let read_only = match outcome(container, auth) {
-        Some(Outcome::SignedIn { read_only, .. }) => read_only,
-        _ => true,
-    };
-    let verb = text_of(&method(request, "get_method")?).to_ascii_uppercase();
-    if read_only && !SAFE_METHODS.contains(&verb.as_str()) {
+    let verb = text_of(&method(request, "get_method")?);
+    if is_write(&verb) && read_only(container, auth) {
         return wp_error(&Refusal {
             status: 403,
             code: READ_ONLY_CODE.into(),
@@ -742,6 +761,7 @@ pub(crate) fn soil(dirty: bool) -> bool {
             *o.borrow_mut() = Some(Outcome::SignedIn {
                 user: 1,
                 read_only: false,
+                blog: None,
             });
         });
         DECIDING.with(|d| d.set(true));

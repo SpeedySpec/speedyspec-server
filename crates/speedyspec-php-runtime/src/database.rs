@@ -5,6 +5,7 @@ use std::rc::Rc;
 use speedyspec_container::Container;
 use speedyspec_data_mysql::MySqlEngineFactory;
 use speedyspec_data_query::{EngineRegistry, Query};
+use speedyspec_front_wire::DB_READ_ONLY_ENV;
 use speedyspec_php::NativeArea;
 use speedyspec_wp_cron_php::CronArea;
 use speedyspec_wp_db::WpDbConfig;
@@ -81,17 +82,26 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 /// query and identity users keys, its request start adds the `user_has_cap` defaults and the users `last_changed`
 /// actions, and its natives call the others' functions). The engine must answer
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
+///
+/// A `read_only` database ([`database_read_only`]) opens its MySQL session read-only (the engine's `read_only`
+/// option), on every connect, reconnect and reset.
 pub fn boot_database(
     config: WpDbConfig,
+    read_only: bool,
     container: &Rc<Container>,
     hook_api: &Rc<WpHookApi>,
     wake: Rc<crate::wake::NextWake>,
 ) -> Result<(WorkerDatabase, Vec<Rc<dyn NativeArea>>), BootFailure> {
     let registry = Rc::new(EngineRegistry::new());
     registry.register_factory(Rc::new(MySqlEngineFactory));
-    let engine = config
+    let mut engine = config
         .engine_config("default")
         .map_err(|e| BootFailure::Config(e.to_string()))?;
+    if read_only {
+        engine
+            .options
+            .insert(READ_ONLY_OPTION.to_string(), "true".to_string());
+    }
     registry
         .configure(engine)
         .map_err(|e| BootFailure::Config(e.to_string()))?;
@@ -167,6 +177,22 @@ pub fn boot_database(
         Rc::new(users),
     ];
     Ok((database, areas))
+}
+
+/// The MySQL engine's option that opens its session read-only.
+const READ_ONLY_OPTION: &str = "read_only";
+
+/// Whether a worker with `env` opens its database session read-only: the front's [`DB_READ_ONLY_ENV`] is set (to
+/// anything but empty or `0`), or the worker is a connected installation's whose connection is not read-write (its
+/// `SPEEDYSPEC_MEMBER_ACCESS`, read as the member's routes read it). Either way the session refuses writes (R3).
+pub fn database_read_only(env: &[(String, String)]) -> bool {
+    let flag = env
+        .iter()
+        .rev()
+        .find(|(key, _)| key == DB_READ_ONLY_ENV)
+        .is_some_and(|(_, value)| !value.is_empty() && value != "0");
+    flag || (speedyspec_admin_rest::is_member(env)
+        && speedyspec_admin_php::connection_read_only(env))
 }
 
 /// The worker's database, from `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_CHARSET`, `DB_COLLATE` and
@@ -249,6 +275,50 @@ mod tests {
         assert_eq!(config.host, "localhost:/tmp/mysql.sock");
         assert_eq!(config.charset.as_deref(), Some("utf8mb4"));
         assert_eq!(config.collate, None);
+    }
+
+    fn pairs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_read_only_connection_opens_a_read_only_session() {
+        // The front's flag, whatever the role.
+        assert!(database_read_only(&pairs(&[(
+            "SPEEDYSPEC_DB_READ_ONLY",
+            "1"
+        )])));
+        // A member worker whose connection is not read-write, even without the flag.
+        for access in [None, Some("read-only"), Some("READ-WRITE")] {
+            let mut env = pairs(&[("SPEEDYSPEC_APP_ROLE", "admin-api-member")]);
+            if let Some(access) = access {
+                env.extend(pairs(&[("SPEEDYSPEC_MEMBER_ACCESS", access)]));
+            }
+            assert!(database_read_only(&env), "{access:?}");
+        }
+    }
+
+    #[test]
+    fn a_read_write_connection_opens_a_read_write_session() {
+        assert!(!database_read_only(&pairs(&[])));
+        for flag in ["", "0"] {
+            assert!(!database_read_only(&pairs(&[(
+                "SPEEDYSPEC_DB_READ_ONLY",
+                flag
+            )])));
+        }
+        assert!(!database_read_only(&pairs(&[
+            ("SPEEDYSPEC_APP_ROLE", "admin-api-member"),
+            ("SPEEDYSPEC_MEMBER_ACCESS", "read-write"),
+        ])));
+        // The hub's own workers never read a member's access.
+        assert!(!database_read_only(&pairs(&[
+            ("SPEEDYSPEC_APP_ROLE", "admin-api"),
+            ("SPEEDYSPEC_MEMBER_ACCESS", "read-only"),
+        ])));
     }
 
     #[test]

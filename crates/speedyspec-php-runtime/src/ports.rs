@@ -26,7 +26,7 @@ use speedyspec_abilities_php::{AbilitiesArea, AbilitiesService};
 use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::RouteRegistry;
-use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
+use speedyspec_admin_rest::{AdminRestRoutes, ReadOnlyWhen, bind_operation_routes};
 use speedyspec_container::{Container, ContainerError, Lifetime};
 use speedyspec_operation_contracts::{Identity, OperationSpec};
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
@@ -80,13 +80,15 @@ fn rest_base_url() -> String {
 
 /// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) and
 /// the admin's own operations, `admin_operations`, when `serves_admin`: only the admin API app does. Its responses'
-/// CORS headers come from `cors` in every app.
+/// CORS headers come from `cors` in every app. While `read_only` answers `true` (a read-only member's request), the
+/// REST server refuses every write before any route runs (`ReadOnlyRoutes`).
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
     admin_operations: Vec<OperationSpec>,
     serves_admin: bool,
     cors: CorsPolicy,
+    read_only: ReadOnlyWhen,
 ) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> =
         Rc::new(IdentityProxy::new(container, Rc::new(PhpIdentity::new())));
@@ -111,7 +113,8 @@ pub fn transport_areas(
     )
     .with_native_routes(Rc::new(
         AdminRestRoutes::new(admin_routes.clone(), serves_admin)
-            .with_rest_url(Rc::new(rest_base_url)),
+            .with_rest_url(Rc::new(rest_base_url))
+            .with_read_only(read_only),
     ))
     .with_operations(if serves_admin {
         admin_operations

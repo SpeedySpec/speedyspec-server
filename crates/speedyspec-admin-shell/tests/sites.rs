@@ -310,3 +310,35 @@ fn members_unbound_is_the_reference_answer_with_the_header() {
     assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
     assert_eq!(json(&reply.body), serde_json::json!([site(1, "My Site")]));
 }
+
+#[test]
+fn a_member_network_lists_its_blogs_under_the_hubs_member_root() {
+    let world = network();
+    let root = "https://hub.example/wp-json/ss-admin-api/v1/sites/12/";
+    *world.helpers.network_root.borrow_mut() = Some(speedyspec_admin_shell::MemberNetworkRoot {
+        root: root.into(),
+        main_blog: 1,
+    });
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    let roots: Vec<(u64, String)> = json(&reply.body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|site| {
+            (
+                site["id"].as_u64().unwrap(),
+                site["adminRoot"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roots,
+        [(1, root.to_owned()), (3, format!("{root}sites/3/")),]
+    );
+    // Everything else is phase 2's.
+    assert_eq!(
+        json(&reply.body)[1]["restRoot"],
+        "https://site3.test/wp-json/"
+    );
+}

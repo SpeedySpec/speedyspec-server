@@ -307,6 +307,34 @@ pub trait ShellHelpers: RedirectHelpers {
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;
+
+    /// In a connected network's member worker, where the hub serves the network's admin API: the absolute root of its
+    /// main blog and that blog's id. `None` anywhere else (the default), where each blog's admin API is under its own
+    /// REST root.
+    fn member_network_root(&self) -> Option<MemberNetworkRoot> {
+        None
+    }
+}
+
+/// Where the hub serves a connected network's admin API: `root` for the network's main blog (`BLOG_ID_CURRENT_SITE`),
+/// `{root}sites/{blog}/` for its other blogs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberNetworkRoot {
+    /// The front's member root, made absolute with the request's scheme and host, ending in `/`.
+    pub root: String,
+    /// The network's main blog.
+    pub main_blog: u64,
+}
+
+impl MemberNetworkRoot {
+    /// The admin root of `blog`.
+    pub fn admin_root(&self, blog: u64) -> String {
+        if blog == self.main_blog {
+            self.root.clone()
+        } else {
+            format!("{}sites/{blog}/", self.root)
+        }
+    }
 }
 
 /// Why plugin code a shell route ran (a hook callback, or a helper's filters) did not return.

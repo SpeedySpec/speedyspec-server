@@ -142,6 +142,23 @@ pub const READ_ONLY_CODE: &str = "ss_admin_read_only";
 /// The message of [`READ_ONLY_CODE`].
 pub const READ_ONLY_MESSAGE: &str = "This site is read-only for you.";
 
+/// The methods a read-only viewer may use: reads, and `OPTIONS` (a CORS preflight).
+const READ_METHODS: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
+
+/// Whether a request whose effective method (after WordPress's `_method` and `X-HTTP-Method-Override`) is `method`
+/// writes: any method but `GET`, `HEAD` and `OPTIONS`, letter case ignored; an unknown method writes. The one rule
+/// for every read-only refusal: the hub's admit, the member worker's REST guard and its read-only routes.
+pub fn is_write(method: &str) -> bool {
+    !READ_METHODS
+        .iter()
+        .any(|read| read.eq_ignore_ascii_case(method))
+}
+
+/// The refusal of a read-only viewer's write: 403 [`READ_ONLY_CODE`].
+pub fn read_only_refusal() -> AdminError {
+    handler(READ_ONLY_CODE, READ_ONLY_MESSAGE, 403)
+}
+
 /// Refuses a write before the wrapped strategy runs.
 pub struct ReadOnly<S: ConnectionStrategy>(pub S);
 
@@ -154,7 +171,7 @@ impl<S: ConnectionStrategy> ConnectionStrategy for ReadOnly<S> {
         now: i64,
     ) -> Result<Admission, AdminError> {
         if write {
-            return Err(handler(READ_ONLY_CODE, READ_ONLY_MESSAGE, 403));
+            return Err(read_only_refusal());
         }
         self.0.admit(viewer, write, blog, now)
     }
@@ -188,5 +205,34 @@ pub fn strategy_for(
                 Box::new(strategy)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_and_preflights_do_not_write_and_everything_else_does() {
+        for read in ["GET", "HEAD", "OPTIONS", "get", "Head", "options"] {
+            assert!(!is_write(read), "{read}");
+        }
+        for write in [
+            "POST", "PUT", "PATCH", "DELETE", "post", "PROPFIND", "", "GETS",
+        ] {
+            assert!(is_write(write), "{write}");
+        }
+    }
+
+    #[test]
+    fn the_refusal_is_403_ss_admin_read_only() {
+        assert_eq!(
+            read_only_refusal(),
+            AdminError::Handler {
+                code: READ_ONLY_CODE.into(),
+                message: READ_ONLY_MESSAGE.into(),
+                status: 403,
+            }
+        );
     }
 }

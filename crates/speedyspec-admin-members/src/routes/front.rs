@@ -249,10 +249,7 @@ fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<Admin
         .filter(|u| *u > 0)
         .and_then(|user| (ports.viewer)(user));
     // The method after WordPress's override (`_method`, `X-HTTP-Method-Override`), as the REST server matched it.
-    let write = !matches!(
-        call.method,
-        RestMethod::Get | RestMethod::Head | RestMethod::Options
-    );
+    let write = crate::is_write(call.method.as_str());
     let blog = proven.front.member_blog();
     let admission = service
         .admit(

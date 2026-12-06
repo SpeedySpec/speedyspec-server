@@ -6,6 +6,10 @@
 //! enter every site of the network. The list is the whole body, so an unavailable area is named in the
 //! `X-SS-Admin-Unavailable` header (R8): the sites area unbound on a network answers `[]` with `sites`.
 //!
+//! In a connected network's member worker the blogs' `adminRoot` is where the hub serves them
+//! (`ShellHelpers::member_network_root`): the front's member root for the network's main blog, and `sites/{blog}/`
+//! under it for the others.
+//!
 //! Connected installations follow the hub's blogs (`MemberSites`, ascending by id: all of them for a super admin, else
 //! those the user holds a grant for). Every entry carries `kind`, `access` and `adminRoot`. With the members area
 //! unbound the answer is the reference list and the header names `members`.
@@ -168,6 +172,10 @@ fn hub_site(ports: &ShellPorts, current: Option<u64>, id: u64, name: Value) -> L
         None => (ports.helpers.home_url(""), ports.helpers.rest_url()),
     };
     let admin_root = match (ports.multisite, current) {
+        // A connected network's blogs answer through the hub, under the front's member root.
+        (true, _) if let Some(network) = ports.helpers.member_network_root() => {
+            network.admin_root(id)
+        }
         // Another blog of the network answers under its own REST root.
         (true, current) if current != Some(id) => format!("{rest_root}{ADMIN_API}"),
         _ => format!("{}{ADMIN_API}", ports.helpers.rest_url()),

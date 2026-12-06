@@ -35,5 +35,5 @@ pub use routes::{
 };
 pub use strategy::{
     AssertionContext, ConnectionStrategy, DatabaseMember, READ_ONLY_CODE, READ_ONLY_MESSAGE,
-    ReadOnly, TokenMember, strategy_for,
+    ReadOnly, TokenMember, is_write, read_only_refusal, strategy_for,
 };

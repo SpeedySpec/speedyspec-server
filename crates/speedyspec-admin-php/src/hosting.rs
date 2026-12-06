@@ -89,6 +89,11 @@ impl AdminHosting {
         self
     }
 
+    /// Whether this is a connected installation's worker's hosting ([`AdminHosting::with_member_admin_base`]).
+    pub(crate) fn is_member(&self) -> bool {
+        matches!(self.admin_base, BaseSource::FrontParam)
+    }
+
     /// Whether `origin` is on the allow list.
     pub fn allows(&self, origin: &str) -> bool {
         self.origins.allows(origin)
@@ -210,7 +215,7 @@ fn add_filter(hook: &str, callback: &str, priority: i64) {
 }
 
 /// A `$_SERVER` entry, read through the compiler so the JIT `$_SERVER` is filled.
-fn server_var(name: &str) -> Option<String> {
+pub(crate) fn server_var(name: &str) -> Option<String> {
     let code = format!("return $_SERVER['{name}'] ?? null;");
     match speedyspec_php::eval("speedyspec://admin/server", &code) {
         Ok(Value::Str(value)) => Some(value),

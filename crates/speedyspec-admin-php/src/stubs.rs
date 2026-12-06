@@ -210,6 +210,22 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "In a connected installation's worker, a 404 rest_no_route WP_Error when the outermost request the REST server serves is outside ss-admin-api/v1, a 403 ss_admin_read_only WP_Error for a read-only user's write (any method but GET, HEAD, OPTIONS) on any request, else the result as it came (a rest_pre_dispatch filter, last: before Plain, operation and legacy routes).",
         ),
         f(
+            "_ss_admin_blog_guard",
+            vec![
+                p("result", "", None),
+                p("server", "", None),
+                p("request", "", None),
+            ],
+            "mixed",
+            "Enters the blog the request addresses (SPEEDYSPEC_MEMBER_BLOG) for the signed-in user, once per request: a 403 ss_admin_site_forbidden WP_Error unless the user is on that blog or is a super admin of an existing one (and, in a connected installation's worker, the assertion was signed for that blog), a 501 ss_admin_unavailable WP_Error when MySites is not bound, else the result as it came (a rest_pre_dispatch filter, last).",
+        ),
+        f(
+            "_ss_admin_restore_blog",
+            vec![],
+            "void",
+            "Restores the blog _ss_admin_blog_guard entered (a shutdown function; the request's end restores it too).",
+        ),
+        f(
             "_ss_admin_no_batch",
             vec![p("endpoints", "array", None)],
             "array",

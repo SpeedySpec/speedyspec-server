@@ -112,6 +112,7 @@ zeroize = "1.8"
 speedyspec-php-front = { path = "../speedyspec-php-front" }
 # The front's key names, which a worker never exports to PHP's environment.
 speedyspec-front-wire = { path = "../speedyspec-front-wire" }
+speedyspec-admin-members-contracts.workspace = true
 tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]

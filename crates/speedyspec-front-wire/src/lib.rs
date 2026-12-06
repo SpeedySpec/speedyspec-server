@@ -23,13 +23,23 @@ pub const MEMBER_ASSERTION_KEY_ENV: &str = "SPEEDYSPEC_MEMBER_ASSERTION_KEY";
 pub const HUB_INSTALLATION_ID_ENV: &str = "SPEEDYSPEC_HUB_INSTALLATION_ID";
 /// A member worker's environment variable that names its connection's access: `read-write` or `read-only`.
 pub const MEMBER_ACCESS_ENV: &str = "SPEEDYSPEC_MEMBER_ACCESS";
+/// A member worker's environment variable set to `1` when its database connection is read-only: its MySQL session is
+/// opened read-only.
+pub const DB_READ_ONLY_ENV: &str = "SPEEDYSPEC_DB_READ_ONLY";
+/// A member worker's environment variable that holds its network's facts (the JSON of `NetworkFacts`), when the
+/// member is a network.
+pub const MEMBER_NETWORK_ENV: &str = "SPEEDYSPEC_MEMBER_NETWORK";
 
 /// The param that carries the front's proof (a compact JWS over [`ProofClaims`]).
 pub const FRONT_PROOF_PARAM: &str = "SPEEDYSPEC_FRONT_PROOF";
 /// The param that marks the front's admit request (`1`).
 pub const ADMIT_PARAM: &str = "SPEEDYSPEC_ADMIT";
-/// The param that names the addressed blog of a connected network.
+/// The param that names the addressed blog of a connected network, or the hub blog the hub serves.
 pub const MEMBER_BLOG_PARAM: &str = "SPEEDYSPEC_MEMBER_BLOG";
+/// The param that carries the client-visible prefix of a member route, up to and including `sites/{site}/` (and
+/// `sites/{blog}/` when a blog is addressed): mount, REST prefix and namespace, or the path and
+/// `?rest_route=/ss-admin-api/v1/sites/{site}/` for a query route.
+pub const MEMBER_ROOT_PARAM: &str = "SPEEDYSPEC_MEMBER_ROOT";
 /// The param that carries the hub's assertion to a member's worker.
 pub const ASSERTION_PARAM: &str = "SPEEDYSPEC_ASSERTION";
 /// The param that carries the admin base the hub accepted to a member's worker.

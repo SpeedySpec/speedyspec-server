@@ -17,7 +17,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::settings::FrontSettings;
 use speedyspec_front_wire::{
-    FRONT_KEY_ENV, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV, MEMBER_ASSERTION_KEY_ENV,
+    DB_READ_ONLY_ENV, FRONT_KEY_ENV, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV,
+    MEMBER_ASSERTION_KEY_ENV, MEMBER_NETWORK_ENV,
 };
 use speedyspec_jws::member_assertion_secret;
 
@@ -181,12 +182,12 @@ pub fn member_spec(
     set("DB_COLLATE", db.collate.as_deref().unwrap_or(""));
     set("TABLE_PREFIX", &db.table_prefix);
     if db.access == Access::ReadOnly {
-        set("SPEEDYSPEC_DB_READ_ONLY", "1");
+        set(DB_READ_ONLY_ENV, "1");
     }
     if let Some(network) = &launch.network {
         let json = serde_json::to_string(network)
             .map_err(|_| FrontError::Member("the member's network does not serialize".into()))?;
-        set("SPEEDYSPEC_MEMBER_NETWORK", &json);
+        set(MEMBER_NETWORK_ENV, &json);
     }
     // R7: a member's secrets are its own; a key the hub generated would make them unreadable to it.
     set("SPEEDYSPEC_SECRETS_KEY_GENERATE", "never");
