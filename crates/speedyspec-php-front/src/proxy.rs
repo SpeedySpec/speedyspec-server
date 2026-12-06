@@ -1,398 +1,107 @@
-//! The hop to the workers: a pool of `worker --spec-stdin` processes, and one request's exchange with one of them.
+//! One request's hop to a worker: its route ([`route`]), its pool ([`PoolSupervisor`]), and its exchange with one
+//! worker, all within the request timeout.
 //!
-//! [`WorkerPool`] is an Object Pool of worker processes: a request leases a worker ([`Lease`]), and gives it back with
-//! what became of it ([`Fate`]). A lease dropped without [`Lease::finish`] (a timeout, a client gone) counts as
-//! broken: the worker is stopped rather than given to the next request mid-exchange. Each pool owns one private socket
-//! directory and starts its workers the way the server does: the spec, the front key included, on standard input
-//! only, and an environment of the allowlisted variables alone.
+//! A member route needs to know which installation serves the site it names: the [`MemberDirectory`] port answers
+//! that, and gives the member's connection when its pool must start (Task 12's adapter asks the hub). With no
+//! directory bound, member routes go to the hub as sent.
 
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::Stream;
+use futures_util::future::BoxFuture;
+use speedyspec_admin_members_contracts::InstallationId;
 use speedyspec_fastcgi::{Client, Event, Response};
-use speedyspec_runtime_contract::WorkerSpec;
-use tokio::sync::Notify;
-use tokio::time::{Instant, timeout, timeout_at};
-use zeroize::Zeroize;
+use tokio::time::{Instant, timeout_at};
 
-use crate::settings::PoolSettings;
-use crate::{FRONT_KEY_ENV, FrontError, FrontKey, log};
+use crate::member_spec::MemberLaunch;
+use crate::pool::{Fate, Lease};
+use crate::route::{FrontRoute, RewrittenRequest, route};
+use crate::supervisor::{PoolKey, PoolSupervisor};
+use crate::{FrontError, log};
 
-/// The parts of the front's own environment a worker gets (as the server's pools pass them); the rest of a worker's
-/// environment is its spec's.
-const WORKER_ENV_ALLOWLIST: &[&str] = &["PATH", "HOME", "USER", "TMPDIR", "TZ", "LANG", "LC_ALL"];
-
-/// How long a new worker has to answer `GET_VALUES`.
-const READY_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// The private directory the front's workers' sockets live in, beside the front's own socket. Removed when dropped.
-pub(crate) struct WorkerDir(PathBuf);
-
-impl WorkerDir {
-    /// Creates `<socket>.workers`, mode `0700`, beside `socket`. A directory left there by an earlier front (the
-    /// socket path is this front's now: it bound it) is removed first.
-    pub(crate) fn create(socket: &Path) -> Result<WorkerDir, FrontError> {
-        use std::os::unix::fs::DirBuilderExt;
-        let mut name = socket
-            .file_name()
-            .ok_or_else(|| FrontError::Workers(format!("{} names no file", socket.display())))?
-            .to_os_string();
-        name.push(".workers");
-        let dir = socket.with_file_name(name);
-        match std::fs::symlink_metadata(&dir) {
-            Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&dir),
-            Ok(_) => std::fs::remove_file(&dir),
-            Err(_) => Ok(()),
-        }
-        .and_then(|()| std::fs::DirBuilder::new().mode(0o700).create(&dir))
-        .map_err(|err| FrontError::Workers(format!("creating {}: {err}", dir.display())))?;
-        Ok(WorkerDir(dir))
-    }
-
-    pub(crate) fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for WorkerDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// One running worker.
-struct Worker {
-    socket: PathBuf,
-    child: Option<Child>,
-    requests: u64,
-}
-
-impl Worker {
-    fn alive(&mut self) -> bool {
-        self.child
-            .as_mut()
-            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
-    }
-}
-
-impl Drop for Worker {
-    /// Asks the worker to exit (SIGTERM) and reaps it in the background.
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            if let Ok(pid) = libc::pid_t::try_from(child.id())
-                && matches!(child.try_wait(), Ok(None))
-            {
-                // SAFETY: signalling our own child process, not yet reaped, by its pid.
-                unsafe { libc::kill(pid, libc::SIGTERM) };
-            }
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
-        let _ = std::fs::remove_file(&self.socket);
-    }
-}
-
-/// What a pool starts its workers from.
-pub(crate) struct PoolConfig {
-    /// The pool's name in logs and socket names (`hub`).
-    pub name: &'static str,
-    /// `speedyspec-php-runtime`.
-    pub exe: PathBuf,
-    /// The workers' spec; each worker gets its own socket and the front key.
-    pub spec: WorkerSpec,
-    pub key: Arc<FrontKey>,
-    /// The private directory the sockets go in.
-    pub dir: PathBuf,
-    pub settings: PoolSettings,
-}
-
-struct PoolInner {
-    config: PoolConfig,
-    state: Mutex<PoolState>,
-    /// Woken when a worker is given back or a slot frees.
-    wake: Notify,
-    next: AtomicU64,
-}
-
-struct PoolState {
-    idle: Vec<Worker>,
-    /// Workers running or starting, idle or leased.
-    total: usize,
-}
-
-/// A pool of workers of one spec, between `min` and `max` of them.
-#[derive(Clone)]
-pub(crate) struct WorkerPool {
-    inner: Arc<PoolInner>,
-}
-
-/// What became of a leased worker.
+/// The installation that serves a member site, at its record's revision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Fate {
-    /// It ended the request: it may serve another.
-    Answered,
-    /// The exchange broke off: it is stopped.
-    Broken,
+pub struct Admitted {
+    pub installation: InstallationId,
+    pub revision: u64,
 }
 
-/// A worker leased for one request.
-pub(crate) struct Lease {
-    pool: Arc<PoolInner>,
-    worker: Option<Worker>,
+/// Which installation serves a member site (port; the hub knows its members).
+pub trait MemberDirectory: Send + Sync {
+    /// The installation behind `site`; `None` when no member has that id (the hub then answers the request).
+    fn admit(&self, site: u64) -> BoxFuture<'_, Result<Option<Admitted>, FrontError>>;
+
+    /// What starting `site`'s workers needs: its connection, password revealed.
+    fn launch(&self, site: u64) -> BoxFuture<'_, Result<MemberLaunch, FrontError>>;
 }
 
-impl Lease {
-    pub(crate) fn socket(&self) -> &Path {
-        &self
-            .worker
-            .as_ref()
-            .expect("a lease holds its worker")
-            .socket
-    }
-
-    /// Gives the worker back.
-    pub(crate) fn finish(mut self, fate: Fate) {
-        if let Some(worker) = self.worker.take() {
-            give_back(&self.pool, worker, fate);
-        }
-    }
-}
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            give_back(&self.pool, worker, Fate::Broken);
-        }
-    }
-}
-
-/// A slot reserved for a worker being started, freed unless the start succeeds (also when the start is abandoned).
-struct Slot<'a> {
-    pool: &'a PoolInner,
-    kept: bool,
-}
-
-impl Drop for Slot<'_> {
-    fn drop(&mut self) {
-        if !self.kept {
-            self.pool.state.lock().unwrap().total -= 1;
-            self.pool.wake.notify_one();
-        }
-    }
-}
-
-impl WorkerPool {
-    /// Starts the pool's `min` workers and waits until they answer.
-    pub(crate) async fn start(config: PoolConfig) -> Result<WorkerPool, FrontError> {
-        let mut config = config;
-        config.spec.env.retain(|(key, _)| key != FRONT_KEY_ENV);
-        let pool = WorkerPool {
-            inner: Arc::new(PoolInner {
-                config,
-                state: Mutex::new(PoolState {
-                    idle: Vec::new(),
-                    total: 0,
-                }),
-                wake: Notify::new(),
-                next: AtomicU64::new(0),
-            }),
-        };
-        for _ in 0..pool.inner.config.settings.min {
-            let slot = pool.reserve().expect("min is at most max");
-            let worker = start_worker(&pool.inner).await?;
-            pool.keep_idle(slot, worker);
-        }
-        Ok(pool)
-    }
-
-    /// Reserves a slot for a new worker when fewer than `max` run.
-    fn reserve(&self) -> Option<Slot<'_>> {
-        let mut state = self.inner.state.lock().unwrap();
-        (state.total < self.inner.config.settings.max).then(|| {
-            state.total += 1;
-            Slot {
-                pool: &self.inner,
-                kept: false,
-            }
-        })
-    }
-
-    fn keep_idle(&self, mut slot: Slot<'_>, worker: Worker) {
-        slot.kept = true;
-        self.inner.state.lock().unwrap().idle.push(worker);
-        self.inner.wake.notify_one();
-    }
-
-    /// Leases an idle worker, starting one when none is idle and fewer than `max` run, or waits for one.
-    pub(crate) async fn acquire(&self) -> Result<Lease, FrontError> {
-        loop {
-            let notified = self.inner.wake.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            let dead = {
-                let mut state = self.inner.state.lock().unwrap();
-                let mut dead = Vec::new();
-                while let Some(mut worker) = state.idle.pop() {
-                    if worker.alive() {
-                        drop(state);
-                        drop(dead);
-                        return Ok(self.lease(worker));
-                    }
-                    state.total -= 1;
-                    dead.push(worker);
-                }
-                dead
-            };
-            drop(dead);
-            if let Some(mut slot) = self.reserve() {
-                let worker = start_worker(&self.inner).await?;
-                slot.kept = true;
-                return Ok(self.lease(worker));
-            }
-            notified.await;
-        }
-    }
-
-    fn lease(&self, worker: Worker) -> Lease {
-        Lease {
-            pool: self.inner.clone(),
-            worker: Some(worker),
-        }
-    }
-}
-
-/// Takes a worker back: kept idle after an answer, under `max_requests`, while it runs; stopped otherwise.
-fn give_back(pool: &Arc<PoolInner>, mut worker: Worker, fate: Fate) {
-    worker.requests += 1;
-    let keep = fate == Fate::Answered
-        && worker.requests < pool.config.settings.max_requests
-        && worker.alive();
-    let retired = {
-        let mut state = pool.state.lock().unwrap();
-        if keep {
-            state.idle.push(worker);
-            None
-        } else {
-            state.total -= 1;
-            Some(worker)
-        }
-    };
-    pool.wake.notify_one();
-    drop(retired);
-}
-
-/// Starts one worker and waits until it answers `GET_VALUES`.
-async fn start_worker(pool: &PoolInner) -> Result<Worker, FrontError> {
-    let config = &pool.config;
-    let id = pool.next.fetch_add(1, Ordering::SeqCst);
-    let socket = config.dir.join(format!("{}-{id}.sock", config.name));
-    let _ = std::fs::remove_file(&socket);
-    let json = spec_json(config, &socket)?;
-    // The spec (the front key and the app's credentials) goes on stdin, never in argv; the worker gets only the
-    // allowlisted parts of the front's environment, and its app's own (in the spec).
-    let mut child = Command::new(&config.exe)
-        .arg("worker")
-        .arg("--spec-stdin")
-        .env_clear()
-        .envs(
-            WORKER_ENV_ALLOWLIST
-                .iter()
-                .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
-        )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|err| failed(config, format!("starting {}: {err}", config.exe.display())))?;
-    let written = child
-        .stdin
-        .take()
-        .map_or(Ok(()), |mut stdin| stdin.write_all(json.as_bytes()));
-    drop(json);
-    let mut worker = Worker {
-        socket,
-        child: Some(child),
-        requests: 0,
-    };
-    written.map_err(|err| failed(config, format!("passing the worker its spec: {err}")))?;
-    let deadline = Instant::now() + READY_TIMEOUT;
-    loop {
-        if !worker.alive() {
-            return Err(failed(config, "the worker exited while starting".into()));
-        }
-        if ready(&worker.socket).await {
-            return Ok(worker);
-        }
-        if Instant::now() > deadline {
-            return Err(failed(
-                config,
-                format!("the worker did not answer within {READY_TIMEOUT:?}"),
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-/// The worker's spec as JSON: the pool's spec with the worker's socket and the front key. Zeroized when dropped.
-fn spec_json(config: &PoolConfig, socket: &Path) -> Result<zeroize::Zeroizing<String>, FrontError> {
-    let mut spec = config.spec.clone();
-    spec.socket = socket.to_path_buf();
-    let mut key = config.key.hex();
-    spec.env
-        .push((FRONT_KEY_ENV.to_string(), std::mem::take(&mut *key)));
-    let json = serde_json::to_string(&spec).map(zeroize::Zeroizing::new);
-    if let Some((_, key)) = spec.env.last_mut() {
-        key.zeroize();
-    }
-    json.map_err(|_| failed(config, "the worker spec does not serialize".into()))
-}
-
-/// Whether a worker answers `GET_VALUES` on `socket`.
-async fn ready(socket: &Path) -> bool {
-    matches!(
-        timeout(
-            Duration::from_secs(2),
-            Client::get_values(socket, &["FCGI_MPXS_CONNS"])
-        )
-        .await,
-        Ok(Ok(_))
-    )
-}
-
-fn failed(config: &PoolConfig, why: String) -> FrontError {
-    log(
-        "php_front_worker_failed",
-        serde_json::json!({ "pool": config.name, "error": why }),
-    );
-    FrontError::Workers(why)
+/// Which pools' answer the front gives when it answers a request itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    Hub,
+    Member,
 }
 
 /// Why the front answered a request itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gateway {
-    /// No worker could be started, or the worker broke off: 502.
+    /// The hub's worker could not be started, or broke off: 502 `ss_admin_unavailable`.
     Unavailable,
-    /// The request ran out of time, waiting for a worker or for its answer: 504.
+    /// The hub's request ran out of time, waiting for a worker or for its answer: 504 `ss_admin_unavailable`.
     Timeout,
+    /// A member's worker could not be started, or broke off: 502 `ss_admin_member_unreachable`.
+    MemberUnavailable,
+    /// A member's request ran out of time: 504 `ss_admin_member_unreachable`.
+    MemberTimeout,
+    /// No member pool may start (members off, or every pool busy): 503 `ss_admin_member_unreachable`.
+    MemberBusy,
 }
 
 impl Gateway {
+    fn unavailable(scope: Scope) -> Gateway {
+        match scope {
+            Scope::Hub => Gateway::Unavailable,
+            Scope::Member => Gateway::MemberUnavailable,
+        }
+    }
+
+    fn timeout(scope: Scope) -> Gateway {
+        match scope {
+            Scope::Hub => Gateway::Timeout,
+            Scope::Member => Gateway::MemberTimeout,
+        }
+    }
+
+    /// The answer to a pool's refusal.
+    fn of(err: &FrontError, scope: Scope) -> Gateway {
+        match err {
+            FrontError::MembersOff | FrontError::PoolsFull => Gateway::MemberBusy,
+            _ => Gateway::unavailable(scope),
+        }
+    }
+
     /// The CGI response the client gets.
     pub(crate) fn cgi(self) -> Vec<u8> {
-        let (status, reason) = match self {
-            Gateway::Unavailable => (502, "Bad Gateway"),
-            Gateway::Timeout => (504, "Gateway Timeout"),
+        const ADMIN: &str = "The admin is unavailable right now.";
+        const SITE: &str = "The site is unreachable right now.";
+        let (status, reason, code, message) = match self {
+            Gateway::Unavailable => (502, "Bad Gateway", "ss_admin_unavailable", ADMIN),
+            Gateway::Timeout => (504, "Gateway Timeout", "ss_admin_unavailable", ADMIN),
+            Gateway::MemberUnavailable => (502, "Bad Gateway", "ss_admin_member_unreachable", SITE),
+            Gateway::MemberTimeout => (504, "Gateway Timeout", "ss_admin_member_unreachable", SITE),
+            Gateway::MemberBusy => (
+                503,
+                "Service Unavailable",
+                "ss_admin_member_unreachable",
+                SITE,
+            ),
         };
         let body = serde_json::json!({
-            "code": "ss_admin_unavailable",
-            "message": "The admin is unavailable right now.",
+            "code": code,
+            "message": message,
             "data": { "status": status },
         })
         .to_string();
@@ -404,18 +113,31 @@ impl Gateway {
     }
 }
 
-/// Proxies requests to the hub pool, each within the request timeout.
+/// Routes each request to its pool (Front Controller) and proxies it, within the request timeout.
 pub(crate) struct Proxy {
-    hub: WorkerPool,
+    pools: PoolSupervisor,
+    directory: Option<Arc<dyn MemberDirectory>>,
     timeout: Duration,
+    rest_prefix: String,
 }
 
 impl Proxy {
-    pub(crate) fn new(hub: WorkerPool, timeout: Duration) -> Proxy {
-        Proxy { hub, timeout }
+    pub(crate) fn new(
+        pools: PoolSupervisor,
+        directory: Option<Arc<dyn MemberDirectory>>,
+        timeout: Duration,
+        rest_prefix: String,
+    ) -> Proxy {
+        Proxy {
+            pools,
+            directory,
+            timeout,
+            rest_prefix,
+        }
     }
 
-    /// Leases a hub worker and sends it the request: `params` at once, `body` as it arrives.
+    /// Routes the request (its params already through `strip_reserved`), leases a worker of its pool and sends it the
+    /// request: `params` at once, `body` as it arrives.
     pub(crate) async fn open<B>(
         &self,
         params: Vec<(String, String)>,
@@ -425,24 +147,110 @@ impl Proxy {
         B: Stream<Item = io::Result<Bytes>> + Send + 'static,
     {
         let deadline = Instant::now() + self.timeout;
-        let lease = timeout_at(deadline, self.hub.acquire())
+        let (key, params) = match route(&params, &self.rest_prefix) {
+            FrontRoute::Hub | FrontRoute::Preflight => (PoolKey::Hub, params),
+            FrontRoute::Member {
+                site,
+                blog,
+                rewritten,
+            } => match self.member(site, deadline).await? {
+                Some(installation) => (
+                    PoolKey::Member(installation),
+                    rewrite(params, rewritten, blog),
+                ),
+                None => (PoolKey::Hub, params),
+            },
+        };
+        let scope = match key {
+            PoolKey::Hub => Scope::Hub,
+            PoolKey::Member(_) => Scope::Member,
+        };
+        let lease = timeout_at(deadline, self.pools.acquire(&key))
             .await
-            .map_err(|_| Gateway::Timeout)?
-            .map_err(|_| Gateway::Unavailable)?;
+            .map_err(|_| Gateway::timeout(scope))?
+            .map_err(|err| Gateway::of(&err, scope))?;
         let params = params
             .into_iter()
             .map(|(name, value)| (name.into_bytes(), value.into_bytes()))
             .collect();
         let response = timeout_at(deadline, Client::request(lease.socket(), params, body))
             .await
-            .map_err(|_| Gateway::Timeout)?
-            .map_err(|_| Gateway::Unavailable)?;
+            .map_err(|_| Gateway::timeout(scope))?
+            .map_err(|_| Gateway::unavailable(scope))?;
         Ok(Exchange {
             lease: Some(lease),
             response,
             deadline,
+            scope,
         })
     }
+
+    /// The installation whose pool serves `site`, that pool running at the directory's revision; `None` when no
+    /// directory is bound or no member has that id (the hub answers).
+    async fn member(
+        &self,
+        site: u64,
+        deadline: Instant,
+    ) -> Result<Option<InstallationId>, Gateway> {
+        if !self.pools.members_enabled() {
+            return Err(Gateway::MemberBusy);
+        }
+        let Some(directory) = &self.directory else {
+            return Ok(None);
+        };
+        let found = async {
+            let Some(admitted) = directory.admit(site).await? else {
+                return Ok(None);
+            };
+            if !self
+                .pools
+                .has_member(&admitted.installation, admitted.revision)
+            {
+                let launch = directory.launch(site).await?;
+                if launch.installation != admitted.installation {
+                    return Err(FrontError::Member(format!(
+                        "site {site}'s launch names another installation"
+                    )));
+                }
+                self.pools.ensure_member(launch).await?;
+            }
+            Ok(Some(admitted.installation))
+        };
+        match timeout_at(deadline, found).await {
+            Err(_) => Err(Gateway::MemberTimeout),
+            Ok(Ok(found)) => Ok(found),
+            Ok(Err(err)) => {
+                log(
+                    "php_front_member_failed",
+                    serde_json::json!({ "site": site, "error": err.to_string() }),
+                );
+                Err(Gateway::of(&err, Scope::Member))
+            }
+        }
+    }
+}
+
+/// A member's params: the rewritten request, where the client sees the member's root, and which of a member
+/// network's blogs it addressed. The client cannot set these: `strip_reserved` removed every `SPEEDYSPEC_*` it sent.
+fn rewrite(
+    mut params: Vec<(String, String)>,
+    rewritten: RewrittenRequest,
+    blog: Option<u64>,
+) -> Vec<(String, String)> {
+    let mut set = |name: &str, value: String| match params.iter_mut().find(|(key, _)| key == name) {
+        Some((_, old)) => *old = value,
+        None => params.push((name.to_string(), value)),
+    };
+    set("REQUEST_URI", rewritten.request_uri);
+    set("QUERY_STRING", rewritten.query_string);
+    if let Some(path_info) = rewritten.path_info {
+        set("PATH_INFO", path_info);
+    }
+    set("SPEEDYSPEC_MEMBER_ROOT", rewritten.member_root);
+    if let Some(blog) = blog {
+        set("SPEEDYSPEC_MEMBER_BLOG", blog.to_string());
+    }
+    params
 }
 
 /// One request's answer, read from its worker as it comes.
@@ -450,15 +258,16 @@ pub(crate) struct Exchange {
     lease: Option<Lease>,
     response: Response,
     deadline: Instant,
+    scope: Scope,
 }
 
 impl Exchange {
     /// The next part of the answer; after `End`, the worker is back in its pool.
     pub(crate) async fn next(&mut self) -> Result<Event, Gateway> {
         let event = match timeout_at(self.deadline, self.response.next()).await {
-            Err(_) => Err(Gateway::Timeout),
+            Err(_) => Err(Gateway::timeout(self.scope)),
             Ok(Some(Ok(event))) => Ok(event),
-            Ok(Some(Err(_)) | None) => Err(Gateway::Unavailable),
+            Ok(Some(Err(_)) | None) => Err(Gateway::unavailable(self.scope)),
         };
         match &event {
             Ok(Event::End(_)) => {

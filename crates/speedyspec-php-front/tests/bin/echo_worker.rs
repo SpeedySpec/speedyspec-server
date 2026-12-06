@@ -5,6 +5,10 @@
 //! A request with the param `ECHO_SLEEP_MS` waits that long before answering; one with `ECHO_NO_READ` answers without
 //! reading its body.
 //!
+//! A worker whose spec names a site directory appends a line to `{site_dir}/echo-boots` as it starts, and exits at
+//! once if `{site_dir}/echo-exit-at-boot` exists (a member's environment is built by the front alone, so a marker
+//! file is how a test tells one member's workers to fail).
+//!
 //! Cargo also runs this as a test, with no arguments: it then does nothing.
 
 use std::io::Read;
@@ -24,6 +28,19 @@ fn main() {
         .read_to_string(&mut json)
         .expect("the spec on stdin");
     let spec: WorkerSpec = serde_json::from_str(&json).expect("a worker spec");
+    if let Some(site) = &spec.site_dir {
+        use std::io::Write;
+        if let Ok(mut boots) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(site.join("echo-boots"))
+        {
+            let _ = writeln!(boots, "{}", std::process::id());
+        }
+        if site.join("echo-exit-at-boot").exists() {
+            std::process::exit(1);
+        }
+    }
     for (key, value) in &spec.env {
         // SAFETY: single-threaded, before anything else runs.
         unsafe { std::env::set_var(key, value) };

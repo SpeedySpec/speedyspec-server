@@ -4,19 +4,25 @@
 //! - `settings`: the front's settings ([`FrontSettings`]), from its spec's environment.
 //! - `listen`: the listening socket, and the FastCGI server side of each client connection.
 //! - `params`: the params a client may not set ([`strip_reserved`]).
-//! - `proxy`: the worker pool, and the FastCGI client side of each request.
+//! - `proxy`: each request's hop: its route, its pool, and the FastCGI client side of the exchange.
 //! - `route`: which pool a request goes to, the hub's or one member's ([`route`]), and the member's rewrite.
+//! - `supervisor`: the pools, the hub's and one per member installation ([`PoolSupervisor`]).
+//! - `pool`: one pool of worker processes ([`Lease`], [`Fate`]).
+//! - `member_spec`: a member's worker spec, from its connection ([`member_spec`]).
 //!
 //! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to every worker it starts
 //! as `SPEEDYSPEC_FRONT_KEY` (hex), in the spec it writes on the worker's standard input: never in argv, a log, an
-//! error or `Debug` output.
+//! error or `Debug` output. A member's database password travels the same way.
 
 mod listen;
+mod member_spec;
 mod params;
 mod php_query;
+mod pool;
 mod proxy;
 mod route;
 mod settings;
+mod supervisor;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -25,12 +31,17 @@ use std::time::Duration;
 use speedyspec_runtime_contract::WorkerSpec;
 use zeroize::Zeroizing;
 
+pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
 pub use params::strip_reserved;
+pub use pool::{Fate, Lease};
+pub use proxy::{Admitted, MemberDirectory};
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
+pub use supervisor::{PoolKey, PoolSupervisor};
 
 use crate::listen::Listener;
-use crate::proxy::{PoolConfig, Proxy, WorkerDir, WorkerPool};
+use crate::pool::WorkerDir;
+use crate::proxy::Proxy;
 
 /// The worker environment variable that carries the front key, hex.
 const FRONT_KEY_ENV: &str = "SPEEDYSPEC_FRONT_KEY";
@@ -53,16 +64,36 @@ pub enum FrontError {
     Workers(String),
     /// The OS random number generator failed.
     Random,
+    /// A member's workers cannot be started from its connection (its site directory, the hub's id, its password).
+    Member(String),
+    /// The pool's last worker exited while it booted, and its restart delay has not passed.
+    BackingOff,
+    /// `max_member_pools` member pools run and none is idle.
+    PoolsFull,
+    /// Member pools are off (`SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS=0`).
+    MembersOff,
+    /// No pool runs for the member.
+    UnknownMember,
+    /// The pool was stopped (idle, or replaced by a new revision).
+    Stopped,
 }
 
 impl std::fmt::Display for FrontError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FrontError::Setting { name, why } => write!(f, "{name} {why}"),
-            FrontError::Spec(why) | FrontError::Listen(why) | FrontError::Workers(why) => {
-                f.write_str(why)
-            }
+            FrontError::Spec(why)
+            | FrontError::Listen(why)
+            | FrontError::Workers(why)
+            | FrontError::Member(why) => f.write_str(why),
             FrontError::Random => f.write_str("the OS random number generator failed"),
+            FrontError::BackingOff => {
+                f.write_str("the pool's last worker failed to start; it waits before the next")
+            }
+            FrontError::PoolsFull => f.write_str("every member pool is busy"),
+            FrontError::MembersOff => f.write_str("member pools are off"),
+            FrontError::UnknownMember => f.write_str("no pool runs for the member"),
+            FrontError::Stopped => f.write_str("the pool was stopped"),
         }
     }
 }
@@ -80,15 +111,25 @@ impl FrontKey {
     }
 
     /// The key as 64 lowercase hex characters.
-    pub(crate) fn hex(&self) -> Zeroizing<String> {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        let mut hex = Zeroizing::new(String::with_capacity(64));
-        for byte in self.0.iter() {
-            hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
-            hex.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
-        }
-        hex
+    #[cfg(test)]
+    fn hex(&self) -> Zeroizing<String> {
+        hex(self.bytes())
     }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+
+/// `bytes` as lowercase hex, zeroized when dropped.
+pub(crate) fn hex(bytes: &[u8]) -> Zeroizing<String> {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut hex = Zeroizing::new(String::with_capacity(bytes.len() * 2));
+    for byte in bytes {
+        hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        hex.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    hex
 }
 
 impl std::fmt::Debug for FrontKey {
@@ -98,26 +139,39 @@ impl std::fmt::Debug for FrontKey {
 }
 
 /// Serves until the process exits: binds the listening socket, starts the hub pool from `spec` (each worker
-/// `worker_exe worker --spec-stdin`), and proxies every accepted connection's requests to it.
+/// `worker_exe worker --spec-stdin`), and proxies every accepted connection's requests to it. With no
+/// [`MemberDirectory`], member routes go to the hub as sent (which answers that members are unavailable).
 pub async fn run_front(
     spec: WorkerSpec,
     settings: FrontSettings,
     worker_exe: PathBuf,
 ) -> Result<(), FrontError> {
+    run_front_with(spec, settings, worker_exe, None).await
+}
+
+/// [`run_front`], with `directory` naming the installation behind each member route.
+pub async fn run_front_with(
+    spec: WorkerSpec,
+    settings: FrontSettings,
+    worker_exe: PathBuf,
+    directory: Option<Arc<dyn MemberDirectory>>,
+) -> Result<(), FrontError> {
     spec.check().map_err(FrontError::Spec)?;
     let key = Arc::new(FrontKey::generate()?);
     let listener = Listener::bind(&settings.listen, &spec.socket).await?;
     let dir = WorkerDir::create(listener.socket_path().unwrap_or(&spec.socket))?;
-    let hub = WorkerPool::start(PoolConfig {
-        name: "hub",
-        exe: worker_exe,
-        spec,
-        key,
-        dir: dir.path().to_path_buf(),
-        settings: settings.hub,
-    })
-    .await?;
-    let proxy = Arc::new(Proxy::new(hub, settings.request_timeout));
+    let rest_prefix = spec
+        .env
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "SPEEDYSPEC_REST_PREFIX")
+        .map_or(DEFAULT_REST_PREFIX, |(_, value)| value.as_str())
+        .to_owned();
+    let timeout = settings.request_timeout;
+    let supervisor =
+        PoolSupervisor::start_with_key(spec, settings, worker_exe, dir.path().to_path_buf(), key)
+            .await?;
+    let proxy = Arc::new(Proxy::new(supervisor, directory, timeout, rest_prefix));
     exit_with_parent();
     loop {
         match listener.accept().await {

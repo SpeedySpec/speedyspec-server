@@ -37,7 +37,10 @@ pub struct FrontSettings {
     pub hub: PoolSettings,
     /// `SPEEDYSPEC_FRONT_MEMBER_MIN` (0) and `SPEEDYSPEC_FRONT_MEMBER_MAX` (2), for each member's pool.
     pub member: PoolSettings,
-    /// `SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS`, default 32.
+    /// `SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS`, default 32: the most member pools running at once. A new one stops the
+    /// least recently used idle pool first, and is refused (503 `ss_admin_member_unreachable`) when none is idle.
+    /// `0` turns members off: every member route answers 503 `ss_admin_member_unreachable` without asking the hub,
+    /// and the hub works as before.
     pub max_member_pools: usize,
     /// `SPEEDYSPEC_FRONT_IDLE_SECS`, default 300: how long an unused member pool runs.
     pub idle: Duration,

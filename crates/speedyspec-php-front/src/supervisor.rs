@@ -1,0 +1,274 @@
+//! The front's pools (Object Pool): the hub's, started with the front, and one per member installation, started from
+//! that member's connection on first use, stopped when idle, and drained when the member's revision changes.
+//!
+//! Each pool has its own queue, slots and restart gate, so a hub pool failure never blocks member pools or the
+//! reverse.
+//!
+//! - A member pool starts with `min` workers (0: one on demand) and is stopped after `idle` without a request.
+//! - At most `max_member_pools` member pools run. A new one stops the least recently used idle pool first; with none
+//!   idle, it is refused ([`FrontError::PoolsFull`], a 503). `0` turns members off ([`FrontError::MembersOff`], a
+//!   503 for every member route) while the hub works as before.
+//! - A worker is replaced after `max_requests`; a worker that exits while it boots closes its pool's restart gate
+//!   (1 s, 2 s, 4 s … 60 s), and the pool answers [`FrontError::BackingOff`] (a 502) meanwhile.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use speedyspec_admin_members_contracts::InstallationId;
+use speedyspec_runtime_contract::WorkerSpec;
+use tokio::time::Instant;
+
+use crate::member_spec::{MemberLaunch, hub_spec, member_spec};
+use crate::pool::{Fate, Lease, PoolConfig, WorkerPool};
+use crate::settings::FrontSettings;
+use crate::{FrontError, FrontKey, log};
+
+/// The longest pause between two looks for idle member pools.
+const MAX_SWEEP: Duration = Duration::from_secs(5);
+
+/// Which pool a request goes to.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PoolKey {
+    Hub,
+    Member(InstallationId),
+}
+
+/// The front's pools.
+pub struct PoolSupervisor {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    hub: WorkerPool,
+    members: Mutex<HashMap<InstallationId, MemberPool>>,
+    settings: FrontSettings,
+    key: Arc<FrontKey>,
+    exe: PathBuf,
+    /// The hub's spec, from which every member's is made.
+    hub_spec: WorkerSpec,
+    /// The private directory the workers' sockets go in.
+    dir: PathBuf,
+    /// Names member pools' sockets (`m1-0.sock`), short whatever the installation id.
+    next_pool: AtomicU64,
+}
+
+struct MemberPool {
+    pool: WorkerPool,
+    revision: u64,
+}
+
+impl PoolSupervisor {
+    /// Starts the hub pool from `hub_spec` (its `min` workers answering) with a new front key, and the sweep that
+    /// stops idle member pools. Workers are `worker_exe worker --spec-stdin`, with sockets in `worker_dir` (a private
+    /// directory the caller keeps).
+    pub async fn start(
+        hub_spec: WorkerSpec,
+        settings: FrontSettings,
+        worker_exe: PathBuf,
+        worker_dir: PathBuf,
+    ) -> Result<PoolSupervisor, FrontError> {
+        let key = Arc::new(FrontKey::generate()?);
+        PoolSupervisor::start_with_key(hub_spec, settings, worker_exe, worker_dir, key).await
+    }
+
+    pub(crate) async fn start_with_key(
+        hub: WorkerSpec,
+        settings: FrontSettings,
+        exe: PathBuf,
+        dir: PathBuf,
+        key: Arc<FrontKey>,
+    ) -> Result<PoolSupervisor, FrontError> {
+        let pool = WorkerPool::new(PoolConfig {
+            name: "hub".into(),
+            exe: exe.clone(),
+            spec: hub_spec(hub.clone(), key.bytes()),
+            dir: dir.clone(),
+            settings: settings.hub,
+        });
+        pool.fill().await?;
+        let inner = Arc::new(Inner {
+            hub: pool,
+            members: Mutex::new(HashMap::new()),
+            settings,
+            key,
+            exe,
+            hub_spec: hub,
+            dir,
+            next_pool: AtomicU64::new(1),
+        });
+        tokio::spawn(sweep(Arc::downgrade(&inner)));
+        Ok(PoolSupervisor { inner })
+    }
+
+    /// Whether member pools may run at all (`max_member_pools` above 0).
+    pub fn members_enabled(&self) -> bool {
+        self.inner.settings.max_member_pools > 0
+    }
+
+    /// Leases a worker of `key`'s pool, starting one if the pool may. A member's pool must have been started by
+    /// [`PoolSupervisor::ensure_member`].
+    pub async fn acquire(&self, key: &PoolKey) -> Result<Lease, FrontError> {
+        let installation = match key {
+            PoolKey::Hub => return self.inner.hub.acquire().await,
+            PoolKey::Member(installation) => installation,
+        };
+        if !self.members_enabled() {
+            return Err(FrontError::MembersOff);
+        }
+        loop {
+            let pool = self
+                .inner
+                .members
+                .lock()
+                .unwrap()
+                .get(installation)
+                .map(|member| member.pool.clone())
+                .ok_or(FrontError::UnknownMember)?;
+            match pool.acquire().await {
+                // Replaced while this request waited: lease from the new pool.
+                Err(FrontError::Stopped) => continue,
+                other => return other,
+            }
+        }
+    }
+
+    /// Starts `launch`'s pool, or, when it runs at another revision, starts a new one and drains the old (its idle
+    /// workers stop now, its leased ones after their request). Nothing happens when it runs at this revision.
+    pub async fn ensure_member(&self, launch: MemberLaunch) -> Result<(), FrontError> {
+        if !self.members_enabled() {
+            return Err(FrontError::MembersOff);
+        }
+        let installation = launch.installation;
+        {
+            let mut members = self.inner.members.lock().unwrap();
+            match members.get(&installation) {
+                Some(member) if member.revision == launch.revision => {
+                    member.pool.touch();
+                    return Ok(());
+                }
+                Some(_) => {}
+                None => self.make_room(&mut members)?,
+            }
+        }
+        let spec = member_spec(
+            &self.inner.hub_spec,
+            &launch,
+            &self.inner.settings,
+            self.inner.key.bytes(),
+        )?;
+        let revision = launch.revision;
+        drop(launch);
+        let pool = WorkerPool::new(PoolConfig {
+            name: format!("m{}", self.inner.next_pool.fetch_add(1, Ordering::SeqCst)),
+            exe: self.inner.exe.clone(),
+            spec,
+            dir: self.inner.dir.clone(),
+            settings: self.inner.settings.member,
+        });
+        // Registered before it boots, so a member whose workers fail at boot keeps its restart gate between requests.
+        let replaced = {
+            let mut members = self.inner.members.lock().unwrap();
+            match members.get(&installation) {
+                // Another request started this revision meanwhile.
+                Some(member) if member.revision == revision => {
+                    member.pool.touch();
+                    return Ok(());
+                }
+                Some(_) => {}
+                None => self.make_room(&mut members)?,
+            }
+            members.insert(
+                installation,
+                MemberPool {
+                    pool: pool.clone(),
+                    revision,
+                },
+            )
+        };
+        if let Some(old) = replaced {
+            log(
+                "php_front_member_drained",
+                serde_json::json!({ "installation": installation.as_str(), "revision": old.revision }),
+            );
+            old.pool.retire();
+        }
+        pool.fill().await
+    }
+
+    /// Whether `installation`'s pool runs at `revision`.
+    pub fn has_member(&self, installation: &InstallationId, revision: u64) -> bool {
+        self.inner
+            .members
+            .lock()
+            .unwrap()
+            .get(installation)
+            .is_some_and(|member| member.revision == revision)
+    }
+
+    /// Gives a leased worker back.
+    pub fn release(&self, lease: Lease, fate: Fate) {
+        lease.finish(fate);
+    }
+
+    /// Stops the least recently used idle member pool when `max_member_pools` run; refuses when none is idle.
+    fn make_room(
+        &self,
+        members: &mut HashMap<InstallationId, MemberPool>,
+    ) -> Result<(), FrontError> {
+        while members.len() >= self.inner.settings.max_member_pools {
+            let oldest = members
+                .iter()
+                .filter_map(|(id, member)| member.pool.idle_since().map(|since| (since, *id)))
+                .min()
+                .map(|(_, id)| id)
+                .ok_or(FrontError::PoolsFull)?;
+            if let Some(member) = members.remove(&oldest) {
+                log(
+                    "php_front_member_stopped",
+                    serde_json::json!({ "installation": oldest.as_str(), "why": "least recently used" }),
+                );
+                member.pool.retire();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Stops member pools idle for longer than `idle`, until the supervisor is gone.
+async fn sweep(inner: Weak<Inner>) {
+    let every = match inner.upgrade() {
+        Some(inner) => (inner.settings.idle / 4).min(MAX_SWEEP),
+        None => return,
+    };
+    loop {
+        tokio::time::sleep(every).await;
+        let Some(inner) = inner.upgrade() else { return };
+        let now = Instant::now();
+        let stopped: Vec<(InstallationId, MemberPool)> = {
+            let mut members = inner.members.lock().unwrap();
+            let idle: Vec<InstallationId> = members
+                .iter()
+                .filter(|(_, member)| {
+                    member
+                        .pool
+                        .idle_since()
+                        .is_some_and(|since| now.duration_since(since) >= inner.settings.idle)
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            idle.into_iter()
+                .filter_map(|id| members.remove(&id).map(|member| (id, member)))
+                .collect()
+        };
+        for (id, member) in stopped {
+            log(
+                "php_front_member_stopped",
+                serde_json::json!({ "installation": id.as_str(), "why": "idle" }),
+            );
+            member.pool.retire();
+        }
+    }
+}
