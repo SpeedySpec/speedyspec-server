@@ -274,9 +274,59 @@ fn safe_path(path: &str) -> bool {
             .any(|encoded| lower.contains(encoded))
 }
 
-/// Whether `query` goes into the URL as it is: no fragment, no space, nothing outside printable ASCII.
+/// Whether `query` goes into the URL as it is: no fragment, no space, nothing outside printable ASCII, and no key
+/// that would make the remote pick another route or method, or wrap its answer (see [`REFUSED_QUERY_KEYS`]).
 fn safe_query(query: &str) -> bool {
     query.bytes().all(|b| b.is_ascii_graphic() && b != b'#')
+        && query.split('&').all(|pair| {
+            let key = pair.split_once('=').map_or(pair, |(key, _)| key);
+            !php_key_names(&percent_decode(key))
+                .iter()
+                .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
+        })
+}
+
+/// Query keys WordPress's REST server reads for itself: `rest_route` names the route (and wins over the path when the
+/// REST root is not under `/wp-json`), `_method` turns a read into a write after the hub's read-only check, `_envelope`
+/// turns a 401 into a 200, and `_jsonp` wraps the answer.
+const REFUSED_QUERY_KEYS: [&str; 4] = ["rest_route", "_method", "_envelope", "_jsonp"];
+
+/// The names PHP could register a decoded query key under in `$_GET`: leading spaces dropped, `.` and ` ` turned into
+/// `_`, and the part before `[` (an array key). An unmatched `[` PHP turns into `_` instead, so that spelling is
+/// returned too. The same rule as `speedyspec-php-runtime`'s preflight (`AdminRestRoute`).
+fn php_key_names(key: &str) -> [String; 2] {
+    let normalized = key.trim_start_matches(' ').replace(['.', ' '], "_");
+    let before_bracket = normalized
+        .split_once('[')
+        .map_or(normalized.as_str(), |(name, _)| name)
+        .to_owned();
+    let bracket_as_underscore = normalized.replacen('[', "_", 1);
+    [before_bracket, bracket_as_underscore]
+}
+
+/// `application/x-www-form-urlencoded` decoding: `+` is a space and `%XX` a byte; a malformed escape stays as it is.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(b) => {
+                        out.push(b);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn path_byte(b: u8) -> bool {

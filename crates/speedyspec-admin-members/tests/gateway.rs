@@ -512,3 +512,61 @@ fn the_url_joins_origin_and_rest_root_with_one_slash() {
         "https://m.example/ss-admin-api/v1/router?x=1"
     );
 }
+
+#[test]
+fn a_query_that_picks_another_route_or_method_never_reaches_the_remote() {
+    for query in [
+        "rest_route=/wp/v2/users",
+        "rest%5Froute=/wp/v2/users",
+        "rest.route=/wp/v2/users",
+        "rest+route=/wp/v2/users",
+        "rest%20route=/wp/v2/users",
+        "%20rest_route=/wp/v2/users",
+        "rest_route[]=/wp/v2/users",
+        "rest[route=/wp/v2/users",
+        "per_page=5&rest_route=/wp/v2/users",
+        "REST_ROUTE=x&_method=POST",
+        "_method=POST",
+        "_method",
+        "_envelope=1",
+        "_jsonp=x",
+        "%5Fjsonp=x",
+    ] {
+        let remote = Remote::answering(200, &[], "{}");
+        let reply = gateway(&remote, secrets_with_token()).forward(
+            &token_member(),
+            call("GET", "settings/general", query, &[]),
+            None,
+            MEMBER_ROOT,
+        );
+        assert_eq!(reply.status, 404, "{query}");
+        assert_eq!(
+            reply.body.get("code"),
+            Some(&Value::from("rest_no_route")),
+            "{query}"
+        );
+        assert!(remote.seen.borrow().is_empty(), "{query}");
+    }
+}
+
+#[test]
+fn an_ordinary_query_still_passes() {
+    for query in [
+        "per_page=5&_fields=id",
+        "context=edit&_locale=user",
+        "route=x&method=y",
+    ] {
+        let remote = Remote::answering(200, &[], "{}");
+        let reply = gateway(&remote, secrets_with_token()).forward(
+            &token_member(),
+            call("GET", "settings/general", query, &[]),
+            None,
+            MEMBER_ROOT,
+        );
+        assert_eq!(reply.status, 200, "{query}");
+        assert_eq!(
+            remote.seen.borrow()[0].url,
+            format!("https://m.example/wp-json/ss-admin-api/v1/settings/general?{query}")
+        );
+    }
+}
