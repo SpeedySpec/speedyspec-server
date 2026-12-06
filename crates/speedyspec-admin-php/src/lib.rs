@@ -85,6 +85,8 @@ impl Identity for PhpCurrentUser {
 
 struct State {
     pages: Rc<MemoryPageRegistry>,
+    /// The pages whose data the registrars gave this request, which a PHP registration without data keeps (R12).
+    rust_data: pages::RustPageData,
     routes: Rc<MemoryRouteRegistry>,
     menu_built: Rc<Cell<bool>>,
     registrars: RefCell<Vec<Registrar>>,
@@ -170,6 +172,7 @@ impl AdminArea {
         AdminArea {
             state: Rc::new(State {
                 pages,
+                rust_data: pages::RustPageData::default(),
                 routes,
                 menu_built: Rc::new(Cell::new(false)),
                 registrars: RefCell::new(Vec::new()),
@@ -381,10 +384,10 @@ impl AdminArea {
     fn bodies() -> Vec<(&'static str, Body)> {
         vec![
             ("register_admin_page", |s, a| {
-                pages::register_admin_page(&s.pages, &s.request_object, a)
+                pages::register_admin_page(&s.pages, &s.rust_data, &s.request_object, a)
             }),
             ("unregister_admin_page", |s, a| {
-                pages::unregister_admin_page(&s.pages, a)
+                pages::unregister_admin_page(&s.pages, &s.rust_data, a)
             }),
             ("register_admin_component_replacement", |s, a| {
                 pages::register_replacement(&s.pages, a)
@@ -543,6 +546,7 @@ impl NativeArea for AdminArea {
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }
+        self.state.rust_data.remember(&self.state.pages);
     }
 
     fn request_end(&self) {
@@ -555,6 +559,7 @@ impl AdminArea {
     /// into PHP: run as a request ends and again as the next starts.
     fn forget_request(&self) {
         self.state.pages.clear();
+        self.state.rust_data.clear();
         self.state.routes.clear();
         self.state.menu_built.set(false);
         forget_request_locals();

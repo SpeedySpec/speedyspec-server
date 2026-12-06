@@ -3,11 +3,15 @@
 //!
 //! PHP boots once per process, so this file has its own `main()` (`harness = false`).
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use speedyspec_admin_contracts::{AdminPath, MenuSource, PageData};
+use speedyspec_admin_contracts::{
+    AdminCall, AdminError, AdminPage, AdminPath, AdminReply, ComponentId, MenuSource, PageData,
+    PageDataSource, PageRegistry, RouteRegistry,
+};
 use speedyspec_admin_php::{AdminArea, AdminHosting, PhpShellHelpers};
 use speedyspec_admin_shell::ShellHelpers;
 use speedyspec_container::Container;
@@ -163,6 +167,22 @@ const CASES: &[(&str, Case)] = &[
         case_prepared_release_redirect_class,
     ),
     ("capability_callback_filters", case_capability_callback),
+    (
+        "rust_page_data_kept_without_a_data_callback",
+        case_rust_page_data_kept,
+    ),
+    (
+        "rust_page_data_kept_with_a_null_data_callback",
+        case_rust_page_data_kept_with_null,
+    ),
+    (
+        "rust_page_data_replaced_by_a_data_callback",
+        case_rust_page_data_replaced,
+    ),
+    (
+        "php_page_data_not_kept_without_a_data_callback",
+        case_php_page_data_not_kept,
+    ),
     ("unregister_admin_page", case_unregister),
     ("redirect_target_from_php", case_redirect_target),
     ("redirect_target_keeps_bytes", case_redirect_target_bytes),
@@ -947,6 +967,215 @@ fn case_capability_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
     let filter = page.capability_filter.ok_or("no filter")?;
     check(filter.capability("read") == "read_more", || {
         "filter not applied".into()
+    })
+}
+
+thread_local! {
+    /// Whether [`rust_page_registrar`] registers `rust.php` as the next request starts.
+    static RUST_PAGE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Page data from Rust: `{"from": "rust"}`.
+struct RustData;
+
+impl PageDataSource for RustData {
+    fn data(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+        Ok(AdminReply::ok(neutral_map([(
+            "from",
+            speedyspec_operation_contracts::Value::from("rust"),
+        )])))
+    }
+}
+
+/// A Rust registrar that registers only the data of `rust.php` (R12), when [`RUST_PAGE`] says so.
+fn rust_page_registrar(pages: &dyn PageRegistry, _: &dyn RouteRegistry) {
+    if !RUST_PAGE.with(Cell::get) {
+        return;
+    }
+    let _ = pages.register(AdminPage {
+        path: AdminPath::new("rust.php").unwrap(),
+        title: "Rust".into(),
+        capability: "manage_options".into(),
+        capability_filter: None,
+        component: ComponentId::new("core/rust").unwrap(),
+        module: None,
+        menu: None,
+        menu_current: None,
+        text_domains: vec!["default".into()],
+        script_translations: Vec::new(),
+        parts: Vec::new(),
+        data: PageData::Source(Rc::new(RustData)),
+        writes: Vec::new(),
+        legacy_queries: Vec::new(),
+        screen_setup: None,
+        screen_scripts: None,
+        screen_render: None,
+    });
+}
+
+/// A fresh request whose registrars registered the data of `rust.php`; the requests after it do not.
+fn reset_with_rust_page(php: &Php) -> Result<(), String> {
+    RUST_PAGE.with(|r| r.set(true));
+    let reset = reset(php);
+    RUST_PAGE.with(|r| r.set(false));
+    reset
+}
+
+/// What the router gets from the data of the page at `path`: its body, `None` for no data.
+fn data_of(
+    area: &AdminArea,
+    path: &str,
+) -> Result<Option<speedyspec_operation_contracts::Value>, String> {
+    let page = area
+        .pages()
+        .get(&AdminPath::new(path).unwrap())
+        .ok_or("not registered")?;
+    match page.data {
+        PageData::None => Ok(None),
+        PageData::Source(source) => source
+            .data(&router_call(path.into()))
+            .map(|reply| Some(reply.body))
+            .map_err(|e| e.to_string()),
+        PageData::Route(route) => Err(format!("a data route: {route:?}")),
+    }
+}
+
+fn from_rust() -> Option<speedyspec_operation_contracts::Value> {
+    Some(neutral_map([(
+        "from",
+        speedyspec_operation_contracts::Value::from("rust"),
+    )]))
+}
+
+/// PHP registers a page whose data Rust registered without a `data_callback`: the page keeps the Rust data, and takes
+/// everything else from PHP's registration.
+fn case_rust_page_data_kept(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset_with_rust_page(php)?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the registrar's data".into()
+    })?;
+    expect_php(
+        php,
+        "return register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'edit_rust', 'component' => 'core/rust-php', 'script_translations' => ['rust'], 'menu_current' => 'tools.php', 'legacy_queries' => ['action' => null], 'capability_callback' => function ($cap) { return $cap . '_more'; }, 'screen_setup' => function () {}, 'screen_scripts' => function () {}, 'screen_render' => function () {}]);",
+        Value::Bool(true),
+    )?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the Rust data was not kept".into()
+    })?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("rust.php").unwrap())
+        .ok_or("not registered")?;
+    check(
+        page.title == "From PHP"
+            && page.capability == "edit_rust"
+            && page.component.as_str() == "core/rust-php"
+            && page.script_translations == ["rust"]
+            && page.menu_current == Some(AdminPath::new("tools.php").unwrap())
+            && page.legacy_queries == [("action".to_owned(), None)]
+            && page
+                .capability_filter
+                .as_ref()
+                .is_some_and(|f| f.capability("read") == "read_more")
+            && page.screen_setup.is_some()
+            && page.screen_scripts.is_some()
+            && page.screen_render.is_some(),
+        || format!("the other fields are not PHP's: {page:?}"),
+    )?;
+    // A second registration without data keeps it too.
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'Again', 'capability' => 'read', 'component' => 'core/rust-php']);",
+    )?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the Rust data was not kept a second time".into()
+    })?;
+    // The next request's registrars did not register it: nothing is kept from this one.
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/rust-php']);",
+    )?;
+    check(data_of(area, "rust.php")?.is_none(), || {
+        "data kept from an earlier request".into()
+    })
+}
+
+/// `'data_callback' => null` brings no data callback, as a missing key.
+fn case_rust_page_data_kept_with_null(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset_with_rust_page(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust', 'data_callback' => null]);",
+        Value::Bool(true),
+    )?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the Rust data was not kept".into()
+    })?;
+    check(
+        area.pages()
+            .get(&AdminPath::new("rust.php").unwrap())
+            .is_some_and(|page| page.title == "From PHP"),
+        || "PHP's title".into(),
+    )
+}
+
+/// A PHP registration with a `data_callback` replaces the Rust data (a plugin overrides it); a later one without a
+/// callback then has no data, as for any page PHP registered.
+fn case_rust_page_data_replaced(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset_with_rust_page(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust', 'data_callback' => function ($r) { return ['from' => 'php']; }]);",
+        Value::Bool(true),
+    )?;
+    let from_php = Some(neutral_map([(
+        "from",
+        speedyspec_operation_contracts::Value::from("php"),
+    )]));
+    check(data_of(area, "rust.php")? == from_php, || {
+        "the PHP data callback did not replace the Rust data".into()
+    })?;
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust']);",
+    )?;
+    check(data_of(area, "rust.php")?.is_none(), || {
+        "the Rust data came back".into()
+    })?;
+    // Unregistered and registered again: the page is PHP's own.
+    reset_with_rust_page(php)?;
+    run(php, "unregister_admin_page('rust.php');")?;
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust']);",
+    )?;
+    check(data_of(area, "rust.php")?.is_none(), || {
+        "the unregistered page's Rust data was kept".into()
+    })
+}
+
+/// A page PHP registered with a data callback and then again without one has no data, as before.
+fn case_php_page_data_not_kept(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x', 'data_callback' => function ($r) { return ['x' => 1]; }]);",
+    )?;
+    check(data_of(area, "x.php")?.is_some(), || "no data".into())?;
+    run(
+        php,
+        "register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x']);",
+    )?;
+    check(data_of(area, "x.php")?.is_none(), || {
+        "PHP's own data was kept".into()
+    })?;
+    run(
+        php,
+        "register_admin_page('y.php', ['title' => 'Y', 'capability' => 'read', 'component' => 'core/y', 'data_callback' => null]);",
+    )?;
+    check(data_of(area, "y.php")?.is_none(), || {
+        "data from nowhere".into()
     })
 }
 
@@ -2397,6 +2626,7 @@ fn main() -> ExitCode {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), request_object());
+    admin.add_registrar(Rc::new(rust_page_registrar));
     bearer::set_container(container.clone());
     admin.set_hosting(hosting::hosting(true));
     let areas: Vec<Rc<dyn NativeArea>> = vec![

@@ -2,6 +2,7 @@
 //! the same arguments, checks, `_doing_it_wrong()` messages and return values, over the Rust page registry.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
@@ -68,9 +69,52 @@ fn strings(value: &Value) -> Option<Vec<String>> {
         .collect()
 }
 
-/// `register_admin_page( $path, $args )`.
+/// The paths whose page data a Rust registrar gave this request (R12): a core page's data is registered from Rust as
+/// a `PageData::Source`, and PHP still registers the page itself (title, capability, help, screen callbacks) without a
+/// `data_callback`. Such a registration keeps the Rust data; one that brings a `data_callback` replaces it, so a
+/// plugin can override it.
+#[derive(Default)]
+pub(crate) struct RustPageData(RefCell<HashSet<AdminPath>>);
+
+impl RustPageData {
+    /// Notes the pages with data that the registrars left in `pages`, as the request starts.
+    pub(crate) fn remember(&self, pages: &MemoryPageRegistry) {
+        let mut paths = self.0.borrow_mut();
+        paths.clear();
+        paths.extend(
+            pages
+                .pages()
+                .into_iter()
+                .filter(|page| !matches!(page.data, PageData::None))
+                .map(|page| page.path),
+        );
+    }
+
+    /// Forgets every path (the request ended).
+    pub(crate) fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    /// The data a PHP registration of `path` without a `data_callback` keeps: the Rust data of the page registered
+    /// there, `None` when its data is not Rust's.
+    fn kept(&self, pages: &MemoryPageRegistry, path: &AdminPath) -> Option<PageData> {
+        if !self.0.borrow().contains(path) {
+            return None;
+        }
+        pages.get(path).map(|page| page.data)
+    }
+
+    /// The page at `path` no longer has Rust's data: PHP replaced it, or unregistered the page.
+    fn forget(&self, path: &AdminPath) {
+        self.0.borrow_mut().remove(path);
+    }
+}
+
+/// `register_admin_page( $path, $args )`. A page registered from Rust keeps its data when this registration brings
+/// no `data_callback` (the key missing or `null`), see [`RustPageData`].
 pub(crate) fn register_admin_page(
     pages: &Rc<MemoryPageRegistry>,
+    rust_data: &RustPageData,
     request_object: &RequestObject,
     a: &[Value],
 ) -> Result<Value, NativeError> {
@@ -194,7 +238,7 @@ pub(crate) fn register_admin_page(
         }
     }
     let data = match field(&args, "data_callback") {
-        None => PageData::None,
+        None => rust_data.kept(pages, &admin_path).unwrap_or(PageData::None),
         Some(callback) if is_callable(callback)? => PageData::Source(Rc::new(PhpPageData::new(
             Callable::new(callback.clone()),
             request_object.clone(),
@@ -309,17 +353,29 @@ pub(crate) fn register_admin_page(
         screen_scripts,
         screen_render,
     };
-    Ok(Value::Bool(pages.register(page).is_ok()))
+    let path = page.path.clone();
+    let replaces_rust_data = field(&args, "data_callback").is_some();
+    let registered = pages.register(page).is_ok();
+    if registered && replaces_rust_data {
+        rust_data.forget(&path);
+    }
+    Ok(Value::Bool(registered))
 }
 
 /// `unregister_admin_page( $path )`.
 pub(crate) fn unregister_admin_page(
     pages: &Rc<MemoryPageRegistry>,
+    rust_data: &RustPageData,
     a: &[Value],
 ) -> Result<Value, NativeError> {
-    Ok(Value::Bool(
-        AdminPath::new(&text_of(&arg(a, 0))).is_ok_and(|p| pages.unregister(&p)),
-    ))
+    let Ok(path) = AdminPath::new(&text_of(&arg(a, 0))) else {
+        return Ok(Value::Bool(false));
+    };
+    let unregistered = pages.unregister(&path);
+    if unregistered {
+        rust_data.forget(&path);
+    }
+    Ok(Value::Bool(unregistered))
 }
 
 /// `register_admin_component_replacement( $contract_id, $module, $args = array() )`.
