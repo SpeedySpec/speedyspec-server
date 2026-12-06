@@ -63,7 +63,6 @@ impl ConnectionSecrets for SecretsConnectionSecrets {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,8 +82,11 @@ mod tests {
 
     #[test]
     fn an_unbound_secrets_api_is_the_members_area_unavailable() {
-        let unbound: SecretsApiSource =
-            Rc::new(|| Err(SecretsError::Unavailable("no secrets backend is bound".into())));
+        let unbound: SecretsApiSource = Rc::new(|| {
+            Err(SecretsError::Unavailable(
+                "no secrets backend is bound".into(),
+            ))
+        });
         let secrets = SecretsConnectionSecrets::new(unbound, Rc::new(SingleSite));
         let secret = SecretRef::token(
             &InstallationId::parse("0191a2b4-7c3d-7e5f-8a90-1b2c3d4e5f60").unwrap(),

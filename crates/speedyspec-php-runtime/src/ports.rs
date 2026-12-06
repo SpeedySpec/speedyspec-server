@@ -185,7 +185,9 @@ pub fn serve_members(
                 Rc::new(speedyspec_secrets_php::PhpCurrentScope),
             )),
             multisite: Rc::new(|| {
-                speedyspec_secrets::CurrentScope::is_multisite(&speedyspec_secrets_php::PhpCurrentScope)
+                speedyspec_secrets::CurrentScope::is_multisite(
+                    &speedyspec_secrets_php::PhpCurrentScope,
+                )
             }),
         },
     )
