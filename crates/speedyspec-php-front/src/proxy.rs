@@ -2,11 +2,12 @@
 //! worker, all within the request timeout.
 //!
 //! A member route is admitted by the hub first ([`MemberDirectory`], whose adapter asks a hub worker): the front
-//! holds the request's body for that, then sends the request, rewritten, to the pool the hub's decision names. Every
-//! answer a client gets loses the front's own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also
-//! loses its own CORS headers, replaced by the hub's (the admit answer's), and its `Set-Cookie` headers, and a new
-//! local user it names is recorded at the hub before the answer goes on. A member's request carries none of the
-//! client's credentials for the hub ([`strip_client_credentials`]); the admit hop keeps them.
+//! holds the request's body for that, within one request's cap and the front-wide budget ([`BodyBudget`]), then
+//! sends the request, rewritten, to the pool the hub's decision names. Every answer a client gets loses the front's
+//! own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also loses its own CORS headers, replaced by the
+//! hub's (the admit answer's), and its `Set-Cookie` headers, and a new local user it names is recorded at the hub
+//! before the answer goes on. A member's request carries none of the client's credentials for the hub
+//! ([`strip_client_credentials`]); the admit hop keeps them.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -20,6 +21,7 @@ use speedyspec_fastcgi::{Client, EndRequest, Event, Response};
 use tokio::time::{Instant, timeout_at};
 
 use crate::admit::{Admission, AdmitRequest, MemberAdmission, MemberDirectory};
+use crate::budget::{BodyBudget, Reservation};
 use crate::cgi;
 use crate::pool::{Fate, Lease};
 use crate::route::{FrontRoute, RewrittenRequest, route};
@@ -32,8 +34,6 @@ use speedyspec_front_wire::{
 
 /// How long the front answers 502 without fetching again a launch that came back older than the admitted revision.
 const STALE_PAUSE: Duration = Duration::from_secs(1);
-/// The longest body of a member request: the front holds it whole, to send it to the hub and then to the member.
-pub const MAX_MEMBER_BODY: usize = 64 * 1024 * 1024;
 /// The longest answer head the front reads before passing an answer on.
 const MAX_HEAD: usize = 64 * 1024;
 
@@ -57,8 +57,11 @@ pub(crate) enum Gateway {
     MemberTimeout,
     /// No member pool may start (members off, or every pool busy): 503 `ss_admin_member_unreachable`.
     MemberBusy,
-    /// A member request's body is longer than [`MAX_MEMBER_BODY`]: 413 `ss_admin_request_too_large`.
+    /// A member request's body is longer than `max_buffered_body`: 413 `ss_admin_request_too_large`.
     TooLarge,
+    /// A member request's body would take the front past its `buffered_budget`: 503 `ss_admin_unavailable`, with
+    /// `Retry-After: 1`.
+    BodiesFull,
 }
 
 impl Gateway {
@@ -90,6 +93,7 @@ impl Gateway {
         const SITE: &str = "The site is unreachable right now.";
         let (status, reason, code, message) = match self {
             Gateway::Unavailable => (502, "Bad Gateway", "ss_admin_unavailable", ADMIN),
+            Gateway::BodiesFull => (503, "Service Unavailable", "ss_admin_unavailable", ADMIN),
             Gateway::Timeout => (504, "Gateway Timeout", "ss_admin_unavailable", ADMIN),
             Gateway::MemberUnavailable => (502, "Bad Gateway", "ss_admin_member_unreachable", SITE),
             Gateway::MemberTimeout => (504, "Gateway Timeout", "ss_admin_member_unreachable", SITE),
@@ -112,12 +116,23 @@ impl Gateway {
             "data": { "status": status },
         })
         .to_string();
+        let retry = if self == Gateway::BodiesFull {
+            "Retry-After: 1\r\n"
+        } else {
+            ""
+        };
         format!(
-            "Status: {status} {reason}\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: {}\r\n\r\n{body}",
+            "Status: {status} {reason}\r\n{retry}Content-Type: application/json; charset=UTF-8\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
         .into_bytes()
     }
+}
+
+/// The limits on held member bodies: one request's, and all of them together.
+pub(crate) struct HeldBodies {
+    pub(crate) max_body: usize,
+    pub(crate) budget: usize,
 }
 
 /// Routes each request to its pool (Front Controller) and proxies it, within the request timeout.
@@ -126,6 +141,10 @@ pub(crate) struct Proxy {
     directory: Arc<dyn MemberDirectory>,
     timeout: Duration,
     rest_prefix: String,
+    /// The largest body of one member request.
+    max_body: usize,
+    /// The bytes of held bodies across the front.
+    budget: Arc<BodyBudget>,
     /// Installations whose launch came back older than the admitted revision, and until when the front answers 502
     /// without fetching it again.
     stale: Mutex<HashMap<InstallationId, (u64, Instant)>>,
@@ -137,12 +156,15 @@ impl Proxy {
         directory: Arc<dyn MemberDirectory>,
         timeout: Duration,
         rest_prefix: String,
+        bodies: HeldBodies,
     ) -> Proxy {
         Proxy {
             pools,
             directory,
             timeout,
             rest_prefix,
+            max_body: bodies.max_body,
+            budget: BodyBudget::new(bodies.budget),
             stale: Mutex::new(HashMap::new()),
         }
     }
@@ -229,9 +251,15 @@ impl Proxy {
         if !self.pools.members_enabled() {
             return Err(Gateway::MemberBusy);
         }
-        let body = timeout_at(deadline, hold(body))
-            .await
-            .map_err(|_| Gateway::Timeout)??;
+        let declared = params
+            .iter()
+            .find(|(name, _)| name == "CONTENT_LENGTH")
+            .and_then(|(_, value)| value.trim().parse::<usize>().ok());
+        // Dropping the reservation gives its bytes back, on every path: answered, failed, timed out or abandoned.
+        let (body, reservation) =
+            timeout_at(deadline, hold(body, declared, self.max_body, &self.budget))
+                .await
+                .map_err(|_| Gateway::Timeout)??;
         let request = Arc::new(AdmitRequest {
             site,
             blog,
@@ -252,12 +280,14 @@ impl Proxy {
                 deadline,
                 Scope::Hub,
                 Policy::Hub,
-            )),
+            )
+            .holding(reservation)),
             Admission::Blog { blog } => {
                 let params = rewrite(request.params.clone(), rewritten, Some(blog));
                 let body = held(&request.body);
                 self.send(PoolKey::Hub, params, body, Policy::Hub, deadline)
                     .await
+                    .map(|exchange| exchange.holding(reservation))
             }
             Admission::Database(admitted) => {
                 self.ensure(&request, &admitted, deadline).await?;
@@ -289,6 +319,7 @@ impl Proxy {
                     deadline,
                 )
                 .await
+                .map(|exchange| exchange.holding(reservation))
             }
         }
     }
@@ -357,22 +388,42 @@ fn failed(site: u64, event: &str, err: &FrontError) {
     );
 }
 
-/// The whole of `body`, up to [`MAX_MEMBER_BODY`].
-async fn hold<B>(body: B) -> Result<Bytes, Gateway>
+/// The whole of `body`, up to `max_body` bytes, and its bytes' reservation from `budget`.
+///
+/// The declared length (`CONTENT_LENGTH`) is checked and reserved before any of the body is read; a body longer
+/// than declared reserves the rest as it arrives. Past `max_body`: [`Gateway::TooLarge`]; past the budget:
+/// [`Gateway::BodiesFull`], and the rest of the body is not read.
+async fn hold<B>(
+    body: B,
+    declared: Option<usize>,
+    max_body: usize,
+    budget: &Arc<BodyBudget>,
+) -> Result<(Bytes, Reservation), Gateway>
 where
     B: Stream<Item = io::Result<Bytes>> + Send,
 {
+    let declared = declared.unwrap_or(0);
+    if declared > max_body {
+        return Err(Gateway::TooLarge);
+    }
+    let mut reservation = budget.reserve(declared).ok_or(Gateway::BodiesFull)?;
     let mut body = std::pin::pin!(body);
     let mut held = Vec::new();
     while let Some(chunk) = body.next().await {
         // The client went away: nobody reads the answer.
         let chunk = chunk.map_err(|_| Gateway::Unavailable)?;
-        if held.len() + chunk.len() > MAX_MEMBER_BODY {
+        let len = held.len() + chunk.len();
+        if len > max_body {
             return Err(Gateway::TooLarge);
+        }
+        if !reservation.grow_to(len) {
+            return Err(Gateway::BodiesFull);
         }
         held.extend_from_slice(&chunk);
     }
-    Ok(Bytes::from(held))
+    // A body shorter than declared gives back what it did not use.
+    reservation.shrink_to(held.len());
+    Ok((Bytes::from(held), reservation))
 }
 
 /// A held body as a stream.
@@ -488,6 +539,8 @@ pub(crate) struct Exchange {
     head: Option<Vec<u8>>,
     /// Events ready for the client.
     ready: VecDeque<Event>,
+    /// The budget held for the request's body, given back when the exchange ends.
+    held: Option<Reservation>,
 }
 
 impl Exchange {
@@ -499,7 +552,14 @@ impl Exchange {
             policy,
             head: Some(Vec::new()),
             ready: VecDeque::new(),
+            held: None,
         }
+    }
+
+    /// The exchange, holding `reservation` until it ends: the request's body lives as long as the exchange.
+    fn holding(mut self, reservation: Reservation) -> Exchange {
+        self.held = Some(reservation);
+        self
     }
 
     /// The next part of the answer; after `End`, the worker is back in its pool.

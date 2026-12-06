@@ -46,11 +46,23 @@ pub struct FrontSettings {
     pub idle: Duration,
     /// `SPEEDYSPEC_FRONT_TIMEOUT_SECS`, default 60: the longest a request may take, waiting for a worker included.
     pub request_timeout: Duration,
-    /// `SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY`, default 16 MiB: the largest body the front holds (admit sends it twice).
+    /// `SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY`, default 32 MiB: the largest body of one member request. The front holds
+    /// a member request's body whole (admit sends it to the hub, then to the member), before anyone is signed in; a
+    /// longer one answers 413 `ss_admin_request_too_large`. Keep the web server's own body limit (nginx
+    /// `client_max_body_size`, Apache `LimitRequestBody`) at or below it.
     pub max_buffered_body: usize,
+    /// `SPEEDYSPEC_FRONT_BUFFERED_BUDGET`, default 256 MiB: the most body bytes the front holds across all member
+    /// requests at once. A request whose body would take the front past it answers 503 `ss_admin_unavailable` with
+    /// `Retry-After: 1`, before more of its body is read. At least `SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY`.
+    pub buffered_budget: usize,
     /// `SPEEDYSPEC_INSTALLATIONS_ROOT`, default `/usr/speedyspec`.
     pub installations_root: PathBuf,
 }
+
+/// The default largest body of one member request: 32 MiB.
+const MAX_BUFFERED_BODY: usize = 32 * 1024 * 1024;
+/// The default most body bytes held across the front: 256 MiB.
+const BUFFERED_BUDGET: usize = 256 * 1024 * 1024;
 
 /// The requests a worker serves before it is replaced, as the server's own pools default to.
 const MAX_REQUESTS: u64 = 1000;
@@ -128,11 +140,18 @@ impl FrontSettings {
                 why: "is not an absolute path",
             });
         }
-        let max_buffered_body = size("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", 16 * 1024 * 1024)?;
+        let max_buffered_body = size("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", MAX_BUFFERED_BODY)?;
         if max_buffered_body == 0 {
             return Err(FrontError::Setting {
                 name: "SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY",
                 why: "must be at least 1",
+            });
+        }
+        let buffered_budget = size("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", BUFFERED_BUDGET)?;
+        if buffered_budget < max_buffered_body {
+            return Err(FrontError::Setting {
+                name: "SPEEDYSPEC_FRONT_BUFFERED_BUDGET",
+                why: "is less than SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY",
             });
         }
         Ok(FrontSettings {
@@ -148,6 +167,7 @@ impl FrontSettings {
             idle: Duration::from_secs(positive("SPEEDYSPEC_FRONT_IDLE_SECS", 300)?),
             request_timeout: Duration::from_secs(positive("SPEEDYSPEC_FRONT_TIMEOUT_SECS", 60)?),
             max_buffered_body,
+            buffered_budget,
             installations_root,
         })
     }
@@ -219,7 +239,8 @@ mod tests {
         assert_eq!(settings.max_member_pools, 32);
         assert_eq!(settings.idle, Duration::from_secs(300));
         assert_eq!(settings.request_timeout, Duration::from_secs(60));
-        assert_eq!(settings.max_buffered_body, 16 * 1024 * 1024);
+        assert_eq!(settings.max_buffered_body, 32 * 1024 * 1024);
+        assert_eq!(settings.buffered_budget, 256 * 1024 * 1024);
         assert_eq!(
             settings.installations_root,
             PathBuf::from("/usr/speedyspec")
@@ -238,6 +259,7 @@ mod tests {
             ("SPEEDYSPEC_FRONT_IDLE_SECS", "10"),
             ("SPEEDYSPEC_FRONT_TIMEOUT_SECS", "7"),
             ("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", "1024"),
+            ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "4096"),
             ("SPEEDYSPEC_INSTALLATIONS_ROOT", "/srv/installations"),
         ]))
         .unwrap();
@@ -251,6 +273,7 @@ mod tests {
         assert_eq!(settings.idle, Duration::from_secs(10));
         assert_eq!(settings.request_timeout, Duration::from_secs(7));
         assert_eq!(settings.max_buffered_body, 1024);
+        assert_eq!(settings.buffered_budget, 4096);
         assert_eq!(
             settings.installations_root,
             PathBuf::from("/srv/installations")
@@ -283,6 +306,8 @@ mod tests {
             ("SPEEDYSPEC_FRONT_TIMEOUT_SECS", "0"),
             ("SPEEDYSPEC_FRONT_IDLE_SECS", "soon"),
             ("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", "0"),
+            ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "1000"),
+            ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "lots"),
             ("SPEEDYSPEC_INSTALLATIONS_ROOT", "relative"),
         ] {
             let err = FrontSettings::from_env(&env(&[(name, value)])).unwrap_err();

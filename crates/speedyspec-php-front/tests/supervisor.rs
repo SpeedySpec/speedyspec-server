@@ -873,3 +873,174 @@ fn secrets_never_reach_the_fronts_stderr() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(!stdout.contains(PASSWORD_PREFIX), "{stdout}");
 }
+
+/// A member request whose body the test sends chunk by chunk, and drops (aborting) when it likes.
+struct Upload {
+    chunks: Option<tokio::sync::mpsc::Sender<std::io::Result<Bytes>>>,
+    response: speedyspec_fastcgi::Response,
+}
+
+impl Upload {
+    /// Starts a POST of `uri` that declares `content_length` and sends no body yet.
+    async fn start(socket: &Path, uri: &str, content_length: usize) -> Upload {
+        let params: Vec<(Vec<u8>, Vec<u8>)> = vec![
+            (b"REQUEST_METHOD".to_vec(), b"POST".to_vec()),
+            (b"REQUEST_URI".to_vec(), uri.as_bytes().to_vec()),
+            (
+                b"CONTENT_LENGTH".to_vec(),
+                content_length.to_string().into_bytes(),
+            ),
+        ];
+        let (tx, rx) = tokio::sync::mpsc::channel(4);
+        let body = futures_util::stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|chunk| (chunk, rx))
+        });
+        let response = Client::request(socket, params, body)
+            .await
+            .expect("the request is sent");
+        Upload {
+            chunks: Some(tx),
+            response,
+        }
+    }
+
+    async fn send(&self, bytes: usize) {
+        self.chunks
+            .as_ref()
+            .expect("the body is open")
+            .send(Ok(Bytes::from(vec![b'x'; bytes])))
+            .await
+            .expect("the body is read");
+    }
+
+    /// Ends the body and reads the whole answer: its status, its head and its body.
+    async fn finish(mut self) -> (u16, String, String) {
+        drop(self.chunks.take());
+        let mut stdout = Vec::new();
+        while let Some(event) = self.response.next().await {
+            match event.expect("an event") {
+                Event::Stdout(bytes) => stdout.extend_from_slice(&bytes),
+                Event::Stderr(_) => {}
+                Event::End(_) => break,
+            }
+        }
+        let text = String::from_utf8(stdout).unwrap();
+        let (head, body) = text.split_once("\r\n\r\n").expect("a CGI answer");
+        let status = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Status: "))
+            .map_or(200, |s| s[..3].parse().unwrap());
+        (status, head.to_string(), body.to_string())
+    }
+
+    /// The client goes away part way through its body: the body ends in an error and the connection closes.
+    async fn abort(mut self) {
+        if let Some(chunks) = self.chunks.take() {
+            let _ = chunks
+                .send(Err(std::io::Error::other("the client went away")))
+                .await;
+        }
+        drop(self.response);
+    }
+}
+
+/// A member POST of `bytes` bytes, sent whole.
+async fn upload(socket: &Path, site: u64, bytes: usize) -> (u16, String, String) {
+    let upload = Upload::start(socket, &member_uri(site), bytes).await;
+    if bytes > 0 {
+        upload.send(bytes).await;
+    }
+    upload.finish().await
+}
+
+/// A cap of 1000 bytes a request and a budget of 1500 held across the front.
+const SMALL_BUDGET: [(&str, &str); 2] = [
+    ("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", "1000"),
+    ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "1500"),
+];
+
+#[tokio::test]
+async fn a_body_past_the_fronts_budget_answers_503_and_the_budget_frees_after() {
+    let place = Place::new(2);
+    let front = start_front(&place, &SMALL_BUDGET, FakeDirectory::with(&[1, 2])).await;
+    // The first upload holds 1000 bytes of the budget while its body arrives.
+    let first = Upload::start(&front.socket, &member_uri(1), 1000).await;
+    first.send(400).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // A second would take the front past 1500: refused at once, its body unread, with a retry hint.
+    let (status, head, body) = upload(&front.socket, 2, 1000).await;
+    assert_eq!(status, 503, "{body}");
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(error["code"], "ss_admin_unavailable");
+    assert!(head.lines().any(|line| line == "Retry-After: 1"), "{head}");
+    // A request with no body is not held, and goes on.
+    assert_eq!(get(&front.socket, &member_uri(2), &[]).await.status, 200);
+    // The first finishes whole.
+    first.send(600).await;
+    let (status, _, body) = first.finish().await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.lines().nth(1).map(str::len), Some(1000));
+    // Its bytes are free again: the second fits now.
+    let (status, _, body) = upload(&front.socket, 2, 1000).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn an_aborted_upload_releases_its_bytes() {
+    let place = Place::new(2);
+    let front = start_front(&place, &SMALL_BUDGET, FakeDirectory::with(&[1, 2])).await;
+    let first = Upload::start(&front.socket, &member_uri(1), 1000).await;
+    first.send(400).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(upload(&front.socket, 2, 1000).await.0, 503);
+    first.abort().await;
+    // The front sees the client go and lets its bytes go with it.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (status, _, body) = upload(&front.socket, 2, 1000).await;
+        if status == 200 {
+            break;
+        }
+        assert_eq!(status, 503, "{body}");
+        assert!(
+            Instant::now() < deadline,
+            "the aborted upload still holds its bytes"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_body_past_the_per_request_cap_answers_413() {
+    let place = Place::new(1);
+    let front = start_front(&place, &SMALL_BUDGET, FakeDirectory::with(&[1])).await;
+    // Declared too large: refused before its body is read.
+    let (status, _, body) = upload(&front.socket, 1, 1001).await;
+    assert_eq!(status, 413, "{body}");
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(error["code"], "ss_admin_request_too_large");
+    // Declared small, sent large: refused as it passes the cap.
+    let short = Upload::start(&front.socket, &member_uri(1), 10).await;
+    short.send(1001).await;
+    let (status, _, body) = short.finish().await;
+    assert_eq!(status, 413, "{body}");
+    // The budget holds nothing afterwards: a full-size body goes on.
+    assert_eq!(upload(&front.socket, 1, 1000).await.0, 200);
+}
+
+#[tokio::test]
+async fn an_upload_past_the_request_timeout_releases_its_bytes() {
+    let place = Place::new(2);
+    let mut env = SMALL_BUDGET.to_vec();
+    env.push(("SPEEDYSPEC_FRONT_TIMEOUT_SECS", "1"));
+    let front = start_front(&place, &env, FakeDirectory::with(&[1, 2])).await;
+    // The client stays connected but sends no more: the front's request timeout ends it.
+    let stalled = Upload::start(&front.socket, &member_uri(1), 1000).await;
+    stalled.send(400).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(upload(&front.socket, 2, 1000).await.0, 503);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let (status, _, body) = upload(&front.socket, 2, 1000).await;
+    assert_eq!(status, 200, "{body}");
+    drop(stalled);
+}

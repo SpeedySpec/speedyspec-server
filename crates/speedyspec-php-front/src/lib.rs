@@ -6,6 +6,7 @@
 //! - `params`: the params a client may not set ([`strip_reserved`]), and those a member may not see
 //!   ([`strip_client_credentials`]).
 //! - `proxy`: each request's hop: its route, its pool, and the FastCGI client side of the exchange.
+//! - `budget`: the front-wide budget of held member bodies.
 //! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker (`HubAdmit`).
 //! - `proof`: the front proof a hub worker checks before it admits, launches or links anything.
 //! - `cgi`: an answer's head, and the front's header policy.
@@ -21,6 +22,7 @@
 //! secret (`SPEEDYSPEC_MEMBER_ASSERTION_KEY`, P34) and its database password, the same way.
 
 mod admit;
+mod budget;
 mod cgi;
 mod listen;
 mod member_spec;
@@ -48,7 +50,6 @@ pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
 pub use params::{strip_client_credentials, strip_reserved};
 pub use pool::{Fate, Lease};
 pub use proof::{Minted, mint_proof};
-pub use proxy::MAX_MEMBER_BODY;
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
 pub use supervisor::{PoolKey, PoolSupervisor};
@@ -56,7 +57,7 @@ pub use supervisor::{PoolKey, PoolSupervisor};
 use crate::admit::HubAdmit;
 use crate::listen::Listener;
 use crate::pool::WorkerDir;
-use crate::proxy::Proxy;
+use crate::proxy::{HeldBodies, Proxy};
 
 /// Why the front could not start.
 ///
@@ -202,6 +203,10 @@ pub async fn run_front_with(
         .map_or(DEFAULT_REST_PREFIX, |(_, value)| value.as_str())
         .to_owned();
     let timeout = settings.request_timeout;
+    let bodies = HeldBodies {
+        max_body: settings.max_buffered_body,
+        budget: settings.buffered_budget,
+    };
     let supervisor = PoolSupervisor::start_with_key(
         spec,
         settings,
@@ -217,7 +222,13 @@ pub async fn run_front_with(
             rest_prefix.clone(),
         ))
     });
-    let proxy = Arc::new(Proxy::new(supervisor, directory, timeout, rest_prefix));
+    let proxy = Arc::new(Proxy::new(
+        supervisor,
+        directory,
+        timeout,
+        rest_prefix,
+        bodies,
+    ));
     exit_with_parent();
     loop {
         match listener.accept().await {
