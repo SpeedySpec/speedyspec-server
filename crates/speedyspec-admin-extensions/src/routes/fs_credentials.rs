@@ -17,9 +17,10 @@ use speedyspec_wp_filesystem_contracts::{FsConstants, FsContext, FsMethod};
 use crate::credentials::{
     FormError, FormValues, Submitted, filter_answer, form_data, merge, method_name,
 };
+use crate::routes::plugins::not_in_enum;
 use crate::{
-    ExtError, ExtensionPorts, ExtensionPortsFactory, checked, invalid_params, missing_params,
-    not_logged_in,
+    ExtError, ExtensionPorts, ExtensionPortsFactory, ParamRefusal, checked, invalid_params,
+    missing_params, not_logged_in,
 };
 
 /// The capabilities that open the form, by context: any of them.
@@ -66,16 +67,21 @@ fn context(p: &ExtensionPorts, call: &AdminCall) -> Result<&'static str, ExtErro
             .map(|(context, _)| *context)
             .find(|context| context == name)
             .ok_or_else(|| {
-                let why = t("%1$s is not one of %2$l.")
-                    .replacen("%1$s", "context", 1)
-                    .replacen("%2$l", "plugins and themes", 1);
-                invalid_params(p, &[("context", "rest_not_in_enum", why)])
+                let contexts: Vec<&str> =
+                    CAPABILITIES.iter().map(|(context, _)| *context).collect();
+                invalid_params(p, &[("context", not_in_enum(p, "context", &contexts))])
             }),
         Some(_) => {
             let why = t("%1$s is not of type %2$s.")
                 .replacen("%1$s", "context", 1)
                 .replacen("%2$s", "string", 1);
-            Err(invalid_params(p, &[("context", "rest_invalid_type", why)]))
+            Err(invalid_params(
+                p,
+                &[(
+                    "context",
+                    ParamRefusal::with_param("rest_invalid_type", why, "context"),
+                )],
+            ))
         }
     }
 }

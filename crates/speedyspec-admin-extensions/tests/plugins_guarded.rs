@@ -270,6 +270,20 @@ fn arguments_are_checked_as_the_rest_server_checks_them() {
         data(&reply, "params").and_then(|p| p.get("list")),
         Some(&s("list is not of type object."))
     );
+    // `rest_not_in_enum` carries no data; `rest_invalid_type` names the param.
+    let details = data(&reply, "details");
+    assert_eq!(
+        details
+            .and_then(|d| d.get("from"))
+            .and_then(|d| d.get("data")),
+        Some(&Value::Null)
+    );
+    assert_eq!(
+        details
+            .and_then(|d| d.get("list"))
+            .and_then(|d| d.get("data")),
+        Some(&Value::map([("param", s("list"))]))
+    );
     assert!(setup.plugins().calls.borrow().is_empty());
 }
 

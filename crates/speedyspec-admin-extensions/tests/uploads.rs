@@ -620,6 +620,19 @@ fn overwrite_blocked_is_400_overwrite_blocked() {
         Value::map([("overwrite", s("update-theme"))]),
     );
     assert_eq!(code(&reply), s("rest_invalid_param"));
+    // `rest_not_in_enum` carries no data in the reference.
+    let overwrite = data(&reply)
+        .get("details")
+        .and_then(|d| d.get("overwrite"))
+        .cloned();
+    assert_eq!(
+        overwrite.as_ref().and_then(|d| d.get("code")),
+        Some(&s("rest_not_in_enum"))
+    );
+    assert_eq!(
+        overwrite.as_ref().and_then(|d| d.get("data")),
+        Some(&Value::Null)
+    );
 }
 
 #[test]

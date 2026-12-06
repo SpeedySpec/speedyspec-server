@@ -798,6 +798,14 @@ fn errors_never_carry_the_password() {
             .and_then(|params| params.get("credentials")),
         Some(&s("secret is not a valid property of Object."))
     );
+    // `rest_additional_properties_forbidden` carries no data.
+    assert_eq!(
+        data(&reply)
+            .get("details")
+            .and_then(|d| d.get("credentials"))
+            .and_then(|d| d.get("data")),
+        Some(&Value::Null)
+    );
     assert!(!leaks(&reply), "{reply:?}");
     let reply = setup.post(
         PLUGINS_UPDATE,
@@ -811,6 +819,14 @@ fn errors_never_carry_the_password() {
             .get("params")
             .and_then(|params| params.get("credentials")),
         Some(&s("credentials[password] is not of type string."))
+    );
+    // `rest_invalid_type` names the nested param.
+    assert_eq!(
+        data(&reply)
+            .get("details")
+            .and_then(|d| d.get("credentials"))
+            .and_then(|d| d.get("data")),
+        Some(&Value::map([("param", s("credentials[password]"))]))
     );
 }
 

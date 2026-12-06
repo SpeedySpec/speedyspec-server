@@ -36,7 +36,7 @@ use crate::builders::{BuilderFamily, INLINE_MARKUP, add_query_arg, builder_for};
 use crate::value::{float_value, is_numeric, scalar_string};
 use crate::{
     CREDENTIAL_FIELDS, ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, Guarded,
-    check_capability, checked, invalid_params, list_query, missing_params, php_value,
+    ParamRefusal, check_capability, checked, invalid_params, list_query, missing_params, php_value,
     plugin_list_location, require, scalar_query, validate_file,
 };
 
@@ -99,11 +99,11 @@ pub(crate) fn check_args(
     if !missing.is_empty() {
         return Err(missing_params(p, &missing));
     }
-    let invalid: Vec<(&str, &str, String)> = args
+    let invalid: Vec<(&str, ParamRefusal)> = args
         .iter()
         .filter_map(|arg| {
             let value = param(call, arg.name)?;
-            refusal(p, arg, value).map(|(code, why)| (arg.name, code, why))
+            refusal(p, arg, value).map(|why| (arg.name, why))
         })
         .collect();
     if invalid.is_empty() {
@@ -114,7 +114,7 @@ pub(crate) fn check_args(
 }
 
 /// Why `rest_validate_value_from_schema()` refuses `value` for `arg`, if it does.
-fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<(&'static str, String)> {
+fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<ParamRefusal> {
     let t = |text: &str| p.helpers.translate(text, None);
     let not_of_type = |kind: &str| {
         t("%1$s is not of type %2$s.")
@@ -124,19 +124,14 @@ fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<(&'static str
     match (arg.kind, value) {
         (ArgKind::String, Value::String(_)) => None,
         (ArgKind::String | ArgKind::Enum(_), _) if !matches!(value, Value::String(_)) => {
-            Some(("rest_invalid_type", not_of_type("string")))
+            Some(invalid_type(arg.name, not_of_type("string")))
         }
         // `rest_is_object()`: an array (a list or a map), or an empty string.
         (ArgKind::Object, Value::Map(_) | Value::List(_)) => None,
         (ArgKind::Object, Value::String(s)) if s.is_empty() => None,
-        (ArgKind::Object, _) => Some(("rest_invalid_type", not_of_type("object"))),
+        (ArgKind::Object, _) => Some(invalid_type(arg.name, not_of_type("object"))),
         (ArgKind::Enum(allowed), Value::String(s)) if allowed.contains(&s.as_str()) => None,
-        (ArgKind::Enum(allowed), _) => Some((
-            "rest_not_in_enum",
-            t("%1$s is not one of %2$l.")
-                .replacen("%1$s", arg.name, 1)
-                .replacen("%2$l", &sprintf_l(p, allowed), 1),
-        )),
+        (ArgKind::Enum(allowed), _) => Some(not_in_enum(p, arg.name, allowed)),
         (ArgKind::String, _) => None,
         (ArgKind::StringList, value) => list_refusal(p, arg.name, value),
         (ArgKind::Integer { minimum }, value) => integer_refusal(p, arg.name, value, minimum),
@@ -147,11 +142,7 @@ fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<(&'static str
 /// Why `rest_validate_object_value_from_schema()` refuses `value` for the credentials' schema: not an object, else the
 /// first property in order that is not one of the [`CREDENTIAL_FIELDS`] (`rest_additional_properties_forbidden`) or
 /// whose value is not a string. A refusal names the property, never its value.
-fn credentials_refusal(
-    p: &ExtensionPorts,
-    name: &str,
-    value: &Value,
-) -> Option<(&'static str, String)> {
+fn credentials_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<ParamRefusal> {
     let t = |text: &str| p.helpers.translate(text, None);
     let not_of_type = |name: &str, kind: &str| {
         t("%1$s is not of type %2$s.")
@@ -166,19 +157,17 @@ fn credentials_refusal(
             .map(|(i, v)| (i.to_string(), v))
             .collect(),
         Value::String(s) if s.is_empty() => Vec::new(),
-        _ => return Some(("rest_invalid_type", not_of_type(name, "object"))),
+        _ => return Some(invalid_type(name, not_of_type(name, "object"))),
     };
     properties.into_iter().find_map(|(property, v)| {
         if !CREDENTIAL_FIELDS.contains(&property.as_str()) {
-            Some((
+            Some(ParamRefusal::without_data(
                 "rest_additional_properties_forbidden",
                 t("%1$s is not a valid property of Object.").replacen("%1$s", &property, 1),
             ))
         } else if !matches!(v, Value::String(_)) {
-            Some((
-                "rest_invalid_type",
-                not_of_type(&format!("{name}[{property}]"), "string"),
-            ))
+            let nested = format!("{name}[{property}]");
+            Some(invalid_type(&nested, not_of_type(&nested, "string")))
         } else {
             None
         }
@@ -188,7 +177,7 @@ fn credentials_refusal(
 /// Why `rest_validate_value_from_schema()` refuses `value` for an array of strings: not an array
 /// (`rest_is_array()`: a list, a map with numeric keys, or a scalar it parses as a list), or the first item that is
 /// not a string (`{name}[{index}] is not of type string.`).
-fn list_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<(&'static str, String)> {
+fn list_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<ParamRefusal> {
     let not_of_type = |name: &str, kind: &str| {
         p.helpers
             .translate("%1$s is not of type %2$s.", None)
@@ -200,7 +189,7 @@ fn list_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<(&'stat
         Value::Map(map) if map.keys().all(|key| key.parse::<i64>().is_ok()) => {
             map.values().collect()
         }
-        Value::Map(_) => return Some(("rest_invalid_type", not_of_type(name, "array"))),
+        Value::Map(_) => return Some(invalid_type(name, not_of_type(name, "array"))),
         // A scalar is parsed as a comma or space separated list: its items are strings.
         _ => return None,
     };
@@ -208,10 +197,8 @@ fn list_refusal(p: &ExtensionPorts, name: &str, value: &Value) -> Option<(&'stat
         .iter()
         .position(|item| !matches!(item, Value::String(_)))
         .map(|at| {
-            (
-                "rest_invalid_type",
-                not_of_type(&format!("{name}[{at}]"), "string"),
-            )
+            let nested = format!("{name}[{at}]");
+            invalid_type(&nested, not_of_type(&nested, "string"))
         })
 }
 
@@ -223,11 +210,11 @@ fn integer_refusal(
     name: &str,
     value: &Value,
     minimum: i64,
-) -> Option<(&'static str, String)> {
+) -> Option<ParamRefusal> {
     let t = |text: &str| p.helpers.translate(text, None);
     let not_integer = || {
-        (
-            "rest_invalid_type",
+        invalid_type(
+            name,
             t("%1$s is not of type %2$s.")
                 .replacen("%1$s", name, 1)
                 .replacen("%2$s", "integer", 1),
@@ -243,7 +230,7 @@ fn integer_refusal(
     }
     let number = float_value(value);
     if number < minimum as f64 {
-        return Some((
+        return Some(ParamRefusal::without_data(
             "rest_out_of_bounds",
             t("%1$s must be greater than or equal to %2$d")
                 .replacen("%1$s", name, 1)
@@ -264,6 +251,22 @@ fn integer_refusal(
         _ => number.floor() == number,
     };
     (!whole).then(not_integer)
+}
+
+/// `rest_invalid_type`, whose data names `param` (the nested name for an item or a property).
+fn invalid_type(param: &str, message: String) -> ParamRefusal {
+    ParamRefusal::with_param("rest_invalid_type", message, param)
+}
+
+/// `rest_not_in_enum`: `{name} is not one of {allowed}.`, with no data (`rest_validate_enum()`).
+pub(crate) fn not_in_enum(p: &ExtensionPorts, name: &str, allowed: &[&str]) -> ParamRefusal {
+    ParamRefusal::without_data(
+        "rest_not_in_enum",
+        p.helpers
+            .translate("%1$s is not one of %2$l.", None)
+            .replacen("%1$s", name, 1)
+            .replacen("%2$l", &sprintf_l(p, allowed), 1),
+    )
 }
 
 /// An array-of-strings argument as the REST server hands it over (`(array)`, after `rest_sanitize_array()`): a list's

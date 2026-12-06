@@ -227,6 +227,16 @@ fn every_path_is_checked_first() {
     );
     assert_eq!(reply.status, 400);
     assert_eq!(code(&reply), Some("rest_invalid_param"));
+    // The item's error names the nested param, as `rest_validate_array_value_from_schema()` does.
+    let detail = data(&reply, "details").and_then(|d| d.get("plugins"));
+    assert_eq!(
+        detail.and_then(|d| d.get("message")),
+        Some(&s("plugins[1] is not of type string."))
+    );
+    assert_eq!(
+        detail.and_then(|d| d.get("data")),
+        Some(&Value::map([("param", s("plugins[1]"))]))
+    );
 }
 
 #[test]

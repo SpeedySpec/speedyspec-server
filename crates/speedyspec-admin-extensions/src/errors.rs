@@ -225,10 +225,45 @@ pub fn missing_params(p: &ExtensionPorts, params: &[&str]) -> ExtError {
     )
 }
 
-/// `rest_invalid_param`, 400: `Invalid parameter(s): a`, with `data.params` and `data.details` for each refused one
-/// (`(name, code, message)`), as `WP_REST_Request::has_valid_params()` answers.
-pub fn invalid_params(p: &ExtensionPorts, invalid: &[(&str, &str, String)]) -> ExtError {
-    let names: Vec<&str> = invalid.iter().map(|(name, _, _)| *name).collect();
+/// Why `rest_validate_value_from_schema()` refused one argument: the error's code and message, and the `param` its
+/// data names, if it has data. `rest_invalid_type` carries `{param}`, the nested name for an item or a property
+/// (`plugins[0]`, `credentials[password]`); `rest_not_in_enum`, `rest_additional_properties_forbidden` and
+/// `rest_out_of_bounds` carry none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParamRefusal {
+    /// The error code, such as `rest_not_in_enum`.
+    pub code: &'static str,
+    /// The translated message.
+    pub message: String,
+    /// The `param` the error's data names; `None` when the error has no data.
+    pub param: Option<String>,
+}
+
+impl ParamRefusal {
+    /// A refusal whose data is `{param: param}`.
+    pub fn with_param(code: &'static str, message: String, param: impl Into<String>) -> Self {
+        Self {
+            code,
+            message,
+            param: Some(param.into()),
+        }
+    }
+
+    /// A refusal with no data.
+    pub fn without_data(code: &'static str, message: String) -> Self {
+        Self {
+            code,
+            message,
+            param: None,
+        }
+    }
+}
+
+/// `rest_invalid_param`, 400: `Invalid parameter(s): a`, with `data.params` and `data.details` for each refused
+/// argument, as `WP_REST_Request::has_valid_params()` answers. A detail's `data` is `{param}` when the refusal names
+/// one and `null` otherwise.
+pub fn invalid_params(p: &ExtensionPorts, invalid: &[(&str, ParamRefusal)]) -> ExtError {
+    let names: Vec<&str> = invalid.iter().map(|(name, _)| *name).collect();
     let message = p
         .helpers
         .translate("Invalid parameter(s): %s", None)
@@ -236,22 +271,19 @@ pub fn invalid_params(p: &ExtensionPorts, invalid: &[(&str, &str, String)]) -> E
     let params = Value::map(
         invalid
             .iter()
-            .map(|(name, _, why)| (*name, Value::from(why.as_str()))),
+            .map(|(name, why)| (*name, Value::from(why.message.as_str()))),
     );
-    let details = Value::map(invalid.iter().map(|(name, code, why)| {
+    let details = Value::map(invalid.iter().map(|(name, why)| {
         (
             *name,
             Value::map([
-                ("code", Value::from(*code)),
-                ("message", Value::from(why.as_str())),
-                // A bound's error carries no data (`rest_validate_number_value_from_schema()`).
+                ("code", Value::from(why.code)),
+                ("message", Value::from(why.message.as_str())),
                 (
                     "data",
-                    if *code == "rest_out_of_bounds" {
-                        Value::Null
-                    } else {
-                        Value::map([("param", Value::from(*name))])
-                    },
+                    why.param.as_deref().map_or(Value::Null, |param| {
+                        Value::map([("param", Value::from(param))])
+                    }),
                 ),
             ]),
         )

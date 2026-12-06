@@ -7,8 +7,8 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use speedyspec_admin_contracts::{AdminError, unavailable_reply};
 use speedyspec_admin_extensions::{
-    ExtError, check_capability, checked, failed, invalid_params, missing_params, not_logged_in,
-    require,
+    ExtError, ParamRefusal, check_capability, checked, failed, invalid_params, missing_params,
+    not_logged_in, require,
 };
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_operation_contracts::Value;
@@ -233,8 +233,11 @@ fn parameter_errors_match_wordpress() {
         &ports,
         &[(
             "plugin",
-            "rest_invalid_type",
-            "plugin is not of type string.".into(),
+            ParamRefusal::with_param(
+                "rest_invalid_type",
+                "plugin is not of type string.".into(),
+                "plugin",
+            ),
         )],
     )
     .into_reply();

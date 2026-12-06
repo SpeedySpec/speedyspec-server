@@ -91,7 +91,7 @@ pub use credentials::{
 
 pub use directory::str_field;
 pub use errors::{
-    ExtError, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, check_capability, checked, failed,
+    ExtError, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, ParamRefusal, check_capability, checked, failed,
     invalid_params, missing_params, not_logged_in, require,
 };
 pub use locations::plugin_list_location;

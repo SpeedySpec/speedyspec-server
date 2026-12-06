@@ -1,7 +1,6 @@
 {
   "name": "plugins-activate-from-not-in-enum",
-  "enabled": false,
-  "note": "known diff: the reference answers rest_not_in_enum's detail data as null, ss-admin-api/v1 as {param} (phase 9 ledger: the final-review fix wave); enable with that fix",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/activate",

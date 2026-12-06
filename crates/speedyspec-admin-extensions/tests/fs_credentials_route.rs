@@ -135,6 +135,16 @@ fn the_context_is_checked_as_the_rest_server_does() {
             .and_then(|d| d.get("code")),
         Some(&s("rest_not_in_enum"))
     );
+    // `rest_not_in_enum` carries no data in the reference.
+    assert_eq!(
+        other
+            .body
+            .get("data")
+            .and_then(|d| d.get("details"))
+            .and_then(|d| d.get("context"))
+            .and_then(|d| d.get("data")),
+        Some(&Value::Null)
+    );
     assert_eq!(
         other
             .body
