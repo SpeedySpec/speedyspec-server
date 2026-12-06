@@ -72,7 +72,8 @@ pub struct UsersPorts {
 pub trait ColorSchemes {
     /// The keys of `$_wp_admin_css_colors` after `_wp_admin_register_core_color_schemes()` (core's schemes are
     /// registered when `fresh` is missing; a route does not fire `admin_init`, which registers them in the classic
-    /// admin).
+    /// admin). Plugin code can run while core's are registered: a die or an exception there is kept for
+    /// `ShellHelpers::take_failure`, as a helper's is, so the write stops before it stores anything.
     fn registered(&self) -> Vec<String>;
 }
 

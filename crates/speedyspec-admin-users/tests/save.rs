@@ -982,6 +982,101 @@ fn helper_failure_before_write_answered_bare() {
     assert_eq!(writes(&world), 0);
 }
 
+// ---- A helper that fails inside the write stops it (I1) -------------------------------------------------------------
+
+#[test]
+fn role_sanitizer_die_stops_the_update_role_kept() {
+    use speedyspec_admin_shell::ShellFailure;
+    // `sanitize_text_field( $_POST['role'] )` dies: PHP never reaches `wp_update_user()`. Its fallback `''` would pass
+    // `role_forbidden` and remove user 2's role.
+    for (failure, code) in [
+        (
+            ShellFailure::Died {
+                message: "Stopped.".into(),
+                status: 500,
+            },
+            "user_write_died",
+        ),
+        (
+            ShellFailure::Thrown {
+                detail: "TypeError".into(),
+            },
+            "user_write_failed",
+        ),
+    ] {
+        let world = creating();
+        world.grant(&["promote_users", "promote_user"]);
+        world.editable(&[2]);
+        *world.helpers.text_field_fails.borrow_mut() = Some(failure);
+        let reply = update(
+            &world,
+            Some(1),
+            2,
+            &[("role", s("editor")), ("nickname", s("Ed"))],
+            &[],
+        );
+        assert_eq!((refusal(&reply).0, refusal(&reply).1.as_str()), (500, code));
+        assert_eq!(writes(&world), 0, "no update after the failure");
+    }
+}
+
+#[test]
+fn create_sanitizer_die_inserts_nothing() {
+    use speedyspec_admin_shell::ShellFailure;
+    let world = creating();
+    *world.helpers.text_field_fails.borrow_mut() = Some(ShellFailure::Died {
+        message: "Stopped.".into(),
+        status: 500,
+    });
+    let mut form = new_user();
+    form.push(("first_name", s("New")));
+    let reply = create(&world, Some(1), &form);
+    assert_eq!(refusal(&reply).1, "user_write_died");
+    assert_eq!(writes(&world), 0, "no insert after the failure");
+    assert_eq!(world.form_hooks.log.borrow().len(), 0);
+}
+
+#[test]
+fn own_email_change_helper_die_mails_and_saves_nothing() {
+    use speedyspec_admin_shell::ShellFailure;
+    // `home_url()` dies while the confirmation is written: `_new_email` (stored before it) stays, as in PHP; the mail
+    // and the profile's save never happen.
+    let world = Rc::new(World::new());
+    world.grant(&["exist"]);
+    world.editable(&[1]);
+    *world.helpers.home_url_fails.borrow_mut() = Some(ShellFailure::Died {
+        message: "Stopped.".into(),
+        status: 500,
+    });
+    let reply = update(
+        &world,
+        Some(1),
+        1,
+        &[("email", s("me@new.test")), ("nickname", s("Boss"))],
+        &[],
+    );
+    assert_eq!(refusal(&reply).1, "user_write_died");
+    assert!(world.mailer.as_ref().unwrap().sent.borrow().is_empty());
+    assert_eq!(writes(&world), 0);
+}
+
+#[test]
+fn multisite_create_helper_die_signs_nobody_up() {
+    use speedyspec_admin_shell::ShellFailure;
+    // `home_url()` dies while the invitation text is made: no signup, and the swapped filters are removed.
+    let world = network();
+    *world.helpers.home_url_fails.borrow_mut() = Some(ShellFailure::Died {
+        message: "Stopped.".into(),
+        status: 500,
+    });
+    let reply = create(&world, Some(1), &signup_form());
+    assert_eq!(refusal(&reply).1, "user_write_died");
+    let signups = world.signups.as_ref().unwrap();
+    assert!(signups.signed_up.borrow().is_empty());
+    assert!(signups.activated.borrow().is_empty());
+    assert!(world.form_hooks.filters.borrow().is_empty());
+}
+
 // ---- The routes' arguments -----------------------------------------------------------------------------------------
 
 fn details(reply: &AdminReply) -> Vec<(String, String)> {

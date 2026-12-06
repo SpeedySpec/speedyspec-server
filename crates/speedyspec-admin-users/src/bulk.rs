@@ -22,7 +22,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::create_user::role_forbidden;
-use crate::errors::{checked, missing_params, run_write, unavailable, write_failed};
+use crate::errors::{checked, halt, missing_params, run_write, unavailable, write_failed};
 use crate::form::{editable_role, role_promotes};
 use crate::list_path::{confirmation_path, list_query, redirect_reply, site_path, users_list_path};
 use crate::permissions::check_capability;
@@ -454,6 +454,7 @@ pub(crate) fn change_roles(
     let new_role = if none { "" } else { role };
     for id in changing {
         if user_by_id(p, id)?.is_some() {
+            halt(p)?;
             role_writes
                 .set_role(UserId(id), new_role)
                 .map_err(|_| write_failed(p))?;
@@ -486,6 +487,7 @@ pub(crate) fn send_password_resets(
             continue;
         };
         let login = String::from_utf8_lossy(&found.login).into_owned();
+        halt(p)?;
         if reset
             .retrieve_password(&login)
             .map_err(|_| write_failed(p))?

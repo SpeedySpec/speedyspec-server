@@ -17,7 +17,7 @@ use speedyspec_admin_shell::area::RouteArgs;
 use crate::bulk::{
     CANNOT_LIST, IdMap, absint, caller, current_user, delete_refused, id_int, ids, strval,
 };
-use crate::errors::{checked, run_write, unavailable, write_failed};
+use crate::errors::{checked, halt, run_write, unavailable, write_failed};
 use crate::list_path::{confirmation_path, form_redirect, redirect_reply};
 use crate::permissions::check_capability;
 use crate::{UsersPorts, UsersPortsFactory};
@@ -193,6 +193,7 @@ pub(crate) fn delete_users(
             },
             _ => PhpValue::Null,
         };
+        halt(p)?;
         writes
             .delete_user(&PhpValue::Int(id_int(*id)), &gets)
             .map_err(|_| write_failed(p))?;

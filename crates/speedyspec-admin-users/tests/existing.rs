@@ -408,6 +408,25 @@ fn existing_port_failure_is_user_write_failed() {
 }
 
 #[test]
+fn existing_helper_die_before_the_mail_sends_nothing() {
+    use speedyspec_admin_shell::ShellFailure;
+    // Plugin code dies in `home_url` while the invitation is written: as in PHP, the invitation kept before it stays,
+    // and nothing after it runs (no mail).
+    let world = network(&[]);
+    *world.helpers.home_url_fails.borrow_mut() = Some(ShellFailure::Died {
+        message: "Stopped by a plugin.".into(),
+        status: 500,
+    });
+    let reply = add(&world, Some(1), &form("alice@site.test", "editor"));
+    assert_eq!(
+        refusal(&reply),
+        (500, "user_write_died".into(), "Stopped by a plugin.".into())
+    );
+    assert_eq!(world.options.added.borrow().len(), 1, "kept before the die");
+    assert!(world.mailer.as_ref().unwrap().sent.borrow().is_empty());
+}
+
+#[test]
 fn existing_invalid_args_are_refused_before_the_permission() {
     let world = network(&[]);
     let reply = add(

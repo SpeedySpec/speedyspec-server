@@ -13,7 +13,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
 use speedyspec_wp_users_contracts::{Redacted, UserId, UserWrites};
 
-use crate::errors::{FormErrors, failed, unavailable, write_failed};
+use crate::errors::{FormErrors, failed, halt, unavailable, write_failed};
 use crate::form::{
     FormFields, array_get, contact_methods, editable_role, php_empty, php_trim, php_truthy,
     role_promotes, wp_slash, wp_unslash,
@@ -120,6 +120,8 @@ pub(crate) fn save_user(
         && (!update || can("promote_user", &[Value::Int(target)]))
     {
         let new_role = p.helpers.sanitize_text_field(&role);
+        // A sanitizer that died answered `''`, which would pass the check below and remove the role.
+        halt(p)?;
         let roles = editable_roles(p, writes.as_ref())?;
         let potential = editable_role(&roles, &new_role);
         if !php_empty(&new_role) && potential.is_none() {
@@ -194,6 +196,7 @@ pub(crate) fn save_user(
         } else if locale.is_empty() {
             locale = "en_US".to_owned();
         } else if !p.people.available_languages().contains(&locale) {
+            halt(p)?;
             locale = language_pack(p, caller, &locale, unavailable_areas)?;
         }
         user.text("locale", locale);
@@ -236,6 +239,7 @@ pub(crate) fn save_user(
     }
 
     let login = login.unwrap_or_default();
+    halt(p)?;
     let (pass1, pass2) = p
         .form_hooks
         .check_passwords(&login, &Redacted::new(pass1), &Redacted::new(pass2))
@@ -363,6 +367,7 @@ pub(crate) fn save_user(
         }
     }
 
+    halt(p)?;
     let (errors, userdata) = p
         .form_hooks
         .profile_update_errors(&errors, update, &user.to_php())
@@ -372,6 +377,7 @@ pub(crate) fn save_user(
     }
     let user = UserData::from_php(&userdata);
 
+    halt(p)?;
     if update {
         let saved = writes
             .update_user(&user.to_php())

@@ -251,6 +251,26 @@ fn color_scheme_filter_die_is_user_write_died() {
     assert_eq!(refusal(&reply).1, "user_write_failed");
 }
 
+#[test]
+fn color_scheme_registration_die_stores_nothing() {
+    use speedyspec_admin_shell::ShellFailure;
+    // Plugin code dies while core's schemes are registered (`register_admin_color_schemes()`): the scheme is still
+    // listed, but PHP never reaches `update_user_meta()`.
+    let world = World::new();
+    world.grant(&["exist"]);
+    *world.color_schemes.1.borrow_mut() = Some(ShellFailure::Died {
+        message: "Schemes stopped.".into(),
+        status: 418,
+    });
+    let world = Rc::new(world);
+    let reply = scheme(&world, Some(1), &[("scheme", s("light"))]);
+    assert_eq!(
+        refusal(&reply),
+        (418, "user_write_died".into(), "Schemes stopped.".into())
+    );
+    assert!(world.meta.updates.borrow().is_empty());
+}
+
 // ---- users/me/email-change --------------------------------------------------------------------------------------
 
 fn dismiss(world: &Rc<World>, user: Option<u64>) -> speedyspec_admin_contracts::AdminReply {

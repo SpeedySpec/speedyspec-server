@@ -554,8 +554,19 @@ function register_admin_color_schemes() {
 }
 "#;
 
+/// The schemes over fresh helpers, which keep a failure while core's are registered.
+fn color_schemes() -> (
+    Rc<speedyspec_admin_php::PhpShellHelpers>,
+    speedyspec_admin_php::PhpColorSchemes,
+) {
+    use speedyspec_admin_php::{AdminHosting, PhpColorSchemes, PhpShellHelpers};
+    let helpers = Rc::new(PhpShellHelpers::new(AdminHosting::default()));
+    (helpers.clone(), PhpColorSchemes::new(helpers))
+}
+
 fn case_color_schemes_include_core_and_plugin(php: &Php, _env: &Env) -> Result<(), String> {
     use speedyspec_admin_users::ColorSchemes;
+    let (_, schemes_port) = color_schemes();
     reset(php)?;
     run(php, COLOR_SCHEMES)?;
     // A plugin registers its scheme on `init`, before any route runs: core's are still registered.
@@ -563,7 +574,7 @@ fn case_color_schemes_include_core_and_plugin(php: &Php, _env: &Env) -> Result<(
         php,
         "wp_admin_css_color('acme', 'Acme', 'http://x.test/acme.css');",
     )?;
-    let schemes = speedyspec_admin_php::PhpColorSchemes.registered();
+    let schemes = schemes_port.registered();
     check(schemes.first().map(String::as_str) == Some("acme"), || {
         format!("{schemes:?}")
     })?;
@@ -573,7 +584,7 @@ fn case_color_schemes_include_core_and_plugin(php: &Php, _env: &Env) -> Result<(
         })?;
     }
     // Registered once: with `fresh` there, core's are not registered again.
-    let again = speedyspec_admin_php::PhpColorSchemes.registered();
+    let again = schemes_port.registered();
     check(again == schemes, || format!("{again:?}"))?;
     let count = run(php, "return $GLOBALS['core_registered'];")?;
     check(count == Value::Int(1), || {
@@ -582,10 +593,35 @@ fn case_color_schemes_include_core_and_plugin(php: &Php, _env: &Env) -> Result<(
     // No scheme at all before: core's.
     reset(php)?;
     run(php, COLOR_SCHEMES)?;
-    let core = speedyspec_admin_php::PhpColorSchemes.registered();
+    let core = schemes_port.registered();
     check(core.len() == 9 && core[0] == "fresh", || {
         format!("{core:?}")
     })
+}
+
+/// A plugin's code that dies while core's schemes are registered: the failure is kept for `take_failure`, so the
+/// write running it stops before it stores the scheme (I1).
+fn case_color_schemes_registration_die_kept(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_shell::{ShellFailure, ShellHelpers};
+    use speedyspec_admin_users::ColorSchemes;
+    let (helpers, schemes_port) = color_schemes();
+    reset(php)?;
+    run(
+        php,
+        r#"
+function register_admin_color_schemes() {
+    wp_die( 'Schemes stopped.', '', array( 'response' => 409 ) );
+}
+"#,
+    )?;
+    let _ = schemes_port.registered();
+    match helpers.take_failure() {
+        Some(ShellFailure::Died { message, status }) => check(
+            message.contains("Schemes stopped.") && status == 409,
+            || format!("{message:?} {status}"),
+        ),
+        other => Err(format!("no die kept: {other:?}")),
+    }
 }
 
 fn case_profile_page_conflict_false(php: &Php, _env: &Env) -> Result<(), String> {
@@ -1386,6 +1422,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "color_schemes_include_core_and_plugin",
         case_color_schemes_include_core_and_plugin,
+    ),
+    (
+        "color_schemes_registration_die_kept",
+        case_color_schemes_registration_die_kept,
     ),
     (
         "profile_page_conflict_false",

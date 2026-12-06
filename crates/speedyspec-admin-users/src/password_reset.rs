@@ -9,7 +9,7 @@ use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::PasswordReset;
 
-use crate::errors::{checked, run_write, unavailable, wp_error, write_failed};
+use crate::errors::{checked, halt, run_write, unavailable, wp_error, write_failed};
 use crate::permissions::check_user_edit;
 use crate::{UsersPorts, UsersPortsFactory, display_name, route_id, user_by_id};
 
@@ -69,6 +69,7 @@ fn send_password_reset(
         ));
     };
     let login = String::from_utf8_lossy(&found.login).into_owned();
+    halt(p)?;
     reset
         .retrieve_password(&login)
         .map_err(|_| write_failed(p))?

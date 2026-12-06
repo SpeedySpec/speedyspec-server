@@ -11,7 +11,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_meta_contracts::{MetaKey, ObjectId};
 
-use crate::errors::{checked, invalid_type, missing_params, run_write, write_failed};
+use crate::errors::{checked, halt, invalid_type, missing_params, run_write, write_failed};
 use crate::permissions::check_capability;
 use crate::{UsersPorts, UsersPortsFactory, param, php_text, user_meta_type};
 
@@ -48,6 +48,8 @@ fn save(p: &UsersPorts, user: Option<u64>, scheme: &str) -> Result<Value, AdminE
 fn save_color_scheme(p: &UsersPorts, user: ObjectId, scheme: &str) -> Result<Value, AdminError> {
     let registered = p.color_schemes.registered();
     let scheme = p.helpers.sanitize_key(scheme);
+    // Plugin code that died registering the schemes, or in `sanitize_key`, ends the write before the meta.
+    halt(p)?;
     if !registered.contains(&scheme) {
         return Err(error(
             "invalid_color_scheme",

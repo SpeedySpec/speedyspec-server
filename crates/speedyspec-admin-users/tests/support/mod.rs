@@ -305,6 +305,21 @@ pub struct FakeHelpers {
     pub sanitize_key_fails: RefCell<Option<ShellFailure>>,
     /// A failure the `sanitize_text_field` filter meets (kept, and `''` answered).
     pub text_field_fails: RefCell<Option<ShellFailure>>,
+    /// A failure the `home_url` filter meets (kept, and `''` answered).
+    pub home_url_fails: RefCell<Option<ShellFailure>>,
+    /// What the write scope's watch saw: every failure a helper met is reported to it too, as admin-php's guarded
+    /// calls report to the innermost `Watch`. Taking the helpers' copy (`take_failure`) leaves this one.
+    pub reported: RefCell<Option<ShellFailure>>,
+}
+
+impl FakeHelpers {
+    /// A helper's filters failed: the helpers keep it, and the write running it is told.
+    pub fn fail(&self, failure: ShellFailure) {
+        self.reported
+            .borrow_mut()
+            .get_or_insert_with(|| failure.clone());
+        self.failure.borrow_mut().get_or_insert(failure);
+    }
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -364,6 +379,10 @@ impl ShellHelpers for FakeHelpers {
         TextHelpers::strip_all_tags(self, s)
     }
     fn home_url(&self, path: &str) -> String {
+        if let Some(failure) = self.home_url_fails.borrow_mut().take() {
+            self.fail(failure);
+            return String::new();
+        }
         format!("{SITE}/{path}")
     }
     fn is_rtl(&self) -> bool {
@@ -483,7 +502,7 @@ impl ShellHelpers for FakeHelpers {
     fn sanitize_key(&self, key: &str) -> String {
         self.sanitized.borrow_mut().push(key.to_owned());
         if let Some(failure) = self.sanitize_key_fails.borrow_mut().take() {
-            self.failure.borrow_mut().get_or_insert(failure);
+            self.fail(failure);
             return String::new();
         }
         key.bytes()
@@ -524,7 +543,7 @@ impl ShellHelpers for FakeHelpers {
     }
     fn sanitize_text_field(&self, text: &str) -> String {
         if let Some(failure) = self.text_field_fails.borrow_mut().take() {
-            self.failure.borrow_mut().get_or_insert(failure);
+            self.fail(failure);
             return String::new();
         }
         text.trim().to_owned()
@@ -770,12 +789,13 @@ impl WriteScope for FakeWriteScope {
         write: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError> {
         self.runs.borrow_mut().push(prefix.to_owned());
+        let watch = self.watch.borrow().clone();
+        // A watch of this write's own: what was reported before it began is not its.
+        if let Some(helpers) = &watch {
+            helpers.reported.borrow_mut().take();
+        }
         let answer = write();
-        let failure = self
-            .watch
-            .borrow()
-            .as_ref()
-            .and_then(|helpers| helpers.failure.borrow().clone());
+        let failure = watch.and_then(|helpers| helpers.reported.borrow_mut().take());
         match failure {
             // As `_wp_admin_die_as_error()`: the message's tags stripped (`wp_strip_all_tags()`), entities kept.
             Some(ShellFailure::Died { message, status }) => Err(AdminError::Handler {
@@ -845,21 +865,35 @@ impl BulkActions for FakeBulk {
     }
 }
 
-/// `$_wp_admin_css_colors`' keys.
-pub struct FakeColorSchemes(pub RefCell<Vec<String>>);
+/// `$_wp_admin_css_colors`' keys. `fails`: plugin code that fails while core's are registered, kept by `helpers`
+/// (as the PHP adapter keeps it in the shell's helpers); the schemes are still answered.
+pub struct FakeColorSchemes(
+    pub RefCell<Vec<String>>,
+    pub RefCell<Option<ShellFailure>>,
+    pub RefCell<Option<Rc<FakeHelpers>>>,
+);
 
 impl Default for FakeColorSchemes {
     fn default() -> Self {
-        FakeColorSchemes(RefCell::new(
-            ["fresh", "light", "modern", "blue", "midnight"]
-                .map(String::from)
-                .to_vec(),
-        ))
+        FakeColorSchemes(
+            RefCell::new(
+                ["fresh", "light", "modern", "blue", "midnight"]
+                    .map(String::from)
+                    .to_vec(),
+            ),
+            RefCell::new(None),
+            RefCell::new(None),
+        )
     }
 }
 
 impl ColorSchemes for FakeColorSchemes {
     fn registered(&self) -> Vec<String> {
+        if let Some(failure) = self.1.borrow_mut().take()
+            && let Some(helpers) = self.2.borrow().as_ref()
+        {
+            helpers.fail(failure);
+        }
         self.0.borrow().clone()
     }
 }
@@ -1646,6 +1680,8 @@ impl World {
         let helpers: Rc<FakeHelpers> = Rc::default();
         let scope: Rc<FakeWriteScope> = Rc::default();
         *scope.watch.borrow_mut() = Some(helpers.clone());
+        let color_schemes: Rc<FakeColorSchemes> = Rc::default();
+        *color_schemes.2.borrow_mut() = Some(helpers.clone());
         // A site installed after 3.6: no contact methods of core's.
         let options: Rc<FakeOptions> = Rc::default();
         options
@@ -1662,7 +1698,7 @@ impl World {
             form_hooks: Rc::default(),
             scope,
             bulk: Rc::default(),
-            color_schemes: Rc::default(),
+            color_schemes,
             profile_page: Rc::default(),
             current_session: Some("session-verifier".into()),
             multisite: false,

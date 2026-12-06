@@ -14,7 +14,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
 use speedyspec_wp_meta_contracts::{MetaKey, ObjectId};
 use speedyspec_wp_users_contracts::UserId;
 
-use crate::errors::{FormErrors, checked, failed, run_write, unavailable, write_failed};
+use crate::errors::{FormErrors, checked, failed, halt, run_write, unavailable, write_failed};
 use crate::form::php_truthy;
 use crate::permissions::check_user_edit;
 use crate::{UsersPorts, UsersPortsFactory, blogname, user_by_id, user_meta_type};
@@ -51,6 +51,7 @@ fn dismiss(p: &UsersPorts, user: Option<u64>) -> Result<Value, AdminError> {
 
 /// `wp_admin_dismiss_email_change( $user_id )`: `delete_user_meta( $user_id, '_new_email' )`.
 fn dismiss_email_change(p: &UsersPorts, user: ObjectId) -> Result<(), AdminError> {
+    halt(p)?;
     p.meta
         .delete(
             &user_meta_type(),
@@ -108,7 +109,9 @@ pub(crate) fn request_email_change(
         errors.add("user_email", p.helpers.translate(message), Some("email"));
         errors
     };
-    if !p.people.is_email(email) {
+    let valid = p.people.is_email(email);
+    halt(p)?;
+    if !valid {
         return Ok(Err(refused(
             "<strong>Error:</strong> The email address is not correct.",
         )));
@@ -140,6 +143,7 @@ pub(crate) fn request_email_change(
         (PhpKey::Str(b"hash".to_vec()), text(&hash)),
         (PhpKey::Str(b"newemail".to_vec()), text(email)),
     ]);
+    halt(p)?;
     p.meta
         .update(&user_meta_type(), object, &key, new_user_email, None)
         .map_err(|_| write_failed(p))?;
@@ -177,6 +181,7 @@ pub(crate) fn request_email_change(
         .helpers
         .translate("[%s] Email Change Request")
         .replacen("%s", &sitename, 1);
+    halt(p)?;
     mailer
         .mail(&text(email), &text(&subject), &text(&content), &text(""))
         .map_err(|_| write_failed(p))?;

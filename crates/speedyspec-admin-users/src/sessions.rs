@@ -9,7 +9,7 @@ use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_users_contracts::{UserId, UserSessions};
 
-use crate::errors::{checked, run_write, unavailable, write_failed};
+use crate::errors::{checked, halt, run_write, unavailable, write_failed};
 use crate::permissions::check_user_edit;
 use crate::{UsersPorts, UsersPortsFactory, display_name, route_id, user_by_id};
 
@@ -69,6 +69,7 @@ fn destroy_sessions(
     };
     if user.and_then(|u| i64::try_from(u).ok()) == Some(found.id.0) {
         let keep = p.current_session.as_deref().unwrap_or(NO_SESSION);
+        halt(p)?;
         sessions
             .destroy_others(UserId(found.id.0), keep)
             .map_err(|_| write_failed(p))?;
@@ -76,6 +77,7 @@ fn destroy_sessions(
             .helpers
             .translate("You are now logged out everywhere else."));
     }
+    halt(p)?;
     sessions
         .destroy_all(UserId(found.id.0))
         .map_err(|_| write_failed(p))?;

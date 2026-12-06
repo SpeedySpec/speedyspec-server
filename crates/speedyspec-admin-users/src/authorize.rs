@@ -26,7 +26,8 @@ use speedyspec_wp_users_contracts::{AuthorizeRequest, Redacted, UserId};
 
 use crate::application_passwords::AREA;
 use crate::errors::{
-    checked, internal, invalid_type, missing_params, run_write, unavailable, wp_error, write_failed,
+    checked, halt, internal, invalid_type, missing_params, run_write, unavailable, wp_error,
+    write_failed,
 };
 use crate::permissions::check_capability;
 use crate::{UsersPorts, UsersPortsFactory, param, user_by_id};
@@ -226,6 +227,7 @@ pub(crate) fn authorize_application(
         Some(String::from_utf8_lossy(&found.login).into_owned())
     };
 
+    halt(p)?;
     let created = passwords
         .create(user, &request.app_name, &request.app_id)
         .map_err(|_| write_failed(p))?

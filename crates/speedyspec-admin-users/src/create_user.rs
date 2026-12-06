@@ -16,7 +16,8 @@ use speedyspec_php_serialize::{PhpValue, from_hook_value};
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::errors::{
-    FormErrors, checked, failed, form_outcome, form_write, invalid_type, unavailable, write_failed,
+    FormErrors, checked, failed, form_outcome, form_write, halt, invalid_type, unavailable,
+    write_failed,
 };
 use crate::form::{FormFields, array_get, editable_role, user_field_names, wp_slash};
 use crate::permissions::check_capability;
@@ -178,6 +179,7 @@ pub(crate) fn create_user(
 
     // The swapped filters are removed however the signup ends.
     let signed_up = (|| -> Result<String, AdminError> {
+        halt(p)?;
         signups
             .signup_user(&new_login, &email, p.current_blog, &role)
             .map_err(|_| write_failed(p))?;
@@ -190,6 +192,7 @@ pub(crate) fn create_user(
             .activation_key(&new_login, &email)
             .map_err(|_| write_failed(p))?
             .unwrap_or_default();
+        halt(p)?;
         let new_user = match signups.activate(&key).map_err(|_| write_failed(p))? {
             Ok(new_user) => new_user,
             Err(_) => {

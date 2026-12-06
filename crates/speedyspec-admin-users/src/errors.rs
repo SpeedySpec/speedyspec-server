@@ -99,6 +99,13 @@ pub(crate) fn run_write(
     )
 }
 
+/// Inside a users write, before each port write: a helper that failed since the write began stops it
+/// (`user_write_died` / `user_write_failed`, as the scope answers it), as PHP stops when the failure unwinds
+/// ([`area::halt`]).
+pub(crate) fn halt(p: &UsersPorts) -> Result<(), AdminError> {
+    area::halt(p.helpers.as_ref(), WRITE_PREFIX)
+}
+
 /// `_wp_admin_rest_write( $write, 'user' )` as a user form runs it, for `form_error()`: a helper failure met before
 /// the write stops the route here (the outer error, answered bare as [`failed`] answers it: PHP never reached the
 /// write, nor `form_error()`); the write's own answer comes back as the scope gave it, its error's message still

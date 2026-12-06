@@ -17,7 +17,7 @@ use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::php_array::key_text;
-use crate::shell::{PhpShellHelpers, PhpShellHooks, guarded};
+use crate::shell::{PhpShellHelpers, PhpShellHooks};
 use crate::wp::{call, php_int, text_of, truthy};
 use crate::{
     AdminArea, PhpBulkActions, PhpClassicEnvironment, PhpWriteScope, request_admin_origin,
@@ -66,11 +66,11 @@ impl AdminArea {
             helpers: helpers.clone(),
             hooks: Rc::new(PhpShellHooks),
             text: helpers.clone(),
-            people: Rc::new(PhpPeopleHelpers::new(helpers)),
+            people: Rc::new(PhpPeopleHelpers::new(helpers.clone())),
             form_hooks: Rc::new(crate::PhpFormHooks),
             writes_scope: Rc::new(PhpWriteScope),
             bulk: Rc::new(PhpBulkActions::new(Rc::new(classic))),
-            color_schemes: Rc::new(PhpColorSchemes),
+            color_schemes: Rc::new(PhpColorSchemes::new(helpers.clone())),
             profile_page: Rc::new(PhpProfilePage),
             current_session: current_session(),
             multisite: call("is_multisite", &[]).is_ok_and(|v| truthy(&v)),
@@ -217,10 +217,18 @@ impl PeopleHelpers for PhpPeopleHelpers {
     }
 }
 
-/// `$_wp_admin_css_colors`, after `_wp_admin_register_core_color_schemes()`.
-pub struct PhpColorSchemes;
+/// `$_wp_admin_css_colors`, after `_wp_admin_register_core_color_schemes()`. A failure of plugin code while core's
+/// are registered is kept by the shell's helpers, for `ShellHelpers::take_failure`.
+pub struct PhpColorSchemes {
+    helpers: Rc<PhpShellHelpers>,
+}
 
 impl PhpColorSchemes {
+    /// The schemes, their registration's failures kept by `helpers`.
+    pub fn new(helpers: Rc<PhpShellHelpers>) -> Self {
+        PhpColorSchemes { helpers }
+    }
+
     /// The global as it is now (an empty array when it is not one).
     fn schemes() -> Vec<(speedyspec_hooks::Key, Php)> {
         match speedyspec_php::global("_wp_admin_css_colors").map(|v| v.read().into_owned()) {
@@ -235,8 +243,8 @@ impl ColorSchemes for PhpColorSchemes {
         let fresh = Self::schemes().iter().any(|(k, _)| key_text(k) == "fresh");
         if !fresh {
             // Plugin code can run in it (the URL filters): a die or an exception is reported to the write running
-            // it, which answers it.
-            let _ = guarded("register_admin_color_schemes", &[]);
+            // it, which answers it, and kept by the helpers, so the write stops before it stores anything.
+            let _ = self.helpers.run("register_admin_color_schemes", &[]);
         }
         Self::schemes().iter().map(|(k, _)| key_text(k)).collect()
     }

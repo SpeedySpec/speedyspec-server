@@ -136,6 +136,40 @@ pub fn run_write(
     })
 }
 
+/// Inside a write, before each port write: stop the write when a helper failed since it began, as PHP stops when a
+/// `wp_die()` unwinds or an exception is thrown inside `_wp_admin_rest_write()`. A helper answers its fallback (`''`,
+/// false) after a failure; nothing computed from that fallback may reach a port.
+///
+/// The helpers' copy of the failure is taken; the scope saw it too (its watch), so its answer is unchanged. The error
+/// is the scope's own for it ([`write_failure`]), for a scope that answers the write's error.
+pub fn halt(helpers: &dyn ShellHelpers, prefix: &str) -> Result<(), AdminError> {
+    match helpers.take_failure() {
+        Some(met) => Err(write_failure(helpers, prefix, met)),
+        None => Ok(()),
+    }
+}
+
+/// What `_wp_admin_rest_write( $write, $prefix )` answers for plugin code's failure inside it: a `wp_die()` as
+/// `{prefix}_write_died` (its message, its status when 400 or more, else 500), anything else as
+/// `{prefix}_write_failed` (500).
+pub fn write_failure(
+    helpers: &dyn ShellHelpers,
+    prefix: &str,
+    failure: ShellFailure,
+) -> AdminError {
+    match failure {
+        ShellFailure::Died { message, status } => AdminError::Handler {
+            code: format!("{prefix}_write_died"),
+            message,
+            status: if status >= 400 { status } else { 500 },
+        },
+        ShellFailure::Thrown { .. } => speedyspec_admin::text::write_failed(
+            prefix,
+            &helpers.translate(speedyspec_admin::text::WRITE_FAILED_MESSAGE),
+        ),
+    }
+}
+
 /// A route's arguments as `WP_REST_Request` checks them, before the permission (Notification: the missing required
 /// ones answered together, else every refused one, in the order the route registers them).
 pub struct RouteArgs<'a> {

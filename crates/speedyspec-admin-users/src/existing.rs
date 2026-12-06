@@ -18,7 +18,7 @@ use speedyspec_wp_users_contracts::{Mailer, User, UserField};
 
 use crate::create_user::{role_forbidden, sprintf, url_host};
 use crate::errors::{
-    checked, failed, invalid_params, not_of_type, run_write, unavailable, write_failed,
+    checked, failed, halt, invalid_params, not_of_type, run_write, unavailable, write_failed,
 };
 use crate::form::{array_get, editable_role};
 use crate::permissions::check_capability;
@@ -188,6 +188,7 @@ fn add_existing_user(
                 403,
             ));
         }
+        halt(p)?;
         return Ok(
             match membership
                 .add_existing(details.id, &form.role)
@@ -235,6 +236,7 @@ fn invite(
         (named("role"), text(role)),
     ]);
     // `add_option( $name, $value )`: the default `$deprecated` and `$autoload`.
+    halt(p)?;
     p.options
         .add_option(
             &format!("new_user_{key}"),
@@ -345,6 +347,7 @@ fn mail(
             .into_bytes(),
         )
     };
+    halt(p)?;
     mailer
         .mail(
             &part("to"),

@@ -13,7 +13,7 @@ use speedyspec_wp_users_contracts::UserId;
 use speedyspec_admin_shell::area::RouteArgs;
 
 use crate::bulk::{CANNOT_LIST, caller, current_user, id_int, ids, remove_refused};
-use crate::errors::{checked, run_write, unavailable, write_failed};
+use crate::errors::{checked, halt, run_write, unavailable, write_failed};
 use crate::list_path::{form_redirect, redirect_reply};
 use crate::permissions::check_capability;
 use crate::{UsersPorts, UsersPortsFactory};
@@ -104,6 +104,7 @@ pub(crate) fn remove_users(
             update = "err_admin_remove";
             continue;
         }
+        halt(p)?;
         membership
             .remove_from_blog(UserId(id), p.current_blog)
             .map_err(|_| write_failed(p))?;
