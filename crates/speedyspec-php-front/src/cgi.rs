@@ -66,6 +66,11 @@ pub(crate) fn is_cors(name: &str) -> bool {
         || (name.len() > PREFIX.len() && name[..PREFIX.len()].eq_ignore_ascii_case(PREFIX))
 }
 
+/// Whether `name` sets a cookie: `Set-Cookie`, or the obsolete `Set-Cookie2` (any case).
+pub(crate) fn is_set_cookie(name: &str) -> bool {
+    name.eq_ignore_ascii_case("Set-Cookie") || name.eq_ignore_ascii_case("Set-Cookie2")
+}
+
 /// The values of header `name` (any case).
 pub(crate) fn values<'a>(headers: &'a [(String, String)], name: &str) -> Vec<&'a str> {
     headers
@@ -98,6 +103,12 @@ mod tests {
         assert!(is_cors("Access-Control-Allow-Origin") && is_cors("VARY"));
         assert!(!is_cors("Access-Control-") && !is_cors("X-Vary"));
         assert!(is_internal("x-ss-member-link") && !is_internal("X-SS-Admin-Base"));
+        assert!(
+            is_set_cookie("set-cookie")
+                && is_set_cookie("SET-COOKIE")
+                && is_set_cookie("set-cookie2")
+        );
+        assert!(!is_set_cookie("X-Set-Cookie") && !is_set_cookie("Cookie"));
         assert_eq!(status(&headers(b"Content-Type: text/html")), 200);
         assert_eq!(
             write_head(&[("A".into(), "1".into())]),

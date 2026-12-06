@@ -3,7 +3,8 @@
 //!
 //! - `settings`: the front's settings ([`FrontSettings`]), from its spec's environment.
 //! - `listen`: the listening socket, and the FastCGI server side of each client connection.
-//! - `params`: the params a client may not set ([`strip_reserved`]).
+//! - `params`: the params a client may not set ([`strip_reserved`]), and those a member may not see
+//!   ([`strip_client_credentials`]).
 //! - `proxy`: each request's hop: its route, its pool, and the FastCGI client side of the exchange.
 //! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker (`HubAdmit`).
 //! - `proof`: the front proof a hub worker checks before it admits, launches or links anything.
@@ -44,7 +45,7 @@ pub use admit::{
     read_launch_answer,
 };
 pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
-pub use params::strip_reserved;
+pub use params::{strip_client_credentials, strip_reserved};
 pub use pool::{Fate, Lease};
 pub use proof::{Minted, mint_proof};
 pub use proxy::MAX_MEMBER_BODY;

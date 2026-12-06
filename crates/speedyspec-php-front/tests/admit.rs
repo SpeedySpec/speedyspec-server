@@ -371,6 +371,17 @@ async fn the_member_gets_the_request_with_the_assertion_and_nothing_of_the_front
         &[
             ("QUERY_STRING", "x=1"),
             ("HTTP_COOKIE", "wordpress_logged_in=abc"),
+            ("HTTP_AUTHORIZATION", "Bearer hub-token"),
+            ("REDIRECT_HTTP_AUTHORIZATION", "Bearer hub-token"),
+            ("PHP_AUTH_USER", "admin"),
+            ("PHP_AUTH_PW", "hub-password"),
+            ("PHP_AUTH_DIGEST", "username=\"admin\""),
+            ("AUTH_TYPE", "Basic"),
+            ("REMOTE_USER", "admin"),
+            ("HTTP_X_WP_NONCE", "abc123"),
+            // Any case of a credential's name goes too.
+            ("http_cookie", "ss_admin_session_x=1"),
+            ("Http_Authorization", "Bearer hub-token"),
             ("HTTP_X_SS_ADMIT", r#"{"kind":"blog","blog":1}"#),
             ("HTTP_X_SS_ASSERTION", "forged"),
             ("SPEEDYSPEC_HUB_REST_ORIGIN", "https://evil.example"),
@@ -431,8 +442,39 @@ async fn the_member_gets_the_request_with_the_assertion_and_nothing_of_the_front
             "the member saw {name}"
         );
     }
+    // The member hop carries no client credential (P49): the member's identity is the assertion alone.
+    for name in [
+        "HTTP_COOKIE",
+        "HTTP_AUTHORIZATION",
+        "REDIRECT_HTTP_AUTHORIZATION",
+        "PHP_AUTH_USER",
+        "PHP_AUTH_PW",
+        "PHP_AUTH_DIGEST",
+        "AUTH_TYPE",
+        "REMOTE_USER",
+        "HTTP_X_WP_NONCE",
+    ] {
+        assert!(
+            !params.iter().any(|(k, _)| k.eq_ignore_ascii_case(name)),
+            "the member saw {name}"
+        );
+    }
+    assert!(!answer.body.contains("hub-token") && !answer.body.contains("hub-password"));
     let log = place.hub_log();
     assert_eq!(log[0]["body"], "title=Hello");
+    // The admit hop keeps them: the hub signs the user in.
+    let admit = pairs(&log[0]["params"]);
+    for credential in [
+        ("HTTP_COOKIE", "wordpress_logged_in=abc"),
+        ("HTTP_AUTHORIZATION", "Bearer hub-token"),
+        ("HTTP_X_WP_NONCE", "abc123"),
+    ] {
+        assert!(
+            admit.contains(&(credential.0.into(), credential.1.into())),
+            "the admit hop lost {}",
+            credential.0
+        );
+    }
     assert!(
         !pairs(&log[0]["params"])
             .iter()
@@ -541,6 +583,63 @@ async fn the_client_never_sees_x_ss_admit_x_ss_member_link_or_the_launch() {
     .await;
     assert_eq!(hub.status, 200);
     assert!(hub.header("X-SS-Admit").is_empty() && hub.header("X-SS-Member-Link").is_empty());
+}
+
+#[tokio::test]
+async fn a_members_set_cookie_never_reaches_the_client_and_the_hubs_does() {
+    let place = Place::new();
+    admit_database(&place, 1, 1, serde_json::json!([]));
+    launch_ok(&place, 1);
+    let front = place.front().await;
+    // A member's cookies would land on the hub's origin (P49): every spelling of Set-Cookie goes.
+    let answer = get(
+        &front.socket,
+        &member_uri(1),
+        &[(
+            "ECHO_HEADERS",
+            "Set-Cookie: wordpress_logged_in=forged; Path=/\nset-cookie: ss_admin_session_x=; Max-Age=0\nSET-COOKIE: a=b\nX-Kept: yes",
+        )],
+    )
+    .await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert!(answer.header("Set-Cookie").is_empty(), "{:?}", answer.head);
+    assert_eq!(answer.header("X-Kept"), ["yes"]);
+    // The hub's own answers keep theirs: a hub route, and a hub blog served by the hub.
+    let hub = get(
+        &front.socket,
+        "/wp-json/ss-admin-api/v1/sites",
+        &[("ECHO_HEADERS", "Set-Cookie: hub=1; HttpOnly")],
+    )
+    .await;
+    assert_eq!(hub.status, 200, "{}", hub.body);
+    assert_eq!(hub.header("Set-Cookie"), ["hub=1; HttpOnly"]);
+    place.script(
+        "admit.json",
+        serde_json::json!({ "status": 204, "decision": { "kind": "blog", "blog": 3 } }),
+    );
+    let blog = get(
+        &front.socket,
+        &member_uri(3),
+        &[("ECHO_HEADERS", "Set-Cookie: blog=1")],
+    )
+    .await;
+    assert_eq!(blog.status, 200, "{}", blog.body);
+    assert_eq!(blog.header("Set-Cookie"), ["blog=1"]);
+    // So does the hub's own refusal of an admit.
+    place.script(
+        "admit.json",
+        serde_json::json!({
+            "status": 401,
+            "headers": [["Set-Cookie", "wordpress_logged_in=; Max-Age=0"]],
+            "body": "{}",
+        }),
+    );
+    let refused = get(&front.socket, &member_uri(1), &[]).await;
+    assert_eq!(refused.status, 401, "{}", refused.body);
+    assert_eq!(
+        refused.header("Set-Cookie"),
+        ["wordpress_logged_in=; Max-Age=0"]
+    );
 }
 
 #[tokio::test]

@@ -4,8 +4,9 @@
 //! A member route is admitted by the hub first ([`MemberDirectory`], whose adapter asks a hub worker): the front
 //! holds the request's body for that, then sends the request, rewritten, to the pool the hub's decision names. Every
 //! answer a client gets loses the front's own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also
-//! loses its own CORS headers, replaced by the hub's (the admit answer's), and a new local user it names is recorded
-//! at the hub before the answer goes on.
+//! loses its own CORS headers, replaced by the hub's (the admit answer's), and its `Set-Cookie` headers, and a new
+//! local user it names is recorded at the hub before the answer goes on. A member's request carries none of the
+//! client's credentials for the hub ([`strip_client_credentials`]); the admit hop keeps them.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -23,7 +24,7 @@ use crate::cgi;
 use crate::pool::{Fate, Lease};
 use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
-use crate::{FrontError, log};
+use crate::{FrontError, log, strip_client_credentials};
 use speedyspec_front_wire::{
     ADMIN_BASE_PARAM, ASSERTION_PARAM, HUB_REST_ORIGIN_PARAM, MEMBER_BLOG_PARAM,
     MEMBER_LINK_HEADER, MEMBER_ROOT_PARAM,
@@ -261,6 +262,9 @@ impl Proxy {
             Admission::Database(admitted) => {
                 self.ensure(&request, &admitted, deadline).await?;
                 let mut params = rewrite(request.params.clone(), rewritten, blog);
+                // The member hop carries no client credential: the hub signed the user in, and the assertion says
+                // who they are (P49).
+                strip_client_credentials(&mut params);
                 set(&mut params, ASSERTION_PARAM, admitted.assertion.clone());
                 if let Some(base) = &admitted.admin_base {
                     set(&mut params, ADMIN_BASE_PARAM, base.clone());
@@ -432,8 +436,8 @@ impl LinkRecorder {
 enum Policy {
     /// The hub's answer: the front's own headers go.
     Hub,
-    /// A member's answer: the front's own headers and the member's CORS headers go, the hub's CORS headers come, and
-    /// a new link is recorded.
+    /// A member's answer: the front's own headers, the member's CORS headers and its `Set-Cookie` headers go, the
+    /// hub's CORS headers come, and a new link is recorded.
     Member {
         cors: Vec<(String, String)>,
         link: LinkRecorder,
@@ -454,7 +458,8 @@ impl Policy {
         match self {
             Policy::Hub => (kept, None),
             Policy::Member { cors, .. } => {
-                kept.retain(|(name, _)| !cgi::is_cors(name));
+                // A member's cookies would be set on the hub's origin: none reaches the client (P49).
+                kept.retain(|(name, _)| !cgi::is_cors(name) && !cgi::is_set_cookie(name));
                 kept.extend(cors.iter().cloned());
                 (kept, linked)
             }

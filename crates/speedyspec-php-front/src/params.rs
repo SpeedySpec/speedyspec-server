@@ -1,4 +1,7 @@
-//! The params a client may not set: the front and the hub set them, for the workers to trust.
+//! The params a client may not set (the front and the hub set them, for the workers to trust), and the params a
+//! member's worker may not see (the client's credentials for the hub).
+
+use speedyspec_front_wire::CLIENT_CREDENTIAL_PARAMS;
 
 /// The one `SPEEDYSPEC_*` param a client (the web server) sets: where the app is mounted.
 const MOUNT: &str = "SPEEDYSPEC_MOUNT";
@@ -19,6 +22,19 @@ const INTERNAL_HEADERS: [&str; 3] = [
 /// Names are compared ignoring ASCII case, so no spelling of a reserved name gets through.
 pub fn strip_reserved(params: &mut Vec<(String, String)>) {
     params.retain(|(name, _)| !is_reserved(name));
+}
+
+/// Removes every client credential ([`CLIENT_CREDENTIAL_PARAMS`]: cookies, `Authorization`, the web server's sign-in
+/// and the REST nonce) from a request bound for a member's worker, in any case of each name. The hub's own requests
+/// keep them.
+pub fn strip_client_credentials(params: &mut Vec<(String, String)>) {
+    params.retain(|(name, _)| !is_client_credential(name));
+}
+
+fn is_client_credential(name: &str) -> bool {
+    CLIENT_CREDENTIAL_PARAMS
+        .iter()
+        .any(|credential| name.eq_ignore_ascii_case(credential))
 }
 
 fn is_reserved(name: &str) -> bool {
@@ -111,6 +127,31 @@ mod tests {
         .collect();
         strip_reserved(&mut params);
         assert_eq!(params.len(), 4);
+    }
+
+    #[test]
+    fn every_client_credential_goes_in_any_case_and_the_rest_stay_in_order() {
+        let mut params: Vec<(String, String)> = CLIENT_CREDENTIAL_PARAMS
+            .iter()
+            .flat_map(|name| [(*name).to_string(), name.to_ascii_lowercase()])
+            .chain([
+                "REQUEST_METHOD".into(),
+                "Http_Cookie".into(),
+                "HTTP_HOST".into(),
+            ])
+            .chain(["HTTP_COOKIES".into(), "HTTP_X_WP_NONCE_X".into()])
+            .map(|name| (name, "v".to_string()))
+            .collect();
+        strip_client_credentials(&mut params);
+        assert_eq!(
+            names(&params),
+            [
+                "REQUEST_METHOD",
+                "HTTP_HOST",
+                "HTTP_COOKIES",
+                "HTTP_X_WP_NONCE_X"
+            ]
+        );
     }
 
     #[test]

@@ -48,6 +48,31 @@ pub const ADMIN_BASE_PARAM: &str = "SPEEDYSPEC_ADMIN_BASE";
 /// worker: where a connected network's blogs are served.
 pub const HUB_REST_ORIGIN_PARAM: &str = "SPEEDYSPEC_HUB_REST_ORIGIN";
 
+/// The params that carry a client's credentials for the hub, which the front removes from every request it sends to
+/// a member's worker (any case of each name). The admit hop to the hub keeps them: the hub signs the user in from
+/// them. A member's worker learns who the user is from the hub's assertion ([`ASSERTION_PARAM`]) alone.
+///
+/// - `HTTP_COOKIE`: the hub's `wordpress_logged_in_*` cookie and the admin's `ss_admin_session_*` carrier cookie.
+/// - `HTTP_AUTHORIZATION` and `REDIRECT_HTTP_AUTHORIZATION` (Apache's copy after a rewrite): the detached admin's
+///   bearer token for the hub, or Basic credentials.
+/// - `PHP_AUTH_USER`, `PHP_AUTH_PW` and `PHP_AUTH_DIGEST`: Basic or Digest credentials as the web server decoded them.
+/// - `AUTH_TYPE` and `REMOTE_USER`: the web server's own sign-in of the client.
+/// - `HTTP_X_WP_NONCE`: the hub's REST nonce, which with the cookie authenticates a hub request.
+///
+/// Member PHP is any plugin's code, and these are hub credentials: a member that saw them could replay them against
+/// the hub.
+pub const CLIENT_CREDENTIAL_PARAMS: [&str; 9] = [
+    "HTTP_COOKIE",
+    "HTTP_AUTHORIZATION",
+    "REDIRECT_HTTP_AUTHORIZATION",
+    "PHP_AUTH_USER",
+    "PHP_AUTH_PW",
+    "PHP_AUTH_DIGEST",
+    "AUTH_TYPE",
+    "REMOTE_USER",
+    "HTTP_X_WP_NONCE",
+];
+
 /// The header the hub's admit route answers its [`AdmitDecision`] in (as JSON). The front reads it only from the
 /// answer to its own admit request, and removes it from every answer a client gets.
 pub const ADMIT_HEADER: &str = "X-SS-Admit";
