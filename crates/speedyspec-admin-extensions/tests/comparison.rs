@@ -145,7 +145,8 @@ fn keys(actions: &[Value]) -> Vec<String> {
 fn same_version_upgrade_is_update_plugin() {
     let setup = Setup::new();
     let new = uploaded(&[("Name", "Hello"), ("Version", "1.0"), ("Author", "Acme")]);
-    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL);
+    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL)
+        .expect("no callback failed");
 
     assert_eq!(c.heading, "This plugin is already installed.");
     assert_eq!(c.columns, ("Current".to_owned(), "Uploaded".to_owned()));
@@ -212,7 +213,8 @@ fn same_version_upgrade_is_update_plugin() {
 fn older_upload_is_downgrade_with_backup_notice() {
     let setup = Setup::new();
     let new = uploaded(&[("Name", "Hello"), ("Version", "1.0"), ("Author", "Acme")]);
-    let c = plugin_comparison(&setup.ports(), &installed_plugin("2.0"), &new, PLUGIN_URL);
+    let c = plugin_comparison(&setup.ports(), &installed_plugin("2.0"), &new, PLUGIN_URL)
+        .expect("no callback failed");
 
     assert_eq!(c.action, "downgrade-plugin");
     assert_eq!(
@@ -243,7 +245,8 @@ fn older_upload_is_downgrade_with_backup_notice() {
 
     // A newer upload is an update, its version not marked.
     let newer = uploaded(&[("Name", "Hello"), ("Version", "3.0"), ("Author", "Acme")]);
-    let c = plugin_comparison(&setup.ports(), &installed_plugin("2.0"), &newer, PLUGIN_URL);
+    let c = plugin_comparison(&setup.ports(), &installed_plugin("2.0"), &newer, PLUGIN_URL)
+        .expect("no callback failed");
     assert_eq!(
         (c.action.as_str(), c.rows[1].differs),
         ("update-plugin", false)
@@ -255,7 +258,8 @@ fn older_upload_is_downgrade_with_backup_notice() {
         ("Version", "1.0"),
         ("Author", "WordPress"),
     ]);
-    let c = theme_comparison(&setup.ports(), &installed_theme("2.0"), &theme, THEME_URL);
+    let c = theme_comparison(&setup.ports(), &installed_theme("2.0"), &theme, THEME_URL)
+        .expect("no callback failed");
     assert_eq!(c.heading, "This theme is already installed.");
     assert_eq!(c.columns, ("Installed".to_owned(), "Uploaded".to_owned()));
     assert_eq!(c.action, "downgrade-theme");
@@ -270,7 +274,8 @@ fn older_upload_is_downgrade_with_backup_notice() {
             "You are uploading an older version of the installed theme. You can continue to install the older version, but be sure to <a href=\"{BACKUP}\">back up your database and files</a> first."
         )]
     );
-    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &theme, THEME_URL);
+    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &theme, THEME_URL)
+        .expect("no callback failed");
     assert_eq!(
         (c.action.as_str(), c.warnings.clone()),
         (
@@ -298,7 +303,8 @@ fn php_requirement_blocks_with_reason() {
         ("Author", "Acme"),
         ("RequiresPHP", "9.0"),
     ]);
-    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL);
+    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL)
+        .expect("no callback failed");
 
     assert!(c.blocked);
     assert_eq!(
@@ -332,7 +338,8 @@ fn php_requirement_blocks_with_reason() {
         ("RequiresWP", "8.0"),
         ("RequiresPHP", "9.0"),
     ]);
-    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &both, THEME_URL);
+    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &both, THEME_URL)
+        .expect("no callback failed");
     assert!(c.blocked);
     assert_eq!(
         c.warnings,
@@ -357,7 +364,8 @@ fn empty_fields_show_a_dash() {
         ("Author", s("")),
         ("RequiresWP", Value::Null),
     ]);
-    let c = plugin_comparison(&setup.ports(), &current, &new, PLUGIN_URL);
+    let c =
+        plugin_comparison(&setup.ports(), &current, &new, PLUGIN_URL).expect("no callback failed");
     assert_eq!(
         rows(&c),
         vec![
@@ -371,7 +379,8 @@ fn empty_fields_show_a_dash() {
 
     // A theme with no parent on either side has no Parent theme row.
     let theme = uploaded(&[("Name", "Twenty Five"), ("Version", "1.0")]);
-    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &theme, THEME_URL);
+    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &theme, THEME_URL)
+        .expect("no callback failed");
     assert_eq!(
         rows(&c),
         vec![
@@ -400,7 +409,8 @@ fn theme_parent_not_installed_is_marked_not_found() {
         &installed_theme("1.0"),
         &child("ghost"),
         THEME_URL,
-    );
+    )
+    .expect("no callback failed");
     assert_eq!(
         c.rows.last().map(|r| (
             r.label.as_str(),
@@ -422,7 +432,8 @@ fn theme_parent_not_installed_is_marked_not_found() {
         &installed_theme("1.0"),
         &child("broken"),
         THEME_URL,
-    );
+    )
+    .expect("no callback failed");
     assert_eq!(
         c.rows.last().map(|r| (r.uploaded.as_str(), r.differs)),
         Some(("broken", true))
@@ -432,7 +443,8 @@ fn theme_parent_not_installed_is_marked_not_found() {
         parent: Some("twentyfive".into()),
         ..installed_theme("1.0")
     };
-    let c = theme_comparison(&setup.ports(), &current, &child("twentyfive"), THEME_URL);
+    let c = theme_comparison(&setup.ports(), &current, &child("twentyfive"), THEME_URL)
+        .expect("no callback failed");
     assert_eq!(
         c.rows
             .last()
@@ -445,10 +457,12 @@ fn theme_parent_not_installed_is_marked_not_found() {
 fn comparison_hooks_fire_only_with_callbacks() {
     let setup = Setup::new();
     let new = uploaded(&[("Name", "Hello"), ("Version", "1.1"), ("Author", "Acme")]);
-    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL);
+    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL)
+        .expect("no callback failed");
     assert_eq!((c.table_html, c.actions_html), (None, None));
     let theme = uploaded(&[("Name", "Twenty Five"), ("Version", "1.1")]);
-    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &theme, THEME_URL);
+    let c = theme_comparison(&setup.ports(), &installed_theme("1.0"), &theme, THEME_URL)
+        .expect("no callback failed");
     assert_eq!((c.table_html, c.actions_html), (None, None));
     assert!(setup.fired().is_empty(), "{:?}", setup.fired());
 
@@ -458,7 +472,8 @@ fn comparison_hooks_fire_only_with_callbacks() {
         "install_theme_overwrite_comparison",
         "install_theme_overwrite_actions",
     ]);
-    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL);
+    let c = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL)
+        .expect("no callback failed");
     let table = "<table class=\"update-from-upload-comparison\"><tbody>\
         <tr><th></th><th>Current</th><th>Uploaded</th></tr>\
         <tr><td class=\"name-label\">Plugin name</td><td>Hello</td><td>Hello</td></tr>\
@@ -490,7 +505,8 @@ fn comparison_hooks_fire_only_with_callbacks() {
     assert_eq!(action_args[0][1], Value::List(Vec::new()));
     assert_eq!(action_args[0][2], new);
 
-    let c = theme_comparison(&setup.ports(), &installed_theme("2.0"), &theme, THEME_URL);
+    let c = theme_comparison(&setup.ports(), &installed_theme("2.0"), &theme, THEME_URL)
+        .expect("no callback failed");
     assert!(c.table_html.as_deref().is_some_and(|t| {
         t.contains("<th>Installed</th><th>Uploaded</th>")
             && t.contains(
@@ -524,7 +540,8 @@ fn comparison_hooks_fire_only_with_callbacks() {
     );
 
     // Only with callbacks: install_plugin_complete_actions too.
-    let (actions, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (actions, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!(keys(&actions), vec!["activate_plugin", "plugins_page"]);
     assert_eq!(html, None);
     assert!(
@@ -535,7 +552,8 @@ fn comparison_hooks_fire_only_with_callbacks() {
             .is_empty()
     );
     setup.filters(&["install_plugin_complete_actions"]);
-    let (_, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (_, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!(
         html.as_deref(),
         Some(
@@ -553,14 +571,16 @@ fn comparison_hooks_fire_only_with_callbacks() {
         "install_plugin_complete_actions".into(),
         Value::map([("plugins_page", s("<a>x</a>")), ("mine", s("<a>mine</a>"))]),
     );
-    let (actions, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (actions, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!(keys(&actions), vec!["plugins_page"]);
     assert_eq!(html.as_deref(), Some("<a>x</a> <a>mine</a>"));
     setup.world.hooks.answers.borrow_mut().insert(
         "install_plugin_complete_actions".into(),
         Value::List(Vec::new()),
     );
-    let (actions, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (actions, html) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!((actions.len(), html.as_deref()), (0, Some("")));
 }
 
@@ -568,7 +588,8 @@ fn comparison_hooks_fire_only_with_callbacks() {
 fn theme_complete_actions_always_fires() {
     let setup = Setup::new();
     let theme = installed_theme("1.0");
-    let (actions, html) = theme_install_actions(&setup.ports(), &theme, false, None);
+    let (actions, html) =
+        theme_install_actions(&setup.ports(), &theme, false, None).expect("no callback failed");
     assert_eq!(keys(&actions), vec!["preview", "activate", "themes_page"]);
     assert_eq!(html, None);
     let args = setup.world.hooks.args_of("install_theme_complete_actions");
@@ -637,7 +658,8 @@ fn theme_complete_actions_always_fires() {
         "install_theme_complete_actions".into(),
         Value::map([("themes_page", s("<a>T</a>")), ("mine", s("<a>M</a>"))]),
     );
-    let (actions, html) = theme_install_actions(&setup.ports(), &theme, false, Some(&api));
+    let (actions, html) = theme_install_actions(&setup.ports(), &theme, false, Some(&api))
+        .expect("no callback failed");
     assert_eq!(
         (keys(&actions), html),
         (vec!["themes_page".to_owned()], None)
@@ -654,7 +676,8 @@ fn theme_complete_actions_always_fires() {
         .get_mut("install_theme_complete_actions")
         .expect("registered")
         .push(("my_links".into(), 10));
-    let (_, html) = theme_install_actions(&setup.ports(), &theme, false, None);
+    let (_, html) =
+        theme_install_actions(&setup.ports(), &theme, false, None).expect("no callback failed");
     assert_eq!(html.as_deref(), Some("<a>T</a> | <a>M</a>"));
     setup
         .world
@@ -662,14 +685,16 @@ fn theme_complete_actions_always_fires() {
         .answers
         .borrow_mut()
         .insert("install_theme_complete_actions".into(), Value::Bool(false));
-    let (actions, html) = theme_install_actions(&setup.ports(), &theme, false, None);
+    let (actions, html) =
+        theme_install_actions(&setup.ports(), &theme, false, None).expect("no callback failed");
     assert_eq!((actions.len(), html.as_deref()), (0, Some("")));
 }
 
 #[test]
 fn activation_action_dropped_on_failure_or_without_cap() {
     let setup = Setup::new();
-    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!(
         actions[0],
         Value::map([
@@ -706,23 +731,27 @@ fn activation_action_dropped_on_failure_or_without_cap() {
     );
 
     // A failed install, an active plugin, or no capability: no Activate.
-    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", true);
+    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", true)
+        .expect("no callback failed");
     assert_eq!(keys(&actions), vec!["plugins_page"]);
     setup
         .plugins
         .active
         .borrow_mut()
         .push("hello/hello.php".into());
-    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!(keys(&actions), vec!["plugins_page"]);
     setup.plugins.active.borrow_mut().clear();
     setup.world.identity.revoke(USER, "activate_plugin");
-    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", false);
+    let (actions, _) = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect("no callback failed");
     assert_eq!(keys(&actions), vec!["plugins_page"]);
 
     // Themes: a failure or no switch_themes drops Activate and Live Preview; the active theme drops Activate.
     let theme = installed_theme("1.0");
-    let (actions, _) = theme_install_actions(&setup.ports(), &theme, true, None);
+    let (actions, _) =
+        theme_install_actions(&setup.ports(), &theme, true, None).expect("no callback failed");
     assert_eq!(keys(&actions), vec!["themes_page"]);
     setup
         .world
@@ -730,15 +759,54 @@ fn activation_action_dropped_on_failure_or_without_cap() {
         .values
         .borrow_mut()
         .insert("template".into(), HookValue::Str("twentyfive".into()));
-    let (actions, _) = theme_install_actions(&setup.ports(), &theme, false, None);
+    let (actions, _) =
+        theme_install_actions(&setup.ports(), &theme, false, None).expect("no callback failed");
     assert_eq!(keys(&actions), vec!["preview", "themes_page"]);
     setup.world.identity.revoke(USER, "switch_themes");
-    let (actions, _) = theme_install_actions(&setup.ports(), &theme, false, None);
+    let (actions, _) =
+        theme_install_actions(&setup.ports(), &theme, false, None).expect("no callback failed");
     assert_eq!(keys(&actions), vec!["themes_page"]);
     // No customize on a classic theme: no Live Preview.
     setup.world.options.values.borrow_mut().clear();
     setup.world.identity.grant(USER, "switch_themes");
     setup.world.identity.revoke(USER, "customize");
-    let (actions, _) = theme_install_actions(&setup.ports(), &theme, false, None);
+    let (actions, _) =
+        theme_install_actions(&setup.ports(), &theme, false, None).expect("no callback failed");
     assert_eq!(keys(&actions), vec!["activate", "themes_page"]);
+}
+
+#[test]
+fn a_throwing_callback_propagates() {
+    let setup = Setup::new();
+    setup.filters(&[
+        "install_plugin_overwrite_comparison",
+        "install_plugin_overwrite_actions",
+        "install_plugin_complete_actions",
+    ]);
+    setup.world.hooks.failing.borrow_mut().extend([
+        "install_plugin_overwrite_comparison".to_owned(),
+        "install_plugin_complete_actions".to_owned(),
+        "install_theme_complete_actions".to_owned(),
+    ]);
+    let new = uploaded(&[("Name", "Hello"), ("Version", "1.1")]);
+
+    let error = plugin_comparison(&setup.ports(), &installed_plugin("1.0"), &new, PLUGIN_URL)
+        .expect_err("the comparison filter threw");
+    assert_eq!(
+        (error.code.as_str(), error.status),
+        ("ss_admin_php_exception", Some(500))
+    );
+    // It stops there: the actions filter does not fire.
+    assert_eq!(setup.fired(), vec!["install_plugin_overwrite_comparison"]);
+
+    let error = plugin_install_actions(&setup.ports(), "hello/hello.php", false)
+        .expect_err("the complete actions filter threw");
+    assert_eq!(error.code, "ss_admin_php_exception");
+    let error = theme_install_actions(&setup.ports(), &installed_theme("1.0"), false, None)
+        .expect_err("the theme complete actions filter threw");
+    assert_eq!(error.code, "ss_admin_php_exception");
+
+    // Without failing callbacks the same calls answer.
+    setup.world.hooks.failing.borrow_mut().clear();
+    assert!(plugin_install_actions(&setup.ports(), "hello/hello.php", false).is_ok());
 }

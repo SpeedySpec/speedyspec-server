@@ -12,11 +12,11 @@ use speedyspec_admin::redirect_target;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_themes_contracts::ThemeData;
 
-use super::comparison::implode;
+use super::comparison::{hook_error, implode};
 use crate::builders::{add_query_arg, as_map, display_name};
 use crate::credentials::value_of;
 use crate::value::urlencode;
-use crate::{ExtensionHelpers, ExtensionPorts};
+use crate::{ExtError, ExtensionHelpers, ExtensionPorts, checked};
 
 /// The callbacks `Theme_Upgrader` adds to `install_theme_complete_actions` itself while it installs a child theme's
 /// parent: they do not make the actions "filtered" (`_wp_admin_theme_actions_filtered()`).
@@ -31,13 +31,13 @@ const THEME_UPGRADER_CALLBACKS: &[(&str, i64)] = &[
 /// markup (joined with a space, `""` when none is left); the data keeps the core links still there, in order.
 ///
 /// `file` is the installed plugin file (`Plugin_Upgrader::plugin_info()`, empty when none); `failed`, that the
-/// install did not succeed. A callback that fails leaves the links as they were. Without the `plugins` area the
-/// plugin is taken as inactive.
+/// install did not succeed. A callback that throws or dies ends it with its error ([`hook_error`]), as it propagates
+/// in the reference; so does a helper that failed. Without the `plugins` area the plugin is taken as inactive.
 pub fn plugin_install_actions(
     p: &ExtensionPorts,
     file: &str,
     failed: bool,
-) -> (Vec<Value>, Option<String>) {
+) -> Result<(Vec<Value>, Option<String>), ExtError> {
     let h = p.helpers.as_ref();
     let mut links = plugin_links(p, file, failed);
     let mut html = None;
@@ -52,11 +52,11 @@ pub fn plugin_install_actions(
                     Value::from(file),
                 ],
             )
-            .unwrap_or_else(|_| Value::Map(links.clone()));
+            .map_err(|failure| hook_error(p, failure))?;
         links = as_map(filtered);
         html = Some(implode(" ", Value::Map(links.clone())));
     }
-    (plugin_action_data(h, links.keys(), file), html)
+    checked(p, Ok((plugin_action_data(h, links.keys(), file), html)))
 }
 
 /// `_wp_admin_plugin_install_actions( $file, $result, 'plugins', 'upload' )`.
@@ -162,13 +162,14 @@ fn plugin_action_data<'a>(
 /// data keeps the core links still there, in order.
 ///
 /// `failed`: the install did not succeed. `api`: the skin's WordPress.org data (`null` for an upload). A callback
-/// that fails leaves the links as they were.
+/// that throws or dies ends it with its error ([`hook_error`]), as it propagates in the reference; so does a helper
+/// that failed.
 pub fn theme_install_actions(
     p: &ExtensionPorts,
     theme: &ThemeData,
     failed: bool,
     api: Option<&Value>,
-) -> (Vec<Value>, Option<String>) {
+) -> Result<(Vec<Value>, Option<String>), ExtError> {
     let h = p.helpers.as_ref();
     let stylesheet = theme.stylesheet.as_str();
     let links = theme_links(p, theme, failed);
@@ -183,12 +184,12 @@ pub fn theme_install_actions(
                 Value::from(stylesheet),
             ],
         )
-        .unwrap_or(Value::Map(links));
+        .map_err(|failure| hook_error(p, failure))?;
     let filtered = as_map(filtered);
     let html = h
         .has_callbacks_except("install_theme_complete_actions", THEME_UPGRADER_CALLBACKS)
         .then(|| implode(" | ", Value::Map(filtered.clone())));
-    (theme_action_data(h, filtered.keys(), theme), html)
+    checked(p, Ok((theme_action_data(h, filtered.keys(), theme), html)))
 }
 
 /// `_wp_admin_theme_install_actions( $theme, $stylesheet, $result, 'upload' )` (never in the network admin, R11).

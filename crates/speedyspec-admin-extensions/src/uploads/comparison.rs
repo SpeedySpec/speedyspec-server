@@ -16,7 +16,9 @@ use speedyspec_wp_themes_contracts::ThemeData;
 
 use crate::builders::{add_query_arg, header, inline_markup, php_string};
 use crate::value::{is_empty, version_compare};
-use crate::{ExtensionHelpers, ExtensionPorts};
+use speedyspec_admin_shell::ShellFailure;
+
+use crate::{ExtError, ExtensionHelpers, ExtensionPorts, checked, failed};
 
 /// The backup documentation both notices link to (translated: a locale may point to its own).
 const BACKUP_URL: &str = "https://developer.wordpress.org/advanced-administration/security/backup/";
@@ -173,14 +175,14 @@ const THEME: Family = Family {
 /// `install_plugin_overwrite_actions` (`$links, array(), $new`), joined with a space.
 ///
 /// `current` is the installed plugin's data, `new` the uploaded plugin's (`Plugin_Upgrader::$new_plugin_data`), `url`
-/// the upload step's address (`update.php?action=upload-plugin&package=<id>`). A callback that fails leaves its
-/// output out (`None`).
+/// the upload step's address (`update.php?action=upload-plugin&package=<id>`). A callback that throws or dies ends
+/// the comparison with its error ([`hook_error`]), as it propagates in the reference; so does a helper that failed.
 pub fn plugin_comparison(
     p: &ExtensionPorts,
     current: &PluginData,
     new: &Value,
     url: &str,
-) -> OverwriteComparison {
+) -> Result<OverwriteComparison, ExtError> {
     let installed = header(current);
     let comparison = compare(p, &PLUGIN, &installed, new, false);
     captured(
@@ -202,13 +204,14 @@ pub fn plugin_comparison(
 /// skin's `api` is `null`), joined with a space.
 ///
 /// An uploaded parent theme that no installed theme (broken ones included) answers to is marked `(not found)`; with
-/// the `themes` area unbound none is.
+/// the `themes` area unbound none is. A callback that throws or dies ends the comparison with its error
+/// ([`hook_error`]), as it propagates in the reference; so does a helper that failed.
 pub fn theme_comparison(
     p: &ExtensionPorts,
     current: &ThemeData,
     new: &Value,
     url: &str,
-) -> OverwriteComparison {
+) -> Result<OverwriteComparison, ExtError> {
     let installed = Value::map([
         ("Name", Value::from(current.name.as_str())),
         ("Version", Value::from(current.version.as_str())),
@@ -355,7 +358,7 @@ fn captured(
     new: &Value,
     url: &str,
     api: Value,
-) -> OverwriteComparison {
+) -> Result<OverwriteComparison, ExtError> {
     let h = p.helpers.as_ref();
     let comparison_hook = format!("install_{}_overwrite_comparison", family.kind);
     if h.has_filter(&comparison_hook) {
@@ -369,8 +372,9 @@ fn captured(
                     new.clone(),
                 ],
             )
-            .ok()
-            .map(|table| php_string(&table));
+            .map(|table| php_string(&table))
+            .map_err(|failure| hook_error(p, failure))?
+            .into();
     }
     let actions_hook = format!("install_{}_overwrite_actions", family.kind);
     if h.has_filter(&actions_hook) {
@@ -378,10 +382,22 @@ fn captured(
         comparison.actions_html = p
             .hooks
             .apply_filters(&actions_hook, &[Value::Map(links), api, new.clone()])
-            .ok()
-            .map(|links| implode(" ", links));
+            .map(|links| implode(" ", links))
+            .map_err(|failure| hook_error(p, failure))?
+            .into();
     }
-    comparison
+    checked(p, Ok(comparison))
+}
+
+/// A filter callback that did not return, as it leaves the reference's install: a PHP throwable as
+/// [`ExtError::php_exception`] (the hooks port does not tell an `Error` from an `Exception`; the message is the
+/// port's detail, which the write runner keeps out of the answer), a `wp_die()` as `wp_die` with its message and
+/// status.
+pub(super) fn hook_error(p: &ExtensionPorts, failure: ShellFailure) -> ExtError {
+    match failure {
+        ShellFailure::Thrown { detail } => ExtError::php_exception(detail),
+        died @ ShellFailure::Died { .. } => failed(p, died),
+    }
 }
 
 /// `_wp_admin_{plugin,theme}_overwrite_table( $comparison )`: the table `do_overwrite()` prints.
