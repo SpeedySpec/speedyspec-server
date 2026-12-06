@@ -350,7 +350,7 @@ const CORS_HEADERS: [&str; 6] = [
 
 /// Whether `route` (leading slash optional) is in the admin API's namespace; routes match case-insensitively, as in
 /// WordPress.
-fn in_admin_namespace(route: &str) -> bool {
+pub(crate) fn in_admin_namespace(route: &str) -> bool {
     let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
     route
         .strip_prefix(&format!("/{NAMESPACE}"))

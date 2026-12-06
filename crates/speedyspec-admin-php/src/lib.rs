@@ -95,6 +95,8 @@ struct State {
     container: Rc<Container>,
     /// The shell's ports for the gate's dispatch, when this app serves the gate.
     gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
+    /// Whether this app serves the extension routes: their core page data and the `after_switch_theme` guard.
+    extensions: Cell<bool>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -134,6 +136,9 @@ impl AdminArea {
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
+        "_ss_admin_core_page_data_callback",
+        "_wp_admin_guard_after_switch_theme",
+        "_wp_admin_end_after_switch_theme_guard",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -180,6 +185,7 @@ impl AdminArea {
                 hosting: RefCell::new(AdminHosting::default()),
                 container,
                 gate: RefCell::new(None),
+                extensions: Cell::new(false),
             }),
         }
     }
@@ -200,6 +206,14 @@ impl AdminArea {
     /// `/readyz`, `/versionz`) from `parse_request`, over the shell ports `ports` builds. Only the admin API app does.
     pub fn serve_gate(&self, ports: speedyspec_admin_shell::PortsFactory) {
         *self.state.gate.borrow_mut() = Some(ports);
+    }
+
+    /// Serves the extension routes' PHP side (only the admin API app does, where their registrar runs): each request,
+    /// a core page whose site data a registrar gave from Rust is registered by WordPress without its PHP
+    /// `data_callback` (the `wp_admin_core_page_data_callback` filter), and `after_switch_theme` is guarded on an
+    /// `ss-admin-api/v1` request.
+    pub fn serve_extensions(&self) {
+        self.state.extensions.set(true);
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -460,6 +474,15 @@ impl AdminArea {
                     None => Ok(Value::Null),
                 }
             }),
+            (pages::CORE_PAGE_DATA_FILTER, |s, a| {
+                pages::core_page_data_callback(&s.pages, &s.rust_data, a)
+            }),
+            (extensions::after_switch::GUARD_START, |_, _| {
+                extensions::after_switch::start()
+            }),
+            (extensions::after_switch::GUARD_END, |_, _| {
+                extensions::after_switch::end()
+            }),
             ("add_menu_page", |_, a| menu_functions::add_menu_page(a)),
             ("add_submenu_page", |_, a| {
                 menu_functions::add_submenu_page(a)
@@ -543,6 +566,13 @@ impl NativeArea for AdminArea {
         shell::request_start();
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
+        }
+        if self.state.extensions.get()
+            && wp::call("function_exists", &[Value::Str("add_filter".into())])
+                .is_ok_and(|v| wp::truthy(&v))
+        {
+            pages::keep_rust_core_page_data();
+            extensions::after_switch::request_start();
         }
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());

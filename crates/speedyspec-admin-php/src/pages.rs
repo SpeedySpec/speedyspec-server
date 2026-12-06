@@ -378,6 +378,44 @@ pub(crate) fn unregister_admin_page(
     Ok(Value::Bool(unregistered))
 }
 
+/// The `wp_admin_core_page_data_callback` callback (`$callback, $path, $context`), on the workers whose registrars
+/// give core pages Rust data: `null` for a site page whose data a registrar gave as a [`PageData::Source`] this
+/// request, so WordPress registers the page without its PHP `data_callback` and the Rust data stays (see
+/// [`RustPageData`]); `$callback` unchanged for every other page and every network page.
+pub(crate) const CORE_PAGE_DATA_FILTER: &str = "_ss_admin_core_page_data_callback";
+
+/// `_ss_admin_core_page_data_callback( $callback, $path, $context )`, see [`CORE_PAGE_DATA_FILTER`].
+pub(crate) fn core_page_data_callback(
+    pages: &MemoryPageRegistry,
+    rust_data: &RustPageData,
+    a: &[Value],
+) -> Result<Value, NativeError> {
+    let (callback, path, context) = (arg(a, 0), arg(a, 1), arg(a, 2));
+    if !(is_string(&context) && text_of(&context) == "site") || !is_string(&path) {
+        return Ok(callback);
+    }
+    let Ok(path) = AdminPath::new(&text_of(&path)) else {
+        return Ok(callback);
+    };
+    Ok(match rust_data.kept(pages, &path) {
+        Some(PageData::Source(_)) => Value::Null,
+        _ => callback,
+    })
+}
+
+/// Puts [`CORE_PAGE_DATA_FILTER`] on `wp_admin_core_page_data_callback`, taking its three arguments.
+pub(crate) fn keep_rust_core_page_data() {
+    let _ = crate::wp::call(
+        "add_filter",
+        &[
+            Value::Str("wp_admin_core_page_data_callback".into()),
+            Value::Str(CORE_PAGE_DATA_FILTER.into()),
+            Value::Int(10),
+            Value::Int(3),
+        ],
+    );
+}
+
 /// `register_admin_component_replacement( $contract_id, $module, $args = array() )`.
 pub(crate) fn register_replacement(
     pages: &Rc<MemoryPageRegistry>,

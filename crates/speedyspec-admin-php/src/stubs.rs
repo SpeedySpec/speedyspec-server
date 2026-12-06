@@ -217,6 +217,28 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.",
         ),
         f(
+            "_ss_admin_core_page_data_callback",
+            vec![
+                p("callback", "", None),
+                p("path", "string", None),
+                p("context", "string", None),
+            ],
+            "mixed",
+            "Null for a site core page whose data SpeedySpec gives from Rust this request, so it is registered without a PHP data callback; the callback unchanged otherwise (a wp_admin_core_page_data_callback filter, admin API app only).",
+        ),
+        f(
+            "_wp_admin_guard_after_switch_theme",
+            vec![],
+            "void",
+            "On an ss-admin-api/v1 request, buffers what after_switch_theme callbacks print and turns a redirect and exit into an admin_init_redirect answer (an after_switch_theme action, first).",
+        ),
+        f(
+            "_wp_admin_end_after_switch_theme_guard",
+            vec![],
+            "void",
+            "Ends the guard _wp_admin_guard_after_switch_theme() started and discards what the callbacks printed (an after_switch_theme action, last).",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

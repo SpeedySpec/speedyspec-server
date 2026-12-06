@@ -279,6 +279,22 @@ const CASES: &[(&str, Case)] = &[
         case_admin_init_redirect_guarded,
     ),
     (
+        "core_page_data_filter_keeps_rust_site_data",
+        case_core_page_data_filter,
+    ),
+    (
+        "after_switch_theme_redirect_answers_admin_init_redirect",
+        case_after_switch_theme_redirect,
+    ),
+    (
+        "after_switch_theme_guard_discards_output_and_ends",
+        case_after_switch_theme_returns,
+    ),
+    (
+        "after_switch_theme_unguarded_outside_the_admin_api",
+        case_after_switch_theme_elsewhere,
+    ),
+    (
         "editor_sees_plugin_page_under_settings",
         case_editor_plugin_page_under_settings,
     ),
@@ -2559,6 +2575,91 @@ fn case_admin_init_redirect_guarded(php: &Php, area: &AdminArea) -> Result<(), S
     )
 }
 
+/// `wp_admin_core_page_data_callback`: `null` only for a site page whose data a registrar gave from Rust.
+fn case_core_page_data_filter(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let filtered = |path: &str, context: &str| {
+        format!(
+            "return apply_filters('wp_admin_core_page_data_callback', 'core_data', '{path}', '{context}');"
+        )
+    };
+    reset_with_rust_page(php)?;
+    expect_php(php, &filtered("rust.php", "site"), Value::Null)?;
+    expect_php(php, &filtered("rust.php", "network"), s("core_data"))?;
+    expect_php(php, &filtered("other.php", "site"), s("core_data"))?;
+    // A request whose registrars gave no Rust data.
+    reset(php)?;
+    expect_php(php, &filtered("rust.php", "site"), s("core_data"))
+}
+
+/// A theme that redirects to its welcome page and exits on `after_switch_theme`, in an `ss-admin-api/v1` request.
+fn case_after_switch_theme_redirect(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/ss-admin-api/v1/router';
+         add_action('after_switch_theme', function () { if (wp_redirect('http://x.test/wp-admin/themes.php?page=welcome')) { exit; } });",
+    )?;
+    let switched = run(
+        php,
+        "do_action('after_switch_theme', 'Old', null); return 'returned';",
+    );
+    check(switched.is_err(), || {
+        format!("the exit did not end the request: {switched:?}")
+    })?;
+    expect_php(
+        php,
+        "$r = _wp_admin_admin_init_exit_response(); return [$r['code'], $r['message'], $r['data']['status'], $r['data']['location']];",
+        php_values(vec![
+            s("admin_init_redirect"),
+            s(
+                "The activated theme, or a plugin, redirected the admin after the theme was switched.",
+            ),
+            Value::Int(409),
+            s("http://x.test/wp-admin/themes.php?page=welcome"),
+        ]),
+    )?;
+    // Turned off here so this test's request ends quietly.
+    run(php, "$GLOBALS['_wp_admin_init_guard'] = null;")?;
+    Ok(())
+}
+
+/// Callbacks that return: what they print is discarded, the guard ends and the redirect filter goes.
+fn case_after_switch_theme_returns(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/ss-admin-api/v1/router';
+         add_action('after_switch_theme', function () { echo 'printed'; ob_start(); echo 'nested'; });",
+    )?;
+    expect_php(
+        php,
+        "$level = ob_get_level(); ob_start(); do_action('after_switch_theme', 'Old', null); $printed = ob_get_clean();
+         return [$printed, ob_get_level() === $level, _wp_admin_admin_init_exit_response(), has_filter('wp_redirect', '_wp_admin_redirect_filter'), $GLOBALS['_wp_admin_after_switch_theme_level'] ?? null];",
+        php_values(vec![
+            s(""),
+            Value::Bool(true),
+            Value::Null,
+            Value::Bool(false),
+            Value::Null,
+        ]),
+    )
+}
+
+/// Any other request: the callbacks run as they would, unguarded.
+fn case_after_switch_theme_elsewhere(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/wp/v2/posts';
+         add_action('after_switch_theme', function () { echo 'printed'; $GLOBALS['guarded'] = isset($GLOBALS['_wp_admin_init_guard']); });",
+    )?;
+    expect_php(
+        php,
+        "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded']];",
+        php_values(vec![s("printed"), Value::Bool(false)]),
+    )
+}
+
 fn case_editor_plugin_page_under_settings(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
     run(
@@ -2627,6 +2728,7 @@ fn main() -> ExitCode {
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), request_object());
     admin.add_registrar(Rc::new(rust_page_registrar));
+    admin.serve_extensions();
     bearer::set_container(container.clone());
     admin.set_hosting(hosting::hosting(true));
     let areas: Vec<Rc<dyn NativeArea>> = vec![

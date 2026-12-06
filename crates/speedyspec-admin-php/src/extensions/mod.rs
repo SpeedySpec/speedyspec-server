@@ -3,7 +3,8 @@
 //! [`PhpBulkActions`] (the plugins' bulk handlers, `wp_admin_bulk_in_screen()`),
 //! [`PhpRequestFiles`] (`$_FILES`), [`PhpLoopbackCookies`] (the file editor's loopback cookie),
 //! [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet) and
-//! [`PhpAnswerBuilders`] (the answer builders filters, a plugin's callable adapted by [`PhpCallableBuilder`]).
+//! [`PhpAnswerBuilders`] (the answer builders filters, a plugin's callable adapted by [`PhpCallableBuilder`]), and
+//! the guard around `after_switch_theme` (`after_switch`).
 //!
 //! `wp_die()` and `wp_redirect()` are caught by phase 2's one interception (`crate::classic::die`), and an `exit` is
 //! answered on the one exit path (`crate::exit_answer`). The adapters keep no per-request thread-local of their own.
@@ -11,6 +12,7 @@
 //! Patterns: Adapter (each port over PHP, a plugin's builder callable as a `ScreenPartBuilder`); Memento (the write
 //! runner's `$_POST`/`$_REQUEST` and buffer level, put back by a guard's `Drop`).
 
+pub(crate) mod after_switch;
 mod bulk;
 mod callable_builder;
 mod files;

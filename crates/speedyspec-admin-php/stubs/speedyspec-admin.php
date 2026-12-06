@@ -136,6 +136,21 @@ function _ss_admin_forced_locale($locale): mixed {}
 function _ss_admin_gate_dispatch(WP $wp): void {}
 
 /**
+ * Null for a site core page whose data SpeedySpec gives from Rust this request, so it is registered without a PHP data callback; the callback unchanged otherwise (a wp_admin_core_page_data_callback filter, admin API app only).
+ */
+function _ss_admin_core_page_data_callback($callback, string $path, string $context): mixed {}
+
+/**
+ * On an ss-admin-api/v1 request, buffers what after_switch_theme callbacks print and turns a redirect and exit into an admin_init_redirect answer (an after_switch_theme action, first).
+ */
+function _wp_admin_guard_after_switch_theme(): void {}
+
+/**
+ * Ends the guard _wp_admin_guard_after_switch_theme() started and discards what the callbacks printed (an after_switch_theme action, last).
+ */
+function _wp_admin_end_after_switch_theme_guard(): void {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}
