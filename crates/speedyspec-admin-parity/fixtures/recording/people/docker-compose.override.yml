@@ -1,7 +1,7 @@
 services:
   wordpress-develop:
     ports:
-      - 8992:80
+      - 127.0.0.1:8992:80
   php:
     environment:
       PARITY_TRACE_DIR: /var/www/parity-trace

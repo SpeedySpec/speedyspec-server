@@ -4,8 +4,8 @@
 # Usage: record.sh <wordpress-develop checkout at the pin, built> <new site dir>
 #
 # - Exports the pin into the site dir and overlays the checkout's built files (its git-ignored files under src/).
-# - Starts compose project `wp-record-people`: the single site on localhost:8990, the network on localhost:8992,
-#   MySQL on 127.0.0.1:8991.
+# - Starts compose project `wp-record-people`: the single site on 127.0.0.1:8990, the network on 127.0.0.1:8992,
+#   MySQL on 127.0.0.1:8991 (the loopback only).
 # - Seeds both databases (seed.sh) and dumps them to <site dir>/seed.sql.
 # - Restores the seed, records scenarios/people; restores it again, records scenarios/people/network.
 # - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
