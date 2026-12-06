@@ -259,6 +259,17 @@ impl BulkAction for Promote {
             if let Some(refused) = promote_users_refusal(p, caller) {
                 return Err(refused);
             }
+            // Then the role, as `wp_admin_change_roles()` checks it second: no role (empty, `0`) is refused whatever is
+            // bound; one outside `get_editable_roles()` is refused when the roles can be read (`none` is no role).
+            if request.role.is_empty() || request.role == "0" {
+                return Err(role_forbidden(p));
+            }
+            if let Some(writes) = &p.writes
+                && !none
+                && editable_role(&editable_roles(p, writes.as_ref())?, &request.role).is_none()
+            {
+                return Err(role_forbidden(p));
+            }
             for id in request.ids.iter().map(|id| id_int(*id)) {
                 if let Some(refused) = promote_user_refusal(p, caller, request.user, id, none) {
                     return Err(refused);

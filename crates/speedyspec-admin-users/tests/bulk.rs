@@ -926,6 +926,56 @@ fn promote_unbound_without_promote_users_403() {
 }
 
 #[test]
+fn promote_unbound_role_forbidden_before_promote_user() {
+    // `wp_admin_change_roles()` checks `promote_users`, then the role (user-actions.php:552), then each id. With
+    // RoleWrites unbound, a role the caller cannot give answers `role_forbidden`, even beside an id they cannot
+    // promote.
+    let mut inner = World::new();
+    inner.role_writes = None;
+    let world = Rc::new(inner);
+    world.grant(&["exist", "list_users", "promote_users"]);
+    world.deny("promote_user", 2);
+    for role in ["superhero", "", "0"] {
+        let body = [
+            ("action", s("promote")),
+            ("ids", ids(&[2])),
+            ("role", s(role)),
+        ];
+        assert_eq!(
+            refusal(&bulk(&world, &body)),
+            (
+                403,
+                "role_forbidden".into(),
+                "Sorry, you are not allowed to give users that role.".into()
+            ),
+            "{role:?}"
+        );
+    }
+    // `none` is no role on this site: on to the ids.
+    let none = [
+        ("action", s("promote")),
+        ("ids", ids(&[2])),
+        ("role", s("none")),
+    ];
+    assert_eq!(refusal(&bulk(&world, &none)).1, "promote_user");
+
+    // Users unbound too: the roles cannot be read, but no role (empty, `0`) is still refused first.
+    let mut inner = World::new();
+    inner.role_writes = None;
+    inner.writes = None;
+    let world = Rc::new(inner);
+    world.grant(&["exist", "list_users", "promote_users"]);
+    world.deny("promote_user", 2);
+    let empty = [
+        ("action", s("promote")),
+        ("ids", ids(&[2])),
+        ("role", s("")),
+    ];
+    assert_eq!(refusal(&bulk(&world, &empty)).1, "role_forbidden");
+    assert!(world.scope.runs.borrow().is_empty());
+}
+
+#[test]
 fn resetpassword_unbound_refused_id_403() {
     let mut inner = World::new();
     inner.reset = None;
