@@ -4888,7 +4888,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-contracts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-rest-contracts",
@@ -7315,7 +7315,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-sites-contracts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "speedyspec-wp-users-contracts",
 ]
@@ -7628,7 +7628,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-contracts"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
