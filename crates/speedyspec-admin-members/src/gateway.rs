@@ -279,10 +279,12 @@ fn safe_path(path: &str) -> bool {
 fn safe_query(query: &str) -> bool {
     query.bytes().all(|b| b.is_ascii_graphic() && b != b'#')
         && query.split('&').all(|pair| {
-            let key = pair.split_once('=').map_or(pair, |(key, _)| key);
-            !php_key_names(&percent_decode(key))
-                .iter()
-                .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
+            let key = percent_decode(pair.split_once('=').map_or(pair, |(key, _)| key));
+            // PHP registers a key only up to its first NUL; no admin client sends one, so refuse it outright.
+            !key.contains('\0')
+                && !php_key_names(&key)
+                    .iter()
+                    .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
         })
 }
 
@@ -291,10 +293,11 @@ fn safe_query(query: &str) -> bool {
 /// turns a 401 into a 200, and `_jsonp` wraps the answer.
 const REFUSED_QUERY_KEYS: [&str; 4] = ["rest_route", "_method", "_envelope", "_jsonp"];
 
-/// The names PHP could register a decoded query key under in `$_GET`: leading spaces dropped, `.` and ` ` turned into
-/// `_`, and the part before `[` (an array key). An unmatched `[` PHP turns into `_` instead, so that spelling is
-/// returned too. The same rule as `speedyspec-php-runtime`'s preflight (`AdminRestRoute`).
+/// The names PHP could register a decoded query key under in `$_GET`: cut at the first NUL (PHP takes the name's
+/// `strlen`), leading spaces dropped, `.` and ` ` turned into `_`, and the part before `[` (an array key). An
+/// unmatched `[` PHP turns into `_` instead, so that spelling is returned too. The same rule as `speedyspec-php-runtime`'s preflight (`AdminRestRoute`).
 fn php_key_names(key: &str) -> [String; 2] {
+    let key = key.split('\0').next().unwrap_or_default();
     let normalized = key.trim_start_matches(' ').replace(['.', ' '], "_");
     let before_bracket = normalized
         .split_once('[')
@@ -380,5 +383,19 @@ fn no_route() -> AdminReply {
             ("data", Value::map([("status", Value::Int(404))])),
         ]),
         headers: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::php_key_names;
+
+    /// The cut holds on its own, should the NUL refusal in `safe_query` ever be relaxed.
+    #[test]
+    fn a_key_is_cut_at_its_first_nul_as_php_cuts_it() {
+        assert_eq!(php_key_names("rest_route\0x")[0], "rest_route");
+        assert_eq!(php_key_names("_method\0")[0], "_method");
+        assert_eq!(php_key_names(" rest.route[]")[0], "rest_route");
+        assert_eq!(php_key_names("rest[route")[1], "rest_route");
     }
 }

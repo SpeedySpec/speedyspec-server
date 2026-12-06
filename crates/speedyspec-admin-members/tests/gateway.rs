@@ -570,3 +570,46 @@ fn an_ordinary_query_still_passes() {
         );
     }
 }
+
+#[test]
+fn a_query_key_with_a_nul_byte_never_reaches_the_remote() {
+    for query in [
+        "rest_route%00x=/wp/v2/users",
+        "_method%00=POST",
+        "_envelope%00=1",
+        "_jsonp%00=x",
+        "per_page%00=5",
+        "per_page=5&rest_route%00=/wp/v2/users",
+    ] {
+        let remote = Remote::answering(200, &[], "{}");
+        let reply = gateway(&remote, secrets_with_token()).forward(
+            &token_member(),
+            call("GET", "settings/general", query, &[]),
+            None,
+            MEMBER_ROOT,
+        );
+        assert_eq!(reply.status, 404, "{query}");
+        assert_eq!(
+            reply.body.get("code"),
+            Some(&Value::from("rest_no_route")),
+            "{query}"
+        );
+        assert!(remote.seen.borrow().is_empty(), "{query}");
+    }
+}
+
+#[test]
+fn a_nul_byte_in_a_value_only_is_forwarded_unchanged() {
+    let remote = Remote::answering(200, &[], "{}");
+    let reply = gateway(&remote, secrets_with_token()).forward(
+        &token_member(),
+        call("GET", "settings/general", "per_page=5%00", &[]),
+        None,
+        MEMBER_ROOT,
+    );
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        remote.seen.borrow()[0].url,
+        "https://m.example/wp-json/ss-admin-api/v1/settings/general?per_page=5%00"
+    );
+}
