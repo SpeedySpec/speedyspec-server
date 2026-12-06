@@ -1,0 +1,79 @@
+{
+  "name": "plugins-information-section",
+  "enabled": false,
+  "note": "needs extension-directory: WordPress.org is blocked on the recording site, so plugins_api fails",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/information",
+  "method": "GET",
+  "query": [
+    [
+      "slug",
+      "hello-dolly"
+    ],
+    [
+      "section",
+      "changelog"
+    ]
+  ],
+  "user": "administrator",
+  "plugins": [
+    "parity-api-args"
+  ],
+  "watch": {
+    "hooks": [
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "headers": [
+      "X-Parity-Api-Args"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 500,
+    "body": {
+      "code": "plugins_api_failed",
+      "data": {
+        "status": 500
+      },
+      "message": "An unexpected error occurred. Something may be wrong with WordPress.org or this server’s configuration. If you continue to have problems, please try the <a href=\"https://wordpress.org/support/forums/\">support forums</a>."
+    },
+    "headers": [
+      [
+        "X-Parity-Api-Args",
+        "[\"plugin_information\",{\"slug\":\"hello-dolly\",\"locale\":\"en_US\",\"wp_version\":\"7.2\"}]"
+      ]
+    ],
+    "hooks": [
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "db_changes": []
+  }
+}

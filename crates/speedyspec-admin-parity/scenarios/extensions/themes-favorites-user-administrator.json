@@ -1,0 +1,63 @@
+{
+  "name": "themes-favorites-user-administrator",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/themes/favorites-user",
+  "method": "POST",
+  "body": {
+    "user": "parity-fan"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "template",
+      "twentytwentyfive"
+    ],
+    [
+      "stylesheet",
+      "twentytwentyfive"
+    ],
+    [
+      "auto_update_themes",
+      []
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "theme-install.php?browse=favorites",
+      "saved": false
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
