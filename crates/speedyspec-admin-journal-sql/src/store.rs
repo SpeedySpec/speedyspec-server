@@ -12,12 +12,16 @@ use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpValue, Wpdb};
 use crate::mapper::{COLUMNS, EntryMapper};
 use crate::schema::{create_table_sql, journal_table, prepare};
 
-/// The statuses a finished entry can be purged in.
-const FINAL: [EntryStatus; 4] = [
+/// The statuses a row is purged in once its last update is older than retention: the finished ones; `refused`, held
+/// only until a resend retries it (one never resent is abandoned); and `applying`, a claim whose request died long
+/// ago. `needs-review` stays until the user resolves or discards it.
+const PURGED: [EntryStatus; 6] = [
     EntryStatus::Applied,
     EntryStatus::Merged,
     EntryStatus::Failed,
     EntryStatus::Discarded,
+    EntryStatus::Refused,
+    EntryStatus::Applying,
 ];
 
 /// [`JournalStore`] over `{prefix}speedyspec_admin_journal`.
@@ -362,13 +366,13 @@ impl JournalStore for SqlJournalStore {
         if limit == 0 {
             return Ok(0);
         }
-        // Pick the oldest ids, then delete exactly those that are still final and old: portable where
+        // Pick the oldest ids, then delete exactly those that are still purgeable and old: portable where
         // `DELETE ... LIMIT` is not, and a row that changed in between is left alone.
         let filter = format!(
             "status IN ({}) AND updated_at < %d",
-            placeholders(FINAL.len())
+            placeholders(PURGED.len())
         );
-        let mut args = status_args(&FINAL);
+        let mut args = status_args(&PURGED);
         args.push(int(older_than_ms));
         let mut pick = args.clone();
         pick.push(int(i64::from(limit)));

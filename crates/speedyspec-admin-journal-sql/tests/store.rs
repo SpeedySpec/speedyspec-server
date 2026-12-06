@@ -331,7 +331,7 @@ fn reclaim_moves_once() {
 }
 
 #[test]
-fn purge_removes_only_final_older() {
+fn purge_removes_finished_refused_and_stale_claims() {
     let f = fixture();
     put(&f, 1, 7, 1, EntryStatus::Applied, 100);
     put(&f, 2, 7, 1, EntryStatus::Merged, 100);
@@ -341,13 +341,19 @@ fn purge_removes_only_final_older() {
     put(&f, 6, 7, 1, EntryStatus::Refused, 100);
     assert_eq!(f.store.claim(&entry(7), 7, 1, 100).unwrap(), Claim::Claimed);
     put(&f, 8, 7, 1, EntryStatus::Applied, 500);
-    // Everything final and updated before 500 goes; the boundary row (updated at 500) and held rows stay.
-    assert_eq!(f.store.purge(500, 100).unwrap(), 4);
-    for n in [1, 2, 3, 4] {
-        assert_eq!(f.store.find(&id(n)).unwrap(), None);
+    put(&f, 9, 7, 1, EntryStatus::Refused, 500);
+    assert_eq!(
+        f.store.claim(&entry(10), 7, 1, 500).unwrap(),
+        Claim::Claimed
+    );
+    // Updated before 500: the finished rows, the refused one (a client that never resent it) and the abandoned claim
+    // go. Rows held for review stay until resolved or discarded; the boundary rows (updated at 500) stay.
+    assert_eq!(f.store.purge(500, 100).unwrap(), 6);
+    for n in [1, 2, 3, 4, 6, 7] {
+        assert_eq!(f.store.find(&id(n)).unwrap(), None, "row {n}");
     }
-    for n in [5, 6, 7, 8] {
-        assert!(f.store.find(&id(n)).unwrap().is_some());
+    for n in [5, 8, 9, 10] {
+        assert!(f.store.find(&id(n)).unwrap().is_some(), "row {n}");
     }
     assert_eq!(f.store.purge(500, 100).unwrap(), 0);
 }
@@ -426,6 +432,38 @@ fn entry_json_survives_unicode_and_quotes() {
     let stored = f.store.find(&id(1)).unwrap().unwrap();
     assert_eq!(stored.entry, sent);
     assert_eq!(stored.result, Some(held));
+}
+
+/// A reply holding bytes (a route that answers a file's contents): recorded with the bytes as base64 text, rather than
+/// failing the record after the route succeeded.
+#[test]
+fn binary_in_a_result_is_stored_as_base64() {
+    let f = fixture();
+    assert_eq!(f.store.claim(&entry(1), 7, 1, 100).unwrap(), Claim::Claimed);
+    let mut sent = result(1, EntryStatus::Applied, 1);
+    sent.result = Some(AdminReply {
+        status: 200,
+        body: Value::map([
+            ("bytes", Value::Binary(b"\x00\xffhi!".to_vec())),
+            ("empty", Value::Binary(Vec::new())),
+            ("one", Value::Binary(b"a".to_vec())),
+            ("two", Value::Binary(b"ab".to_vec())),
+        ]),
+        headers: Vec::new(),
+    });
+    f.store
+        .record(&id(1), EntryStatus::Applied, &sent, 101)
+        .unwrap();
+    let stored = f.store.find(&id(1)).unwrap().unwrap();
+    assert_eq!(
+        stored.result.unwrap().result.unwrap().body,
+        Value::map([
+            ("bytes", Value::from("AP9oaSE=")),
+            ("empty", Value::from("")),
+            ("one", Value::from("YQ==")),
+            ("two", Value::from("YWI=")),
+        ])
+    );
 }
 
 fn table_exists(f: &Fixture, table: &str) -> bool {

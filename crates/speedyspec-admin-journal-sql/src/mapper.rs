@@ -105,12 +105,33 @@ fn from_json(json: &serde_json::Value) -> Value {
     }
 }
 
-/// JSON text of `value`, keeping map order. Binary has no JSON form and is refused. Lossy on the way back: a
-/// `DateTime` reads back as a `String`, a non-finite float is written as `null`, and map keys come back sorted.
+/// JSON text of `value`, keeping map order. Lossy on the way back: binary is written as its standard base64 text
+/// (padded) and reads back as that `String`, so a route that answers bytes is still recorded; a `DateTime` reads back
+/// as a `String`; a non-finite float is written as `null`; and map keys come back sorted.
 fn json_text(value: &Value) -> Result<String, JournalError> {
     let mut out = String::new();
     write_json(value, &mut out)?;
     Ok(out)
+}
+
+/// Standard base64 (RFC 4648, with `=` padding).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 fn quote(text: &str, out: &mut String) {
@@ -128,7 +149,7 @@ fn write_json(value: &Value, out: &mut String) -> Result<(), JournalError> {
         },
         Value::String(s) => quote(s, out),
         Value::DateTime(dt) => quote(&dt.to_string(), out),
-        Value::Binary(_) => return Err(store("a binary value has no JSON form")),
+        Value::Binary(bytes) => quote(&base64(bytes), out),
         Value::List(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
