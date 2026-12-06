@@ -61,9 +61,11 @@ eval( substr( $bench_standin, $bench_from, $bench_to - $bench_from ) );
 
 // What `wp_delete_post()` (the privacy `delete` action) calls that no area declares yet. WordPress's own files at the
 // pin, from the stock site's tree (`SPEEDYSPEC_BENCH_WORDPRESS`, its `src/`): `WP_Post`, and comment.php and
-// revision.php, which no area declares. Without it the privacy delete fails, and the bench skips it.
+// revision.php, which no area declares. Loaded for privacy requests only, so the users routes do not pay for them.
+// Without them the privacy delete fails, and the bench skips it.
 $bench_wordpress_src = getenv( 'SPEEDYSPEC_BENCH_WORDPRESS' );
-if ( is_string( $bench_wordpress_src ) && '' !== $bench_wordpress_src ) {
+$bench_privacy       = false !== strpos( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), '/privacy/' );
+if ( $bench_privacy && is_string( $bench_wordpress_src ) && '' !== $bench_wordpress_src ) {
 	foreach ( array( 'class-wp-post.php', 'comment.php', 'revision.php' ) as $bench_file ) {
 		require_once rtrim( $bench_wordpress_src, '/' ) . '/wp-includes/' . $bench_file;
 	}

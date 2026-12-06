@@ -5,18 +5,20 @@
 //! - `SPEEDYSPEC_BENCH_MYSQL_CONTAINER=wp-record-people-mysql-1`: the stock site's MySQL container, where each
 //!   measured request's fixture is inserted (untimed) with the `mysql` client;
 //! - `SPEEDYSPEC_BENCH_WORDPRESS=<the stock site's src/>`: WordPress's own files at the pin that `wp_delete_post()`
-//!   calls and no area declares yet (`WP_Post`, comment.php, revision.php), loaded by the stand-in.
+//!   calls and no area declares yet (`WP_Post`, comment.php, revision.php), loaded by the stand-in for privacy
+//!   requests. The SpeedySpec side's delete therefore runs some of WordPress's own PHP.
 //!
-//! Each request deletes a fresh `export_personal_data` request of the seeded subscriber, inserted just before, so the
-//! table holds the seed's requests (plus the one being deleted) every time. The stock answer also renders the requests
-//! list; SpeedySpec's answers `list: null` with `unavailable: ["privacy-list"]` (no list port is bound yet).
+//! Each iteration inserts one `export_personal_data` request of the seeded subscriber (untimed), then times the request
+//! that deletes it, so there is one fixture pending at a time and the table holds the seed's requests plus the one
+//! being deleted. The stock answer also renders the requests list over those; SpeedySpec's answers `list: null` with
+//! `unavailable: ["privacy-list"]` (no list port is bound yet), so stock does more work in this row.
 
 mod people;
 
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use criterion::Criterion;
+use criterion::{Criterion, SamplingMode};
 use people::{Side, Stock, Worker, request};
 use speedyspec_admin_parity::transport::{Request, Target};
 
@@ -50,11 +52,13 @@ impl Fixtures {
         }
     }
 
+    /// Runs `statements` with the container's `mysql` client. The password goes through the environment
+    /// (`MYSQL_PWD`, passed on by `docker exec -e`), never the command line.
     fn sql(&self, statements: &str) -> String {
         let out = Command::new("docker")
-            .args(["exec", &self.container, "mysql", "-N"])
+            .args(["exec", "-e", "MYSQL_PWD", &self.container, "mysql", "-N"])
             .arg(format!("-u{}", self.user))
-            .arg(format!("-p{}", self.password))
+            .env("MYSQL_PWD", &self.password)
             .args([&self.name, "-e", statements])
             .output()
             .expect("docker exec mysql");
@@ -103,7 +107,8 @@ fn delete(side: Side, stock: Option<&Stock>, id: u64) -> Request {
     request(side, stock, "POST", ROUTE, Some(&body))
 }
 
-/// `iters` deletes on `side`, each of a request inserted beforehand (untimed); the time of the deletes alone.
+/// `iters` deletes on `side`, each of a request inserted just before it (untimed), so one fixture is pending at a time;
+/// the time of the deletes alone.
 fn measure(
     fixtures: &Fixtures,
     side: Side,
@@ -111,19 +116,16 @@ fn measure(
     target: &dyn Target,
     iters: u64,
 ) -> Duration {
-    let requests: Vec<Request> = fixtures
-        .insert(iters)
-        .into_iter()
-        .map(|id| delete(side, stock, id))
-        .collect();
     let mut total = Duration::ZERO;
     let mut refused = 0;
-    for req in &requests {
+    for _ in 0..iters {
+        let req = delete(side, stock, fixtures.insert(1)[0]);
         let started = Instant::now();
-        let answer = people::send(target, req);
+        let answer = people::send(target, &req);
         total += started.elapsed();
         if answer.status != 200 {
             refused += 1;
+            fixtures.clear();
         }
     }
     if refused > 0 {
@@ -131,38 +133,49 @@ fn measure(
             "NOTE {} {NAME}: {refused} of {iters} answered other than 200",
             side.name()
         );
-        fixtures.clear();
     }
     total
 }
 
 /// Cold: a fresh worker (or a restarted php-fpm), then the first request, a delete. Printed, not criterion.
 fn cold(database: &[(String, String)], fixtures: &Fixtures, stock: Option<&Stock>, samples: usize) {
-    let firsts: Vec<Duration> = (0..samples)
+    let firsts: Vec<(Duration, u16)> = (0..samples)
         .map(|_| {
             let id = fixtures.insert(1)[0];
-            let (worker, up) = Worker::start_with(database, &delete(Side::SpeedySpec, None, id));
+            let (worker, up, status) =
+                Worker::start_with(database, &delete(Side::SpeedySpec, None, id));
             drop(worker);
-            up
+            fixtures.clear();
+            (up, status)
         })
         .collect();
-    people::print_cold(Side::SpeedySpec, NAME, "spawn to first answer", &firsts);
+    people::print_cold(
+        Side::SpeedySpec,
+        NAME,
+        "spawn to first answer",
+        &firsts,
+        200,
+    );
     fixtures.clear();
     let (Some(stock), Some(container)) = (stock, people::stock_php()) else {
         println!("cold  stock       skipped (SPEEDYSPEC_BENCH_STOCK_PHP not set)");
         return;
     };
-    let firsts: Vec<Duration> = (0..samples)
+    let firsts: Vec<(Duration, u16)> = (0..samples)
         .map(|_| {
             let id = fixtures.insert(1)[0];
-            people::stock_cold_once(&container, stock, &delete(Side::Stock, Some(stock), id))
+            let sample =
+                people::stock_cold_once(&container, stock, &delete(Side::Stock, Some(stock), id));
+            fixtures.clear();
+            sample
         })
         .collect();
     people::print_cold(
         Side::Stock,
         NAME,
-        "first answer after a php-fpm restart",
+        "first request after a php-fpm restart",
         &firsts,
+        200,
     );
     fixtures.clear();
 }
@@ -196,15 +209,17 @@ fn main() {
         eprintln!("SPEEDYSPEC_BENCH_STOCK_URL is not set: the stock side is skipped");
     }
     let probe = delete(Side::SpeedySpec, None, fixtures.insert(1)[0]);
-    let (worker, up) = Worker::start_with(&database, &probe);
+    let (worker, up, _) = Worker::start_with(&database, &probe);
     println!("speedyspec worker up in {}", people::ms(up));
 
     let mut c = Criterion::default()
         .warm_up_time(Duration::from_millis(500))
-        .measurement_time(Duration::from_secs(5))
+        .measurement_time(Duration::from_secs(3))
         .sample_size(20)
         .configure_from_args();
     let mut group = c.benchmark_group(NAME);
+    // Each iteration's untimed insert takes longer than its timed request: flat sampling keeps the run short.
+    group.sampling_mode(SamplingMode::Flat);
     let check = delete(Side::SpeedySpec, None, fixtures.insert(1)[0]);
     people::check(NAME, Side::SpeedySpec, &worker.target, &check, 200);
     group.bench_function(Side::SpeedySpec.name(), |b| {

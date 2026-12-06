@@ -11,7 +11,9 @@
 //!   over the same MySQL. It serves `benches/fixtures/people-app/index.php`, a small WordPress stand-in (WordPress
 //!   cannot boot in the runtime yet) that signs in the seeded administrator (user 1) for `X-Parity-User:
 //!   administrator`, as the parity replay names its administrator scenarios' user, and dispatches through the runtime's
-//!   own REST server. The routes are the real native ones.
+//!   own REST server. The routes are the real native ones; the privacy delete's `wp_delete_post()` also runs
+//!   WordPress's own comment.php and revision.php, which the stand-in loads for privacy requests only (no area
+//!   declares them yet).
 //!
 //! Environment:
 //! - `SPEEDYSPEC_BENCH_MYSQL_URL=mysql://root:password@127.0.0.1:8991/wordpress_develop` (required: the
@@ -37,8 +39,25 @@
 //!   --bench users --bench privacy
 //! ```
 //!
-//! The SpeedySpec worker runs on the host and reaches MySQL through the container's published port, while stock
-//! php-fpm reaches it inside the compose network: every query the SpeedySpec side makes pays that hop.
+//! What the SpeedySpec warm numbers are made of (users routes, measured on this setup by cutting the stand-in at
+//! successive points, 100 requests each with a plain FastCGI client, so approximate):
+//! - ≈9 ms: the worker's floor with a database. An empty `<?php echo 1;` answers in ≈9 ms on a worker with database
+//!   credentials and ≈4 ms on one without, so most of the floor is the database areas' request start. Why it costs
+//!   that much is not established: the worker runs on the host and reaches MySQL through the container's published
+//!   port, where stock php-fpm reaches it inside the compose network, but that hop has not been measured on its own.
+//! - ≈2.5–3 ms: the bench stand-in, not the product. Loading the REST classes and stubs and evaluating the parity
+//!   stand-in's WordPress copies cost little (within noise); building `WP_Rewrite` and firing `init` and
+//!   `parse_request` cost the rest.
+//! - ≈2 ms: building the `WP_REST_Request` in PHP, the runtime's REST dispatch, and the route itself. The route alone
+//!   was not separated from the dispatch.
+//!
+//! Signing in also costs the two sides differently: stock validates the logged-in cookie (its HMAC and the session
+//! token in usermeta) and the `wp_rest` nonce on every request; the stand-in trusts `X-Parity-User` through a
+//! `determine_current_user` filter and skips the REST authentication.
+//!
+//! The cold columns: for SpeedySpec, spawning a fresh worker to its first answer; for stock, the first request's own
+//! time after a php-fpm restart (cold opcache), not the restart itself. A cold sample that answers another status
+//! than the case expects is counted in a NOTE.
 
 #![allow(dead_code)] // Each bench uses part of this module.
 
@@ -95,9 +114,9 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Spawns a worker and waits until `probe` is answered, returning it with the time that took: `probe`'s answer is
-    /// the worker's first.
-    pub fn start_with(database: &[(String, String)], probe: &Request) -> (Worker, Duration) {
+    /// Spawns a worker and waits until `probe` is answered, returning it with the time that took and the status:
+    /// `probe`'s answer is the worker's first.
+    pub fn start_with(database: &[(String, String)], probe: &Request) -> (Worker, Duration, u16) {
         let started = Instant::now();
         let app = app();
         let dir = tempfile::tempdir().unwrap();
@@ -121,9 +140,9 @@ impl Worker {
             },
             _dir: dir,
         };
-        loop {
-            if worker.target.send(probe).is_ok() {
-                break;
+        let status = loop {
+            if let Ok(answer) = worker.target.send(probe) {
+                break answer.status;
             }
             if let Ok(Some(status)) = worker.child.try_wait() {
                 panic!("the worker exited: {status}");
@@ -133,9 +152,9 @@ impl Worker {
                 "the worker never answered"
             );
             std::thread::sleep(Duration::from_millis(10));
-        }
+        };
         let up = started.elapsed();
-        (worker, up)
+        (worker, up, status)
     }
 }
 
@@ -253,8 +272,23 @@ pub fn cold_samples() -> Option<usize> {
         .map(|v| v.parse().unwrap_or(10))
 }
 
-/// Prints one cold line: the median, min and max of `samples`.
-pub fn print_cold(side: Side, name: &str, what: &str, samples: &[Duration]) {
+/// Prints one cold line: the median, min and max of `samples` (time, status), and a NOTE for each status other than
+/// `want`.
+pub fn print_cold(side: Side, name: &str, what: &str, samples: &[(Duration, u16)], want: u16) {
+    let refused: Vec<u16> = samples
+        .iter()
+        .map(|(_, status)| *status)
+        .filter(|status| *status != want)
+        .collect();
+    if !refused.is_empty() {
+        eprintln!(
+            "NOTE {} {name} cold: {} of {} answered other than {want}: {refused:?}",
+            side.name(),
+            refused.len(),
+            samples.len()
+        );
+    }
+    let samples: Vec<Duration> = samples.iter().map(|(time, _)| *time).collect();
     println!(
         "cold  {:<11} {name:<32} {what}, median {} (min {}, max {})",
         side.name(),
@@ -269,9 +303,9 @@ pub fn stock_php() -> Option<String> {
     std::env::var("SPEEDYSPEC_BENCH_STOCK_PHP").ok()
 }
 
-/// Restarts `container`, then times the first answer to `req` once php-fpm listens (a 502/504 means it did not yet,
-/// and the request was not served).
-pub fn stock_cold_once(container: &str, stock: &Stock, req: &Request) -> Duration {
+/// Restarts `container`, then times the first request served once php-fpm listens (a 502/504 means it did not yet, and
+/// the request was not served), with its status. The time is that request's own, not the restart's.
+pub fn stock_cold_once(container: &str, stock: &Stock, req: &Request) -> (Duration, u16) {
     let restarted = Command::new("docker")
         .args(["restart", "-t", "2", container])
         .stdout(Stdio::null())
@@ -279,14 +313,15 @@ pub fn stock_cold_once(container: &str, stock: &Stock, req: &Request) -> Duratio
         .map(|s| s.success())
         .unwrap_or(false);
     assert!(restarted, "could not restart {container}");
+    // nginx can answer 502 for some seconds after php-fpm is back (observed up to about 30 s here): wait it out.
     let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(30) {
+    while started.elapsed() < Duration::from_secs(120) {
         let t = Instant::now();
         if let Ok(r) = stock.target.send(req)
             && r.status != 502
             && r.status != 504
         {
-            return t.elapsed();
+            return (t.elapsed(), r.status);
         }
         std::thread::sleep(Duration::from_millis(50));
     }

@@ -57,8 +57,8 @@ fn cold(database: &[(String, String)], stock: Option<&Stock>, samples: usize) {
     for case in &CASES {
         let mut firsts = Vec::new();
         for _ in 0..samples {
-            let (worker, up) = Worker::start_with(database, &ss_request(case));
-            firsts.push(up);
+            let (worker, up, status) = Worker::start_with(database, &ss_request(case));
+            firsts.push((up, status));
             drop(worker);
         }
         people::print_cold(
@@ -66,6 +66,7 @@ fn cold(database: &[(String, String)], stock: Option<&Stock>, samples: usize) {
             case.name,
             "spawn to first answer",
             &firsts,
+            case.status,
         );
     }
     let (Some(stock), Some(container)) = (stock, people::stock_php()) else {
@@ -74,14 +75,15 @@ fn cold(database: &[(String, String)], stock: Option<&Stock>, samples: usize) {
     };
     for case in &CASES {
         let req = request(Side::Stock, Some(stock), case.method, case.route, case.body);
-        let firsts: Vec<Duration> = (0..samples)
+        let firsts: Vec<(Duration, u16)> = (0..samples)
             .map(|_| people::stock_cold_once(&container, stock, &req))
             .collect();
         people::print_cold(
             Side::Stock,
             case.name,
-            "first answer after a php-fpm restart",
+            "first request after a php-fpm restart",
             &firsts,
+            case.status,
         );
     }
 }
@@ -100,7 +102,7 @@ fn main() {
     if stock.is_none() {
         eprintln!("SPEEDYSPEC_BENCH_STOCK_URL is not set: the stock side is skipped");
     }
-    let (worker, up) = Worker::start_with(&database, &ss_request(&CASES[0]));
+    let (worker, up, _) = Worker::start_with(&database, &ss_request(&CASES[0]));
     println!("speedyspec worker up in {}", people::ms(up));
 
     let mut c = Criterion::default()
