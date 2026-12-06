@@ -4,9 +4,10 @@
  * Description: Test data for speedyspec-admin-parity. On a request that carries `X-Parity-Request`, loads the plugins
  *              the scenario names, notes the watched hooks as they fire and the watched options as they change, reads
  *              the watched tables' rows before the request and after it, and writes them to
- *              `<trace dir>/<request id>.json` when the request ends. Without the header it does
- *              nothing, except answer `?parity_nonce=<action>` for a signed-in user. Never loaded by the runtime
- *              outside tests.
+ *              `<trace dir>/<request id>.json` when the request ends. It sends no mail (wp_mail() answers sent), and
+ *              application passwords are available, as on a site served over HTTPS.
+ *              Without the header it does nothing, except answer `?parity_nonce=<action>` for a signed-in user.
+ *              Never loaded by the runtime outside tests.
  */
 
 /**
