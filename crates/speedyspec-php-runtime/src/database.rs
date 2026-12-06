@@ -13,7 +13,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
-use speedyspec_wp_posts_contracts::PostQuery;
+use speedyspec_wp_posts_contracts::{POST_WRITES, PostQuery, PostWrites};
 use speedyspec_wp_posts_php::{POST_QUERY, PostsArea};
 use speedyspec_wp_query_php::QueryArea;
 use speedyspec_wp_taxonomy_php::TaxonomyArea;
@@ -30,6 +30,8 @@ pub struct WorkerDatabase {
     pub meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
     pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
     pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
+    /// wpdb, for the settings screens' option rows (`SqlOptionRows`).
+    pub wpdb: Rc<dyn speedyspec_wp_db_contracts::Wpdb>,
 }
 
 /// Why a worker with database credentials cannot boot.
@@ -129,6 +131,10 @@ pub fn boot_database(
     // `STICKY_POSTS` too).
     let post_query = query.post_query();
     container.bind_port::<dyn PostQuery>(POST_QUERY, move |_, _| Ok(post_query.clone()));
+    // The settings screens' post writes (the Reading screen's front page and posts page), from the posts area's one
+    // write surface; bound here because the posts area lives only in this composition.
+    let post_writes: Rc<dyn PostWrites> = posts.writes();
+    container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(post_writes.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // Roles, capability mapping, `WP_User` and the user read functions, over the Hook API, the options and network
@@ -150,6 +156,7 @@ pub fn boot_database(
         meta: meta.api(),
         network_options: options.network_api(),
         sitemeta: options.sitemeta(),
+        wpdb: wpdb.api(),
     };
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(wpdb),

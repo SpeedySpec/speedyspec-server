@@ -31,6 +31,7 @@ mod pages;
 mod php_array;
 mod redirect_class;
 mod release;
+mod settings;
 mod settings_ports;
 mod shell;
 mod stubs;
@@ -63,6 +64,7 @@ pub use release::{
     PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, SETTINGS_FUNCTIONS, prepare_release, strip_ported,
     strip_settings,
 };
+pub use settings::{ExitAwareSections, GuardedPrivacyPolicy, PhpSettingsHelpers};
 pub use settings_ports::GuardedAllowedOptions;
 pub use shell::{
     PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
@@ -308,6 +310,18 @@ impl AdminArea {
             runtime_version,
             database,
         }
+    }
+
+    /// The settings screens' ports for the current request, over `shell` (the shell's ports for the same request) and
+    /// `hooks` (the Hook API PHP's `add_filter()` uses): the settings helpers in PHP, every area resolved from the
+    /// container (`None` where nothing is bound), and a fresh collector of the areas a save skipped. The shell's helpers
+    /// are replaced by the ones the settings helpers keep their failures in, so `take_failure()` sees them all.
+    pub fn settings_ports(
+        &self,
+        shell: speedyspec_admin_shell::ShellPorts,
+        hooks: Rc<dyn speedyspec_wp_hooks_contracts::HookApi>,
+    ) -> speedyspec_admin_settings::SettingsPorts {
+        settings::settings_ports(self, shell, hooks)
     }
 
     /// The PHP functions' declarations, for PHPStorm stubs.

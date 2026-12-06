@@ -464,6 +464,36 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         );
         admin_operations.push(operation.spec);
     }
+    // The settings screens' routes, over the shell's ports and the settings areas' ports, resolved for each request
+    // (an area nothing binds is `None`, and its screen answers without it).
+    let settings_ports: speedyspec_admin_settings::SettingsPortsFactory = {
+        let admin = admin.clone();
+        let shell_ports = shell_ports.clone();
+        let hooks: Rc<dyn speedyspec_wp_hooks_contracts::HookApi> = hook_api.clone();
+        Rc::new(move || admin.settings_ports(shell_ports(), hooks.clone()))
+    };
+    admin.add_registrar(speedyspec_admin_settings::settings_registrar(
+        settings_ports.clone(),
+    ));
+    for operation in speedyspec_admin_settings::settings_operations(settings_ports) {
+        crate::admin_operations::bind_admin_operation(
+            &container,
+            operation.spec.name.as_str(),
+            operation.route,
+            Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
+        );
+        admin_operations.push(operation.spec);
+    }
+    // The settings screens' option rows read the native database; without one they stay unbound.
+    if let Some(database) = &database {
+        let rows: Rc<dyn speedyspec_wp_settings_contracts::OptionRows> = Rc::new(
+            speedyspec_wp_settings::SqlOptionRows::new(database.wpdb.clone()),
+        );
+        container.bind_port::<dyn speedyspec_wp_settings_contracts::OptionRows>(
+            speedyspec_wp_settings_contracts::keys::OPTION_ROWS,
+            move |_, _| Ok(rows.clone()),
+        );
+    }
     // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights, `/healthz`, and `/readyz`
     // while the native database does not answer (WordPress would only stop at its database error page). It also
     // serves the gate's endpoints and the probes at its root, from `parse_request`.

@@ -62,7 +62,7 @@ fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
 
 /// `run` with `wp_die()` intercepted: its answer, and the failure it met (a die as [`ShellFailure::Died`], an
 /// interruption or an error as [`ShellFailure::Thrown`], logged). `what` names `run` for the log.
-fn intercepted<T, E: std::fmt::Debug>(
+pub(crate) fn intercepted<T, E: std::fmt::Debug>(
     what: &str,
     run: impl FnOnce() -> Result<T, E>,
 ) -> (Result<T, E>, Option<ShellFailure>) {
@@ -82,7 +82,7 @@ fn intercepted<T, E: std::fmt::Debug>(
 }
 
 /// A failure that was not a die, logged: the route answers WordPress's fatal error.
-fn thrown(detail: String) -> ShellFailure {
+pub(crate) fn thrown(detail: String) -> ShellFailure {
     crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
     ShellFailure::Thrown { detail }
 }
@@ -170,7 +170,13 @@ impl PhpShellHelpers {
         result
     }
 
-    fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
+    /// Keeps `failure` for [`ShellHelpers::take_failure`], unless one is kept already (the first wins).
+    pub(crate) fn keep_failure(&self, failure: ShellFailure) {
+        self.failure.borrow_mut().get_or_insert(failure);
+    }
+
+    /// `name( args… )` with `wp_die()` intercepted: its answer, or `None` with the failure kept.
+    pub(crate) fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
         match guarded(name, args) {
             Ok(value) => Some(value),
             Err(failure) => {

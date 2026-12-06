@@ -18,6 +18,8 @@ indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+# The settings screens' ports and helpers, implemented here over PHP.
+speedyspec-admin-settings = { path = "../speedyspec-admin-settings" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
@@ -27,13 +29,18 @@ speedyspec-php.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-media-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-privacy-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-settings-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
@@ -51,4 +58,8 @@ harness = false
 
 [[test]]
 name = "classic"
+harness = false
+
+[[test]]
+name = "settings"
 harness = false
