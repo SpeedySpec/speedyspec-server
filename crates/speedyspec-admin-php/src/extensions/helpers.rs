@@ -217,6 +217,10 @@ impl ExtensionHelpers for PhpExtensionHelpers {
         }
     }
 
+    fn user_option(&self, option: &str) -> String {
+        self.text("get_user_option", &[s(option)])
+    }
+
     fn wp_version(&self) -> String {
         self.text("get_bloginfo", &[s("version")])
     }

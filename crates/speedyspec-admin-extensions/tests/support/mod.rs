@@ -450,6 +450,8 @@ pub struct FakeHelpers {
     pub submenu: RefCell<HashMap<String, Vec<SubmenuItem>>>,
     /// The files under `wp-admin/` that exist.
     pub admin_files: RefCell<Vec<String>>,
+    /// What `get_user_option()` answers (after its filter), by option.
+    pub user_options: RefCell<HashMap<String, String>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -542,6 +544,13 @@ impl ExtensionHelpers for FakeHelpers {
     }
     fn user_option_name(&self, option: &str) -> String {
         format!("wp_{option}")
+    }
+    fn user_option(&self, option: &str) -> String {
+        self.user_options
+            .borrow()
+            .get(option)
+            .cloned()
+            .unwrap_or_default()
     }
     fn wp_version(&self) -> String {
         "7.3".into()

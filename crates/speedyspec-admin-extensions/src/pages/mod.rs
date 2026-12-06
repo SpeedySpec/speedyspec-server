@@ -27,7 +27,8 @@ use speedyspec_operation_contracts::Value;
 pub use theme_install::theme_install_page;
 pub use themes::themes_page;
 
-use crate::{ExtError, ExtensionPortsFactory};
+use crate::value::scalar_string;
+use crate::{ExtError, ExtensionPorts, ExtensionPortsFactory, failed};
 
 /// What a page's data builder answers: the page's data, or where the classic screen redirects
 /// (`WP_Admin_Page_Redirect`, a path relative to the admin).
@@ -68,9 +69,40 @@ pub(crate) fn failed_page() -> Value {
 }
 
 /// `_wp_admin_links_request_query( $request )` read as `_wp_admin_comments_scalar_query()` reads it: the arguments of
-/// the query of the router's `path` (the query's `path` before the route's, as `WP_REST_Request` orders them), in
-/// their order, without the arrays.
-pub fn page_query(call: &AdminCall) -> Vec<(String, String)> {
+/// the query of the router's `path` (the query's `path` before the route's, as `WP_REST_Request` orders them), as
+/// `wp_parse_str()` gives them after its `wp_parse_str` filter, in their order, without what is not a scalar.
+///
+/// Drift: the filter gets the scalar arguments only (an array argument, `a[]=1`, is not parsed into the operation
+/// value it is given; the scalar query drops it afterwards in the reference too). A filter that fails fails the read.
+pub fn page_query(p: &ExtensionPorts, call: &AdminCall) -> Result<Vec<(String, String)>, ExtError> {
+    let parsed = Value::Map(
+        parsed_path_query(call)
+            .into_iter()
+            .map(|(key, value)| (key, Value::from(value)))
+            .collect(),
+    );
+    let filtered = p
+        .hooks
+        .apply_filters("wp_parse_str", &[parsed])
+        .map_err(|failure| failed(p, failure))?;
+    let entries: Vec<(String, Value)> = match filtered {
+        Value::Map(map) => map.into_iter().collect(),
+        Value::List(items) => items
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| (i.to_string(), value))
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ok(entries
+        .into_iter()
+        .filter(|(key, _)| !key.is_empty())
+        .filter_map(|(key, value)| scalar_string(&value).map(|text| (key, text)))
+        .collect())
+}
+
+/// `parse_str()` of the query of the router's `path`: its scalar arguments, in order.
+fn parsed_path_query(call: &AdminCall) -> Vec<(String, String)> {
     let path = match call
         .query
         .get("path")
@@ -101,7 +133,8 @@ pub struct ThemesPage {
 impl PageDataSource for ThemesPage {
     fn data(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let ports = (self.ports)();
-        themes_page(&ports, &page_query(call))
+        page_query(&ports, call)
+            .and_then(|query| themes_page(&ports, &query))
             .map(|data| PageAnswer::Data(data).reply())
             .map_err(no_data)
     }
@@ -115,7 +148,8 @@ pub struct ThemeInstallPage {
 impl PageDataSource for ThemeInstallPage {
     fn data(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let ports = (self.ports)();
-        theme_install_page(&ports, &page_query(call))
+        page_query(&ports, call)
+            .and_then(|query| theme_install_page(&ports, &query))
             .map(PageAnswer::reply)
             .map_err(no_data)
     }

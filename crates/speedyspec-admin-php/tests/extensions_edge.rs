@@ -151,6 +151,10 @@ const CASES: &[(&str, Case)] = &[
     ("request_files_read_single_files", case_files),
     ("helpers_has_callbacks_except", case_has_callbacks_except),
     (
+        "helpers_user_option_fires_its_filter",
+        case_user_option_filter,
+    ),
+    (
         "answer_builders_keep_defaults_and_call_php_callables",
         case_answer_builders,
     ),
@@ -369,6 +373,29 @@ fn case_files(php: &Php) -> Result<(), String> {
             check(files.file(field).is_none(), || format!("{field} read"))?;
         }
         Ok(())
+    })
+}
+
+/// `user_option()` is `get_user_option()`: its `get_user_option_{$option}` filter changes the answer.
+fn case_user_option_filter(php: &Php) -> Result<(), String> {
+    restored(php, || {
+        let helpers = PhpExtensionHelpers::new();
+        run(
+            php,
+            "if (!function_exists('get_user_option')) { function get_user_option($option, $user = 0) { $stored = $GLOBALS['user_options'][$option] ?? false; return apply_filters(\"get_user_option_{$option}\", $stored, $option, (object) ['ID' => 7]); } }
+             $GLOBALS['user_options'] = ['wporg_favorites' => 'jo'];
+             function acme_favorites($result, $option, $user) { return $result . '-' . $option . '-' . $user->ID; }
+             add_filter('get_user_option_wporg_favorites', 'acme_favorites', 10, 3);",
+        )?;
+        let user = helpers.user_option("wporg_favorites");
+        run(
+            php,
+            "remove_filter('get_user_option_wporg_favorites', 'acme_favorites', 10); unset($GLOBALS['user_options']);",
+        )?;
+        check(user == "jo-wporg_favorites-7", || format!("got {user:?}"))?;
+        check(helpers.user_option("missing").is_empty(), || {
+            "false is an empty string".into()
+        })
     })
 }
 

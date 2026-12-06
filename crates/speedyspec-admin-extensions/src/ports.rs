@@ -136,6 +136,9 @@ pub trait ExtensionHelpers: RedirectHelpers {
     /// The user meta key `get_user_option( $option )` reads for a site's own option:
     /// `$wpdb->get_blog_prefix() . $option`.
     fn user_option_name(&self, option: &str) -> String;
+    /// `(string) get_user_option( $option )` for the current user, its `get_user_option_{$option}` filter fired with
+    /// the user.
+    fn user_option(&self, option: &str) -> String;
     /// `get_bloginfo( 'version' )`.
     fn wp_version(&self) -> String;
     /// `is_php_version_compatible( $required )`.

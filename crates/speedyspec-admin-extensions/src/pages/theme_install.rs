@@ -1,19 +1,16 @@
 //! The data of `theme-install.php` (`wp_admin_get_theme_install()`, `_wp_admin_theme_install_build()` and the
 //! upload form, feature filter, labels and tab of `wp-includes/admin/theme-install-page.php`).
 //!
-//! Drifts: the Favorites user is read from the user's meta as `get_user_option( 'wporg_favorites' )` reads it,
-//! without its `get_user_option_wporg_favorites` filter (its `WP_User` argument cannot travel as an operation value);
-//! a plugin's tab (`install_themes_{$tab}`) gets `null` as its page, as on the REST path, where `$paged` is not set.
+//! Drift: a plugin's tab (`install_themes_{$tab}`) gets `null` as its page, as on the REST path, where `$paged` is not set.
 
 use std::collections::BTreeMap;
 
 use speedyspec_admin::redirect_target;
 use speedyspec_admin_contracts::{AdminError, ScreenEntry, ScreenScope, with_unavailable};
 use speedyspec_operation_contracts::Value;
-use speedyspec_wp_meta_contracts::{MetaKey, MetaType, ObjectId};
 
 use crate::builders::{INLINE_MARKUP, can};
-use crate::value::{is_empty, php_value, scalar_string};
+use crate::value::is_empty;
 use crate::{ExtError, ExtensionPorts, checked, failed};
 
 use super::{PageAnswer, failed_page};
@@ -172,7 +169,10 @@ fn build(
     ]);
     let features = features(p);
     let favorites = Value::map([
-        ("user", Value::from(favorites_user(p))),
+        (
+            "user",
+            Value::from(p.helpers.user_option("wporg_favorites")),
+        ),
         (
             "help",
             Value::from(h.translate(
@@ -286,32 +286,6 @@ fn features(p: &ExtensionPorts) -> Vec<Value> {
             ])
         })
         .collect()
-}
-
-/// `(string) get_user_option( 'wporg_favorites' )`: the site's own option (the blog-prefixed key) before the global
-/// one; `""` for none.
-fn favorites_user(p: &ExtensionPorts) -> String {
-    let user = p.helpers.current_user();
-    if user == 0 {
-        return String::new();
-    }
-    let user_type = MetaType::new("user").expect("the user meta type has a name");
-    let prefixed = p.helpers.user_option_name("wporg_favorites");
-    for key in [prefixed.as_str(), "wporg_favorites"] {
-        let key = MetaKey::from(key);
-        if p.meta
-            .exists(&user_type, ObjectId(user), &key)
-            .unwrap_or(false)
-        {
-            return p
-                .meta
-                .get(&user_type, ObjectId(user), Some(&key), true)
-                .ok()
-                .and_then(|value| scalar_string(&php_value(&value)))
-                .unwrap_or_default();
-        }
-    }
-    String::new()
 }
 
 /// `_wp_admin_theme_install_labels()`: `_wpThemeSettings.l10n` and the texts of the screen and its templates.

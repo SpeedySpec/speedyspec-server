@@ -3,8 +3,6 @@
 
 mod support;
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry};
@@ -15,9 +13,6 @@ use speedyspec_admin_extensions::{
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
 use speedyspec_rest_contracts::RestMethod;
-use speedyspec_wp_meta_contracts::{
-    Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
-};
 use speedyspec_wp_themes_contracts::ThemeError;
 use support::{
     FakeAutoUpdates, FakeClassic, FakeHelpers, FakeScreens, FakeThemes, FakeUpdateChecks, World,
@@ -60,100 +55,6 @@ const THEME_INSTALL_KEYS: &[&str] = &[
     "tabHtml",
 ];
 
-/// The user's meta, by key; `get` is single.
-#[derive(Default)]
-struct FakeMeta {
-    values: RefCell<HashMap<Vec<u8>, PhpValue>>,
-}
-
-impl Metadata for FakeMeta {
-    fn add(
-        &self,
-        _: &MetaType,
-        _: ObjectId,
-        _: &MetaKey,
-        _: PhpValue,
-        _: bool,
-    ) -> Result<Option<MetaId>, MetadataError> {
-        unimplemented!()
-    }
-    fn update(
-        &self,
-        _: &MetaType,
-        _: ObjectId,
-        _: &MetaKey,
-        _: PhpValue,
-        _: Option<PhpValue>,
-    ) -> Result<UpdateOutcome, MetadataError> {
-        unimplemented!()
-    }
-    fn delete(
-        &self,
-        _: &MetaType,
-        _: ObjectId,
-        _: &MetaKey,
-        _: Option<PhpValue>,
-        _: bool,
-    ) -> Result<bool, MetadataError> {
-        unimplemented!()
-    }
-    fn get(
-        &self,
-        _: &MetaType,
-        object: ObjectId,
-        key: Option<&MetaKey>,
-        _: bool,
-    ) -> Result<PhpValue, MetadataError> {
-        assert_eq!(object, ObjectId(USER));
-        Ok(key
-            .and_then(|key| self.values.borrow().get(key.as_bytes()).cloned())
-            .unwrap_or(PhpValue::Str(Vec::new())))
-    }
-    fn get_raw(
-        &self,
-        _: &MetaType,
-        _: ObjectId,
-        _: Option<&MetaKey>,
-        _: bool,
-    ) -> Result<Option<PhpValue>, MetadataError> {
-        unimplemented!()
-    }
-    fn get_default(
-        &self,
-        _: &MetaType,
-        _: ObjectId,
-        _: &MetaKey,
-        _: bool,
-    ) -> Result<PhpValue, MetadataError> {
-        unimplemented!()
-    }
-    fn exists(&self, _: &MetaType, object: ObjectId, key: &MetaKey) -> Result<bool, MetadataError> {
-        Ok(object == ObjectId(USER) && self.values.borrow().contains_key(key.as_bytes()))
-    }
-    fn get_by_mid(&self, _: &MetaType, _: MetaId) -> Result<Option<Meta>, MetadataError> {
-        unimplemented!()
-    }
-    fn update_by_mid(
-        &self,
-        _: &MetaType,
-        _: MetaId,
-        _: PhpValue,
-        _: Option<&MetaKey>,
-    ) -> Result<bool, MetadataError> {
-        unimplemented!()
-    }
-    fn delete_by_mid(&self, _: &MetaType, _: MetaId) -> Result<bool, MetadataError> {
-        unimplemented!()
-    }
-    fn update_cache(
-        &self,
-        _: &MetaType,
-        _: &[ObjectId],
-    ) -> Result<Option<PhpValue>, MetadataError> {
-        unimplemented!()
-    }
-}
-
 fn world() -> World {
     let mut world = World::new();
     world.helpers = Rc::new(FakeHelpers {
@@ -164,20 +65,18 @@ fn world() -> World {
     world
 }
 
-/// Every area these pages read bound: two themes (Twenty Twenty-Five active), the screen, the updates and the meta.
-fn bound(world: &World) -> (ExtensionPorts, Rc<FakeThemes>, Rc<FakeMeta>) {
+/// Every area these pages read bound: two themes (Twenty Twenty-Five active), the screen and the updates.
+fn bound(world: &World) -> (ExtensionPorts, Rc<FakeThemes>) {
     let themes = Rc::new(FakeThemes::default());
     themes.install("twentytwentyfive", "Twenty Twenty-Five", true);
     themes.install("twentytwentyfour", "Twenty Twenty-Four", true);
     *themes.active.borrow_mut() = "twentytwentyfive".into();
-    let meta = Rc::new(FakeMeta::default());
     let mut ports = world.ports();
     ports.themes = Some(themes.clone());
     ports.screens = Some(Rc::new(FakeScreens));
     ports.update_checks = Some(Rc::new(FakeUpdateChecks::default()));
     ports.auto_updates = Some(Rc::new(FakeAutoUpdates { enabled: true }));
-    ports.meta = meta.clone();
-    (ports, themes, meta)
+    (ports, themes)
 }
 
 fn admin_user(world: &World) {
@@ -293,7 +192,7 @@ fn only_the_themes_and_theme_install_pages_get_data() {
 fn themes_data_keys_match_the_reference() {
     let world = world();
     admin_user(&world);
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (status, data) = page_data(ports, "themes.php?theme=twentytwentyfour&search=%20blue%20");
     assert_eq!(status, 200);
     assert_eq!(keys(&data), THEMES_KEYS);
@@ -323,7 +222,7 @@ fn themes_data_keys_match_the_reference() {
 fn themes_runs_the_update_check_in_the_themes_screen() {
     let world = world();
     admin_user(&world);
-    let (mut ports, _, _) = bound(&world);
+    let (mut ports, _) = bound(&world);
     let checks = Rc::new(FakeUpdateChecks::default());
     ports.update_checks = Some(checks.clone());
     page_data(ports, "themes.php?activated=true&rest_route=/x");
@@ -345,7 +244,7 @@ fn themes_runs_the_update_check_in_the_themes_screen() {
 fn themes_unbound_areas_are_unavailable() {
     let world = world();
     admin_user(&world);
-    let (mut ports, _, _) = bound(&world);
+    let (mut ports, _) = bound(&world);
     ports.themes = None;
     ports.update_checks = None;
     let (_, data) = page_data(ports, "themes.php?activated=1");
@@ -370,7 +269,7 @@ fn themes_unbound_areas_are_unavailable() {
     });
     world.classic = Some(classic);
     admin_user(&world);
-    let (mut ports, _, _) = bound(&world);
+    let (mut ports, _) = bound(&world);
     ports.screens = None;
     let (_, data) = page_data(ports, "themes.php");
     assert_eq!(at(&data, "unavailable"), list(&["screen"]));
@@ -382,7 +281,7 @@ fn themes_unbound_areas_are_unavailable() {
 #[test]
 fn themes_refuses_without_switch_themes_or_edit_theme_options() {
     let world = world();
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (status, data) = page_data(ports, "themes.php");
     assert_eq!(status, 200);
     assert_eq!(keys(&data), ["context", "refusal", "title"]);
@@ -398,7 +297,7 @@ fn themes_refuses_without_switch_themes_or_edit_theme_options() {
 fn themes_messages_follow_the_query_and_the_active_theme() {
     let world = world();
     admin_user(&world);
-    let (ports, themes, _) = bound(&world);
+    let (ports, themes) = bound(&world);
     let (_, data) = page_data(ports.clone(), "themes.php?activated=true&previewed=1");
     assert_eq!(
         at(&data, "messages.0.markup"),
@@ -462,7 +361,7 @@ fn themes_current_actions_come_from_the_appearance_submenu() {
         .admin_files
         .borrow_mut()
         .push("widgets.php".into());
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (_, data) = page_data(ports, "themes.php");
     let actions = at(&data, "currentActions");
     assert_eq!(len(&actions), 3, "{actions:?}");
@@ -483,11 +382,7 @@ fn themes_current_actions_come_from_the_appearance_submenu() {
 fn theme_install_data_keys_match_the_reference() {
     let world = world();
     admin_user(&world);
-    let (ports, _, meta) = bound(&world);
-    meta.values.borrow_mut().insert(
-        b"wp_wporg_favorites".to_vec(),
-        PhpValue::Str(b"jo".to_vec()),
-    );
+    let (ports, _) = bound(&world);
     let (status, data) = page_data(
         ports,
         "theme-install.php?browse=new&search=%20blue&theme=Twenty%21&upload&page=3",
@@ -508,7 +403,7 @@ fn theme_install_data_keys_match_the_reference() {
     assert_eq!(at(&data, "search.term"), s("blue"));
     assert_eq!(at(&data, "features.0.group"), s("Subject"));
     assert_eq!(at(&data, "features.0.features.0.value"), s("blog"));
-    assert_eq!(at(&data, "favorites.user"), s("jo"));
+    assert_eq!(at(&data, "favorites.user"), s(""));
     assert_eq!(at(&data, "open"), s("twenty"));
     assert_eq!(at(&data, "tabHtml"), Value::Null);
     let classic = world.classic.as_ref().unwrap();
@@ -532,7 +427,7 @@ fn theme_install_unbound_areas_are_unavailable() {
         .filters
         .borrow_mut()
         .push("install_themes_acme".into());
-    let (mut ports, _, _) = bound(&world);
+    let (mut ports, _) = bound(&world);
     ports.screens = None;
     let (_, data) = page_data(ports, "theme-install.php?tab=acme");
     let mut want: Vec<&str> = THEME_INSTALL_KEYS.to_vec();
@@ -547,7 +442,7 @@ fn theme_install_unbound_areas_are_unavailable() {
 #[test]
 fn theme_install_refuses_without_install_themes() {
     let world = world();
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (_, data) = page_data(ports, "theme-install.php?tab=upload&x=1");
     assert_eq!(keys(&data), ["context", "query", "refusal", "title"]);
     assert_eq!(keys(&at(&data, "query")), ["tab"]);
@@ -562,7 +457,7 @@ fn theme_install_refuses_without_install_themes() {
 fn theme_install_upload_follows_its_tab_and_capability() {
     let world = world();
     admin_user(&world);
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (_, data) = page_data(ports.clone(), "theme-install.php");
     assert_eq!(at(&data, "upload.open"), Value::Bool(false));
     assert_eq!(at(&data, "upload.submitLabel"), s("Install Now"));
@@ -592,7 +487,7 @@ fn theme_install_tab_html_is_the_captured_tab_action() {
         .printed
         .borrow_mut()
         .insert("install_themes_acme".into(), "<p>Acme</p>".into());
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (_, data) = page_data(ports.clone(), "theme-install.php?tab=acme");
     assert_eq!(at(&data, "tabHtml"), s("<p>Acme</p>"));
     assert_eq!(
@@ -616,7 +511,7 @@ fn theme_install_on_a_network_goes_to_the_network_admin() {
     let mut world = world();
     world.multisite = true;
     admin_user(&world);
-    let (ports, _, _) = bound(&world);
+    let (ports, _) = bound(&world);
     let (status, data) = page_data(ports, "theme-install.php");
     assert_eq!(status, 303);
     assert_eq!(
@@ -626,4 +521,44 @@ fn theme_install_on_a_network_goes_to_the_network_admin() {
             ("location", Value::Null),
         ])
     );
+}
+
+// ---- The reference's filters ------------------------------------------------------------------------------------
+
+/// The page's query is what `wp_parse_str()` gives after its filter, which gets the parsed query (Themes and Add
+/// Themes both read it so).
+#[test]
+fn the_page_query_is_filtered_by_wp_parse_str() {
+    let world = world();
+    admin_user(&world);
+    world.hooks.answers.borrow_mut().insert(
+        "wp_parse_str".into(),
+        Value::map([("theme", s("filtered")), ("search", Value::Bool(true))]),
+    );
+    let (ports, _) = bound(&world);
+    let (_, data) = page_data(ports.clone(), "themes.php?theme=given&x=1");
+    assert_eq!(
+        world.hooks.args_of("wp_parse_str"),
+        [vec![Value::map([("theme", s("given")), ("x", s("1"))])]]
+    );
+    assert_eq!(at(&data, "open"), s("filtered"));
+    assert_eq!(at(&data, "search"), s("1"));
+    let (_, data) = page_data(ports, "theme-install.php?theme=given");
+    assert_eq!(at(&data, "open"), s("filtered"));
+    assert_eq!(keys(&at(&data, "query")), ["theme", "search"]);
+}
+
+/// The Favorites user is `get_user_option( 'wporg_favorites' )`, as its filter leaves it.
+#[test]
+fn theme_install_favorites_user_is_the_filtered_user_option() {
+    let world = world();
+    admin_user(&world);
+    world
+        .helpers
+        .user_options
+        .borrow_mut()
+        .insert("wporg_favorites".into(), "from-the-filter".into());
+    let (ports, _) = bound(&world);
+    let (_, data) = page_data(ports, "theme-install.php");
+    assert_eq!(at(&data, "favorites.user"), s("from-the-filter"));
 }
