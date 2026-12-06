@@ -23,6 +23,9 @@ use speedyspec_operation_contracts::{
 use crate::ExtensionPortsFactory;
 use crate::routes::auto_updates::PluginsRoute as PluginsAutoUpdatesRoute;
 use crate::routes::fs_credentials::FsCredentialsRoute;
+use crate::routes::packages::{
+    PluginDeleteRoute, PluginUpdateRoute, ThemeDeleteRoute, ThemeUpdateRoute,
+};
 use crate::routes::plugin_bulk::BulkRoute;
 use crate::routes::plugins::ActivateRoute;
 
@@ -37,6 +40,18 @@ pub const PLUGINS_AUTO_UPDATES: &str = "ss-admin-api/plugins-auto-updates";
 
 /// Run a bulk action of the Plugins list (`POST plugins/bulk`).
 pub const PLUGINS_BULK: &str = "ss-admin-api/plugins-bulk";
+
+/// Update a plugin (`POST plugins/update`).
+pub const PLUGINS_UPDATE: &str = "ss-admin-api/plugins-update";
+
+/// Delete a plugin (`POST plugins/delete`).
+pub const PLUGINS_DELETE: &str = "ss-admin-api/plugins-delete";
+
+/// Update a theme (`POST themes/update`).
+pub const THEMES_UPDATE: &str = "ss-admin-api/themes-update";
+
+/// Delete a theme (`POST themes/delete`).
+pub const THEMES_DELETE: &str = "ss-admin-api/themes-delete";
 
 /// The transport the extension operations are served on.
 const REST: &str = "rest";
@@ -76,9 +91,59 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
             Kind::Command,
             "Toggle a plugin's automatic updates",
             "Enables or disables a plugin's automatic updates as the Plugins screen's toggle does, and answers the toggle's new state and when the next automatic update runs.",
-            Rc::new(PluginsAutoUpdatesRoute { ports }),
+            Rc::new(PluginsAutoUpdatesRoute {
+                ports: ports.clone(),
+            }),
         ),
+        operation(
+            PLUGINS_UPDATE,
+            Kind::Command,
+            "Update a plugin",
+            "Updates a plugin to its available version with the request's filesystem credentials, as the Plugins screen does, and answers its versions with the screen's part.",
+            Rc::new(PluginUpdateRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            PLUGINS_DELETE,
+            Kind::Command,
+            "Delete a plugin",
+            "Deletes an inactive plugin that no active plugin requires, with the request's filesystem credentials, as the Plugins screen does, and answers with the screen's part.",
+            Rc::new(PluginDeleteRoute {
+                ports: ports.clone(),
+            }),
+        )
+        .destructive(),
+        operation(
+            THEMES_UPDATE,
+            Kind::Command,
+            "Update a theme",
+            "Updates a theme to its available version with the request's filesystem credentials, as the Themes screen does, and answers its versions with the screen's part.",
+            Rc::new(ThemeUpdateRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            THEMES_DELETE,
+            Kind::Command,
+            "Delete a theme",
+            "Deletes a theme that is neither active nor the active theme's parent, with the request's filesystem credentials, as the Themes screen does, and answers with the screen's part.",
+            Rc::new(ThemeDeleteRoute { ports }),
+        )
+        .destructive(),
     ]
+}
+
+/// A delete: its operation is destructive.
+trait Destructive {
+    fn destructive(self) -> Self;
+}
+
+impl Destructive for ShellOperation {
+    fn destructive(mut self) -> Self {
+        self.spec.destructive = true;
+        self
+    }
 }
 
 fn operation(

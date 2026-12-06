@@ -17,7 +17,7 @@ use std::fmt;
 use speedyspec_operation_contracts::Value;
 
 pub use form::{CredentialsForm, FormError, FormLabels, credentials_required, form};
-pub(crate) use form::{FormValues, form_data};
+pub(crate) use form::{FormValues, form_data, route_form};
 pub use redact::redact;
 pub use resolve::{Answer, resolve};
 pub(crate) use resolve::{filter_answer, hook_of, merge, method_name, value_of};

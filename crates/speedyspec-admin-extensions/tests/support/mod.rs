@@ -2,7 +2,7 @@
 //! simple Rust (most return their input), a write runner that calls the write once, and hooks that record what fired.
 #![allow(dead_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -33,7 +33,10 @@ use speedyspec_wp_plugins_contracts::{
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_themes_contracts::{ThemeData, ThemeDeleteOutcome, ThemeError, Themes};
 use speedyspec_wp_updates_contracts::{AutoUpdates, ExtensionKind, UpdateChecks, UpdateCounts};
-use speedyspec_wp_upgrader_contracts::UploadedFile;
+use speedyspec_wp_upgrader_contracts::{
+    InstallOutcome, PackageSource, UpgradeOutcome, Upgrader, UpgraderError, UpgraderSkin,
+    UploadedFile,
+};
 use speedyspec_wp_users_contracts::{Nonces, UserId};
 
 pub const ADMIN: &str = "https://site.test/wp-admin/";
@@ -318,6 +321,10 @@ pub struct FakeFilesystem {
     pub transports: RefCell<Transports>,
     pub constants: RefCell<FsConstants>,
     pub calls: RefCell<Vec<String>>,
+    /// What `WP_Filesystem()` fails with (`Some(None)`: a plain `false`); it connects when unset.
+    pub connect_error: RefCell<Option<Option<FsError>>>,
+    /// What each `WP_Filesystem()` call was given.
+    pub connected_with: RefCell<Vec<Resolved>>,
 }
 
 impl Default for FakeFilesystem {
@@ -331,6 +338,8 @@ impl Default for FakeFilesystem {
             }),
             constants: RefCell::new(FsConstants::default()),
             calls: RefCell::new(Vec::new()),
+            connect_error: RefCell::new(None),
+            connected_with: RefCell::new(Vec::new()),
         }
     }
 }
@@ -342,9 +351,20 @@ impl Filesystem for FakeFilesystem {
             .push(format!("method {context:?} {relaxed}"));
         self.method.borrow().clone()
     }
-    fn connect(&self, _: &Resolved, _: &FsContext, _: bool) -> Result<(), Option<FsError>> {
-        self.calls.borrow_mut().push("connect".into());
-        Ok(())
+    fn connect(
+        &self,
+        resolved: &Resolved,
+        context: &FsContext,
+        relaxed: bool,
+    ) -> Result<(), Option<FsError>> {
+        self.calls
+            .borrow_mut()
+            .push(format!("connect {context:?} {relaxed}"));
+        self.connected_with.borrow_mut().push(resolved.clone());
+        match self.connect_error.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
     fn transports(&self) -> Transports {
         self.calls.borrow_mut().push("transports".into());
@@ -969,6 +989,10 @@ pub struct FakePlugins {
     pub fails_for: RefCell<Vec<(String, PluginError)>>,
     /// The plugins whose activation the guard ends on a fatal error (see [`FakeGuard`]'s script by plugin).
     pub fatal_for: RefCell<Vec<String>>,
+    /// What `delete_plugins()` answers (`Deleted` when unset).
+    pub delete_outcome: RefCell<Option<DeleteOutcome>>,
+    /// The credentials each `delete_plugins()` call was given.
+    pub deleted_with: RefCell<Vec<Resolved>>,
 }
 
 impl FakePlugins {
@@ -991,11 +1015,26 @@ impl Plugins for FakePlugins {
         self.calls.borrow_mut().push("all".into());
         self.plugins.borrow().clone()
     }
-    fn in_folder(&self, _: &str) -> Vec<PluginData> {
-        unimplemented!()
+    fn in_folder(&self, folder: &str) -> Vec<PluginData> {
+        self.calls.borrow_mut().push(format!("in_folder {folder}"));
+        let prefix = format!("{}/", folder.trim_start_matches('/'));
+        self.plugins
+            .borrow()
+            .iter()
+            .filter(|p| p.file.starts_with(&prefix))
+            .cloned()
+            .collect()
     }
-    fn data(&self, _: &PluginFile) -> PluginData {
-        unimplemented!()
+    fn data(&self, file: &PluginFile) -> PluginData {
+        self.calls
+            .borrow_mut()
+            .push(format!("data {}", file.as_str()));
+        self.plugins
+            .borrow()
+            .iter()
+            .find(|p| p.file == file.as_str())
+            .cloned()
+            .unwrap_or_default()
     }
     fn validate(&self, file: &str) -> Result<PluginFile, PluginError> {
         if self.plugins.borrow().iter().any(|p| p.file == file) {
@@ -1066,8 +1105,16 @@ impl Plugins for FakePlugins {
             None => Ok(()),
         }
     }
-    fn delete(&self, _: &[PluginFile], _: &Resolved) -> DeleteOutcome {
-        unimplemented!()
+    fn delete(&self, files: &[PluginFile], credentials: &Resolved) -> DeleteOutcome {
+        let names: Vec<&str> = files.iter().map(PluginFile::as_str).collect();
+        self.calls
+            .borrow_mut()
+            .push(format!("delete {}", names.join(",")));
+        self.deleted_with.borrow_mut().push(credentials.clone());
+        self.delete_outcome
+            .borrow()
+            .clone()
+            .unwrap_or(DeleteOutcome::Deleted)
     }
     fn clean_cache(&self, clear_update_cache: bool) {
         self.calls
@@ -1095,6 +1142,10 @@ pub struct FakeThemes {
     pub requirements: RefCell<Option<ThemeError>>,
     /// Installed themes `all()` leaves out (they load with errors).
     pub hidden: RefCell<Vec<String>>,
+    /// What `delete_theme()` answers (`Deleted` when unset).
+    pub delete_outcome: RefCell<Option<ThemeDeleteOutcome>>,
+    /// The credentials each `delete_theme()` call was given.
+    pub deleted_with: RefCell<Vec<Resolved>>,
 }
 
 impl FakeThemes {
@@ -1169,8 +1220,13 @@ impl Themes for FakeThemes {
             None => Ok(()),
         }
     }
-    fn delete(&self, _: &str, _: &Resolved) -> ThemeDeleteOutcome {
-        unimplemented!()
+    fn delete(&self, stylesheet: &str, credentials: &Resolved) -> ThemeDeleteOutcome {
+        self.calls.borrow_mut().push(format!("delete {stylesheet}"));
+        self.deleted_with.borrow_mut().push(credentials.clone());
+        self.delete_outcome
+            .borrow()
+            .clone()
+            .unwrap_or(ThemeDeleteOutcome::Deleted)
     }
     fn clean_cache(&self, clear_update_cache: bool) {
         self.calls
@@ -1179,6 +1235,82 @@ impl Themes for FakeThemes {
     }
     fn editable_files(&self, _: &str) -> Vec<String> {
         unimplemented!()
+    }
+}
+
+// ---- The upgrader -----------------------------------------------------------------------------------------------
+
+/// `bulk_upgrade()` as a test scripts it: it asks the skin for credentials first (a missing answer stops it, not
+/// connected), feeds the skin the errors set, runs `on_upgrade`, then answers `outcome`. Each call is recorded.
+pub struct FakeUpgrader {
+    pub outcome: RefCell<UpgradeOutcome>,
+    pub skin_errors: RefCell<Vec<UpgraderError>>,
+    pub on_upgrade: RefCell<Option<Box<dyn Fn()>>>,
+    pub calls: RefCell<Vec<String>>,
+    pub asks_credentials: Cell<bool>,
+}
+
+impl Default for FakeUpgrader {
+    fn default() -> FakeUpgrader {
+        FakeUpgrader {
+            outcome: RefCell::new(UpgradeOutcome {
+                items: std::collections::BTreeMap::new(),
+                skin_result: None,
+                connected: true,
+            }),
+            skin_errors: RefCell::new(Vec::new()),
+            on_upgrade: RefCell::new(None),
+            calls: RefCell::new(Vec::new()),
+            asks_credentials: Cell::new(true),
+        }
+    }
+}
+
+impl FakeUpgrader {
+    fn bulk_upgrade(
+        &self,
+        what: &str,
+        items: &[String],
+        skin: &dyn UpgraderSkin,
+    ) -> UpgradeOutcome {
+        self.calls
+            .borrow_mut()
+            .push(format!("{what} {}", items.join(",")));
+        if self.asks_credentials.get() && skin.request_credentials(None, "", false).is_none() {
+            return UpgradeOutcome {
+                items: std::collections::BTreeMap::new(),
+                skin_result: None,
+                connected: false,
+            };
+        }
+        for error in self.skin_errors.borrow().iter() {
+            skin.error(error);
+        }
+        if let Some(on_upgrade) = self.on_upgrade.borrow().as_ref() {
+            on_upgrade();
+        }
+        self.outcome.borrow().clone()
+    }
+}
+
+impl Upgrader for FakeUpgrader {
+    fn upgrade_plugins(&self, files: &[String], skin: &dyn UpgraderSkin) -> UpgradeOutcome {
+        self.bulk_upgrade("upgrade_plugins", files, skin)
+    }
+    fn upgrade_themes(&self, stylesheets: &[String], skin: &dyn UpgraderSkin) -> UpgradeOutcome {
+        self.bulk_upgrade("upgrade_themes", stylesheets, skin)
+    }
+    fn install_plugin(&self, _: &PackageSource, _: &str, _: &dyn UpgraderSkin) -> InstallOutcome {
+        unimplemented!()
+    }
+    fn install_theme(&self, _: &PackageSource, _: &str, _: &dyn UpgraderSkin) -> InstallOutcome {
+        unimplemented!()
+    }
+    fn strings_up_to_date(&self, kind: ExtensionKind) -> String {
+        match kind {
+            ExtensionKind::Plugin => "The plugin is at the latest version.".into(),
+            ExtensionKind::Theme => "The theme is at the latest version.".into(),
+        }
     }
 }
 

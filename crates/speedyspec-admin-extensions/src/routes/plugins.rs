@@ -35,9 +35,9 @@ use super::guarded::{EXITED, GuardedRun, exit_answer_without_fatal, route_error}
 use crate::builders::{BuilderFamily, INLINE_MARKUP, add_query_arg, builder_for};
 use crate::value::scalar_string;
 use crate::{
-    ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, Guarded, check_capability,
-    checked, invalid_params, list_query, missing_params, php_value, plugin_list_location, require,
-    scalar_query, validate_file,
+    CREDENTIAL_FIELDS, ExtError, ExtensionPorts, ExtensionPortsFactory, GuardContext, Guarded,
+    check_capability, checked, invalid_params, list_query, missing_params, php_value,
+    plugin_list_location, require, scalar_query, validate_file,
 };
 
 /// The prefix of the Plugins routes' own error codes.
@@ -52,6 +52,9 @@ pub(crate) enum ArgKind {
     Enum(&'static [&'static str]),
     /// An array of strings.
     StringList,
+    /// The Connection Information fields (`get_credentials_arg()`): an object of the [`CREDENTIAL_FIELDS`], each a
+    /// string, no other property.
+    Credentials,
 }
 
 /// An argument a route registers: its name, type and whether it is required.
@@ -132,7 +135,49 @@ fn refusal(p: &ExtensionPorts, arg: &Arg, value: &Value) -> Option<(&'static str
         )),
         (ArgKind::String, _) => None,
         (ArgKind::StringList, value) => list_refusal(p, arg.name, value),
+        (ArgKind::Credentials, value) => credentials_refusal(p, arg.name, value),
     }
+}
+
+/// Why `rest_validate_object_value_from_schema()` refuses `value` for the credentials' schema: not an object, else the
+/// first property in order that is not one of the [`CREDENTIAL_FIELDS`] (`rest_additional_properties_forbidden`) or
+/// whose value is not a string. A refusal names the property, never its value.
+fn credentials_refusal(
+    p: &ExtensionPorts,
+    name: &str,
+    value: &Value,
+) -> Option<(&'static str, String)> {
+    let t = |text: &str| p.helpers.translate(text, None);
+    let not_of_type = |name: &str, kind: &str| {
+        t("%1$s is not of type %2$s.")
+            .replacen("%1$s", name, 1)
+            .replacen("%2$s", kind, 1)
+    };
+    let properties: Vec<(String, &Value)> = match value {
+        Value::Map(map) => map.iter().map(|(key, v)| (key.clone(), v)).collect(),
+        Value::List(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (i.to_string(), v))
+            .collect(),
+        Value::String(s) if s.is_empty() => Vec::new(),
+        _ => return Some(("rest_invalid_type", not_of_type(name, "object"))),
+    };
+    properties.into_iter().find_map(|(property, v)| {
+        if !CREDENTIAL_FIELDS.contains(&property.as_str()) {
+            Some((
+                "rest_additional_properties_forbidden",
+                t("%1$s is not a valid property of Object.").replacen("%1$s", &property, 1),
+            ))
+        } else if !matches!(v, Value::String(_)) {
+            Some((
+                "rest_invalid_type",
+                not_of_type(&format!("{name}[{property}]"), "string"),
+            ))
+        } else {
+            None
+        }
+    })
 }
 
 /// Why `rest_validate_value_from_schema()` refuses `value` for an array of strings: not an array

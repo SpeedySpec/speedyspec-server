@@ -8,9 +8,9 @@ use speedyspec_wp_filesystem_contracts::{
     ConnectionType, FsConstants, FsContext, FsCredentials, FsError, FsMethod, Transports,
 };
 
-use super::php_empty;
-use super::resolve::{Merged, admin_error, context_path, method_name};
-use crate::{ExtError, ExtensionPorts, KsesList, failed, require};
+use super::resolve::{Merged, admin_error, context_path, merge, method_name};
+use super::{Submitted, php_empty};
+use crate::{ExtError, ExtensionPorts, KsesList, failed, redact, require};
 
 /// `_wp_admin_inline_markup()`'s allowed tags.
 const INLINE_MARKUP: &[(&str, &[&str])] = &[
@@ -205,6 +205,40 @@ pub fn form(
         heading_level,
     )?;
     form.needed = needed;
+    Ok(form)
+}
+
+/// `_wp_admin_filesystem_credentials_route_form( $submitted, '', $error, $context, $relaxed )` with `needed` set, as
+/// the REST skin records it and a write asks again (`_wp_admin_filesystem_credentials_retry_form()`): the values
+/// merged from what was submitted, the method asked for `context`, and the error without the request's secrets (an
+/// error is redacted before it is escaped; its escaped form loses them too).
+pub(crate) fn route_form(
+    p: &ExtensionPorts,
+    submitted: &Submitted,
+    error: &FormError,
+    context: &str,
+    relaxed: bool,
+    heading_level: u8,
+) -> Result<CredentialsForm, ExtError> {
+    let fs = require(&p.filesystem, "filesystem")?;
+    let method = fs.method(&FsContext::Path(context.to_owned()), relaxed);
+    let kind = method_name(&method);
+    let constants = fs.constants();
+    let merged = merge(p, submitted, kind, &constants)?;
+    let mut form = form_data(
+        p,
+        &FormValues::of_merged(&merged),
+        kind,
+        error,
+        context,
+        Some(fs.transports()),
+        &constants,
+        heading_level,
+    )?;
+    form.needed = true;
+    form.error = form
+        .error
+        .map(|text| redact(p.helpers.as_ref(), &text, submitted, &constants));
     Ok(form)
 }
 

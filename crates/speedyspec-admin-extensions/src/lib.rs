@@ -21,7 +21,11 @@
 //!   `handle_bulk_actions-plugins`, the latter through [`BulkActions`] in the classic `plugins` screen);
 //!   `plugins/auto-updates` (`POST`, [`PLUGINS_AUTO_UPDATES`], an operation: it fires `all_plugins`);
 //!   `themes/auto-updates` and `themes/activate` (`POST`, [`THEMES_AUTO_UPDATES`], [`THEMES_ACTIVATE`], plain; the
-//!   switch runs in the classic `themes` screen); and `plugins/recent` (`DELETE`, [`PLUGINS_RECENT`], plain). Those that run extension code run it under the write
+//!   switch runs in the classic `themes` screen); `plugins/recent` (`DELETE`, [`PLUGINS_RECENT`], plain); and the package writes `plugins/update`,
+//!   `plugins/delete`, `themes/update` and `themes/delete` (`POST`, [`PLUGINS_UPDATE`], [`PLUGINS_DELETE`],
+//!   [`THEMES_UPDATE`], [`THEMES_DELETE`], operations: they fire their family's answer builders filter,
+//!   `request_filesystem_credentials` and `fs_ftp_connection_types`, and a plugin's delete `wp_plugin_dependencies_slug`),
+//!   each run by [`PackageWrite`] with the request's filesystem credentials. Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
@@ -37,6 +41,7 @@ mod directory;
 mod errors;
 mod locations;
 mod operations;
+mod package_write;
 mod paths;
 mod ports;
 mod routes;
@@ -65,9 +70,10 @@ pub use errors::{
 };
 pub use locations::plugin_list_location;
 pub use operations::{
-    FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_AUTO_UPDATES, PLUGINS_BULK,
-    extensions_operations,
+    FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_AUTO_UPDATES, PLUGINS_BULK, PLUGINS_DELETE,
+    PLUGINS_UPDATE, THEMES_DELETE, THEMES_UPDATE, extensions_operations,
 };
+pub use package_write::{PackageWrite, PackageWriteFn};
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
     BulkActions, BulkOutcome, ExtensionGuard, ExtensionHelpers, ExtensionPorts,
@@ -184,6 +190,51 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             capability: None,
             hooks: Vec::new(),
         };
+        let package_route = |name: &str, route: &str, hooks: &[&str]| AdminRoute {
+            name: route_name(name),
+            route: route.into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(name.into()),
+            capability: None,
+            hooks: hooks.iter().map(|hook| (*hook).to_owned()).collect(),
+        };
+        let plugins_update = package_route(
+            PLUGINS_UPDATE,
+            "/plugins/update",
+            &[
+                "wp_admin_plugin_answer_builders",
+                "request_filesystem_credentials",
+                "fs_ftp_connection_types",
+            ],
+        );
+        let plugins_delete = package_route(
+            PLUGINS_DELETE,
+            "/plugins/delete",
+            &[
+                "wp_admin_plugin_answer_builders",
+                "wp_plugin_dependencies_slug",
+                "request_filesystem_credentials",
+                "fs_ftp_connection_types",
+            ],
+        );
+        let themes_update = package_route(
+            THEMES_UPDATE,
+            "/themes/update",
+            &[
+                "wp_admin_theme_answer_builders",
+                "request_filesystem_credentials",
+                "fs_ftp_connection_types",
+            ],
+        );
+        let themes_delete = package_route(
+            THEMES_DELETE,
+            "/themes/delete",
+            &[
+                "wp_admin_theme_answer_builders",
+                "request_filesystem_credentials",
+                "fs_ftp_connection_types",
+            ],
+        );
         let themes_resume = AdminRoute {
             name: route_name(THEMES_RESUME),
             route: "/themes/resume".into(),
@@ -202,9 +253,13 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             plugins_bulk,
             plugins_auto_updates,
             plugins_recent,
+            plugins_update,
+            plugins_delete,
             themes_activate,
             themes_resume,
             themes_auto_updates,
+            themes_update,
+            themes_delete,
         ] {
             // The extension routes' own patterns always compile.
             let _ = routes.register(route);

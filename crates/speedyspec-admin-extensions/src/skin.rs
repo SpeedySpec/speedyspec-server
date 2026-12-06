@@ -15,10 +15,9 @@ use speedyspec_wp_filesystem_contracts::{FsContext, FsError, Resolved};
 use speedyspec_wp_upgrader_contracts::{UpgraderError, UpgraderSkin};
 
 use crate::credentials::{
-    Answer, CredentialsForm, FormError, FormValues, Submitted, form_data, merge, method_name,
-    php_empty, redact, resolve,
+    Answer, CredentialsForm, FormError, Submitted, php_empty, redact, resolve, route_form,
 };
-use crate::{ExtError, ExtensionPorts, KsesList, require};
+use crate::{ExtError, ExtensionPorts, KsesList};
 
 /// The tags `Automatic_Upgrader_Skin::feedback()` keeps in a message.
 const FEEDBACK_MARKUP: &[(&str, &[&str])] =
@@ -105,34 +104,22 @@ impl RestUpgraderSkin {
     }
 
     /// `_wp_admin_filesystem_credentials_route_form( $credentials, '', $error, $context, $relaxed )` with `needed`
-    /// set: the values merged again from what was submitted, the method asked again, as the reference does.
+    /// set ([`route_form`]).
     fn route_form(
         &self,
         error: Option<&FsError>,
         context: &str,
         relaxed: bool,
     ) -> Result<CredentialsForm, ExtError> {
-        let p = &self.ports;
-        let fs = require(&p.filesystem, "filesystem")?;
-        let method = fs.method(&FsContext::Path(context.to_owned()), relaxed);
-        let kind = method_name(&method);
-        let constants = fs.constants();
-        let merged = merge(p, &self.submitted, kind, &constants)?;
         let error = error.map_or(FormError::None, |e| FormError::Fs(e.clone()));
-        let mut form = form_data(
-            p,
-            &FormValues::of_merged(&merged),
-            kind,
+        route_form(
+            &self.ports,
+            &self.submitted,
             &error,
             context,
-            Some(fs.transports()),
-            &constants,
+            relaxed,
             self.heading_level,
-        )?;
-        form.needed = true;
-        // The error was redacted before it was escaped; its escaped form loses them too.
-        form.error = form.error.map(|text| self.redact(&text));
-        Ok(form)
+        )
     }
 
     /// An error's line: `$message . ' ' . esc_html( strip_tags( $data ) )` when `data` is a non-empty string (PHP's

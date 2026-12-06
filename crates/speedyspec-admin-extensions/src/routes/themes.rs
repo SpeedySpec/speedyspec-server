@@ -41,19 +41,28 @@ const RESUME_ARGS: [Arg; 1] = [Arg {
 /// `_wp_admin_valid_theme( $stylesheet )`: a stylesheet that `validate_file()` accepts (checked first, in Rust) of a
 /// theme that exists (`themes` unbound: unavailable); else `theme_not_found`, 400.
 pub(crate) fn check_theme(p: &ExtensionPorts, stylesheet: &str) -> Result<ThemeData, ExtError> {
-    let not_found = || {
-        ExtError::new(
-            "theme_not_found",
-            p.helpers
-                .translate("The requested theme does not exist.", None),
-            400,
-        )
-    };
-    if stylesheet.is_empty() || validate_file(stylesheet, &[]) != 0 {
-        return Err(not_found());
-    }
+    check_stylesheet(p, stylesheet)?;
     let themes = require(&p.themes, "themes")?;
-    themes.get(stylesheet).ok_or_else(not_found)
+    themes.get(stylesheet).ok_or_else(|| theme_not_found(p))
+}
+
+/// The path check of `_wp_admin_valid_theme( $stylesheet )` (no area needed): a stylesheet that is not empty and that
+/// `validate_file()` accepts; else `theme_not_found`, 400.
+pub(crate) fn check_stylesheet(p: &ExtensionPorts, stylesheet: &str) -> Result<(), ExtError> {
+    if stylesheet.is_empty() || validate_file(stylesheet, &[]) != 0 {
+        return Err(theme_not_found(p));
+    }
+    Ok(())
+}
+
+/// `theme_not_found`, 400.
+fn theme_not_found(p: &ExtensionPorts) -> ExtError {
+    ExtError::new(
+        "theme_not_found",
+        p.helpers
+            .translate("The requested theme does not exist.", None),
+        400,
+    )
 }
 
 /// `_wp_admin_theme_resume_fatal( $stylesheet, $location )`: `theme_resume_fatal`, 500, the classic message (inline
