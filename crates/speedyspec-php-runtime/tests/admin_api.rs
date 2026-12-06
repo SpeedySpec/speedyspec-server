@@ -1234,7 +1234,8 @@ async fn router_page_data_through_the_rest_request() {
     assert_eq!(got["status"], 200, "{got}\n{}", worker.stderr_text());
     let data = &got["data"];
     assert_eq!(data["apiVersion"], 1, "{got}");
-    assert_eq!(data["features"], serde_json::json!([]), "{got}");
+    // The admin API's worker registers the journal (phase 5).
+    assert_eq!(data["features"], serde_json::json!(["journal"]), "{got}");
     assert_eq!(data["user"]["id"], 7, "{got}");
     let page = &data["page"];
     assert_eq!(page["component"], "acme/dashboard", "{got}");

@@ -8,7 +8,8 @@
 //! with its data, help and current menu item; then an importer screen; then a classic screen the classic menu lets
 //! the user open (`core/legacy`, Ruling R1 for plugin pages); else 404.
 //!
-//! The manifest adds `features: []` (Ruling R15): the journal and live updates arrive in later phases.
+//! The manifest adds `features` (Ruling R15): `journal` while the journal's route is registered (phase 5); live
+//! updates arrive in a later phase.
 //!
 //! Patterns: Ports and Adapters (every read goes through [`ShellPorts`]); Composite (the menu tree, built by
 //! [`MenuBuilder`]).
@@ -187,9 +188,24 @@ impl Base {
             ("menu", self.tree.to_value()),
             ("replacements", self.replacements.clone()),
             ("slots", self.slots.clone()),
-            ("features", Value::List(Vec::new())),
+            ("features", features(ports)),
         ]))
     }
+}
+
+/// The optional features this admin API serves, read from the route registry: `journal` while
+/// `ss-admin-api/journal` is registered.
+fn features(ports: &ShellPorts) -> Value {
+    let journal = ports
+        .routes
+        .routes()
+        .iter()
+        .any(|route| route.name.as_str() == "ss-admin-api/journal");
+    Value::List(if journal {
+        vec![Value::from("journal")]
+    } else {
+        Vec::new()
+    })
 }
 
 /// `get_item()`: the menu tree, the version refreshed, the page resolved (its plugin code runs here), then the

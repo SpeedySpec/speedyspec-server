@@ -394,3 +394,32 @@ pub fn php_metadata_through_wordpress(php: &Php, _: &AdminArea) -> Result<(), St
         format!("{exists} {missing:?}")
     })
 }
+
+/// `now()`: the admin clock's second when one is given (inside a journal replay, the entry's as-of time), else PHP's
+/// `time()`.
+pub fn now_reads_the_admin_clock(_: &Php, _: &AdminArea) -> Result<(), String> {
+    struct AsOf;
+    impl speedyspec_admin_journal_contracts::AdminClock for AsOf {
+        fn now_ms(&self) -> i64 {
+            1_796_284_800_999
+        }
+        fn as_of_ms(&self) -> Option<i64> {
+            Some(1_796_284_800_999)
+        }
+    }
+    let seconds = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    };
+    let clocked = PhpShellHelpers::new(AdminHosting::default()).with_clock(std::rc::Rc::new(AsOf));
+    let before = seconds();
+    let system = PhpShellHelpers::new(AdminHosting::default()).now();
+    let after = seconds();
+    check(clocked.now() == 1_796_284_800, || {
+        format!("the clock's second: {}", clocked.now())
+    })?;
+    check((before..=after).contains(&system), || {
+        format!("time(): {system} outside {before}..={after}")
+    })
+}

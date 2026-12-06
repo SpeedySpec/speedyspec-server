@@ -24,6 +24,7 @@ mod core_menu;
 mod exit_answer;
 mod gate_dispatch;
 mod hosting;
+mod journal;
 mod keys;
 mod menu_functions;
 mod metadata;
@@ -56,6 +57,7 @@ use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
+pub use journal::flush_runtime_cache;
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
@@ -253,6 +255,15 @@ impl AdminArea {
         let scripts = port!(dyn Dependencies, SCRIPTS);
         let styles = port!(dyn Dependencies, STYLES);
         let hosting = self.state.hosting.borrow().clone();
+        let mut helpers = PhpShellHelpers::new(hosting)
+            .with_classic_admin(self.classic_admin())
+            .with_dependencies(scripts.clone(), styles.clone());
+        if let Some(clock) = port!(
+            dyn speedyspec_admin_journal_contracts::AdminClock,
+            speedyspec_admin_journal_contracts::ADMIN_CLOCK
+        ) {
+            helpers = helpers.with_clock(clock);
+        }
         speedyspec_admin_shell::ShellPorts {
             identity,
             pages: self.pages(),
@@ -281,11 +292,7 @@ impl AdminArea {
             ),
             classic_admin: Rc::new(self.classic_admin()),
             cookies: Rc::new(PhpResponseCookies),
-            helpers: Rc::new(
-                PhpShellHelpers::new(hosting)
-                    .with_classic_admin(self.classic_admin())
-                    .with_dependencies(scripts, styles),
-            ),
+            helpers: Rc::new(helpers),
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,

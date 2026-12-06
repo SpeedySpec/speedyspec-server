@@ -341,6 +341,10 @@ const CASES: &[(&str, Case)] = &[
         "screen_preference_helpers",
         shell::screen_preference_helpers,
     ),
+    (
+        "now_reads_the_admin_clock",
+        shell::now_reads_the_admin_clock,
+    ),
     ("translation_helpers", shell::translation_helpers),
     (
         "php_metadata_through_wordpress",

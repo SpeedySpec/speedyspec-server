@@ -186,6 +186,18 @@ impl RestServer {
         &self.registries
     }
 
+    /// Runs operation `name` with `input` for `caller` through this server's own dispatcher (its middleware, the
+    /// `rest_dispatch_request` hook included), as a route served over REST runs it: for in-process callers that stand
+    /// for a REST request (the admin journal's replay).
+    pub fn call_operation(
+        &self,
+        name: &str,
+        input: Value,
+        caller: &Caller,
+    ) -> Result<Value, OperationError> {
+        self.dispatcher.call(name, input, caller)
+    }
+
     /// Routes that could not be added, and why.
     pub fn problems(&self) -> &[String] {
         &self.problems

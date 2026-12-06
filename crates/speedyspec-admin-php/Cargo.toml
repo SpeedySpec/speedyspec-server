@@ -19,6 +19,8 @@ regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-admin-contracts.workspace = true
+# The admin clock the shell tells the time by (the journal's as-of time while an entry replays).
+speedyspec-admin-journal-contracts.workspace = true
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
 speedyspec-hooks.workspace = true

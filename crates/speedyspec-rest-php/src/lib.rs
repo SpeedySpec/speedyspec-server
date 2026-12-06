@@ -22,7 +22,7 @@ mod hooks;
 pub mod legacy;
 mod service;
 
-pub use area::RestArea;
+pub use area::{RestArea, rest_server};
 pub use auth::PhpRestAuthenticator;
 pub use cors::{ADMIN_NAMESPACE, in_admin_namespace};
 pub use hooks::{PhpRestHooks, rest_request_object};

@@ -88,6 +88,7 @@ pub struct PhpShellHelpers {
     scripts: Option<Rc<dyn Dependencies>>,
     styles: Option<Rc<dyn Dependencies>>,
     failure: RefCell<Option<ShellFailure>>,
+    clock: Option<Rc<dyn speedyspec_admin_journal_contracts::AdminClock>>,
 }
 
 impl PhpShellHelpers {
@@ -99,7 +100,18 @@ impl PhpShellHelpers {
             scripts: None,
             styles: None,
             failure: RefCell::new(None),
+            clock: None,
         }
+    }
+
+    /// The same, telling the time by `clock` (the admin clock: inside a journal replay, the entry's as-of time);
+    /// without one, PHP's `time()`.
+    pub fn with_clock(
+        mut self,
+        clock: Rc<dyn speedyspec_admin_journal_contracts::AdminClock>,
+    ) -> Self {
+        self.clock = Some(clock);
+        self
     }
 
     /// The same, listing scripts and styles from these registries (`None`: not bound, nothing listed).
@@ -320,7 +332,10 @@ impl ShellHelpers for PhpShellHelpers {
     }
 
     fn now(&self) -> i64 {
-        crate::wp::php_int(&call("time", &[]).unwrap_or(Php::Int(0)))
+        match &self.clock {
+            Some(clock) => clock.now(),
+            None => crate::wp::php_int(&call("time", &[]).unwrap_or(Php::Int(0))),
+        }
     }
 
     fn maintenance_started(&self) -> Option<i64> {

@@ -454,6 +454,14 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         })
     };
     admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
+    // The offline journal (phase 5), on the admin API alone: its ports bound in the container, its routes registered.
+    if serves_admin {
+        admin.add_registrar(crate::journal::journal(
+            &container,
+            admin.routes(),
+            database.as_ref(),
+        ));
+    }
     let mut admin_operations = Vec::new();
     for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone()) {
         crate::admin_operations::bind_admin_operation(

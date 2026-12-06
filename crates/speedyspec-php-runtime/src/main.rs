@@ -5,6 +5,7 @@
 
 mod admin_operations;
 mod database;
+mod journal;
 mod migrations;
 mod ports;
 mod preflight;

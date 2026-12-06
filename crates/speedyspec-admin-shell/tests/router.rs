@@ -1742,3 +1742,36 @@ fn page_lookup_any_order_encoding_and_length() {
     };
     assert_eq!(tabs.len(), 1, "{}", json(&reply.body));
 }
+
+/// `features` lists `journal` exactly when the journal's route is registered (phase 5), read from the route registry.
+#[test]
+fn features_list_the_journal_when_its_route_is_registered() {
+    let world = World::new();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    assert_eq!(get(&reply.body, &["features"]), &Value::List(vec![]));
+    // Another of the journal's routes alone is not the feature.
+    let route = |name: &str| AdminRoute {
+        name: RouteName::new(name).unwrap(),
+        route: format!("/{}", name.trim_start_matches("ss-admin-api/")),
+        methods: vec![RestMethod::Post],
+        handler: RouteHandler::Operation(name.into()),
+        capability: Some("read".into()),
+        hooks: vec![],
+    };
+    world
+        .routes
+        .register(route("ss-admin-api/journal-discard"))
+        .unwrap();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(get(&reply.body, &["features"]), &Value::List(vec![]));
+    world
+        .routes
+        .register(route("ss-admin-api/journal"))
+        .unwrap();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(
+        get(&reply.body, &["features"]),
+        &Value::List(vec![Value::from("journal")])
+    );
+}
