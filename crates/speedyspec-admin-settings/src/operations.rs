@@ -239,34 +239,43 @@ pub fn settings_operations(ports: SettingsPortsFactory) -> Vec<ShellOperation> {
 
 /// The privacy screen's routes: `GET` and `POST` on `/settings/privacy`, `POST` on `/settings/privacy/page`.
 fn privacy_routes() -> [AdminRoute; 3] {
-    let admin_route = |name: &str, route: &str, method: RestMethod, hooks: &[&str]| AdminRoute {
-        name: RouteName::new(name).expect("the settings route names are valid"),
-        route: route.into(),
-        methods: vec![method],
-        handler: RouteHandler::Operation(name.to_owned()),
-        capability: None,
-        hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
-    };
     [
-        admin_route(
+        operation_route(
             PRIVACY_READ,
             "/settings/privacy",
-            RestMethod::Get,
+            vec![RestMethod::Get],
             &PRIVACY_HOOKS,
         ),
-        admin_route(
+        operation_route(
             PRIVACY_UPDATE,
             "/settings/privacy",
-            RestMethod::Post,
+            vec![RestMethod::Post],
             &PRIVACY_HOOKS,
         ),
-        admin_route(
+        operation_route(
             PRIVACY_PAGE_CREATE,
             "/settings/privacy/page",
-            RestMethod::Post,
+            vec![RestMethod::Post],
             &PRIVACY_PAGE_HOOKS,
         ),
     ]
+}
+
+/// A route answered by the operation of the same name, firing `hooks`.
+fn operation_route(
+    name: &str,
+    route: &str,
+    methods: Vec<RestMethod>,
+    hooks: &[&str],
+) -> AdminRoute {
+    AdminRoute {
+        name: RouteName::new(name).expect("the settings route names are valid"),
+        route: route.into(),
+        methods,
+        handler: RouteHandler::Operation(name.to_owned()),
+        capability: None,
+        hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
+    }
 }
 
 /// The privacy screen's operations; the update's input declares `page` (not constrained: the handler checks it as the
@@ -305,13 +314,9 @@ fn privacy_operations(ports: SettingsPortsFactory) -> [ShellOperation; 3] {
 
 /// A screen's read and update routes.
 fn screen_routes(route: &SettingsRoute) -> [AdminRoute; 2] {
-    let admin_route = |name: String, methods: Vec<RestMethod>| AdminRoute {
-        handler: RouteHandler::Operation(name.clone()),
-        name: RouteName::new(&name).expect("the settings route names are valid"),
-        route: format!("/settings/{}", route.segment),
-        methods,
-        capability: None,
-        hooks: route.hooks.iter().map(|h| (*h).to_owned()).collect(),
+    let path = format!("/settings/{}", route.segment);
+    let admin_route = |name: String, methods: Vec<RestMethod>| {
+        operation_route(&name, &path, methods, route.hooks)
     };
     [
         admin_route(route.read_name(), vec![RestMethod::Get]),

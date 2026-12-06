@@ -129,7 +129,7 @@ fn captured(p: &SettingsPorts) -> Option<AdminError> {
 }
 
 /// A failure the save cannot answer otherwise (the allowed options' filter, the options API): 500.
-fn internal(p: &SettingsPorts) -> AdminError {
+pub(crate) fn internal(p: &SettingsPorts) -> AdminError {
     error(
         "ss_admin_error",
         p.shell

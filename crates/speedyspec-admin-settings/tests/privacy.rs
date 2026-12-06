@@ -277,6 +277,28 @@ fn no_pages() {
     assert_eq!(get(&body, &["viewUrl"]), &Value::Null);
     assert_eq!(get(&body, &["pageStatus"]), &Value::Null);
     assert!(!keys(&body).contains(&"unavailable".to_owned()));
+    // `get_posts()` finds no page, so `wp_dropdown_pages()` is not called (its filters do not fire).
+    let log = site.world.log();
+    assert!(log.contains(&"has_pages_with_status draft,publish".to_owned()));
+    assert!(!log.iter().any(|l| l.starts_with("dropdown")), "{log:?}");
+}
+
+/// A page the select leaves out (a draft child of a private page) still counts: there are pages, but no choices.
+#[test]
+fn orphan_page_has_pages_without_choices() {
+    let site = Site::new();
+    site.pages.orphan.set(true);
+
+    let body = site.read().body;
+
+    assert_eq!(get(&body, &["hasPages"]), &Value::Bool(true));
+    assert_eq!(get(&body, &["choices", "pages"]), &Value::List(Vec::new()));
+    assert_eq!(get(&body, &["selected"]), &s(""));
+    assert!(
+        site.world
+            .log()
+            .contains(&"dropdown draft,publish".to_owned())
+    );
 }
 
 #[test]
@@ -387,6 +409,7 @@ fn read_loads_the_page_first() {
         [
             "menu Some(1)",
             "get_post 7",
+            "has_pages_with_status draft,publish",
             "dropdown draft,publish",
             "get_post_status 7",
             "get_permalink 7",
@@ -616,6 +639,35 @@ fn set_answers_a_dying_filter() {
 
     assert_eq!(reply.status, 500);
     assert!(!site.world.log().contains(&"get_permalink 7".to_owned()));
+}
+
+/// A plugin's `wp_die()` in the menus link's `admin_url` or `clean_url` filter is the answer: nothing runs after it
+/// (no option read, no `sprintf()`, no screen read).
+#[test]
+fn set_answers_a_dying_menus_link_filter() {
+    for helper in ["admin_url", "esc_url"] {
+        let site = Site::new();
+        site.post(7, "publish");
+        site.pages.set(&[(7, "Policy", 0)]);
+        site.theme_supports_menus();
+        *site.world.dying_helper.borrow_mut() = Some(helper);
+
+        let reply = site.set(7);
+
+        assert_eq!(reply.status, 500, "{helper}");
+        let log = site.world.log();
+        let at = log
+            .iter()
+            .position(|l| l == "admin_url customize.php")
+            .expect("the link was built");
+        let after: Vec<&String> = log[at + 1..].iter().collect();
+        assert!(after.is_empty(), "{helper}: {after:?}");
+        assert_eq!(
+            site.world.option_reads.borrow().get(OPTION).copied(),
+            Some(1),
+            "{helper}: only the set's own read"
+        );
+    }
 }
 
 /// A plugin's `wp_die()` while the page loads stops the set before anything is written.

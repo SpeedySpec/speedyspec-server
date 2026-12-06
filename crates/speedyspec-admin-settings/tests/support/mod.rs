@@ -972,6 +972,7 @@ impl ShellHelpers for World {
     }
     /// A stand-in for `esc_url()` on a relative URL: `&` as `&#038;`.
     fn esc_url(&self, url: &str) -> String {
+        self.dies_in("esc_url");
         url.replace('&', "&#038;")
     }
     /// A hook with a callback: one the test hooked, or a printer `print_on_action` added and has not removed.
@@ -1027,6 +1028,8 @@ impl ShellHelpers for World {
             .replace("&amp;", "&")
     }
     fn admin_url_to(&self, path: &str) -> String {
+        self.note(&format!("admin_url {path}"));
+        self.dies_in("admin_url");
         format!("{ADMIN}{path}")
     }
     fn user_admin_url(&self) -> String {

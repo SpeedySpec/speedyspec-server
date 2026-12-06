@@ -25,7 +25,7 @@ use super::{helpers_ok, indented_label, option, php_int, unavailable_area, with_
 use crate::controller::{forbidden_because, invalid_args, missing_args, param};
 use crate::legacy_args::sanitize_value;
 use crate::notices::prepare_notice;
-use crate::save::checked;
+use crate::save::{checked, internal};
 use crate::{ArgKind, ArgSchema, SettingsPorts, SettingsPortsFactory};
 
 /// The option that holds the Privacy Policy page.
@@ -255,9 +255,9 @@ fn privacy_settings(
 /// by depth). The select shows `page_id` when it is a choice, else its first choice; with no pages there are no
 /// choices and it shows nothing (`""`).
 ///
-/// `hasPages` is whether the select lists a page (the reference's `get_posts()` of one draft or published page): they
-/// differ only for a page whose parent the select does not list, which `get_posts()` counts and the select leaves out.
-/// With the `posts` area unbound there are no pages, and `posts` is listed.
+/// `hasPages` is the reference's `get_posts()` of one draft or published page; the select is read only when it finds
+/// one (and may still list none: a page whose parent it leaves out). With the `posts` area unbound there are no
+/// pages, and `posts` is listed.
 fn page_choices(
     p: &SettingsPorts,
     page_id: i64,
@@ -267,9 +267,13 @@ fn page_choices(
         unavailable_area(unavailable, "posts");
         return Ok((false, Vec::new(), String::new()));
     };
+    if !checked(p, pages.has_pages_with_status(&PAGE_STATUSES))? {
+        return Ok((false, Vec::new(), String::new()));
+    }
+    // `wp_dropdown_pages()` prints nothing without pages: no choices.
     let listed = checked(p, pages.dropdown(&PAGE_STATUSES))?;
     if listed.is_empty() {
-        return Ok((false, Vec::new(), String::new()));
+        return Ok((true, Vec::new(), String::new()));
     }
     let none = p
         .shell
@@ -328,12 +332,8 @@ fn set_privacy_page(
     page_id: i64,
 ) -> Result<(&'static str, String), AdminError> {
     let translate = |text: &str| p.shell.helpers.translate(text);
-    if page_id < 0 {
-        return Err(error(
-            "invalid_privacy_policy_page",
-            translate("Invalid post ID."),
-            400,
-        ));
+    if let Some(refusal) = negative_page_refusal(page_id, &translate) {
+        return Err(refusal);
     }
     let previous = php_int(&option(p, OPTION)?);
     checked(
@@ -355,11 +355,15 @@ fn set_privacy_page(
             helpers_ok(p)?;
             if menus {
                 let helpers = &p.shell.helpers;
+                // `admin_url()` and `esc_url()` run plugin filters (`admin_url`, `clean_url`).
+                let customize = helpers.admin_url_to("customize.php");
+                helpers_ok(p)?;
                 let url = helpers.esc_url(&helpers.add_query_arg(
                     "autofocus[panel]",
                     "nav_menus",
-                    &helpers.admin_url_to("customize.php"),
+                    &customize,
                 ));
+                helpers_ok(p)?;
                 message = p.helpers.sprintf(
                     &translate(
                         "Privacy Policy page setting updated successfully. Remember to <a href=\"%s\">update your menus</a>!",
@@ -379,6 +383,18 @@ fn set_privacy_page(
             translate("No Privacy Policy page is currently set."),
         ))
     }
+}
+
+/// `wp_admin_set_privacy_page()`'s guard: a negative id is `invalid_privacy_policy_page` "Invalid post ID." (400).
+/// `translate` is `__()`.
+fn negative_page_refusal(page_id: i64, translate: &dyn Fn(&str) -> String) -> Option<AdminError> {
+    (page_id < 0).then(|| {
+        error(
+            "invalid_privacy_policy_page",
+            translate("Invalid post ID."),
+            400,
+        )
+    })
 }
 
 /// `wp_admin_create_privacy_page()`: a draft page titled "Privacy Policy" with the suggested policy text
@@ -411,7 +427,7 @@ fn create_privacy_page(
             500,
         )
     })?;
-    let id = i64::try_from(id).unwrap_or(i64::MAX);
+    let id = i64::try_from(id).map_err(|_| internal(p))?;
     checked(
         p,
         p.shell
@@ -419,4 +435,26 @@ fn create_privacy_page(
             .update_option(OPTION, HookValue::Int(id), HookValue::Null),
     )?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reference's `test_set_function_refuses_negative_id`: a negative id is refused before anything is read or
+    /// written (the guard needs no port); 0 and above go on.
+    #[test]
+    fn set_function_refuses_negative_id() {
+        let translate = |text: &str| text.to_owned();
+        assert_eq!(
+            negative_page_refusal(-3, &translate),
+            Some(error(
+                "invalid_privacy_policy_page",
+                "Invalid post ID.".to_owned(),
+                400
+            ))
+        );
+        assert_eq!(negative_page_refusal(0, &translate), None);
+        assert_eq!(negative_page_refusal(7, &translate), None);
+    }
 }
