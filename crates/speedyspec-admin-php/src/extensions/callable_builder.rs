@@ -15,7 +15,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_php::Callable;
 
 use super::thrown_error;
-use crate::classic::capture::{exit_pending, ob_level, php, unwind_to};
+use crate::classic::capture::{exit_pending, log_failure, ob_level, php, unwind_to};
 use crate::classic::die::Interception;
 use crate::convert::from_php;
 use crate::exit_answer::{exiting, note_exiting};
@@ -125,8 +125,10 @@ impl ScreenPartBuilder for PhpCallableBuilder {
             (Some(Interrupted::Died { message, status }), _) => {
                 Err(ExtError::new("wp_die", message, status))
             }
+            // A failure that is not a throwable keeps its detail out of the answer: it is only logged (`WP_DEBUG`).
             (_, Err(failure)) => Err(thrown_error(&failure).unwrap_or_else(|| {
-                ExtError::php_error(format!("the answer builder failed: {:?}", failure.error))
+                log_failure(b"the answer builder", &failure);
+                ExtError::php_error("the answer builder failed")
             })),
             (_, Ok(part)) => Ok(array_cast(&part)
                 .iter()
