@@ -1143,6 +1143,7 @@ impl ScreenRoute {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unreached),
             members: None,
+            token_scopes: None,
         }
     }
 }

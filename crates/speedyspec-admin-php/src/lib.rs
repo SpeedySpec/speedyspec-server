@@ -2,7 +2,8 @@
 //! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
 //!
 //! The bearer authenticator (`auth`) makes an API request's `Authorization: Bearer` session token, verified through
-//! the users contracts' `SessionTokens` port, the current user.
+//! the users contracts' `SessionTokens` port, the current user; on an admin API request, an API token (`sst_…`),
+//! verified through the tokens contracts' `ApiTokens` port, whose scopes [`request_token_scopes`] answers.
 //!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
@@ -50,6 +51,7 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use auth::request_token_scopes;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
@@ -350,6 +352,7 @@ impl AdminArea {
             runtime_version,
             database,
             members: members::member_sites(&self.state.container),
+            token_scopes: auth::request_token_scopes(),
         }
     }
 

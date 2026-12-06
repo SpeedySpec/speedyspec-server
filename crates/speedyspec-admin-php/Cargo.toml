@@ -40,6 +40,7 @@ speedyspec-wp-scripts-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
@@ -64,4 +65,8 @@ harness = false
 
 [[test]]
 name = "members"
+harness = false
+
+[[test]]
+name = "token_auth"
 harness = false

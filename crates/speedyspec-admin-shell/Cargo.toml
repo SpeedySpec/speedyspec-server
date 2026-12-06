@@ -32,6 +32,7 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]

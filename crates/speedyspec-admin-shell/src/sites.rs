@@ -10,12 +10,16 @@
 //! those the user holds a grant for). Every entry carries `kind`, `access` and `adminRoot`. With the members area
 //! unbound the answer is the reference list and the header names `members`.
 //!
+//! On a request an API token authenticated, the list is what the user has that the token's scopes reach: the user's
+//! blogs (and members, whose ids are blog ids) ∩ the scopes' `blogs`.
+//!
 //! Patterns: Ports and Adapters (the sites, users, options and the member listing are ports; the member listing's
 //! adapter is composed in `speedyspec-admin-php`).
 
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_tokens_contracts::{BlogScope, TokenScope};
 use speedyspec_wp_users_contracts::UserId;
 
 use crate::errors::{InvalidParam, checked, internal, invalid_param_details, not_logged_in};
@@ -125,6 +129,9 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
         }
         None => unavailable.push("members"),
     }
+    if let Some(scopes) = &ports.token_scopes {
+        sites.retain(|site| token_reaches(scopes, site.id));
+    }
 
     let body = sites
         .into_iter()
@@ -147,6 +154,14 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
             .push((UNAVAILABLE_HEADER.into(), unavailable.join(", ")));
     }
     Ok(reply)
+}
+
+/// Whether any of an API token's `scopes` reaches blog `id`.
+fn token_reaches(scopes: &[TokenScope], id: u64) -> bool {
+    scopes.iter().any(|scope| match &scope.blogs {
+        BlogScope::All => true,
+        BlogScope::Only(ids) => ids.contains(&id),
+    })
 }
 
 /// The hub's current blog; `None` when the users contracts' `Sites` is unbound.

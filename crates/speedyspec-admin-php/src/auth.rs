@@ -1,5 +1,6 @@
 //! The bearer authenticator: `Authorization: Bearer <token>` on an API request makes the token's user the current
-//! user, through the users contracts' [`SessionTokens`] port.
+//! user, through the users contracts' [`SessionTokens`] port, or, for a fine-grained API token (`sst_…`), the tokens
+//! contracts' [`ApiTokens`] port.
 //!
 //! It follows WordPress's application-password authenticator (`wp_validate_application_password()` and
 //! `rest_application_password_check_errors()`): a native callback on `determine_current_user` at 20 that never
@@ -11,15 +12,24 @@
 //! cannot be built), is rejected, and `rest_authentication_errors` answers 401 `ss_admin_invalid_session`. A verified
 //! bearer answers `true` there, so the cookie nonce check (`rest_cookie_check_errors`, at 100) is skipped: a bearer is
 //! not an ambient credential, so it needs no `wp_rest` nonce.
+//!
+//! An API token is an admin API credential only (R10): it is looked at only on a request whose REST route is in the
+//! `ss-admin-api/v1` namespace; anywhere else (`wp/v2`, XML-RPC, the front end) it authenticates nobody and answers
+//! nothing. There a token [`ApiTokens::verify`] refuses answers 401 `ss_admin_invalid_token`, and any token while no
+//! `ApiTokens` is bound (or it cannot be built) 501 `ss_admin_unavailable` with area `tokens`. A verified token's
+//! scopes are kept for the request ([`request_token_scopes`]), for the admin routes to enforce.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use speedyspec_admin::optional_port;
+use speedyspec_admin_contracts::{UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
+use speedyspec_wp_tokens_contracts::{API_TOKENS, ApiTokens, TOKEN_PREFIX, TokenScope};
 use speedyspec_wp_users_contracts::{SESSION_TOKENS, SessionTokens};
 
+use crate::exit_answer::{in_admin_namespace, served_route};
 use crate::wp::{call, truthy};
 
 /// The `determine_current_user` callback.
@@ -36,10 +46,33 @@ enum Status {
     Authenticated,
     /// A bearer was refused.
     Rejected,
+    /// An API token was refused.
+    TokenRejected,
+    /// An API token came while no `ApiTokens` answers.
+    TokensUnavailable,
 }
 
 thread_local! {
     static STATUS: Cell<Status> = const { Cell::new(Status::None) };
+    /// The scopes of the API token that authenticated this request.
+    static SCOPES: RefCell<Option<Vec<TokenScope>>> = const { RefCell::new(None) };
+}
+
+/// The scopes of the API token the current request authenticated with; `None` when it did not authenticate with one
+/// (no bearer, a session token, or a token that was refused).
+pub fn request_token_scopes() -> Option<Vec<TokenScope>> {
+    SCOPES.with(|s| s.borrow().clone())
+}
+
+/// Whether an API token authenticated the current request.
+pub(crate) fn token_authenticated() -> bool {
+    SCOPES.with(|s| s.borrow().is_some())
+}
+
+/// What happened in this request: nothing yet.
+fn forget() {
+    STATUS.with(|s| s.set(Status::None));
+    SCOPES.with(|s| *s.borrow_mut() = None);
 }
 
 /// The longest `Authorization` header read; a longer bearer is refused unread.
@@ -94,7 +127,7 @@ fn add_filter(hook: &str, callback: &str, priority: i64) {
 /// The request started: nothing a previous request recorded carries over (its `request_end` may not have run, after
 /// a panic in teardown), and the callbacks go on their filters.
 pub(crate) fn request_start() {
-    STATUS.with(|s| s.set(Status::None));
+    forget();
     let exists = call("function_exists", &[Value::Str("add_filter".into())]);
     if !exists.is_ok_and(|v| truthy(&v)) {
         return;
@@ -105,7 +138,7 @@ pub(crate) fn request_start() {
 
 /// The request ended: what the bearer did is forgotten.
 pub(crate) fn request_end() {
-    STATUS.with(|s| s.set(Status::None));
+    forget();
 }
 
 /// The request's `Authorization` header, read through the compiler so the JIT `$_SERVER` is filled: as
@@ -148,6 +181,37 @@ fn verify(container: &Container, token: &str) -> Option<i64> {
     tokens.verify(token).ok().map(|claims| claims.user.0)
 }
 
+/// Whether the request's REST route is in the admin API's namespace: the only requests an API token may authenticate.
+fn is_admin_api_request() -> bool {
+    served_route().is_some_and(|route| in_admin_namespace(&route))
+}
+
+/// The current user for API token `token` on an API request: the verified token's user, its scopes kept for the
+/// request. Off the admin API nothing happens.
+fn api_token(container: &Container, token: &str, input: Value) -> Value {
+    if !is_admin_api_request() {
+        return input;
+    }
+    let tokens = match optional_port::<dyn ApiTokens>(container, API_TOKENS) {
+        Ok(Some(tokens)) => tokens,
+        _ => {
+            STATUS.with(|s| s.set(Status::TokensUnavailable));
+            return input;
+        }
+    };
+    match tokens.verify(token) {
+        Ok(verified) if verified.user.0 > 0 => {
+            STATUS.with(|s| s.set(Status::Authenticated));
+            SCOPES.with(|s| *s.borrow_mut() = Some(verified.scopes));
+            Value::Int(verified.user.0)
+        }
+        _ => {
+            STATUS.with(|s| s.set(Status::TokenRejected));
+            input
+        }
+    }
+}
+
 /// `_ss_admin_bearer_determine_current_user( $input_user )`.
 pub(crate) fn determine_current_user(
     container: &Container,
@@ -167,6 +231,9 @@ pub(crate) fn determine_current_user(
     if !is_api_request() {
         return Ok(input);
     }
+    if let Some(token) = token.filter(|token| token.starts_with(TOKEN_PREFIX)) {
+        return Ok(api_token(container, token, input));
+    }
     match token.and_then(|token| verify(container, token)) {
         Some(user) if user > 0 => {
             STATUS.with(|s| s.set(Status::Authenticated));
@@ -182,6 +249,22 @@ pub(crate) fn determine_current_user(
 /// The 401 a refused bearer answers, in `wp-login.php`'s words.
 const INVALID_SESSION: &str = "return new WP_Error( 'ss_admin_invalid_session', __( 'Your session has expired. Please log in to continue where you left off.' ), array( 'status' => 401 ) );";
 
+/// The 401 a refused API token answers.
+const INVALID_TOKEN: &str = "return new WP_Error( 'ss_admin_invalid_token', __( 'The API token is not valid.' ), array( 'status' => 401 ) );";
+
+/// The 501 an API token answers while no `ApiTokens` is bound.
+fn tokens_unavailable() -> String {
+    format!(
+        "return new WP_Error( '{UNAVAILABLE_CODE}', __( '{UNAVAILABLE_MESSAGE}' ), array( 'status' => 501, 'area' => 'tokens' ) );"
+    )
+}
+
+/// `$code` (a `return new WP_Error( … );`) evaluated.
+fn error(code: &str) -> Result<Value, NativeError> {
+    speedyspec_php::eval("speedyspec://admin/auth", code)
+        .map_err(|e| NativeError::throw("Error", e.to_string()))
+}
+
 /// `_ss_admin_bearer_authentication_errors( $result )`.
 pub(crate) fn authentication_errors(args: &[Value]) -> Result<Value, NativeError> {
     let result = args.first().cloned().unwrap_or(Value::Null);
@@ -191,8 +274,9 @@ pub(crate) fn authentication_errors(args: &[Value]) -> Result<Value, NativeError
     match STATUS.with(Cell::get) {
         Status::None => Ok(result),
         Status::Authenticated => Ok(Value::Bool(true)),
-        Status::Rejected => speedyspec_php::eval("speedyspec://admin/auth", INVALID_SESSION)
-            .map_err(|e| NativeError::throw("Error", e.to_string())),
+        Status::Rejected => error(INVALID_SESSION),
+        Status::TokenRejected => error(INVALID_TOKEN),
+        Status::TokensUnavailable => error(&tokens_unavailable()),
     }
 }
 
@@ -201,8 +285,9 @@ pub(crate) fn authentication_errors(args: &[Value]) -> Result<Value, NativeError
 pub(crate) fn soil(dirty: bool) -> bool {
     if dirty {
         STATUS.with(|s| s.set(Status::Authenticated));
+        SCOPES.with(|s| *s.borrow_mut() = Some(Vec::new()));
     }
-    STATUS.with(Cell::get) == Status::None
+    STATUS.with(Cell::get) == Status::None && request_token_scopes().is_none()
 }
 
 #[cfg(test)]

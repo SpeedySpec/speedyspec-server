@@ -2,6 +2,11 @@
 //! WordPress's serve order; its operation routes are REST bindings under the namespace, served by the operation
 //! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`), never in a public app.
 //!
+//! A request authenticated by a fine-grained API token ([`AdminRestRoutes::with_token_scopes`]) reaches only what its
+//! scopes allow: after route matching and before the permission check, a plain or operation route whose name,
+//! write-ness or current blog the scopes do not cover answers 403 `ss_admin_token_scope`. The token user's
+//! capabilities still apply after that.
+//!
 //! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
 //! REST request; the composition root adapts it to the operation dispatcher).
 
@@ -19,6 +24,7 @@ use speedyspec_rest_contracts::{
     RestBinding, RestMethod, RestRequest, RestResponse, SharedRequest,
 };
 use speedyspec_transport_contracts::BindingStore;
+use speedyspec_wp_tokens_contracts::{TokenScope, scopes_allow};
 
 /// The worker environment variable that names the app's role.
 pub const APP_ROLE_ENV: &str = "SPEEDYSPEC_APP_ROLE";
@@ -37,10 +43,18 @@ pub struct AdminRestRoutes {
     routes: Rc<dyn RouteRegistry>,
     enabled: bool,
     rest_url: RestUrl,
+    token_scopes: TokenScopes,
+    current_blog: CurrentBlog,
 }
 
 /// The REST root (`https://example.com/wp-json`, no trailing slash), read when a link is written.
 pub type RestUrl = Rc<dyn Fn() -> String>;
+
+/// The scopes of the API token the current request authenticated with; `None` when it did not authenticate with one.
+pub type TokenScopes = Rc<dyn Fn() -> Option<Vec<TokenScope>>>;
+
+/// The current blog's id (WordPress's `get_current_blog_id()`).
+pub type CurrentBlog = Rc<dyn Fn() -> u64>;
 
 impl AdminRestRoutes {
     /// Routes from `routes`; when not `enabled` (not the admin API app) nothing is ever answered.
@@ -50,7 +64,35 @@ impl AdminRestRoutes {
             routes,
             enabled,
             rest_url: Rc::new(String::new),
+            token_scopes: Rc::new(|| None),
+            current_blog: Rc::new(|| 1),
         }
+    }
+
+    /// The scopes of the request's API token, asked once per matched route: a token request reaches only the routes,
+    /// access and blogs they allow. Without it (or when it answers `None`) nothing is limited.
+    pub fn with_token_scopes(mut self, token_scopes: TokenScopes) -> Self {
+        self.token_scopes = token_scopes;
+        self
+    }
+
+    /// The current blog a token's scopes are checked against; blog 1 (a single site's) without it.
+    pub fn with_current_blog(mut self, current_blog: CurrentBlog) -> Self {
+        self.current_blog = current_blog;
+        self
+    }
+
+    /// Whether the request's token, if any, allows calling `route` with `method` on the current blog. A write is any
+    /// method but `GET`, `HEAD` and `OPTIONS` (the method after WordPress's `_method` / `X-HTTP-Method-Override`).
+    fn token_allows(&self, route: &RouteName, method: RestMethod) -> bool {
+        let Some(scopes) = (self.token_scopes)() else {
+            return true;
+        };
+        let write = !matches!(
+            method,
+            RestMethod::Get | RestMethod::Head | RestMethod::Options
+        );
+        scopes_allow(&scopes, route.as_str(), write, (self.current_blog)())
     }
 
     /// The REST root the namespace index links to (`up`, and its own route's `self`): WordPress's `rest_url()`.
@@ -281,6 +323,22 @@ fn operation_error(error: AdminError) -> OperationError {
     out
 }
 
+/// The answer to a token request its scopes do not allow.
+fn token_scope_refused() -> RestResponse {
+    reply_response(AdminReply {
+        status: 403,
+        body: Value::map([
+            ("code", Value::from("ss_admin_token_scope")),
+            (
+                "message",
+                Value::from("Sorry, this API token does not allow that."),
+            ),
+            ("data", Value::map([("status", Value::Int(403))])),
+        ]),
+        headers: Vec::new(),
+    })
+}
+
 /// WordPress's answer to a refused `permission_callback`: `rest_forbidden` with `rest_authorization_required_code()`.
 fn forbidden(signed_in: bool) -> RestResponse {
     let status: u16 = if signed_in { 403 } else { 401 };
@@ -313,6 +371,10 @@ impl NativeRoutes for AdminRestRoutes {
         let Some(found) = self.router.find(method, &path) else {
             return self.namespace_index(method, &path);
         };
+        // Before any permission check: a plain route's capability and an operation route's own permission alike.
+        if !self.token_allows(&found.route.name, method) {
+            return Some(token_scope_refused());
+        }
         let RouteHandler::Plain(handler) = &found.route.handler else {
             // Operation routes are served by the operation route table.
             return None;

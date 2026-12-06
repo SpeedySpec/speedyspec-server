@@ -16,6 +16,7 @@ use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind, ScriptModules};
 use speedyspec_wp_sites_contracts::MySites;
+use speedyspec_wp_tokens_contracts::TokenScope;
 use speedyspec_wp_users_contracts::{
     Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId,
     UserProfiles, Users,
@@ -70,6 +71,9 @@ pub struct ShellPorts {
     pub database: Rc<dyn DatabaseHealth>,
     /// The connected installations `My Sites` lists; `None` when the members area is unbound.
     pub members: Option<Rc<dyn MemberSites>>,
+    /// The scopes of the API token the request authenticated with; `None` when it did not authenticate with one.
+    /// `sites` lists only the blogs they reach.
+    pub token_scopes: Option<Vec<TokenScope>>,
 }
 
 /// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and

@@ -215,7 +215,7 @@ const CORS_HEADERS: [&str; 6] = [
 
 /// Whether `route` (leading slash optional) is in the admin API's namespace; routes match case-insensitively, as in
 /// WordPress.
-fn in_admin_namespace(route: &str) -> bool {
+pub(crate) fn in_admin_namespace(route: &str) -> bool {
     let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
     route
         .strip_prefix(&format!("/{NAMESPACE}"))
@@ -224,7 +224,7 @@ fn in_admin_namespace(route: &str) -> bool {
 
 /// The REST route the request serves, as `rest_api_loaded()` reads it: the `rest_route` query var, else
 /// `$_GET['rest_route']`.
-fn served_route() -> Option<String> {
+pub(crate) fn served_route() -> Option<String> {
     let code = "if ( isset( $GLOBALS['wp'] ) && is_object( $GLOBALS['wp'] ) && ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) { return (string) $GLOBALS['wp']->query_vars['rest_route']; } return isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ? $_GET['rest_route'] : null;";
     match speedyspec_php::eval("speedyspec://admin/exit-route", code) {
         Ok(Value::Str(route)) => Some(route),

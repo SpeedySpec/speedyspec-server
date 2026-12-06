@@ -495,6 +495,7 @@ impl World {
             runtime_version: "9.8.7",
             database: self.database.clone(),
             members: None,
+            token_scopes: None,
         }
     }
 

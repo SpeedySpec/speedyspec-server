@@ -19,6 +19,7 @@ speedyspec-operation-contracts.workspace = true
 speedyspec-rest = { path = "../speedyspec-rest" }
 speedyspec-rest-contracts.workspace = true
 speedyspec-transport-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-container.workspace = true
