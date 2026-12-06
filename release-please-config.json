@@ -459,6 +459,11 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-wp-users-memory": {
+      "component": "speedyspec-wp-users-memory",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-abilities": {
       "component": "speedyspec-abilities",
       "skip-github-release": true,
@@ -481,6 +486,21 @@
     },
     "crates/speedyspec-admin-rest": {
       "component": "speedyspec-admin-rest",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-shell": {
+      "component": "speedyspec-admin-shell",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-parity": {
+      "component": "speedyspec-admin-parity",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-auth-jwt": {
+      "component": "speedyspec-wp-auth-jwt",
       "skip-github-release": true,
       "skip-changelog": true
     },

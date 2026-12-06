@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "The admin route API: the page registry, the menu builder and the admin router behind ss-admin-api/v1."
 edition.workspace = true

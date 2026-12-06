@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-users"
-version = "0.2.0"
+version = "0.4.0"
 publish = false
 description = "WordPress's users rules: WP_Roles' steps, the role option store, map_meta_cap(), has_cap(), the super admins, and reading users (get_data_by(), the user caches, sanitize_user_field())."
 edition.workspace = true
@@ -21,6 +21,7 @@ speedyspec-wp-db-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 
 [dev-dependencies]
+speedyspec-wp-users-memory = { path = "../speedyspec-wp-users-memory" }
 speedyspec-data.workspace = true
 speedyspec-wp-hooks.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
