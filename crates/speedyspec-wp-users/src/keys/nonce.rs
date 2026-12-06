@@ -11,7 +11,7 @@ use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 use speedyspec_wp_users_contracts::UserError;
 use subtle::ConstantTimeEq;
 
-use super::KeyPorts;
+use super::{KeyPorts, SaltCache};
 use crate::php::{hook_error, hs, hv, pv};
 
 /// PHP's `E_WARNING`.
@@ -59,14 +59,16 @@ pub fn create_nonce(action: &PhpValue, ports: &KeyPorts) -> Result<PhpValue, Use
 /// `false` after the `wp_verify_nonce_failed` action. An empty nonce (`''` or `'0'`) is `false` before anything
 /// is hashed, with no action.
 ///
-/// `refuse` is fail-closed's flag: this request's `nonce` key is a stand-in, so nothing verifies. The nonce is
-/// still hashed and refused, and the failure action still runs.
+/// Fails closed: when this request's `nonce` key is a stand-in, nothing verifies. The flag is read from `cache`
+/// after each hash (whose `wp_hash()` → `wp_salt( 'nonce' )` filled it), without the `salt` filter, so a refused
+/// verify's hooks are exactly a plain failure's: the same `salt` calls, then `wp_verify_nonce_failed`.
 pub fn verify_nonce(
     nonce: &PhpValue,
     action: &PhpValue,
-    refuse: bool,
+    cache: &SaltCache,
     ports: &KeyPorts,
 ) -> Result<PhpValue, UserError> {
+    let refused = || cache.stand_in(b"nonce") == Some(true);
     // $nonce = (string) $nonce;
     let nonce = php_concat(nonce, ports)?;
     let (user, uid) = owner(action, ports)?;
@@ -78,12 +80,12 @@ pub fn verify_nonce(
     let tick = readable(&ports.tick.wp_nonce_tick(&hv(action))?, "wp_nonce_tick()")?;
 
     // Nonce generated 0-12 hours ago.
-    if equals(&expected(&tick, action, &uid, &token, ports)?, &nonce) && !refuse {
+    if equals(&expected(&tick, action, &uid, &token, ports)?, &nonce) && !refused() {
         return Ok(PhpValue::Int(1));
     }
     // Nonce generated 12-24 hours ago.
     let previous = arithmetic(&tick, Op::Subtract, &PhpValue::Int(1), ports)?;
-    if equals(&expected(&previous, action, &uid, &token, ports)?, &nonce) && !refuse {
+    if equals(&expected(&previous, action, &uid, &token, ports)?, &nonce) && !refused() {
         return Ok(PhpValue::Int(2));
     }
 
@@ -141,19 +143,26 @@ fn expected(
     let hashed = ports
         .hasher
         .wp_hash(&hs(&data), &hs(b"nonce"), &hs(b"md5"))?;
-    let hashed = substr_arg(&readable(&hashed, "wp_hash()")?, ports)?;
+    let hashed = string_arg("substr", &readable(&hashed, "wp_hash()")?, ports)?;
     let start = hashed.len().saturating_sub(12);
     let end = (start + 10).min(hashed.len());
     Ok(hashed[start..end].to_vec())
 }
 
-/// `substr()`'s `$string` argument, coerced as PHP does without `strict_types`.
-fn substr_arg(value: &PhpValue, ports: &KeyPorts) -> Result<Vec<u8>, UserError> {
+/// A string function's `$string` argument (`substr()`, `strtolower()`), coerced as PHP does without
+/// `strict_types`: a scalar converted, `null` as `''` with PHP's deprecation, an array or object PHP's `TypeError`.
+pub(super) fn string_arg(
+    function: &str,
+    value: &PhpValue,
+    ports: &KeyPorts,
+) -> Result<Vec<u8>, UserError> {
     match value {
         PhpValue::Null => {
             ports.notices.trigger_error(
                 "",
-                "substr(): Passing null to parameter #1 ($string) of type string is deprecated",
+                &format!(
+                    "{function}(): Passing null to parameter #1 ($string) of type string is deprecated"
+                ),
                 E_DEPRECATED,
             )?;
             Ok(Vec::new())
@@ -162,7 +171,7 @@ fn substr_arg(value: &PhpValue, ports: &KeyPorts) -> Result<Vec<u8>, UserError> 
         | PhpValue::Object { .. }
         | PhpValue::Custom { .. }
         | PhpValue::Enum { .. } => Err(UserError::Type(format!(
-            "substr(): Argument #1 ($string) must be of type string, {} given",
+            "{function}(): Argument #1 ($string) must be of type string, {} given",
             type_name(value)
         ))),
         other => Ok(to_php_string(other)),
@@ -200,14 +209,15 @@ fn readable(value: &HookValue, from: &str) -> Result<PhpValue, UserError> {
     })
 }
 
-/// `time()`, from the clock's `microtime()`.
+/// `time()`, from the clock's `microtime()` (`"msec sec"`). An answer without whole seconds is an error, never
+/// time 0, which would mint nonces for 1970.
 fn time(ports: &KeyPorts) -> Result<i64, UserError> {
     let micro = ports.clock.microtime()?;
-    Ok(String::from_utf8_lossy(&micro)
+    String::from_utf8_lossy(&micro)
         .split(' ')
         .nth(1)
         .and_then(|s| s.parse().ok())
-        .unwrap_or(0))
+        .ok_or_else(|| UserError::Hook("the clock's microtime() answered no whole seconds".into()))
 }
 
 /// The two operators the nonces use.

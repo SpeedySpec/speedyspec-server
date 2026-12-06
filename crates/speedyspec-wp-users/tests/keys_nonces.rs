@@ -1264,8 +1264,8 @@ struct Site {
     admin_url: RefCell<PhpValue>,
     referer: RefCell<PhpValue>,
     ajax: Cell<bool>,
-    /// The verifier port's `refuse` flag: whether this request's `nonce` key is a stand-in.
-    refuse: Cell<bool>,
+    /// What `microtime()` answers instead of the clock, when set.
+    microtime: RefCell<Option<Vec<u8>>>,
     hooks: WpHookApi,
     cache: SaltCache,
     store: Store,
@@ -1295,6 +1295,8 @@ struct Ctx {
     at: i64,
     /// The recorder's named filters.
     filters: Vec<String>,
+    /// Whether the `nonce` key is a stand-in: no `NONCE_*` constant, and the Secrets API unavailable.
+    stand_in: bool,
 }
 
 impl Ctx {
@@ -1312,6 +1314,10 @@ impl Ctx {
         self.cookie = true;
         self
     }
+    fn stand_in(mut self) -> Ctx {
+        self.stand_in = true;
+        self
+    }
     fn filter(mut self, name: &str) -> Ctx {
         self.filters.push(name.to_owned());
         self
@@ -1324,7 +1330,10 @@ impl Site {
     /// A site under `keys_fixed`' constants, its ports wired and leaked for the test's life.
     fn open(ctx: &Ctx) -> &'static Site {
         let site: &'static Site = Box::leak(Box::new(Site {
-            constants: keys_fixed(),
+            constants: keys_fixed()
+                .into_iter()
+                .filter(|(name, _)| !(ctx.stand_in && name.starts_with("NONCE_")))
+                .collect(),
             translations: RefCell::new(HashMap::new()),
             clock: Cell::new(CLOCK + ctx.at),
             user: RefCell::new(wp_user(ctx.user)),
@@ -1333,10 +1342,14 @@ impl Site {
             admin_url: RefCell::new(s(ADMIN_URL)),
             referer: RefCell::new(PhpValue::Bool(false)),
             ajax: Cell::new(false),
-            refuse: Cell::new(false),
+            microtime: RefCell::new(None),
             hooks: hooks(),
             cache: SaltCache::new(),
-            store: Store::default(),
+            store: if ctx.stand_in {
+                Store::failing(At::Get, SecretsError::Unavailable("test outage".into()))
+            } else {
+                Store::default()
+            },
             calls: RefCell::new(Vec::new()),
             log: RefCell::new(Vec::new()),
             failed: RefCell::new(Vec::new()),
@@ -1468,7 +1481,7 @@ impl Site {
     }
 
     fn verify(&self, nonce: &PhpValue, action: &PhpValue) -> Result<PhpValue, UserError> {
-        verify_nonce(nonce, action, self.refuse.get(), self.ports())
+        verify_nonce(nonce, action, &self.cache, self.ports())
     }
 
     fn admin_referer(
@@ -1733,6 +1746,9 @@ impl RequestValues for Site {
 
 impl Microtime for Site {
     fn microtime(&self) -> Result<Vec<u8>, UserError> {
+        if let Some(answer) = self.microtime.borrow().clone() {
+            return Ok(answer);
+        }
         Ok(format!("0.50000000 {}", self.clock.get()).into_bytes())
     }
 }
@@ -2195,6 +2211,7 @@ fn ctx_of(context: Option<&serde_json::Value>, clock_key: &str) -> Ctx {
     };
     Ctx {
         user,
+        stand_in: false,
         cookie: context
             .get("cookie")
             .and_then(|c| c.as_bool())
@@ -2445,33 +2462,117 @@ fn failure_action_args() {
     assert_eq!(warnings, 2);
 }
 
-/// When this request's `nonce` key is a stand-in, nothing verifies: false after the failure action.
+/// When this request's `nonce` key is a stand-in, nothing verifies, and the trace is exactly a plain failure's:
+/// the same `salt` calls in the same order, then `wp_verify_nonce_failed`. No extra `salt` call finds the flag.
 #[test]
 fn refused_when_stand_in() {
     let action = s("compat-action");
-    let nonce = made(&action, &Ctx::admin());
+    // The spec: RC2's trace of a plain failure.
+    let plain = Site::open(&Ctx::admin());
+    assert_eq!(
+        plain.verify(&s("bad"), &action).expect("verify"),
+        PhpValue::Bool(false)
+    );
+    let failure = plain.hooks_run();
+    assert_eq!(
+        failure,
+        vec!["nonce_life", "salt", "salt", "wp_verify_nonce_failed"]
+    );
+
+    // A nonce made and verified in one request whose `nonce` key is a stand-in: the hash matches (the same
+    // stand-in both times), and it is refused.
     for at in [0, 43_200] {
-        let site = Site::open(&Ctx::admin().at(at));
-        site.refuse.set(true);
+        let site = Site::open(&Ctx::admin().stand_in());
+        let nonce = site.create(&action).expect("create");
+        let (_, stood_in) = salt(&s("nonce"), &site.cache, site.ports()).expect("salt");
+        assert!(stood_in, "the nonce key is a stand-in");
+        site.log.borrow_mut().clear();
+        site.clock.set(CLOCK + at);
         assert_eq!(
             site.verify(&nonce, &action).expect("verify"),
             PhpValue::Bool(false),
             "+{at}"
         );
+        assert_eq!(site.hooks_run(), failure, "+{at}");
+        assert_eq!(site.failed.borrow().len(), 1, "+{at}");
+    }
+
+    // The control: the same round trip in one request with real keys answers RC2's 1 and 2, with RC2's trace.
+    for (at, answer, trace) in [
+        (0, PhpValue::Int(1), vec!["nonce_life", "salt"]),
+        (43_200, PhpValue::Int(2), vec!["nonce_life", "salt", "salt"]),
+    ] {
+        let site = Site::open(&Ctx::admin());
+        let nonce = site.create(&action).expect("create");
+        site.log.borrow_mut().clear();
+        site.clock.set(CLOCK + at);
         assert_eq!(
-            site.hooks_run(),
-            vec!["nonce_life", "salt", "salt", "wp_verify_nonce_failed"],
+            site.verify(&nonce, &action).expect("verify"),
+            answer,
             "+{at}"
         );
+        assert_eq!(site.hooks_run(), trace, "+{at}");
     }
+
     // An empty nonce is still false before anything else.
-    let site = Site::open(&Ctx::admin());
-    site.refuse.set(true);
+    let site = Site::open(&Ctx::admin().stand_in());
     assert_eq!(
         site.verify(&s("0"), &action).expect("verify"),
         PhpValue::Bool(false)
     );
     assert!(site.log().is_empty());
+}
+
+/// `PlainProperties` reads a plain object's property and fails closed on a live object, which it can't read: a
+/// misbinding never turns a logged-in user into uid 0.
+#[test]
+fn plain_properties_fail_closed() {
+    assert_eq!(
+        PlainProperties.prop(&wp_user(5), "ID").expect("ID"),
+        PhpValue::Int(5)
+    );
+    assert_eq!(
+        PlainProperties
+            .prop(&wp_user(5), "user_login")
+            .expect("missing"),
+        PhpValue::Null
+    );
+    assert_eq!(
+        PlainProperties
+            .prop(&HookValue::Int(3), "ID")
+            .expect("not an object"),
+        PhpValue::Null
+    );
+    let live = HookValue::Opaque(Rc::new("payload-7f3a"));
+    match PlainProperties.prop(&live, "ID") {
+        Err(UserError::Hook(message)) => assert!(!message.contains("payload-7f3a")),
+        other => panic!("expected a hook error, got {other:?}"),
+    }
+    // Through a create: an error, and never a logged-out nonce.
+    let site = Site::open(&Ctx::admin());
+    *site.user.borrow_mut() = live;
+    assert!(matches!(
+        site.create(&s("compat-action")),
+        Err(UserError::Hook(_))
+    ));
+    assert!(site.hooks_run().is_empty());
+}
+
+/// A `microtime()` with no seconds is an error, never the tick of time 0.
+#[test]
+fn clock_must_parse() {
+    for answer in ["garbage", "0.5", "0.5 soon", ""] {
+        let site = Site::open(&Ctx::admin());
+        *site.microtime.borrow_mut() = Some(answer.as_bytes().to_vec());
+        assert!(
+            matches!(site.tick(&s("a")), Err(UserError::Hook(_))),
+            "{answer:?}"
+        );
+        assert!(site.create(&s("a")).is_err(), "{answer:?}");
+    }
+    let site = Site::open(&Ctx::admin());
+    *site.microtime.borrow_mut() = Some(b"0.25000000 86400".to_vec());
+    assert_eq!(site.tick(&s("a")).expect("tick"), float(2.0));
 }
 
 fn calls_from(site: &Site, first: &str) -> Vec<String> {

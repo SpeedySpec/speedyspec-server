@@ -5,19 +5,17 @@
 //! ends the request through the [`Die`](speedyspec_wp_users_contracts::Die) port.
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
+use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 use speedyspec_wp_users_contracts::UserError;
 
 use super::KeyPorts;
+use super::nonce::string_arg;
 use super::salt::cache_slot;
 use crate::php::{hook_error, hv, pv, truthy};
 
 /// The `_doing_it_wrong()` message for a check without an action.
 const SPECIFY: &str = "You should specify an action to be verified by using the first parameter.";
-
-/// PHP's `E_DEPRECATED`.
-const E_DEPRECATED: i64 = 8192;
 
 /// `check_admin_referer( $action, $query_arg )`: the nonce in `$_REQUEST[ $query_arg ]`, verified, then the
 /// `check_admin_referer` action. A failure calls `wp_nonce_ays( $action )` and `die()`, unless `$action` is the
@@ -122,33 +120,9 @@ fn request(key: &PhpValue, ports: &KeyPorts) -> Result<Option<PhpValue>, UserErr
         .filter(|value| !matches!(value, PhpValue::Null)))
 }
 
-/// `strtolower( $value )` without `strict_types`: ASCII only (PHP 8.2+), a scalar coerced, `null` as `''` with
-/// PHP's deprecation, and an array or object PHP's `TypeError`.
+/// `strtolower( $value )`: ASCII only (PHP 8.2+), its argument coerced as [`string_arg`] does.
 fn strtolower(value: &PhpValue, ports: &KeyPorts) -> Result<Vec<u8>, UserError> {
-    let text = match value {
-        PhpValue::Null => {
-            ports.notices.trigger_error(
-                "",
-                "strtolower(): Passing null to parameter #1 ($string) of type string is deprecated",
-                E_DEPRECATED,
-            )?;
-            Vec::new()
-        }
-        PhpValue::Array(_) => {
-            return Err(UserError::Type(
-                "strtolower(): Argument #1 ($string) must be of type string, array given".into(),
-            ));
-        }
-        PhpValue::Object { class, .. }
-        | PhpValue::Custom { class, .. }
-        | PhpValue::Enum { class, .. } => {
-            return Err(UserError::Type(format!(
-                "strtolower(): Argument #1 ($string) must be of type string, {class} given"
-            )));
-        }
-        other => to_php_string(other),
-    };
-    Ok(text.to_ascii_lowercase())
+    Ok(string_arg("strtolower", value, ports)?.to_ascii_lowercase())
 }
 
 /// The verifier's answer as the check returns it.

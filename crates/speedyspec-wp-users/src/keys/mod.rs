@@ -48,15 +48,20 @@ pub trait PropertyReader {
     fn prop(&self, object: &HookValue, name: &str) -> Result<PhpValue, UserError>;
 }
 
-/// A [`PropertyReader`] over objects Rust holds as plain values. Anything else (a value that isn't an object, a
-/// missing property, or a live object only PHP can read) reads as `null`, where PHP would also warn.
+/// A [`PropertyReader`] over objects Rust holds as plain values. A plain value that isn't an object, or an object
+/// without the property, reads as `null` (where PHP would also warn). A live object only PHP can read is an error,
+/// never `null`: failing open would make every logged-in user uid 0.
 pub struct PlainProperties;
 
 impl PropertyReader for PlainProperties {
     fn prop(&self, object: &HookValue, name: &str) -> Result<PhpValue, UserError> {
-        Ok(crate::php::pv(object)
-            .as_ref()
-            .and_then(|object| crate::php::prop(object, name).cloned())
+        let object = crate::php::pv(object).ok_or_else(|| {
+            UserError::Hook(
+                "PlainProperties was given a live PHP object, which only PHP can read".into(),
+            )
+        })?;
+        Ok(crate::php::prop(&object, name)
+            .cloned()
             .unwrap_or(PhpValue::Null))
     }
 }
@@ -134,6 +139,17 @@ impl SaltCache {
             duplicated: RefCell::new(None),
             logged: Cell::new(false),
         }
+    }
+}
+
+impl SaltCache {
+    /// Whether this request's `wp_salt( $scheme )` holds a stand-in, read without running the `salt` filter;
+    /// `None` when the request hasn't computed the scheme (or `wp_salt()` is rebound in PHP).
+    pub fn stand_in(&self, scheme: &[u8]) -> Option<bool> {
+        self.salts
+            .borrow()
+            .get(scheme)
+            .map(|answer| answer.stand_in)
     }
 }
 
