@@ -14,6 +14,7 @@
 //! menu sets and puts back, and everything entering a classic screen changes).
 
 mod admin_init_guard;
+mod admin_request;
 mod auth;
 mod callables;
 mod classic;
@@ -95,7 +96,7 @@ struct State {
     container: Rc<Container>,
     /// The shell's ports for the gate's dispatch, when this app serves the gate.
     gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
-    /// Whether this app serves the extension routes: their core page data and the `after_switch_theme` guard.
+    /// Whether this app serves the extension routes: the `after_switch_theme` guard.
     extensions: Cell<bool>,
 }
 
@@ -137,8 +138,8 @@ impl AdminArea {
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
         "_ss_admin_core_page_data_callback",
-        "_wp_admin_guard_after_switch_theme",
-        "_wp_admin_end_after_switch_theme_guard",
+        "_ss_admin_guard_after_switch_theme",
+        "_ss_admin_end_after_switch_theme_guard",
         "add_menu_page",
         "add_submenu_page",
         "add_management_page",
@@ -209,9 +210,7 @@ impl AdminArea {
     }
 
     /// Serves the extension routes' PHP side (only the admin API app does, where their registrar runs): each request,
-    /// a core page whose site data a registrar gave from Rust is registered by WordPress without its PHP
-    /// `data_callback` (the `wp_admin_core_page_data_callback` filter), and `after_switch_theme` is guarded on an
-    /// `ss-admin-api/v1` request.
+    /// `after_switch_theme` is guarded on an `ss-admin-api/v1` request.
     pub fn serve_extensions(&self) {
         self.state.extensions.set(true);
     }
@@ -567,17 +566,17 @@ impl NativeArea for AdminArea {
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }
-        if self.state.extensions.get()
-            && wp::call("function_exists", &[Value::Str("add_filter".into())])
-                .is_ok_and(|v| wp::truthy(&v))
-        {
-            pages::keep_rust_core_page_data();
+        if self.state.extensions.get() {
             extensions::after_switch::request_start();
         }
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
         }
         self.state.rust_data.remember(&self.state.pages);
+        // Whichever registrar gave a core page Rust data, WordPress registers that page without its PHP data callback.
+        if self.state.rust_data.has_source(&self.state.pages) {
+            pages::keep_rust_core_page_data();
+        }
     }
 
     fn request_end(&self) {

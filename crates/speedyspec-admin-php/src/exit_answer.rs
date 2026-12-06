@@ -28,7 +28,8 @@
 //! - else nothing: the request ended on its own terms.
 //!
 //! An exit during `dispatch()` never reaches `rest_pre_serve_request`, where the admin API's CORS answer is sent
-//! (`speedyspec-rest-php`'s decorator), so for a `ss-admin-api/v1` request this path sends it itself: the allow list's
+//! (`speedyspec-rest-php`'s decorator), so for a `ss-admin-api/v1` request (`crate::admin_request`, which also knows
+//! the request on `init`, before it is parsed) this path sends it itself: the allow list's
 //! headers for an allowed `Origin`, none for any other, after taking back the `Access-Control-*` headers WordPress's
 //! `serve_request()` sends to every origin; and `Vary: Origin` always.
 //!
@@ -38,7 +39,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use speedyspec_admin::cors::CorsPolicy;
-use speedyspec_admin_contracts::NAMESPACE;
 use speedyspec_admin_extensions::{GuardEnding, GuardExitAnswer};
 use speedyspec_admin_shell::{DataExitAnswer, ScreenExitAnswer};
 use speedyspec_hooks::Value;
@@ -348,25 +348,6 @@ const CORS_HEADERS: [&str; 6] = [
     "Access-Control-Max-Age",
 ];
 
-/// Whether `route` (leading slash optional) is in the admin API's namespace; routes match case-insensitively, as in
-/// WordPress.
-pub(crate) fn in_admin_namespace(route: &str) -> bool {
-    let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
-    route
-        .strip_prefix(&format!("/{NAMESPACE}"))
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-/// The REST route the request serves, as `rest_api_loaded()` reads it: the `rest_route` query var, else
-/// `$_GET['rest_route']`.
-fn served_route() -> Option<String> {
-    let code = "if ( isset( $GLOBALS['wp'] ) && is_object( $GLOBALS['wp'] ) && ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) { return (string) $GLOBALS['wp']->query_vars['rest_route']; } return isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ? $_GET['rest_route'] : null;";
-    match speedyspec_php::eval("speedyspec://admin/exit-route", code) {
-        Ok(Value::Str(route)) => Some(route),
-        _ => None,
-    }
-}
-
 /// The request's `Origin` header, read through the compiler so the JIT `$_SERVER` is filled.
 fn origin() -> Option<String> {
     match speedyspec_php::eval(
@@ -409,7 +390,7 @@ pub(crate) fn exit_handler(cors: &CorsPolicy) -> Result<Value, NativeError> {
         return Ok(Value::Null);
     }
     try_call("header_remove", &[Value::Str("Location".into())]);
-    if served_route().as_deref().is_some_and(in_admin_namespace) {
+    if crate::admin_request::is_admin_api_request() {
         send_cors(cors);
     }
     if try_call("status_header", &[Value::Int(i64::from(status))]).is_none() {

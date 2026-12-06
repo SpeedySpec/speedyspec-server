@@ -295,6 +295,18 @@ const CASES: &[(&str, Case)] = &[
         case_after_switch_theme_elsewhere,
     ),
     (
+        "after_switch_theme_guarded_on_rest_paths",
+        case_after_switch_theme_rest_paths,
+    ),
+    (
+        "after_switch_theme_unguarded_for_a_non_string_rest_route",
+        case_after_switch_theme_non_string_route,
+    ),
+    (
+        "after_switch_theme_defers_to_the_wordpress_pair",
+        case_after_switch_theme_wordpress_pair,
+    ),
+    (
         "editor_sees_plugin_page_under_settings",
         case_editor_plugin_page_under_settings,
     ),
@@ -2634,7 +2646,7 @@ fn case_after_switch_theme_returns(php: &Php, _: &AdminArea) -> Result<(), Strin
     expect_php(
         php,
         "$level = ob_get_level(); ob_start(); do_action('after_switch_theme', 'Old', null); $printed = ob_get_clean();
-         return [$printed, ob_get_level() === $level, _wp_admin_admin_init_exit_response(), has_filter('wp_redirect', '_wp_admin_redirect_filter'), $GLOBALS['_wp_admin_after_switch_theme_level'] ?? null];",
+         return [$printed, ob_get_level() === $level, _wp_admin_admin_init_exit_response(), has_filter('wp_redirect', '_wp_admin_redirect_filter'), $GLOBALS['_ss_admin_after_switch_theme_level'] ?? null];",
         php_values(vec![
             s(""),
             Value::Bool(true),
@@ -2657,6 +2669,75 @@ fn case_after_switch_theme_elsewhere(php: &Php, _: &AdminArea) -> Result<(), Str
         php,
         "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded']];",
         php_values(vec![s("printed"), Value::Bool(false)]),
+    )
+}
+
+/// An admin API request in path form, with no `rest_route` query (`after_switch_theme` runs on `init`, before the
+/// request is parsed): the pretty `/wp-json/…` and the PATHINFO `/index.php/wp-json/…` are both guarded.
+fn case_after_switch_theme_rest_paths(php: &Php, _: &AdminArea) -> Result<(), String> {
+    for uri in [
+        "/wp-json/ss-admin-api/v1/router",
+        "/index.php/wp-json/ss-admin-api/v1/router?path=themes.php",
+    ] {
+        reset(php)?;
+        run(
+            php,
+            &format!(
+                "unset($_GET['rest_route']); $_SERVER['REQUEST_URI'] = '{uri}';
+                 add_action('after_switch_theme', function () {{ echo 'printed'; $GLOBALS['guarded'] = isset($GLOBALS['_wp_admin_init_guard']); }});"
+            ),
+        )?;
+        expect_php(
+            php,
+            "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded'], isset($GLOBALS['_wp_admin_init_guard'])];",
+            php_values(vec![s(""), Value::Bool(true), Value::Bool(false)]),
+        )
+        .map_err(|e| format!("{uri}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// A `rest_route` query that is not a string names no route, whatever the path says: unguarded, as in the reference.
+fn case_after_switch_theme_non_string_route(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = ['/ss-admin-api/v1/router']; $_SERVER['REQUEST_URI'] = '/wp-json/ss-admin-api/v1/router';
+         add_action('after_switch_theme', function () { echo 'printed'; $GLOBALS['guarded'] = isset($GLOBALS['_wp_admin_init_guard']); });",
+    )?;
+    expect_php(
+        php,
+        "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded']];",
+        php_values(vec![s("printed"), Value::Bool(false)]),
+    )
+}
+
+/// WordPress's own pair (`_wp_admin_guard_after_switch_theme()`, `_wp_admin_end_after_switch_theme_guard()`), hooked
+/// on `after_switch_theme`, guards the switch: the Rust guard stands aside, so it is never guarded twice. (Without
+/// the pair, the cases above: the Rust guard guards.)
+fn case_after_switch_theme_wordpress_pair(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/ss-admin-api/v1/router';
+         if (!function_exists('_wp_admin_guard_after_switch_theme')) { function _wp_admin_guard_after_switch_theme() { $GLOBALS['php_guard'][] = 'start'; } }
+         if (!function_exists('_wp_admin_end_after_switch_theme_guard')) { function _wp_admin_end_after_switch_theme_guard() { $GLOBALS['php_guard'][] = 'end'; } }
+         add_action('after_switch_theme', '_wp_admin_guard_after_switch_theme', PHP_INT_MIN, 0);
+         add_action('after_switch_theme', '_wp_admin_end_after_switch_theme_guard', PHP_INT_MAX, 0);
+         add_action('after_switch_theme', function () { echo 'printed'; $GLOBALS['seen'] = [isset($GLOBALS['_wp_admin_init_guard']), isset($GLOBALS['_ss_admin_after_switch_theme_level']), $GLOBALS['php_guard']]; });",
+    )?;
+    expect_php(
+        php,
+        "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['seen'], $GLOBALS['php_guard']];",
+        php_values(vec![
+            s("printed"),
+            php_values(vec![
+                Value::Bool(false),
+                Value::Bool(false),
+                php_values(vec![s("start")]),
+            ]),
+            php_values(vec![s("start"), s("end")]),
+        ]),
     )
 }
 

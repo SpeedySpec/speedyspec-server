@@ -90,6 +90,16 @@ impl RustPageData {
         );
     }
 
+    /// Whether a page the registrars gave data still has it as a [`PageData::Source`].
+    pub(crate) fn has_source(&self, pages: &MemoryPageRegistry) -> bool {
+        self.0.borrow().iter().any(|path| {
+            matches!(
+                pages.get(path).map(|page| page.data),
+                Some(PageData::Source(_))
+            )
+        })
+    }
+
     /// Forgets every path (the request ended).
     pub(crate) fn clear(&self) {
         self.0.borrow_mut().clear();
@@ -378,8 +388,8 @@ pub(crate) fn unregister_admin_page(
     Ok(Value::Bool(unregistered))
 }
 
-/// The `wp_admin_core_page_data_callback` callback (`$callback, $path, $context`), on the workers whose registrars
-/// give core pages Rust data: `null` for a site page whose data a registrar gave as a [`PageData::Source`] this
+/// The `wp_admin_core_page_data_callback` callback (`$callback, $path, $context`), added on a request whose registrars
+/// gave a page Rust data: `null` for a site page whose data a registrar gave as a [`PageData::Source`] this
 /// request, so WordPress registers the page without its PHP `data_callback` and the Rust data stays (see
 /// [`RustPageData`]); `$callback` unchanged for every other page and every network page.
 pub(crate) const CORE_PAGE_DATA_FILTER: &str = "_ss_admin_core_page_data_callback";
@@ -405,6 +415,11 @@ pub(crate) fn core_page_data_callback(
 
 /// Puts [`CORE_PAGE_DATA_FILTER`] on `wp_admin_core_page_data_callback`, taking its three arguments.
 pub(crate) fn keep_rust_core_page_data() {
+    if !crate::wp::call("function_exists", &[Value::Str("add_filter".into())])
+        .is_ok_and(|v| crate::wp::truthy(&v))
+    {
+        return;
+    }
     let _ = crate::wp::call(
         "add_filter",
         &[
