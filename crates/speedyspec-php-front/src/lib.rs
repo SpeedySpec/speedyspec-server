@@ -5,6 +5,7 @@
 //! - `listen`: the listening socket, and the FastCGI server side of each client connection.
 //! - `params`: the params a client may not set ([`strip_reserved`]).
 //! - `proxy`: the worker pool, and the FastCGI client side of each request.
+//! - `route`: which pool a request goes to, the hub's or one member's ([`route`]), and the member's rewrite.
 //!
 //! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to every worker it starts
 //! as `SPEEDYSPEC_FRONT_KEY` (hex), in the spec it writes on the worker's standard input: never in argv, a log, an
@@ -13,6 +14,7 @@
 mod listen;
 mod params;
 mod proxy;
+mod route;
 mod settings;
 
 use std::path::PathBuf;
@@ -23,6 +25,7 @@ use speedyspec_runtime_contract::WorkerSpec;
 use zeroize::Zeroizing;
 
 pub use params::strip_reserved;
+pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
 
 use crate::listen::Listener;
