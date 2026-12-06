@@ -2,7 +2,8 @@
 //! environment as the real worker does, serves FastCGI on the spec's socket one request at a time, and answers each
 //! request with a JSON line (its pid, argv, environment and params) followed by the request body as received.
 //!
-//! A request with the param `ECHO_SLEEP_MS` waits that long before answering.
+//! A request with the param `ECHO_SLEEP_MS` waits that long before answering; one with `ECHO_NO_READ` answers without
+//! reading its body.
 //!
 //! Cargo also runs this as a test, with no arguments: it then does nothing.
 
@@ -34,12 +35,15 @@ fn main() {
         let Ok(stream) = stream else { continue };
         let mut responder = Responder::new(stream);
         while let Ok(Some(head)) = responder.next_request() {
+            let no_read = head.params.iter().any(|(k, _)| k == b"ECHO_NO_READ");
             let mut body = Vec::new();
             let mut buf = [0u8; 8192];
-            loop {
-                match responder.read_stdin(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => body.extend_from_slice(&buf[..n]),
+            if !no_read {
+                loop {
+                    match responder.read_stdin(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => body.extend_from_slice(&buf[..n]),
+                    }
                 }
             }
             let params: Vec<(String, String)> = head

@@ -13,7 +13,7 @@ pub enum Listen {
     SpecSocket,
     /// `unix:/path`.
     Unix(PathBuf),
-    /// `tcp:127.0.0.1:9000`.
+    /// `tcp:127.0.0.1:9000`: loopback only (127.0.0.0/8 or `::1`).
     Tcp(SocketAddr),
 }
 
@@ -163,13 +163,18 @@ fn parse_listen(value: &str) -> Result<Listen, FrontError> {
         return Ok(Listen::Unix(path));
     }
     if let Some(addr) = value.strip_prefix("tcp:") {
-        return addr
-            .parse()
-            .map(Listen::Tcp)
-            .map_err(|_| FrontError::Setting {
+        let addr: SocketAddr = addr.parse().map_err(|_| FrontError::Setting {
+            name: NAME,
+            why: "needs an address and port after tcp:",
+        })?;
+        // A request's params are trusted ($_SERVER): only this host may send them.
+        if !addr.ip().is_loopback() {
+            return Err(FrontError::Setting {
                 name: NAME,
-                why: "needs an address and port after tcp:",
+                why: "must be a loopback address (127.0.0.0/8 or ::1) after tcp:",
             });
+        }
+        return Ok(Listen::Tcp(addr));
     }
     Err(FrontError::Setting {
         name: NAME,
@@ -266,6 +271,9 @@ mod tests {
             ("SPEEDYSPEC_FRONT_LISTEN", "unix:relative.sock"),
             ("SPEEDYSPEC_FRONT_LISTEN", "tcp:nowhere"),
             ("SPEEDYSPEC_FRONT_LISTEN", "udp:secret-value"),
+            ("SPEEDYSPEC_FRONT_LISTEN", "tcp:0.0.0.0:9000"),
+            ("SPEEDYSPEC_FRONT_LISTEN", "tcp:192.168.1.20:9000"),
+            ("SPEEDYSPEC_FRONT_LISTEN", "tcp:[::]:9000"),
             ("SPEEDYSPEC_FRONT_HUB_MAX", "0"),
             ("SPEEDYSPEC_FRONT_HUB_MIN", "5"),
             ("SPEEDYSPEC_FRONT_MEMBER_MAX", "-1"),
@@ -279,6 +287,21 @@ mod tests {
             assert!(shown.contains(name), "{shown}");
             assert!(!shown.contains(value), "{shown} shows the value");
         }
+    }
+
+    #[test]
+    fn tcp_listens_on_loopback_only() {
+        for accepted in ["127.0.0.1:9000", "127.10.0.2:9000", "[::1]:9000"] {
+            let value = format!("tcp:{accepted}");
+            let settings =
+                FrontSettings::from_env(&env(&[("SPEEDYSPEC_FRONT_LISTEN", &value)])).unwrap();
+            assert_eq!(settings.listen, Listen::Tcp(accepted.parse().unwrap()));
+        }
+        let err =
+            FrontSettings::from_env(&env(&[("SPEEDYSPEC_FRONT_LISTEN", "tcp:10.0.0.1:9000")]))
+                .unwrap_err();
+        assert!(err.to_string().contains("loopback"), "{err}");
+        assert!(err.to_string().contains("SPEEDYSPEC_FRONT_LISTEN"), "{err}");
     }
 
     #[test]

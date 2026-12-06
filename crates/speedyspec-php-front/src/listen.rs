@@ -62,9 +62,17 @@ impl Listener {
             Ok(_) => return Err(refused("the path is not a socket".into())),
             Err(_) => {}
         }
-        tokio::net::UnixListener::bind(path)
+        let listener = tokio::net::UnixListener::bind(path)
             .map(|listener| Listener::Unix(listener, path.to_path_buf()))
-            .map_err(|err| refused(err.to_string()))
+            .map_err(|err| refused(err.to_string()))?;
+        // Only this user (the server) may connect: a request's params are trusted ($_SERVER). Dropping the listener
+        // on failure removes the socket.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .map_err(|err| refused(format!("making the socket private: {err}")))?;
+        }
+        Ok(listener)
     }
 
     /// The Unix socket's path.
