@@ -192,6 +192,10 @@ const CASES: &[(&str, Case)] = &[
         "activate_route_answers_a_fatal_error_ending_the_script",
         case_activate_fatal_ending,
     ),
+    (
+        "native_rest_server_answer_is_sent_once_after_a_normal_activate",
+        case_native_server_answer_once,
+    ),
     ("bulk_handler_exit_answers_at_shutdown", case_bulk_exit),
 ];
 
@@ -965,6 +969,34 @@ fn case_activate_fatal_ending(php: &Php) -> Result<(), String> {
         )?,
         500,
         ACTIVATION_FATAL,
+    )
+}
+
+/// A guarded activate that completes normally arms the answer guard with the route's reply. The native Rust REST
+/// server then fires `rest_pre_serve_request` with `false` (`PhpRestHooks::pre_serve`) but never
+/// `rest_pre_echo_response`, and sends its answer: the one `rest_post_dispatch` filtered, not the armed reply. That
+/// answer, still in an output buffer when the script ends, is the only one sent: the guard closed when the serve filter
+/// ran, so the shutdown function neither drops it nor sends the armed reply after it.
+fn case_native_server_answer_once(php: &Php) -> Result<(), String> {
+    let (status, headers, body) = serve(
+        php,
+        r#"test_activate("return;");
+           $served = apply_filters('rest_pre_serve_request', false, null, null, null);
+           ob_start();
+           echo $served ? 'served' : '{"filtered":true}';"#,
+    )?;
+    check(
+        status == 200
+            && body == r#"{"filtered":true}"#
+            && !headers
+                .iter()
+                .any(|h| h.starts_with("Content-Type: application/json")),
+        || {
+            format!(
+                "{status} {headers:?}
+{body}"
+            )
+        },
     )
 }
 

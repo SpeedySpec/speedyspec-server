@@ -16,13 +16,15 @@
 //!   route gave the guard ([`set_extension_answer`]), told whether the request ends on a fatal error or an `exit`, and
 //!   the first redirect the code made (`_wp_admin_code_guard_shutdown()`);
 //! - a request that ends while a route's answer guard is armed ([`arm_fatal_answer`]): that answer
-//!   (`_wp_admin_plugin_answer_guard_shutdown()`). The guard is armed until the REST server is about to echo the
-//!   answer (`rest_pre_echo_response`, as the reference closes it there) or serves it otherwise
-//!   (`rest_pre_serve_request` gave `true`, or a `HEAD` request): still armed at shutdown, the request ended before
-//!   its answer was sent, on a fatal error or on an uncaught `Error` (which this runtime ends a script with without
-//!   recording it in `error_get_last()`). An `exit` in that window is answered too, where the reference leaves the
-//!   request alone: PHP cannot tell it from an uncaught throwable at shutdown, and the JSON answer beats an empty or
-//!   HTML body;
+//!   (`_wp_admin_plugin_answer_guard_shutdown()`). The guard is armed until the REST server reaches
+//!   `rest_pre_serve_request` (the dispatch is over: no `exit` ended it) or is about to echo the answer
+//!   (`rest_pre_echo_response`, where the reference closes it). The native Rust REST server fires the first and never
+//!   the second, and sends its own (filtered) answer: a guard left armed would replace it at shutdown. Still armed at
+//!   shutdown, the request ended before its answer was served, on a fatal error or on an uncaught `Error` (which this
+//!   runtime ends a script with without recording it in `error_get_last()`). An `exit` in that window is answered
+//!   too, where the reference leaves the request alone: PHP cannot tell it from an uncaught throwable at shutdown, and
+//!   the JSON answer beats an empty or HTML body. Closing at `rest_pre_serve_request` leaves out one window the
+//!   reference covers: a fatal error while WordPress's `serve_request()` embeds linked resources, after that filter;
 //! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
@@ -168,19 +170,13 @@ pub(crate) fn answer_guard_echo(args: &[Value]) -> Result<Value, NativeError> {
     Ok(args.first().cloned().unwrap_or(Value::Null))
 }
 
-/// `_wp_admin_answer_guard_serve( $served, $result, $request, $server )`: when the request is served without the
-/// echo (`$served` is true, or a `HEAD` request, which WordPress answers with no body), the guard is closed; `$served`
-/// is returned unchanged.
+/// `_wp_admin_answer_guard_serve( $served, $result, $request, $server )`: the REST server is serving the answer, so
+/// the dispatch ended without an `exit` and the guard is closed, whether the answer is served by a callback, as a
+/// `HEAD` request, by the native REST server (which fires no `rest_pre_echo_response`) or echoed next; `$served` is
+/// returned unchanged.
 pub(crate) fn answer_guard_serve(args: &[Value]) -> Result<Value, NativeError> {
-    let served = args.first().cloned().unwrap_or(Value::Bool(false));
-    let head = args.get(2).is_some_and(|request| {
-        crate::classic::capture::method(request, "get_method", &[])
-            .is_ok_and(|m| text_of(&m).eq_ignore_ascii_case("HEAD"))
-    });
-    if truthy(&served) || head {
-        disarm();
-    }
-    Ok(served)
+    disarm();
+    Ok(args.first().cloned().unwrap_or(Value::Bool(false)))
 }
 
 /// PHP's error types that end a request (`_wp_admin_fatal_error_types()`): `E_ERROR`, `E_PARSE`, `E_CORE_ERROR`,

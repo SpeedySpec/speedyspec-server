@@ -81,7 +81,7 @@ function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 function _wp_admin_answer_guard_echo($result): mixed {}
 
 /**
- * Closes the extension routes' answer guard when the REST server serves the answer without echoing it (served, or a HEAD request; a rest_pre_serve_request filter); served is returned unchanged.
+ * Closes the extension routes' answer guard as the REST server serves the answer (a rest_pre_serve_request filter): the dispatch ended without an exit, and the native REST server fires no rest_pre_echo_response; served is returned unchanged.
  */
 function _wp_admin_answer_guard_serve($served, $result, $request, $server): mixed {}
 

@@ -154,7 +154,7 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
                 p("server", "", None),
             ],
             "mixed",
-            "Closes the extension routes' answer guard when the REST server serves the answer without echoing it (served, or a HEAD request; a rest_pre_serve_request filter); served is returned unchanged.",
+            "Closes the extension routes' answer guard as the REST server serves the answer (a rest_pre_serve_request filter): the dispatch ended without an exit, and the native REST server fires no rest_pre_echo_response; served is returned unchanged.",
         ),
         f(
             "_ss_admin_allowed_http_origins",
