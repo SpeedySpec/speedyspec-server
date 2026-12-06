@@ -15,11 +15,15 @@ role = "root"
 arc-swap = "1"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+# WebTransport sessions over salvo's HTTP/3 connections: the same h3 and h3-quinn salvo-http3 uses, with the
+# interface it uses to run a session over them.
+h3 = { version = "0.0.8", features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
+h3-quinn = "0.0.10"
 http = "1"
 hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
 percent-encoding = "2"
-salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2"] }
+salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2", "quinn", "ring"] }
 speedyspec-runtime-contract.workspace = true
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 speedyspec-server-gate = { path = "../speedyspec-server-gate" }
@@ -29,7 +33,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 tracing = "0.1"
 
 [dev-dependencies]
-salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2", "test"] }
+salvo = { version = "1.2", default-features = false, features = ["server", "http1", "http2", "quinn", "ring", "test"] }
 speedyspec-server-infra-access-dev = { path = "../speedyspec-server-infra-access-dev" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

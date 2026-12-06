@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use speedyspec_server_gate::{MaintenanceSet, is_internal};
 
 use crate::forwarded::{ForwardedHeaders, origin};
-use crate::handlers::{AppHandle, LiveEndpoint, PhpCall, PhpEndpoint, text};
+use crate::handlers::{AppHandle, LiveEndpoint, LiveKind, PhpCall, PhpEndpoint, text};
 use crate::live::LiveApps;
 use crate::live_session::{LiveDrain, LiveSettings, Upgrade, upgrade_of};
 use crate::path::normalize;
@@ -83,11 +83,22 @@ impl Handler for Gate {
                 endpoint.serve(call, req, res).await;
                 gated
             }
-            Answer::Live(endpoint, call, gated) => {
+            Answer::Live(endpoint, call, gated, kind) => {
                 // A server without a draining signal (a test service) never closes its live connections itself.
                 let drain = depot.get_typed::<LiveDrain>().cloned().unwrap_or_default();
-                crate::live_session::websocket(endpoint, call, req, res, self.state.live, drain)
-                    .await;
+                let settings = self.state.live;
+                match kind {
+                    LiveKind::WebSocket => {
+                        crate::live_session::websocket(endpoint, call, req, res, settings, drain)
+                            .await;
+                    }
+                    LiveKind::WebTransport => {
+                        crate::live_webtransport::webtransport(
+                            endpoint, call, req, res, settings, drain,
+                        )
+                        .await;
+                    }
+                }
                 gated
             }
         };
@@ -103,8 +114,8 @@ impl Handler for Gate {
 enum Answer {
     Done(http::Response<Bytes>),
     Php(Arc<dyn PhpEndpoint>, PhpCall, bool),
-    /// A WebSocket upgrade to a live app.
-    Live(Arc<dyn LiveEndpoint>, PhpCall, bool),
+    /// A WebSocket upgrade or a WebTransport CONNECT to a live app.
+    Live(Arc<dyn LiveEndpoint>, PhpCall, bool, LiveKind),
 }
 
 /// `Cache-Control` of every gated response: no shared cache may keep it.
@@ -252,17 +263,22 @@ impl Gate {
             _ => None,
         };
         match (upgrade, live) {
-            (Upgrade::WebSocketH1 | Upgrade::WebSocketH2, Some(live)) => {
+            (Upgrade::WebSocketH1 | Upgrade::WebSocketH2 | Upgrade::WebTransport, Some(live)) => {
                 let call = PhpCall {
                     mount_prefix: mount.path.clone(),
                     rel_path: rel_path.to_string(),
                     origin: seen,
                 };
-                return Answer::Live(live, call, gated);
+                let kind = if upgrade == Upgrade::WebTransport {
+                    LiveKind::WebTransport
+                } else {
+                    LiveKind::WebSocket
+                };
+                return Answer::Live(live, call, gated, kind);
             }
             // An extended CONNECT (or any CONNECT) the app cannot take. An HTTP/1.1 upgrade to an app without
             // `live` is the plain GET it also is.
-            (Upgrade::Connect, _) | (Upgrade::WebSocketH2, None) => {
+            (Upgrade::Connect, _) | (Upgrade::WebSocketH2 | Upgrade::WebTransport, None) => {
                 let mut response = text(StatusCode::NOT_IMPLEMENTED, "not implemented");
                 if gated {
                     response

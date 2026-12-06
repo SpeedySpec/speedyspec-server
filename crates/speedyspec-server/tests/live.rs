@@ -23,6 +23,8 @@ fn fixture(name: &str) -> PathBuf {
 /// A temp directory with the live app mounted at `/` and its site directory.
 struct Setup {
     dir: tempfile::TempDir,
+    /// The HTTP/3 listener's certificates, kept while the server runs.
+    certs: Option<tempfile::TempDir>,
 }
 
 impl Setup {
@@ -65,7 +67,8 @@ fn serve(extra: &str) -> (Setup, Running, SocketAddr) {
     })
 }
 
-fn serve_with(options: Options<'_>) -> (Setup, Running, SocketAddr) {
+/// Starts the server with the live app at `/` and the static admin fixture at `/static/`.
+fn launch(options: Options<'_>) -> (Setup, Running) {
     support::runtime::binary();
     let dir = tempfile::tempdir().unwrap();
     let site = dir.path().join("site");
@@ -122,9 +125,39 @@ app = "admin"
     );
     let config = dir.path().join("server.toml");
     std::fs::write(&config, toml).unwrap();
-    let mut server = start_with(&config, options.env);
+    let server = start_with(&config, options.env);
+    (Setup { dir, certs: None }, server)
+}
+
+fn serve_with(options: Options<'_>) -> (Setup, Running, SocketAddr) {
+    let (setup, mut server) = launch(options);
     let addr = server.address();
-    (Setup { dir }, server, addr)
+    (setup, server, addr)
+}
+
+/// Serves as [`serve_with`] does, with a TLS listener that also takes HTTP/3: the QUIC address, and the CA the
+/// client trusts.
+fn serve_h3(options: Options<'_>) -> (Setup, Running, SocketAddr, PathBuf) {
+    let certs_dir = tempfile::tempdir().unwrap();
+    let certs = support::certs::generate(certs_dir.path());
+    let extra = format!(
+        "{}\n[[listener]]\naddress = \"127.0.0.1:0\"\ntls = {{ cert = \"{}\", key = \"{}\" }}\nhttp3 = true\n",
+        options.extra,
+        certs.tls.cert.display(),
+        certs.tls.key.display()
+    );
+    let (mut setup, mut server) = launch(Options {
+        extra: &extra,
+        ..options
+    });
+    let quic = server
+        .listening(3)
+        .into_iter()
+        .find(|(protocol, _)| protocol == "udp")
+        .unwrap()
+        .1;
+    setup.certs = Some(certs_dir);
+    (setup, server, quic, certs.ca)
 }
 
 type Ws =
@@ -530,4 +563,155 @@ async fn access_check_runs_first() {
         other => panic!("expected the gate's refusal, got {other:?}"),
     }
     assert!(setup.requests().is_empty(), "PHP saw a handshake");
+}
+
+// WebTransport (HTTP/3 extended CONNECT with `:protocol webtransport`): one message per bidirectional stream.
+
+/// `protocol` as a structured-field string, as `WT-Protocol` carries it.
+fn sf_string(protocol: &str) -> String {
+    format!("\"{protocol}\"")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_echoes_over_h3() {
+    let (setup, _server, quic, ca) = serve_h3(Options::default());
+    let session = support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL]).await;
+    assert_eq!(session.status, 200);
+    assert_eq!(session.headers["wt-protocol"], sf_string(SUBPROTOCOL));
+    assert_eq!(session.call(br#"{"x":1}"#).await, br#"{"x":1}"#);
+    // 204: the stream is finished with no answer, and the session stays open.
+    assert_eq!(session.call(b"silent").await, b"");
+    assert_eq!(session.call(br#"{"x":2}"#).await, br#"{"x":2}"#);
+
+    let handshake = &setup.requests_by("GET")[0];
+    assert_eq!(handshake["headers"]["HTTP_X_SS_LIVE"], "webtransport");
+    assert_eq!(
+        handshake["headers"]["HTTP_X_SS_LIVE_PROTOCOLS"],
+        SUBPROTOCOL
+    );
+    let frames = setup.requests_by("POST");
+    assert_eq!(frames.len(), 3);
+    assert_eq!(frames[0]["uri"], "/");
+    assert_eq!(frames[0]["headers"]["HTTP_X_SS_LIVE"], "webtransport");
+    assert_eq!(frames[0]["body"], r#"{"x":1}"#);
+    session.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_bearer_is_relayed_not_echoed() {
+    let (setup, server, quic, ca) = serve_h3(Options::default());
+    let session =
+        support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL, "bearer.abc.def.ghi"]).await;
+    assert_eq!(session.status, 200);
+    assert_eq!(session.headers["wt-protocol"], sf_string(SUBPROTOCOL));
+    let all_headers = format!("{:?}", session.headers);
+    assert!(!all_headers.contains("abc.def.ghi"), "{all_headers}");
+    assert_eq!(session.call(b"auth").await, b"Bearer abc.def.ghi");
+
+    let handshake = &setup.requests_by("GET")[0];
+    assert_eq!(
+        handshake["headers"]["HTTP_AUTHORIZATION"],
+        "Bearer abc.def.ghi"
+    );
+    assert_eq!(
+        handshake["headers"]["HTTP_X_SS_LIVE_PROTOCOLS"],
+        SUBPROTOCOL
+    );
+    assert!(!handshake["uri"].as_str().unwrap().contains("abc.def.ghi"));
+    session.end();
+    let log = server.log().join("\n");
+    assert!(!log.contains("abc.def.ghi"), "the token was logged: {log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_concurrent_streams() {
+    let (setup, _server, quic, ca) = serve_h3(Options {
+        php: "workers = { min = 3, max = 3 }",
+        ..Options::default()
+    });
+    let session = support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL]).await;
+    let started = Instant::now();
+    let mut streams = Vec::new();
+    for i in 0..3 {
+        streams.push(session.send(format!("sleep{i}").as_bytes()).await);
+    }
+    let answers =
+        futures_util::future::join_all(streams.iter_mut().map(support::h3::WtSession::read)).await;
+    let mut answers: Vec<String> = answers
+        .into_iter()
+        .map(|answer| String::from_utf8(answer.expect("answered")).unwrap())
+        .collect();
+    answers.sort();
+    assert_eq!(answers, ["sleep0", "sleep1", "sleep2"]);
+    // Each sleeps a second: they ran side by side, not one after another.
+    assert!(
+        started.elapsed() < Duration::from_millis(2900),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(setup.requests_by("POST").len(), 3);
+    session.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_logout_closes_4401() {
+    let (_setup, _server, quic, ca) = serve_h3(Options::default());
+    let mut session = support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL]).await;
+    let mut stream = session.send(b"logout").await;
+    assert_eq!(session.closed().await, Some(u32::from(close::UNAUTHORIZED)));
+    // The message that closed the session gets no answer.
+    assert_ne!(
+        support::h3::WtSession::read(&mut stream).await,
+        Some(b"logout".to_vec())
+    );
+    session.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_oversized_closes_1009() {
+    let (_setup, _server, quic, ca) = serve_h3(Options::default());
+    let mut session = support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL]).await;
+    // Exactly the limit is relayed, and its echo (as long) comes back.
+    assert_eq!(
+        session.call("a".repeat(MAX_MESSAGE).as_bytes()).await.len(),
+        MAX_MESSAGE
+    );
+    let _stream = session.send("a".repeat(MAX_MESSAGE + 1).as_bytes()).await;
+    assert_eq!(session.closed().await, Some(u32::from(close::TOO_BIG)));
+    session.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_drain_closes_1012() {
+    let (setup, server, quic, ca) = serve_h3(Options::default());
+    let mut session = support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL]).await;
+    assert_eq!(session.call(b"{}").await, b"{}");
+    // A relay in flight when the generation stops accepting finishes first.
+    let mut stream = session.send(b"sleep-drain").await;
+    let started = Instant::now();
+    while !setup.requests().iter().any(|r| r["body"] == "sleep-drain") {
+        assert!(started.elapsed() < ANSWER, "the relay never reached PHP");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(server.child.id().to_string())
+        .status()
+        .unwrap();
+    assert_eq!(
+        support::h3::WtSession::read(&mut stream).await,
+        Some(b"sleep-drain".to_vec())
+    );
+    assert_eq!(session.closed().await, Some(u32::from(close::RESTART)));
+    session.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wt_on_non_live_app_is_501() {
+    let (setup, _server, quic, ca) = serve_h3(Options::default());
+    let session = support::h3::wt_connect(quic, &ca, "/static/", &[SUBPROTOCOL]).await;
+    assert_eq!(session.status, 501);
+    assert!(session.headers.get("wt-protocol").is_none());
+    assert!(setup.requests_by("GET").is_empty());
+    session.end();
 }

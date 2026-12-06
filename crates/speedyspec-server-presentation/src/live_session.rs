@@ -2,7 +2,8 @@
 //! the relay loop that turns every message into an ordinary request to the app.
 //!
 //! Each connection kind is a [`LiveSession`] (Strategy): [`WsSession`] is a WebSocket over HTTP/1.1 or HTTP/2
-//! extended CONNECT. [`relay`] is the one loop every kind runs (Template Method: read, limit, relay, answer, close).
+//! extended CONNECT, and [`crate::live_webtransport::WtSession`] a WebTransport session over HTTP/3. [`relay`] is the
+//! one loop every kind runs (Template Method: read, limit, relay, answer, close).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -49,39 +50,70 @@ impl Default for LiveSettings {
 
 /// A generation's signal to its live connections: when it stops accepting, every one of them closes with `1012`
 /// once its relays in flight have answered. A hoop: it hands itself to the gate through the depot.
+///
+/// It also counts the open sessions that ride on a QUIC connection (WebTransport): a draining generation releases its
+/// QUIC endpoint at once, which ends them, so it waits for them to close first ([`LiveDrain::quic_sessions_closed`]).
 #[derive(Clone, Debug)]
-pub struct LiveDrain(Arc<tokio::sync::watch::Sender<bool>>);
+pub struct LiveDrain {
+    closing: Arc<tokio::sync::watch::Sender<bool>>,
+    quic_sessions: Arc<tokio::sync::watch::Sender<usize>>,
+}
 
 impl Default for LiveDrain {
     fn default() -> Self {
-        LiveDrain(Arc::new(tokio::sync::watch::Sender::new(false)))
+        LiveDrain {
+            closing: Arc::new(tokio::sync::watch::Sender::new(false)),
+            quic_sessions: Arc::new(tokio::sync::watch::Sender::new(0)),
+        }
     }
 }
 
 impl LiveDrain {
     /// Closes every live connection, and every one opened from now on, with `1012`.
     pub fn close_all(&self) {
-        self.0.send_replace(true);
+        self.closing.send_replace(true);
     }
 
     /// Lets new live connections stay open again (the generation resumed).
     pub fn reopen(&self) {
-        self.0.send_replace(false);
+        self.closing.send_replace(false);
+    }
+
+    /// Resolves once no session rides on a QUIC connection of this generation.
+    pub async fn quic_sessions_closed(&self) {
+        let mut receiver = self.quic_sessions.subscribe();
+        let _ = receiver.wait_for(|open| *open == 0).await;
+    }
+
+    /// Counts a session on a QUIC connection until the guard is dropped.
+    pub(crate) fn quic_session(&self) -> QuicSessionGuard {
+        self.quic_sessions.send_modify(|open| *open += 1);
+        QuicSessionGuard(self.quic_sessions.clone())
     }
 
     /// Whether the connections are told to close.
-    fn is_closing(&self) -> bool {
-        *self.0.borrow()
+    pub(crate) fn is_closing(&self) -> bool {
+        *self.closing.borrow()
     }
 
     /// Resolves once the connections are told to close.
     fn closing(&self) -> impl Future<Output = ()> + Send + 'static {
-        let mut receiver = self.0.subscribe();
+        let mut receiver = self.closing.subscribe();
         async move {
             if receiver.wait_for(|closing| *closing).await.is_err() {
                 std::future::pending::<()>().await;
             }
         }
+    }
+}
+
+/// An open session on a QUIC connection, counted by [`LiveDrain`] while it lives.
+#[derive(Debug)]
+pub(crate) struct QuicSessionGuard(Arc<tokio::sync::watch::Sender<usize>>);
+
+impl Drop for QuicSessionGuard {
+    fn drop(&mut self) {
+        self.0.send_modify(|open| *open -= 1);
     }
 }
 
@@ -108,6 +140,8 @@ pub(crate) enum Upgrade {
     WebSocketH1,
     /// An HTTP/2 extended `CONNECT` with `:protocol websocket` (RFC 8441).
     WebSocketH2,
+    /// An HTTP/3 extended `CONNECT` with `:protocol webtransport`.
+    WebTransport,
     /// Any other `CONNECT`.
     Connect,
 }
@@ -128,8 +162,12 @@ pub(crate) fn upgrade_of(req: &Request) -> Upgrade {
             .extensions()
             .get::<salvo::hyper::ext::Protocol>()
             .is_some_and(|protocol| protocol.as_str().eq_ignore_ascii_case("websocket"));
+        let webtransport =
+            req.extensions().get::<h3::ext::Protocol>() == Some(&h3::ext::Protocol::WEB_TRANSPORT);
         return if websocket {
             Upgrade::WebSocketH2
+        } else if webtransport {
+            Upgrade::WebTransport
         } else {
             Upgrade::Connect
         };
@@ -304,6 +342,9 @@ pub trait LiveSession: Send {
         to: Self::Reply,
         body: Bytes,
     ) -> impl Future<Output = Result<(), ()>> + Send;
+    /// The app answered a message with nothing (`204`). A WebSocket sends nothing; a WebTransport stream is finished
+    /// with no body. An error means the connection is gone.
+    fn nothing(&mut self, to: Self::Reply) -> impl Future<Output = Result<(), ()>> + Send;
     /// Keeps the connection alive; an error means it is gone.
     fn ping(&mut self) -> impl Future<Output = Result<(), ()>> + Send;
     /// Closes the connection with `code`.
@@ -350,7 +391,11 @@ pub async fn relay<S: LiveSession>(
                             return;
                         }
                     }
-                    FrameAnswer::Nothing => {}
+                    FrameAnswer::Nothing => {
+                        if session.nothing(to).await.is_err() {
+                            return;
+                        }
+                    }
                     FrameAnswer::Close(code) => {
                         session.close(code).await;
                         return;
@@ -390,7 +435,7 @@ const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 /// How long one send (an answer, a ping, a close frame) may wait for the client to read. A peer that keeps the
 /// connection open but stops reading would otherwise block the relay loop: no ping, idle close or drain.
-const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A WebSocket over an upgraded HTTP/1.1 connection or HTTP/2 stream.
 pub struct WsSession<T> {
@@ -452,6 +497,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveSession for WsSession<T> {
             return Err(());
         };
         self.send(Message::Text(text)).await
+    }
+
+    async fn nothing(&mut self, (): ()) -> Result<(), ()> {
+        Ok(())
     }
 
     async fn ping(&mut self) -> Result<(), ()> {

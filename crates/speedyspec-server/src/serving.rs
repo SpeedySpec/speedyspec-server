@@ -87,6 +87,11 @@ pub struct Serving {
     live: LiveDrain,
 }
 
+/// How long a draining generation waits for its WebTransport sessions to close (their relays in flight answered,
+/// then `1012`) before it releases UDP, which ends them. New QUIC connections are served meanwhile, and a new
+/// session is refused with `503`.
+pub const QUIC_LIVE_GRACE: Duration = Duration::from_secs(5);
+
 /// How long a draining generation keeps accepting TCP (answering HTTP/1.1 with `Connection: close`) before it stops:
 /// long enough for busy keep-alive clients to leave cleanly instead of racing the close.
 pub const TCP_GRACE: Duration = Duration::from_secs(1);
@@ -388,13 +393,25 @@ impl Serving {
         Ok(())
     }
 
-    /// Starts draining: releases UDP at once (every QUIC connection gets [`UPGRADE_CLOSE_CODE`]), answers HTTP/1.1
-    /// with `Connection: close`, closes every live connection with `1012` once its relays in flight have answered,
-    /// and after [`TCP_GRACE`] stops accepting TCP (HTTP/2 gets `GOAWAY`). Open TCP connections keep being served.
+    /// Starts draining: closes every live connection with `1012` once its relays in flight have answered, releases
+    /// UDP once the WebTransport sessions have closed (within [`QUIC_LIVE_GRACE`]; then every QUIC connection gets
+    /// [`UPGRADE_CLOSE_CODE`]), answers HTTP/1.1 with `Connection: close`, and after [`TCP_GRACE`] stops accepting
+    /// TCP (HTTP/2 gets `GOAWAY`). Open TCP connections keep being served.
     pub async fn stop_accepting(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.live.close_all();
+        // Releasing UDP ends every QUIC connection, and the WebTransport sessions on them with it: let them answer
+        // their relays in flight and send their `1012` first.
+        if tokio::time::timeout(QUIC_LIVE_GRACE, self.live.quic_sessions_closed())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                event = "live_sessions_cut",
+                "WebTransport sessions still open when UDP was released"
+            );
+        }
         let mut inner = self.inner.lock().await;
         for slot in &mut inner.udp {
             slot.release().await;

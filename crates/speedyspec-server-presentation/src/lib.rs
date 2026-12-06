@@ -4,6 +4,7 @@ pub mod forwarded;
 pub mod handlers;
 pub mod live;
 pub mod live_session;
+pub mod live_webtransport;
 pub mod path;
 pub mod service;
 
