@@ -1,6 +1,7 @@
 # Live mounts: WebSocket and WebTransport
 
-Status: proposed (2026-12-03), for the server lane and Jacob to approve before any code lands.
+Status: accepted, implemented (2026-12-05). [Implementation notes](#implementation-notes) records where the code
+differs from the decisions below.
 
 A **live mount** lets a browser keep one connection open to a PHP app and send it many messages: a WebSocket
 (HTTP/1.1 `Upgrade`, or HTTP/2 extended CONNECT, RFC 8441) or a WebTransport session (HTTP/3 extended CONNECT). The
@@ -66,6 +67,10 @@ Only a `200` answer with `X-SS-Live-Accept: <one of the offered protocols>` upgr
 protocol (`Sec-WebSocket-Protocol`, or `WT-Protocol`). Any other answer is sent to the client as the refused upgrade's
 response (for example the app's `401` or `403` JSON), and no connection is opened.
 
+The handshake and every message are ordinary requests to the upgrade's path, resolved as for a visitor: a PHP script
+that the path names runs, any other path reaches the mount's entry script, and a path that resolves to a static file,
+or to a directory redirect, has no script to decide, so the upgrade answers `502`.
+
 The app authenticates the handshake as it authenticates any request (for the admin API: WordPress's REST
 authentication, the bearer token, or the cookie with its `wp_rest` nonce in the URL), and checks `Origin` itself:
 browsers apply no CORS to WebSocket, so the app's origin check is the defence against cross-site WebSocket hijacking.
@@ -105,13 +110,17 @@ may come back in a different order than the messages; the app's protocol pairs t
 
 - Messages over 1 MiB (either direction) close the connection with `1009`.
 - Binary WebSocket messages close it with `1003`.
-- A ping every 30 s; no traffic for 120 s closes it.
+- A ping every 30 s; no traffic for 120 s closes it with `1001` (Going Away). Every frame counts as traffic, pongs
+  included, so the idle close reaches only peers that stop answering pings.
+- Every send (an answer, a ping, a close) gives up after a few seconds: a peer that keeps its connection open but
+  stops reading is dropped, so it cannot hold up pings, the idle close or the drain.
 
 ### 6. Draining and handoff
 
 When a generation stops accepting (`stop_accepting`), every live connection is closed at once with `1012` (Service
 Restart); a WebTransport session is closed with application code `1012`. Relays already running finish first,
-bounded by `request_timeout`. Without this, `wait_idle` would wait out its 30 s for connections that never go idle.
+bounded by `request_timeout`. An upgrade that arrives while the generation drains is refused before its handshake
+with `503` and `Retry-After: 1`. Without this, `wait_idle` would wait out its 30 s for connections that never go idle.
 Clients reconnect, and reach the new generation. Connections are never handed between generations.
 
 ### 7. Sign-out and revocation
@@ -153,16 +162,17 @@ default `max_in_flight` (4), the idle and ping times, and the close codes (`1003
   ```rust
   #[async_trait]
   pub trait LiveEndpoint: Send + Sync {
-      async fn handshake(&self, call: PhpCall, req: &salvo::Request, offered: &[String]) -> Handshake;
-      async fn frame(&self, call: &PhpCall, headers: &HeaderMap, body: Bytes) -> FrameAnswer;
+      async fn handshake(&self, call: &PhpCall, request: &LiveRequest, offered: &[String]) -> Handshake;
+      async fn frame(&self, call: &PhpCall, request: &LiveRequest, body: Bytes) -> FrameAnswer;
   }
   pub enum Handshake { Accepted { protocol: String, headers: HeaderMap }, Refused(Response) }
   pub enum FrameAnswer { Reply(Bytes), Nothing, Close(u16) }
   ```
 
   `AppHandle::Php` gains `live: Option<Arc<dyn LiveEndpoint>>`. The connection kinds are a **Strategy** behind one
-  `LiveSession` trait (`WsSession` over HTTP/1.1 and HTTP/2 with `tokio-tungstenite`; `WtSession` over salvo-http3's
-  `WebTransportSession`), each driving the same relay loop (**Template Method**: read, limit, relay, answer, close).
+  `LiveSession` trait (`WsSession` over HTTP/1.1 and HTTP/2 with `tokio-tungstenite`; `WtSession` over the HTTP/3
+  connection salvo hands the CONNECT), each driving the same relay loop (**Template Method**: read, limit, relay,
+  answer, close). A `WtSession`'s answer stream is an RAII guard (`WtReply`): dropped unanswered, it is reset.
 - **Adapter** (`crates/speedyspec-server/src/php/live.rs`): `FastCgiLiveRelay` implements `LiveEndpoint` over the
   pool, building its requests as `PhpRequestHandler` does.
 
@@ -192,3 +202,40 @@ a WebTransport CONNECT to an app without `live` answers `501`.
 
 If salvo and hyper cannot hand an RFC 8441 stream to `tokio-tungstenite`, extended CONNECT stays off for HTTP/2
 (browsers then open WebSockets over HTTP/1.1) and this note records it.
+
+## Implementation notes
+
+What the code does that the decisions above do not say, or say differently:
+
+- **The relay request is a snapshot.** `LiveEndpoint` takes a `LiveRequest` (kind, URI, version, relay headers, local
+  port) copied from the upgrade, not the `salvo::Request`: the connection outlives the upgrade request, and every
+  message's `POST` is built from the same snapshot.
+- **An accepted handshake relays the app's headers.** `Handshake::Accepted` carries the app answer's end-to-end headers
+  (a `Set-Cookie`, say) without hop-by-hop, transport (`Sec-WebSocket-*`, `WT-*`) and `X-SS-Live*` headers; the
+  upgrade's answer sends them.
+- **Idle close.** A connection silent for 120 s closes with `1001`. Under the `test-hooks` feature,
+  `SPEEDYSPEC_TEST_LIVE_IDLE_MS` shortens that wait (the `idle_closes` test uses 2 s).
+- **WebTransport accepts its own session.** salvo-http3's `WebTransportSession::accept` answers the CONNECT itself,
+  with no app headers and no `WT-Protocol`, and cannot close a session with a code. The server accepts the session
+  over the same h3 connection instead (h3's third-party-backend interface, as salvo-http3 does): it answers `200` with
+  the app's headers, `WT-Protocol` and `sec-webtransport-http3-draft: draft02`, and closes with the
+  `CLOSE_WEBTRANSPORT_SESSION` capsule (draft-ietf-webtrans-http3-02, the version h3 0.0.8 and browsers speak)
+  carrying the close code, then waits up to 2 s for the client to finish its side of the CONNECT stream. A CONNECT
+  whose client SETTINGS do not enable WebTransport and HTTP/3 datagrams answers `400`.
+- **One WebTransport stream is read at a time**, and only while the relay loop has a free slot, so at most
+  `max_in_flight` messages are read or relayed per session. A stream reset by the client before its end is dropped
+  unanswered. A stream left unanswered when the session closes is reset with `WEBTRANSPORT_SESSION_GONE`.
+- **The session owns its QUIC connection.** salvo serves nothing else on a connection while a WebTransport session
+  runs on it: an HTTP/3 request sent on that connection is reset with `H3_REQUEST_REJECTED` (the client retries it on
+  another connection). Unidirectional streams are dropped as they arrive; datagrams are never read.
+- **WebTransport liveness.** WebTransport has no ping; QUIC keeps the connection alive. Any packet from the client
+  during a ping period (30 s) counts as traffic, so the idle close reaches only a client the server stopped hearing
+  from.
+- **Draining waits for WebTransport.** A draining generation releases its QUIC endpoint at once for the next one,
+  which ends every QUIC connection. So `stop_accepting` first closes the live connections and waits up to 5 s
+  (`QUIC_LIVE_GRACE`) for the WebTransport sessions to answer their relays in flight and send `1012`; a relay still
+  running after that is cut by the QUIC close (`UPGRADE_CLOSE_CODE`). Meanwhile new QUIC connections are still served,
+  and a new session is refused with `503`.
+- **The WebTransport test client.** h3's client has no WebTransport side, so `tests/support/h3.rs` gives its control
+  stream a browser's SETTINGS and opens the session's streams on the QUIC connection with the WebTransport stream
+  header; no WebTransport crate is added.

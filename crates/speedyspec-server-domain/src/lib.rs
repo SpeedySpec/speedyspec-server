@@ -19,7 +19,7 @@ pub use contracts::{
 };
 pub use error::DomainError;
 pub use manifest::{
-    AccessRule, CacheRule, CronSection, GateSection, HealthSection, MANIFEST_FILE,
+    AccessRule, CacheRule, CronSection, GateSection, HealthSection, LiveSection, MANIFEST_FILE,
     MaintenanceScope, PhpSection, PublicWhen, ReleaseManifest, StaticSection, SwitchSection,
 };
 pub use mount::{Access, HostMatch, Mount, MountTable};
