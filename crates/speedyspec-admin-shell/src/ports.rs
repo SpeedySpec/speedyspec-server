@@ -308,20 +308,33 @@ pub trait ShellHelpers: RedirectHelpers {
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;
 
-    /// In a connected network's member worker, where the hub serves the network's admin API: the absolute root of its
-    /// main blog and that blog's id. `None` anywhere else (the default), where each blog's admin API is under its own
-    /// REST root.
-    fn member_network_root(&self) -> Option<MemberNetworkRoot> {
-        None
+    /// Whether this is a connected network's member worker and, if so, where the hub serves the network's admin API.
+    /// [`MemberNetwork::NotNetwork`] anywhere else (the default), where each blog's admin API is under its own REST
+    /// root. Asked once per listing.
+    fn member_network(&self) -> MemberNetwork {
+        MemberNetwork::NotNetwork
     }
+}
+
+/// Whether a worker serves a connected network's blogs, and where the hub serves them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum MemberNetwork {
+    /// Not a connected network's member worker: each blog's admin API is under its own REST root.
+    #[default]
+    NotNetwork,
+    /// A connected network's member worker that was not told the hub's REST origin: its blogs are listed without
+    /// `adminRoot` rather than with a root that does not go through the hub.
+    Unrooted,
+    /// A connected network's member worker, and where the hub serves its blogs.
+    Rooted(MemberNetworkRoot),
 }
 
 /// Where the hub serves a connected network's admin API: `root` for the network's main blog (`BLOG_ID_CURRENT_SITE`),
 /// `{root}sites/{blog}/` for its other blogs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberNetworkRoot {
-    /// The front's member root, made absolute with the origin of the hub's signed admin base (never the request's
-    /// Host), ending in `/`.
+    /// The front's member root, made absolute with the hub's REST origin from its admit decision (never the request's
+    /// Host, nor the static admin's base), ending in `/`.
     pub root: String,
     /// The network's main blog.
     pub main_blog: u64,

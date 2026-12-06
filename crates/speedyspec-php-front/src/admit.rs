@@ -32,7 +32,7 @@ use speedyspec_admin_members_contracts::{AssertionClaims, InstallationId};
 use speedyspec_fastcgi::{Client, Event};
 use speedyspec_front_wire::{
     ADMIT_HEADER, ADMIT_PARAM, AdmitDecision, FRONT_PROOF_PARAM, LaunchAnswer, LinkBody,
-    MEMBER_BLOG_PARAM, Purpose, launch_associated_data,
+    MEMBER_BLOG_PARAM, Purpose, launch_associated_data, rest_origin,
 };
 use speedyspec_jws::{
     ASSERTION_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer, member_assertion_secret,
@@ -130,6 +130,8 @@ pub struct MemberAdmission {
     pub assertion: String,
     /// The admin base the hub accepted (`abs`).
     pub admin_base: Option<String>,
+    /// The hub's REST origin from its decision, when it is a plain origin (`speedyspec_front_wire::rest_origin`).
+    pub hub_rest_origin: Option<String>,
     /// The hub user the assertion is for (`sub`).
     pub hub_user: u64,
     /// The admit answer's `Access-Control-*` and `Vary` headers: the hub's CORS decision.
@@ -239,6 +241,7 @@ pub fn read_admit_answer(
             installation,
             revision,
             assertion,
+            hub_rest_origin,
         } => {
             let secret = member_assertion_secret(front_key, &installation.as_str());
             let claims: AssertionClaims = Hs256::derive(secret.as_slice(), ASSERTION_CONTEXT)
@@ -253,6 +256,10 @@ pub fn read_admit_answer(
                 revision,
                 assertion,
                 admin_base: claims.admin_base,
+                // Only exactly a plain origin: anything else is not passed on (the member then lists no network
+                // admin roots, and says so).
+                hub_rest_origin: hub_rest_origin
+                    .filter(|origin| rest_origin(origin).as_deref() == Some(origin.as_str())),
                 hub_user: claims.hub_user,
                 cors,
             }))

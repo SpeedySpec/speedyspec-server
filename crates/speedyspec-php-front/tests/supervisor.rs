@@ -186,6 +186,7 @@ impl MemberDirectory for FakeDirectory {
                     revision,
                     assertion: "an-assertion".into(),
                     admin_base: None,
+                    hub_rest_origin: None,
                     hub_user: 1,
                     cors: Vec::new(),
                 }),

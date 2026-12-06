@@ -26,8 +26,8 @@ use speedyspec_admin_php::{
 use speedyspec_admin_rest::{APP_ROLE_ENV, MEMBER_ROLE};
 use speedyspec_container::{Container, Lifetime};
 use speedyspec_front_wire::{
-    ADMIN_BASE_PARAM, ASSERTION_PARAM, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV,
-    MEMBER_ASSERTION_KEY_ENV, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM,
+    ADMIN_BASE_PARAM, ASSERTION_PARAM, HUB_INSTALLATION_ID_ENV, HUB_REST_ORIGIN_PARAM,
+    MEMBER_ACCESS_ENV, MEMBER_ASSERTION_KEY_ENV, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM,
 };
 use speedyspec_hooks::Value;
 use speedyspec_hooks_memory::MemoryHooks;
@@ -325,8 +325,10 @@ impl Request {
         let mut params = vec![
             ("HTTP_HOST", "hub.example".to_string()),
             ("HTTPS", "on".to_string()),
-            // The hub-signed admin base the front passes: adminRoot's origin.
-            (ADMIN_BASE_PARAM, "https://hub.example/admin/".to_string()),
+            // The static admin, hosted apart from the hub: never adminRoot's origin.
+            (ADMIN_BASE_PARAM, "https://admin.example/app/".to_string()),
+            // The hub's REST origin, stamped on the admit decision and passed by the front: adminRoot's origin.
+            (HUB_REST_ORIGIN_PARAM, "https://hub.example".to_string()),
         ];
         match blog {
             Some(blog) => {
@@ -387,6 +389,7 @@ impl Member {
             MEMBER_BLOG_PARAM,
             MEMBER_ROOT_PARAM,
             ADMIN_BASE_PARAM,
+            HUB_REST_ORIGIN_PARAM,
             "HTTP_HOST",
             "HTTPS",
         ] {
@@ -581,6 +584,9 @@ fn case_sites_unbound_is_unavailable(member: &Member) -> Result<(), String> {
     )
 }
 
+/// What [`admin_roots`] lists for an entry without `adminRoot`.
+const ABSENT: &str = "<absent>";
+
 /// Each blog's `adminRoot` in `My Sites`, answering `request`.
 fn admin_roots(member: &Member, request: &Request) -> Result<Vec<(i64, String)>, String> {
     let reply = member.send(request, |m| {
@@ -619,7 +625,8 @@ fn admin_roots(member: &Member, request: &Request) -> Result<Vec<(i64, String)>,
             };
             let root = match site.get("adminRoot") {
                 Some(OpValue::String(root)) => root.clone(),
-                _ => String::new(),
+                Some(other) => format!("{other:?}"),
+                None => ABSENT.into(),
             };
             (id, root)
         })
@@ -648,7 +655,7 @@ fn case_my_sites_lists_admin_roots_under_the_member_root(member: &Member) -> Res
         roots[1].1 == format!("https://hub.example{ROOT_OF_BLOG_3}"),
         || format!("{roots:?}"),
     )?;
-    // The client's Host header changes nothing: the origin is the hub's signed admin base.
+    // The client's Host header changes nothing: the origin is the hub's REST origin.
     let mut hostile = Request::blog(Some(3));
     for (name, value) in &mut hostile.params {
         if *name == "HTTP_HOST" {
@@ -659,17 +666,34 @@ fn case_my_sites_lists_admin_roots_under_the_member_root(member: &Member) -> Res
     check(from_hostile == roots, || {
         format!("Host header reflected: {from_hostile:?}")
     })?;
-    // Without the hub's admin base no network root is built from the request.
-    let mut unsigned = Request::blog(Some(3));
-    unsigned
+    // Without the hub's REST origin the network's blogs have no adminRoot, and the worker says so once.
+    let log = std::env::temp_dir().join(format!("ss-member-blog-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    run(
+        &member.php,
+        &format!(
+            "ini_set('error_log', {});",
+            quote(&log.display().to_string())
+        ),
+    )?;
+    let mut unrooted = Request::blog(Some(3));
+    unrooted
         .params
-        .retain(|(name, _)| *name != ADMIN_BASE_PARAM);
-    let from_unsigned = admin_roots(member, &unsigned)?;
+        .retain(|(name, _)| *name != HUB_REST_ORIGIN_PARAM);
+    let from_unrooted = admin_roots(member, &unrooted)?;
+    run(&member.php, "ini_restore('error_log');")?;
+    let logged = std::fs::read_to_string(&log).unwrap_or_default();
+    let _ = std::fs::remove_file(&log);
     check(
-        from_unsigned
-            .iter()
-            .all(|(_, root)| !root.contains("evil.example") && !root.contains("/sites/12/sites/")),
-        || format!("{from_unsigned:?}"),
+        from_unrooted == [(1, ABSENT.to_string()), (3, ABSENT.to_string())],
+        || format!("{from_unrooted:?}"),
+    )?;
+    check(
+        logged
+            .matches("ss-admin-api: the hub's REST origin is missing")
+            .count()
+            == 1,
+        || format!("log: {logged:?}"),
     )
 }
 

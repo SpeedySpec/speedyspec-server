@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
-    MemberNetworkRoot, ResponseCookies, RestoreGlobals, ScreenExitAnswer, SettingsError,
-    ShellFailure, ShellHelpers, ShellHooks,
+    MemberNetwork, MemberNetworkRoot, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    SettingsError, ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
@@ -24,10 +24,12 @@ use crate::classic::assets::{Origins, ajax_url, captured};
 use crate::classic::die::Interception;
 use crate::classic_admin::PhpClassicAdmin;
 use crate::convert::{from_php, to_php};
-use crate::hosting::{AdminHosting, member_admin_base, server_var};
+use crate::hosting::{AdminHosting, server_var};
 use crate::php_array::{key_of_str, key_text};
 use crate::wp::{call, constant, object_vars, prop, text_of, truthy};
-use speedyspec_front_wire::{ADMIN_BASE_PARAM, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM};
+use speedyspec_front_wire::{
+    HUB_REST_ORIGIN_PARAM, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM, rest_origin,
+};
 
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
@@ -714,27 +716,33 @@ impl ShellHelpers for PhpShellHelpers {
         self.failure.borrow_mut().take()
     }
 
-    fn member_network_root(&self) -> Option<MemberNetworkRoot> {
+    fn member_network(&self) -> MemberNetwork {
         if !self.hosting.is_member() || !self.yes("is_multisite", &[]) {
-            return None;
+            return MemberNetwork::NotNetwork;
         }
-        let root = network_root(
-            &server_var(MEMBER_ROOT_PARAM)?,
-            server_var(MEMBER_BLOG_PARAM).as_deref(),
-        )?;
-        // The origin is the hub's, from the admin base the hub signed and the front passes, never the client's Host.
-        let base = server_var(ADMIN_BASE_PARAM).and_then(|base| member_admin_base(&base))?;
-        let origin = origin_of(&base)?;
+        let root = server_var(MEMBER_ROOT_PARAM)
+            .and_then(|root| network_root(&root, server_var(MEMBER_BLOG_PARAM).as_deref()));
+        // The origin is the hub's own REST origin, stamped on its admit decision and passed by the front: never the
+        // client's Host, nor the static admin's base, which may be another host.
+        let origin = server_var(HUB_REST_ORIGIN_PARAM)
+            .filter(|origin| rest_origin(origin).as_deref() == Some(origin.as_str()));
+        let (Some(root), Some(origin)) = (root, origin) else {
+            crate::wp::error_log(UNROOTED_LOG);
+            return MemberNetwork::Unrooted;
+        };
         let main_blog = constant("BLOG_ID_CURRENT_SITE")
             .and_then(|id| id.parse::<u64>().ok())
             .filter(|id| *id > 0)
             .unwrap_or(1);
-        Some(MemberNetworkRoot {
+        MemberNetwork::Rooted(MemberNetworkRoot {
             root: format!("{origin}{root}"),
             main_blog,
         })
     }
 }
+
+/// The one line a network member's worker logs when it cannot say where the hub serves its blogs.
+const UNROOTED_LOG: &str = "ss-admin-api: the hub's REST origin is missing; the network's blogs are listed without adminRoot";
 
 /// The member root of the network's main blog: the front's `root` without the `sites/{blog}/` it ends with when the
 /// request addressed `blog`. `None` when `root` is not a path from `/` ending in `/` (a path route) or in a
@@ -749,15 +757,6 @@ fn network_root(root: &str, blog: Option<&str>) -> Option<String> {
             .strip_suffix(&format!("sites/{blog}/"))
             .map(str::to_owned),
     }
-}
-
-/// `scheme://authority` of a normalised admin base (`member_admin_base`'s `scheme://authority/path/`).
-fn origin_of(base: &str) -> Option<&str> {
-    let authority = base.find("://")? + 3;
-    let end = base[authority..]
-        .find('/')
-        .map_or(base.len(), |at| authority + at);
-    Some(&base[..end])
 }
 
 /// WordPress's hooks, in PHP.
@@ -944,7 +943,7 @@ pub(crate) fn soil(dirty: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{network_root, origin_of};
+    use super::network_root;
 
     #[test]
     fn the_network_root_drops_the_addressed_blog() {
@@ -969,18 +968,5 @@ mod tests {
             network_root("/wp-json/ss-admin-api/v1/sites/12", None),
             None
         );
-    }
-
-    #[test]
-    fn a_roots_origin_is_the_admin_bases() {
-        assert_eq!(
-            origin_of("https://hub.example/admin/"),
-            Some("https://hub.example")
-        );
-        assert_eq!(
-            origin_of("http://hub.example:8443/"),
-            Some("http://hub.example:8443")
-        );
-        assert_eq!(origin_of("hub.example/"), None);
     }
 }

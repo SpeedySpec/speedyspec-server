@@ -70,6 +70,9 @@ pub struct FrontPorts {
     pub admit: Option<AdmitService>,
     /// The hub user as a [`Viewer`]; `None` when there is no such user.
     pub viewer: Rc<dyn Fn(u64) -> Option<Viewer>>,
+    /// The origin of the hub's own `rest_url()`, from its options (never the request), stamped on a database
+    /// member's admit decision; `None` when it is not a plain origin.
+    pub rest_origin: Rc<dyn Fn() -> Option<String>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -272,6 +275,7 @@ fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<Admin
                 installation: member.installation,
                 revision: member.revision,
                 assertion: token,
+                hub_rest_origin: (ports.rest_origin)(),
             })
         }
         Admission::Token { .. } => Err(unavailable("tokens")),

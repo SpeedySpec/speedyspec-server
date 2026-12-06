@@ -13,8 +13,8 @@ const INTERNAL_HEADERS: [&str; 3] = [
 ];
 
 /// Removes every `SPEEDYSPEC_*` param except `SPEEDYSPEC_MOUNT` (among them `SPEEDYSPEC_ADMIT`,
-/// `SPEEDYSPEC_FRONT_PROOF`, `SPEEDYSPEC_ASSERTION`, `SPEEDYSPEC_ADMIN_BASE`, `SPEEDYSPEC_MEMBER_ROOT` and
-/// `SPEEDYSPEC_MEMBER_BLOG`), and the front's own headers (`INTERNAL_HEADERS`), from a client's request.
+/// `SPEEDYSPEC_FRONT_PROOF`, `SPEEDYSPEC_ASSERTION`, `SPEEDYSPEC_ADMIN_BASE`, `SPEEDYSPEC_HUB_REST_ORIGIN`,
+/// `SPEEDYSPEC_MEMBER_ROOT` and `SPEEDYSPEC_MEMBER_BLOG`), and the front's own headers (`INTERNAL_HEADERS`), from a client's request.
 ///
 /// Names are compared ignoring ASCII case, so no spelling of a reserved name gets through.
 pub fn strip_reserved(params: &mut Vec<(String, String)>) {
@@ -111,5 +111,20 @@ mod tests {
         .collect();
         strip_reserved(&mut params);
         assert_eq!(params.len(), 4);
+    }
+
+    #[test]
+    fn a_client_cannot_name_the_hubs_rest_origin() {
+        let mut params: Vec<(String, String)> = [
+            "SPEEDYSPEC_HUB_REST_ORIGIN",
+            "speedyspec_hub_rest_origin",
+            "HTTP_HOST",
+        ]
+        .iter()
+        .map(|k| ((*k).to_string(), "https://evil.example".to_string()))
+        .collect();
+        strip_reserved(&mut params);
+        assert_eq!(names(&params), ["HTTP_HOST"]);
+        assert!(is_reserved(speedyspec_front_wire::HUB_REST_ORIGIN_PARAM));
     }
 }

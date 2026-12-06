@@ -28,6 +28,7 @@ use speedyspec_admin_members_contracts::{AssertionSigner, InstallationId};
 use speedyspec_container::Container;
 use speedyspec_front_wire::{
     ADMIT_PARAM, FRONT_KEY_ENV, FRONT_PROOF_PARAM, MAX_PROOF_LEN, MEMBER_BLOG_PARAM, ProofClaims,
+    rest_origin,
 };
 use speedyspec_hooks::Value;
 use speedyspec_jws::{FRONT_PROOF_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer};
@@ -192,9 +193,16 @@ pub(crate) fn registrar(
             store,
             admit,
             viewer: Rc::new(viewer),
+            rest_origin: Rc::new(hub_rest_origin),
         };
         front_registrar(ports)(pages, routes);
     })
+}
+
+/// The origin of the hub's `rest_url()` (WordPress builds it from `home`), when it is a plain origin.
+fn hub_rest_origin() -> Option<String> {
+    let url = crate::wp::call("rest_url", &[]).ok()?;
+    rest_origin(&crate::wp::text_of(&url))
 }
 
 fn admit_service(

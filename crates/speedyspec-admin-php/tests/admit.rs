@@ -375,7 +375,8 @@ fn send_with(
          if (!function_exists('get_userdata')) { function get_userdata($id) {
              if (!in_array((int) $id, array(1, 2), true)) { return false; }
              $u = new stdClass; $u->user_login = 'user' . $id; $u->user_email = 'user' . $id . '@hub.test';
-             $u->display_name = 'User ' . $id; return $u; } }",
+             $u->display_name = 'User ' . $id; return $u; } }
+         if (!function_exists('rest_url')) { function rest_url($path = '') { return 'https://Hub.Example:8443/wp-json/' . ltrim($path, '/'); } }",
     )?;
     for name in FRONT_PARAMS {
         run(php, &format!("unset($_SERVER['{name}']);"))?;
@@ -650,6 +651,11 @@ fn case_admitted(php: &Php, hub: &Hub) -> Result<(), String> {
             admit["kind"] == "database"
                 && admit["installation"] == installation.as_str()
                 && admit["revision"].as_u64().is_some(),
+            || format!("{admit}"),
+        )?;
+        // P45: the hub's own REST origin (its rest_url(), from options), never the request's Host.
+        check(
+            admit["hub_rest_origin"] == "https://hub.example:8443",
             || format!("{admit}"),
         )?;
         let token = admit["assertion"].as_str().unwrap_or("");

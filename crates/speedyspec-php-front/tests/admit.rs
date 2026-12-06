@@ -250,12 +250,27 @@ fn member_uri(site: u64) -> String {
 
 /// The hub admits site `site` as member installation `n`, for hub user 5 as administrator.
 fn admit_database(place: &Place, n: u32, site: u64, headers: serde_json::Value) {
+    admit_database_from(place, n, site, headers, Some(HUB_REST_ORIGIN));
+}
+
+/// The hub's REST origin, stamped on its decisions.
+const HUB_REST_ORIGIN: &str = "https://hub.example";
+
+/// [`admit_database`], the decision naming `origin` as the hub's REST origin (none when `None`).
+fn admit_database_from(
+    place: &Place,
+    n: u32,
+    site: u64,
+    headers: serde_json::Value,
+    origin: Option<&str>,
+) {
     place.script(
         "admit.json",
         serde_json::json!({
             "status": 204,
             "headers": headers,
             "decision": {
+                "hub_rest_origin": origin,
                 "installation": installation(n).as_str(),
                 "revision": 1,
                 "claims": {
@@ -358,11 +373,17 @@ async fn the_member_gets_the_request_with_the_assertion_and_nothing_of_the_front
             ("HTTP_COOKIE", "wordpress_logged_in=abc"),
             ("HTTP_X_SS_ADMIT", r#"{"kind":"blog","blog":1}"#),
             ("HTTP_X_SS_ASSERTION", "forged"),
+            ("SPEEDYSPEC_HUB_REST_ORIGIN", "https://evil.example"),
         ],
         "title=Hello",
     )
     .await;
     assert_eq!(answer.status, 200, "{}", answer.body);
+    // The hub's REST origin is the decision's, never the client's.
+    assert_eq!(
+        answer.param("SPEEDYSPEC_HUB_REST_ORIGIN").as_deref(),
+        Some(HUB_REST_ORIGIN)
+    );
     assert_eq!(
         answer.env("SPEEDYSPEC_INSTALLATION_ID"),
         Some(installation(1).as_str().to_string())
@@ -439,6 +460,36 @@ async fn the_member_gets_the_request_with_the_assertion_and_nothing_of_the_front
     // The next request finds the pool running: no second launch.
     assert_eq!(get(&front.socket, &member_uri(1), &[]).await.status, 200);
     assert_eq!(place.hub_log().len(), 3);
+}
+
+#[tokio::test]
+async fn a_client_sent_hub_rest_origin_never_reaches_the_member() {
+    let place = Place::new();
+    // A decision without the hub's REST origin, and one that is not a plain origin: the member gets none.
+    for origin in [None, Some("https://hub.example/wp-json/")] {
+        admit_database_from(&place, 1, 1, serde_json::json!([]), origin);
+        launch_ok(&place, 1);
+        let front = place.front().await;
+        let answer = send(
+            &front.socket,
+            "GET",
+            "/wp-json/ss-admin-api/v1/sites/1/router",
+            &[
+                ("SPEEDYSPEC_HUB_REST_ORIGIN", "https://evil.example"),
+                ("speedyspec_hub_rest_origin", "https://evil.example"),
+            ],
+            "",
+        )
+        .await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        let params = pairs(&answer.echo()["params"]);
+        assert!(
+            !params
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("SPEEDYSPEC_HUB_REST_ORIGIN")),
+            "{origin:?}: {params:?}"
+        );
+    }
 }
 
 #[tokio::test]

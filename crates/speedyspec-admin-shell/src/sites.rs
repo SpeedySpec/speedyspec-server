@@ -7,8 +7,8 @@
 //! `X-SS-Admin-Unavailable` header (R8): the sites area unbound on a network answers `[]` with `sites`.
 //!
 //! In a connected network's member worker the blogs' `adminRoot` is where the hub serves them
-//! (`ShellHelpers::member_network_root`): the front's member root for the network's main blog, and `sites/{blog}/`
-//! under it for the others.
+//! (`ShellHelpers::member_network`): the front's member root for the network's main blog, and `sites/{blog}/`
+//! under it for the others. A member worker that was not told the hub's REST origin lists them without `adminRoot`.
 //!
 //! Connected installations follow the hub's blogs (`MemberSites`, ascending by id: all of them for a super admin, else
 //! those the user holds a grant for). Every entry carries `kind`, `access` and `adminRoot`. With the members area
@@ -25,7 +25,7 @@ use speedyspec_wp_users_contracts::UserId;
 use crate::errors::{InvalidParam, checked, internal, invalid_param_details, not_logged_in};
 use crate::session::{caller, param};
 use crate::value::{hook_value, rest_integer};
-use crate::{MemberSitesError, PortsFactory, ShellPorts};
+use crate::{MemberNetwork, MemberSitesError, PortsFactory, ShellPorts};
 
 /// The header naming the areas a list answer could not read.
 pub(crate) const UNAVAILABLE_HEADER: &str = "X-SS-Admin-Unavailable";
@@ -51,7 +51,8 @@ struct Listed {
     access: &'static str,
     home: String,
     rest_root: String,
-    admin_root: String,
+    /// `None` for a connected network's blog when the hub's REST origin is unknown: omitted, never guessed.
+    admin_root: Option<String>,
 }
 
 /// The path of the admin API under a REST root.
@@ -104,9 +105,14 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
     } else {
         None
     };
+    let network = if ports.multisite {
+        ports.helpers.member_network()
+    } else {
+        MemberNetwork::NotNetwork
+    };
     let mut sites: Vec<Listed> = hub
         .into_iter()
-        .map(|(id, name)| hub_site(ports, current, id, name))
+        .map(|(id, name)| hub_site(ports, &network, current, id, name))
         .collect();
     match &ports.members {
         Some(members) => {
@@ -121,7 +127,7 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
                     access: m.access,
                     home: m.home,
                     rest_root: m.rest_root,
-                    admin_root: m.admin_root,
+                    admin_root: Some(m.admin_root),
                 })),
                 Err(MemberSitesError::Unavailable { area }) => unavailable.push(area),
                 Err(MemberSitesError::Failed) => return Err(internal(ports)),
@@ -133,15 +139,18 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
     let body = sites
         .into_iter()
         .map(|site| {
-            Value::map([
+            let mut fields = vec![
                 ("id", Value::Int(site.id as i64)),
                 ("name", site.name),
                 ("home", Value::from(site.home)),
                 ("restRoot", Value::from(site.rest_root)),
                 ("kind", Value::from(site.kind)),
                 ("access", Value::from(site.access)),
-                ("adminRoot", Value::from(site.admin_root)),
-            ])
+            ];
+            if let Some(admin_root) = site.admin_root {
+                fields.push(("adminRoot", Value::from(admin_root)));
+            }
+            Value::map(fields)
         })
         .collect();
     let mut reply = AdminReply::ok(Value::List(body));
@@ -165,20 +174,28 @@ fn current_blog(ports: &ShellPorts) -> Result<Option<u64>, AdminError> {
 }
 
 /// One of the hub's own blogs: always read-write; its admin API is under its own REST root.
-fn hub_site(ports: &ShellPorts, current: Option<u64>, id: u64, name: Value) -> Listed {
+fn hub_site(
+    ports: &ShellPorts,
+    network: &MemberNetwork,
+    current: Option<u64>,
+    id: u64,
+    name: Value,
+) -> Listed {
     let (home, rest_root) = match &ports.sites {
         Some(my_sites) => (my_sites.home_url(id), my_sites.rest_url(id)),
         // On a single site, get_home_url() and get_rest_url() are the current site's.
         None => (ports.helpers.home_url(""), ports.helpers.rest_url()),
     };
-    let admin_root = match (ports.multisite, current) {
+    let admin_root = match (network, current) {
         // A connected network's blogs answer through the hub, under the front's member root.
-        (true, _) if let Some(network) = ports.helpers.member_network_root() => {
-            network.admin_root(id)
-        }
+        (MemberNetwork::Rooted(network), _) => Some(network.admin_root(id)),
+        // Where the hub serves them is unknown: omitted, never a root that bypasses the hub.
+        (MemberNetwork::Unrooted, _) => None,
         // Another blog of the network answers under its own REST root.
-        (true, current) if current != Some(id) => format!("{rest_root}{ADMIN_API}"),
-        _ => format!("{}{ADMIN_API}", ports.helpers.rest_url()),
+        (MemberNetwork::NotNetwork, current) if ports.multisite && current != Some(id) => {
+            Some(format!("{rest_root}{ADMIN_API}"))
+        }
+        (MemberNetwork::NotNetwork, _) => Some(format!("{}{ADMIN_API}", ports.helpers.rest_url())),
     };
     Listed {
         id,

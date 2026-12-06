@@ -25,7 +25,8 @@ use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, log};
 use speedyspec_front_wire::{
-    ADMIN_BASE_PARAM, ASSERTION_PARAM, MEMBER_BLOG_PARAM, MEMBER_LINK_HEADER, MEMBER_ROOT_PARAM,
+    ADMIN_BASE_PARAM, ASSERTION_PARAM, HUB_REST_ORIGIN_PARAM, MEMBER_BLOG_PARAM,
+    MEMBER_LINK_HEADER, MEMBER_ROOT_PARAM,
 };
 
 /// How long the front answers 502 without fetching again a launch that came back older than the admitted revision.
@@ -263,6 +264,9 @@ impl Proxy {
                 set(&mut params, ASSERTION_PARAM, admitted.assertion.clone());
                 if let Some(base) = &admitted.admin_base {
                     set(&mut params, ADMIN_BASE_PARAM, base.clone());
+                }
+                if let Some(origin) = &admitted.hub_rest_origin {
+                    set(&mut params, HUB_REST_ORIGIN_PARAM, origin.clone());
                 }
                 let body = held(&request.body);
                 let policy = Policy::Member {

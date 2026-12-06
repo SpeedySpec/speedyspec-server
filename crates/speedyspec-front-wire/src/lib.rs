@@ -44,6 +44,9 @@ pub const MEMBER_ROOT_PARAM: &str = "SPEEDYSPEC_MEMBER_ROOT";
 pub const ASSERTION_PARAM: &str = "SPEEDYSPEC_ASSERTION";
 /// The param that carries the admin base the hub accepted to a member's worker.
 pub const ADMIN_BASE_PARAM: &str = "SPEEDYSPEC_ADMIN_BASE";
+/// The param that carries the hub's REST origin ([`AdmitDecision::Database`]'s `hub_rest_origin`) to a member's
+/// worker: where a connected network's blogs are served.
+pub const HUB_REST_ORIGIN_PARAM: &str = "SPEEDYSPEC_HUB_REST_ORIGIN";
 
 /// The header the hub's admit route answers its [`AdmitDecision`] in (as JSON). The front reads it only from the
 /// answer to its own admit request, and removes it from every answer a client gets.
@@ -113,7 +116,29 @@ pub enum AdmitDecision {
         revision: u64,
         /// The assertion, signed under the installation's own secret.
         assertion: String,
+        /// The origin (`scheme://host[:port]`, [`rest_origin`]) of the hub's own `rest_url()`, from its options:
+        /// where a connected network's blogs are served through the hub. Absent from an older hub's decision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub_rest_origin: Option<String>,
     },
+}
+
+/// The origin of `url`, `scheme://host[:port]` lowercased, when it is a plain `http` or `https` URL: a host name,
+/// IPv4 or bracketed IPv6 address and an optional port, with no userinfo. `None` for anything else. The hub stamps
+/// its REST URL's origin through this, and the front and the member check the one they are given against it.
+pub fn rest_origin(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .map(|rest| ("https", rest))
+        .or_else(|| lower.strip_prefix("http://").map(|rest| ("http", rest)));
+    let (scheme, rest) = rest?;
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let host_safe = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
+    if authority.is_empty() || !authority.chars().all(host_safe) {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
 }
 
 /// The launch answer: what starting a database member's workers needs. Its password is sealed to the front

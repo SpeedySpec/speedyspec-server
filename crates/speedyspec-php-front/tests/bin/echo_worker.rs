@@ -246,12 +246,15 @@ mod hub {
                     .to_owned();
                 let secret = member_assertion_secret(&key, &signer);
                 let assertion = Hs256::derive(secret.as_slice(), ASSERTION_CONTEXT).sign(&claims);
-                let header = serde_json::json!({
+                let mut header = serde_json::json!({
                     "kind": "database",
                     "installation": decision["installation"],
                     "revision": decision["revision"],
                     "assertion": assertion,
                 });
+                if let Some(origin) = decision.get("hub_rest_origin") {
+                    header["hub_rest_origin"] = origin.clone();
+                }
                 out.push(("X-SS-Admit".into(), header.to_string()));
             } else if !decision.is_null() {
                 out.push(("X-SS-Admit".into(), decision.to_string()));

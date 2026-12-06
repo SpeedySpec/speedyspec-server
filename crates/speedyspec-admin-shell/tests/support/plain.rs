@@ -14,7 +14,7 @@ use speedyspec_admin_contracts::{
     PageData, PageRegistry, RouteHandler, RouteName, RouteRegistry, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_shell::{
-    DataExitAnswer, DatabaseHealth, MemberNetworkRoot, MemberSite, MemberSites, MemberSitesError,
+    DataExitAnswer, DatabaseHealth, MemberNetwork, MemberSite, MemberSites, MemberSitesError,
     ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
     shell_registrar,
 };
@@ -343,8 +343,9 @@ pub struct FakeHelpers {
     pub script_json: RefCell<HashMap<(String, String), String>>,
     pub script_calls: RefCell<Vec<ScriptCall>>,
     pub failure: RefCell<Option<ShellFailure>>,
-    /// The member network root, in a connected network's member worker.
-    pub network_root: RefCell<Option<MemberNetworkRoot>>,
+    /// Whether this is a connected network's member worker, and where the hub serves it; counts its asks.
+    pub network: RefCell<MemberNetwork>,
+    pub network_asks: std::cell::Cell<usize>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -522,8 +523,9 @@ impl ShellHelpers for FakeHelpers {
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
-    fn member_network_root(&self) -> Option<MemberNetworkRoot> {
-        self.network_root.borrow().clone()
+    fn member_network(&self) -> MemberNetwork {
+        self.network_asks.set(self.network_asks.get() + 1);
+        self.network.borrow().clone()
     }
 }
 

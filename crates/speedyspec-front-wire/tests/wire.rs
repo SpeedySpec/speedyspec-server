@@ -4,7 +4,8 @@ use speedyspec_admin_members_contracts::{
     Access, DatabaseConnection, InstallationId, NetworkFacts,
 };
 use speedyspec_front_wire::{
-    AdmitDecision, LaunchAnswer, LinkBody, ProofClaims, Purpose, launch_associated_data,
+    AdmitDecision, HUB_REST_ORIGIN_PARAM, LaunchAnswer, LinkBody, ProofClaims, Purpose,
+    launch_associated_data, rest_origin,
 };
 
 const INSTALLATION: &str = "00000000-0000-4000-8000-000000000001";
@@ -69,6 +70,7 @@ fn the_admit_decision_is_tagged_by_kind() {
         installation: InstallationId::parse(INSTALLATION).unwrap(),
         revision: 2,
         assertion: "a.b.c".into(),
+        hub_rest_origin: None,
     };
     let text = serde_json::to_string(&database).unwrap();
     assert_eq!(
@@ -82,6 +84,59 @@ fn the_admit_decision_is_tagged_by_kind() {
         database
     );
     assert!(serde_json::from_str::<AdmitDecision>(r#"{"kind":"token"}"#).is_err());
+}
+
+#[test]
+fn the_admit_decision_carries_the_hubs_rest_origin() {
+    let database = AdmitDecision::Database {
+        installation: InstallationId::parse(INSTALLATION).unwrap(),
+        revision: 2,
+        assertion: "a.b.c".into(),
+        hub_rest_origin: Some("https://hub.example".into()),
+    };
+    let text = serde_json::to_string(&database).unwrap();
+    assert_eq!(
+        text,
+        format!(
+            r#"{{"kind":"database","installation":"{INSTALLATION}","revision":2,"assertion":"a.b.c","hub_rest_origin":"https://hub.example"}}"#
+        )
+    );
+    assert_eq!(
+        serde_json::from_str::<AdmitDecision>(&text).unwrap(),
+        database
+    );
+    assert_eq!(HUB_REST_ORIGIN_PARAM, "SPEEDYSPEC_HUB_REST_ORIGIN");
+}
+
+#[test]
+fn a_rest_origin_is_a_plain_scheme_host_and_port() {
+    for (url, origin) in [
+        ("https://hub.example/wp-json/", "https://hub.example"),
+        (
+            "https://Hub.Example:8443/wp-json/",
+            "https://hub.example:8443",
+        ),
+        ("http://hub.example", "http://hub.example"),
+        (
+            "https://hub.example/blog/index.php?rest_route=/",
+            "https://hub.example",
+        ),
+        ("https://[::1]:8080/wp-json/", "https://[::1]:8080"),
+    ] {
+        assert_eq!(rest_origin(url).as_deref(), Some(origin), "{url}");
+    }
+    for bad in [
+        "",
+        "hub.example/wp-json/",
+        "ftp://hub.example/",
+        "https://",
+        "https://user@hub.example/",
+        "https://hub example/",
+        "https://hub.example\\@evil.example/",
+        "javascript:alert(1)",
+    ] {
+        assert_eq!(rest_origin(bad), None, "{bad}");
+    }
 }
 
 #[test]
