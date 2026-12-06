@@ -1,0 +1,53 @@
+{
+  "name": "journal-get-held",
+  "enabled": false,
+  "note": "Replay signs no one in and has no database-backed journal yet: the answer is the design's, replayed once a session source and a migrated site exist. The refused entry of journal-post-unknown-route-refused is held.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/journal",
+  "method": "GET",
+  "user": "administrator",
+  "watch": {
+    "headers": [
+      "X-WP-Total"
+    ]
+  },
+  "ignore": [
+    "/body/0/createdAt",
+    "/body/0/asOf",
+    "/body/0/error/message"
+  ],
+  "expect": {
+    "status": 200,
+    "body": [
+      {
+        "id": "6f1c2b4a-8d3e-4f5a-9b6c-7d8e9f0a1b2c",
+        "route": "ss-admin-api/not-yet",
+        "params": {
+          "body": {
+            "x": 1
+          }
+        },
+        "createdAt": "2026-12-03T10:00:00.000Z",
+        "asOf": "2026-12-03T10:00:00.000Z",
+        "status": "refused",
+        "error": {
+          "code": "ss_admin_unavailable",
+          "message": "This part of the admin is not available yet.",
+          "data": {
+            "status": 501,
+            "area": "route"
+          }
+        }
+      }
+    ],
+    "headers": [
+      [
+        "X-WP-Total",
+        "1"
+      ]
+    ],
+    "hooks": [],
+    "db_changes": []
+  }
+}

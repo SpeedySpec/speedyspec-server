@@ -1,0 +1,52 @@
+{
+  "name": "journal-post-unknown-route-refused",
+  "enabled": false,
+  "note": "Replay signs no one in and has no database-backed journal yet: the answer is the design's, replayed once a session source and a migrated site exist.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/journal",
+  "method": "POST",
+  "body": {
+    "entries": [
+      {
+        "id": "6f1c2b4a-8d3e-4f5a-9b6c-7d8e9f0a1b2c",
+        "route": "ss-admin-api/not-yet",
+        "params": {
+          "body": {
+            "x": 1
+          }
+        },
+        "createdAt": "2026-12-03T10:00:00+00:00",
+        "clientNow": "2026-12-03T10:00:00+00:00"
+      }
+    ]
+  },
+  "user": "administrator",
+  "ignore": [
+    "/body/results/0/asOf",
+    "/body/results/0/error/message"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "id": "6f1c2b4a-8d3e-4f5a-9b6c-7d8e9f0a1b2c",
+          "status": "refused",
+          "asOf": "2026-12-03T10:00:00.000Z",
+          "error": {
+            "code": "ss_admin_unavailable",
+            "message": "This part of the admin is not available yet.",
+            "data": {
+              "status": 501,
+              "area": "route"
+            }
+          }
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
