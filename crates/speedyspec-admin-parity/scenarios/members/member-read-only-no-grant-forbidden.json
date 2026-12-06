@@ -1,0 +1,27 @@
+{
+  "name": "member-read-only-no-grant-forbidden",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). A hub user with no grant on the member (and not a super admin) is refused: 403 ss_admin_member_forbidden. Source: speedyspec-php-runtime/tests/front_members.rs:889-905; speedyspec-admin-members/src/policy.rs:67-71.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "20",
+    "rest": "sites"
+  },
+  "user": "editor",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "ss_admin_member_forbidden",
+      "message": "You have no access to this site.",
+      "data": {
+        "status": 403
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

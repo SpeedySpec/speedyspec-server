@@ -1,0 +1,36 @@
+{
+  "name": "sites-member-network-read-write",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). A read-write connected network (id 25) is listed with kind network. Source: speedyspec-admin-shell/tests/sites.rs:194, :203-212 (order and kinds).",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites",
+  "method": "GET",
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": [
+      {
+        "id": 1,
+        "name": "Parity Site",
+        "home": "http://localhost:8995",
+        "restRoot": "http://localhost:8995/wp-json/",
+        "kind": "site",
+        "access": "read-write",
+        "adminRoot": "http://localhost:8995/wp-json/ss-admin-api/v1/"
+      },
+      {
+        "id": 25,
+        "name": "M25",
+        "home": "https://member25.test/",
+        "restRoot": "https://member25.test/wp-json/",
+        "kind": "network",
+        "access": "read-write",
+        "adminRoot": "http://localhost:8995/wp-json/ss-admin-api/v1/sites/25/"
+      }
+    ],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
