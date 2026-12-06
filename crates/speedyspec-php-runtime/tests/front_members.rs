@@ -687,6 +687,22 @@ impl Mysql {
             .unwrap()
             .unwrap_or(0)
     }
+
+    /// How many of the router's cached options (`wp_admin_router_version`, `wp_admin_router_fingerprint`) the
+    /// installation under `prefix` holds.
+    fn router_options(&mut self, prefix: &str) -> u64 {
+        let db = &self.members_db;
+        self.root
+            .exec_first(
+                format!(
+                    "SELECT COUNT(*) FROM `{db}`.`{prefix}options` WHERE option_name IN \
+                     ('wp_admin_router_version', 'wp_admin_router_fingerprint')"
+                ),
+                (),
+            )
+            .unwrap()
+            .unwrap_or(0)
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -851,6 +867,22 @@ async fn two_installations_behind_one_front() {
         .await;
     assert_eq!(sites.status, 200, "{}\n{}", sites.raw, front.log_text());
     assert!(sites.body.contains("E2E Read-Only Site"), "{}", sites.raw);
+    // Its admin opens: the router's version is derived without writing (ruling P46).
+    let router = front
+        .send(
+            "GET",
+            &format!("/wp-json/ss-admin-api/v1/sites/{ro}/router"),
+            Some(ADMIN),
+            None,
+        )
+        .await;
+    assert_menu(
+        "read-only member router",
+        &router,
+        &["E2E RO Entry"],
+        &["E2E Hub Entry", "E2E RW Tools"],
+    );
+    assert_eq!(db.router_options("ro_"), 0, "nothing cached under ro_");
     assert_eq!(db.meta_count("ro_", LINK_META), 0);
     assert_eq!(db.meta_count("ro_", GRANT_APPLIED_META), 0);
     assert_eq!(db.hub_link(1, ro), None);

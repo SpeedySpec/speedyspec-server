@@ -3,6 +3,11 @@
 //!
 //! The version changes when the registered pages, replacements or slots change structurally, so clients know to
 //! drop their cached router data. Titles and labels are left out of the fingerprint: they are translated per user.
+//!
+//! A read-only request ([`ShellPorts::read_only`]: a read-only member's connection, or its per-request lock) never
+//! writes (ruling P46): its version is derived from the fingerprint in memory, the first six characters of its MD5,
+//! so it is the same on every request and every replica and still turns over when the structure changes. The stored
+//! options are only a cache; a write that fails in a read-write request is still a 500.
 
 use md5::{Digest, Md5};
 use speedyspec_admin_contracts::{AdminContext, AdminError, AdminPage, PageData};
@@ -51,8 +56,12 @@ fn text(value: &HookValue) -> Option<String> {
 }
 
 /// `wp_admin_router_version()`: the stored six-character version, first set to the start of
-/// `md5( 'wp_admin_router_version' )`.
-pub(crate) fn router_version(ports: &ShellPorts) -> Result<String, AdminError> {
+/// `md5( 'wp_admin_router_version' )`. In a read-only request, the start of the fingerprint's MD5, with nothing read
+/// or written.
+pub(crate) fn router_version(ports: &ShellPorts, fingerprint: &str) -> Result<String, AdminError> {
+    if (ports.read_only)() {
+        return Ok(md5_hex(fingerprint.as_bytes())[..6].to_owned());
+    }
     if let Some(version) = text(&option(ports, VERSION_OPTION)?).filter(|v| v.len() == 6) {
         return Ok(version);
     }
@@ -83,12 +92,15 @@ fn bump_router_version(ports: &ShellPorts, fingerprint: &str) -> Result<(), Admi
 }
 
 /// `wp_admin_refresh_router_version( $fingerprint, $context )`: bumps the version when the context's stored
-/// fingerprint differs; nothing is written when it is unchanged.
+/// fingerprint differs; nothing is written when it is unchanged, nor in a read-only request.
 pub(crate) fn refresh_router_version(
     ports: &ShellPorts,
     fingerprint: &str,
     context: AdminContext,
 ) -> Result<(), AdminError> {
+    if (ports.read_only)() {
+        return Ok(());
+    }
     let stored = option(ports, FINGERPRINT_OPTION)?;
     let mut stored = match &*stored.read() {
         HookValue::Array(items) => items.clone(),

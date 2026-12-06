@@ -830,6 +830,7 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
             members: None,
+            read_only: Rc::new(|| false),
         }
     }
 

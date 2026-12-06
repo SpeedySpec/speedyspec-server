@@ -70,7 +70,13 @@ pub struct ShellPorts {
     pub database: Rc<dyn DatabaseHealth>,
     /// The connected installations `My Sites` lists; `None` when the members area is unbound.
     pub members: Option<Rc<dyn MemberSites>>,
+    /// Whether the request being served may only read (a read-only member's connection or request): the shell then
+    /// writes nothing it would only cache (the router's version).
+    pub read_only: ReadOnlyRequest,
 }
+
+/// Asked during the request: whether it may only read. Always `false` outside a connected installation's worker.
+pub type ReadOnlyRequest = Rc<dyn Fn() -> bool>;
 
 /// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and
 /// the JSON body.

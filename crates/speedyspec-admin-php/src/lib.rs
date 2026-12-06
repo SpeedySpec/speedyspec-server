@@ -400,6 +400,7 @@ impl AdminArea {
             runtime_version,
             database,
             members: members::member_sites(&self.state.container),
+            read_only: self.read_only_when(),
         }
     }
 

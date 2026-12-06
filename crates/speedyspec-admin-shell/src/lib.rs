@@ -68,8 +68,8 @@ pub use operations::{
 };
 pub use ports::{
     DataExitAnswer, DatabaseHealth, MemberNetwork, MemberNetworkRoot, MemberSite, MemberSites,
-    MemberSitesError, ResponseCookies, RestoreGlobals, ScreenExitAnswer, ShellFailure,
-    ShellHelpers, ShellHooks, ShellPorts,
+    MemberSitesError, ReadOnlyRequest, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
 };
 pub use screens::{
     AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,
