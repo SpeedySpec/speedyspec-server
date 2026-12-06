@@ -615,3 +615,42 @@ fn bulk_post_read_failure_500() {
     assert!(world.posts.deletes.borrow().is_empty());
     assert!(world.scope.runs.borrow().is_empty());
 }
+
+// ---- The posts area unbound ---------------------------------------------------------------------------------------
+
+/// Without the posts area no request can be read: Retry and the bulk actions that name ids answer 501 `posts`, after
+/// the permission check (a refused caller still gets 403); a bulk without ids reads nothing and still answers.
+#[test]
+fn posts_unbound_501_after_the_permission() {
+    let world = Rc::new(World::new());
+    world.posts_bound.set(false);
+    let retry = [("id", Value::Int(5))];
+    let typed = [("type", s(EXPORT))];
+    let bulk = |action: &str, list: &[i64]| {
+        vec![
+            ("type", s(EXPORT)),
+            ("action", s(action)),
+            ("ids", ids(list)),
+        ]
+    };
+    // Refused first.
+    assert_eq!(world.call(RETRY, ME, &retry, &typed).status, 403);
+    assert_eq!(world.call(BULK, ME, &[], &bulk("resend", &[5])).status, 403);
+    world.export_screen();
+    // Retry with a type, and without one (the type is read from the request).
+    assert_eq!(area(&world.call(RETRY, ME, &retry, &typed)), "posts");
+    assert_eq!(area(&world.call(RETRY, ME, &retry, &[])), "posts");
+    // Every bulk action with ids.
+    for action in ["resend", "complete", "delete"] {
+        assert_eq!(
+            area(&world.call(BULK, ME, &[], &bulk(action, &[5]))),
+            "posts",
+            "{action}"
+        );
+    }
+    // Nothing was written.
+    assert!(world.scope.runs.borrow().is_empty());
+    assert!(world.posts.deletes.borrow().is_empty());
+    // No ids: nothing is read, the list answers.
+    assert_eq!(world.call(BULK, ME, &[], &bulk("resend", &[])).status, 200);
+}

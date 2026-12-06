@@ -3,11 +3,11 @@
 
 use speedyspec_admin_contracts::{AdminCall, AdminError};
 use speedyspec_operation_contracts::Value;
-use speedyspec_wp_posts_contracts::{Filter, Post, PostId, PostRef};
+use speedyspec_wp_posts_contracts::{Filter, Post, PostId, PostRef, Posts};
 use speedyspec_wp_privacy_contracts::RequestType;
 
 use crate::PrivacyPorts;
-use crate::errors::{internal, invalid_request};
+use crate::errors::{internal, invalid_request, unavailable};
 
 /// The post type of a request.
 const USER_REQUEST: &str = "user_request";
@@ -30,8 +30,7 @@ pub(crate) fn request_type(
     if id <= 0 {
         return Ok(None);
     }
-    let Some(post) = p
-        .posts
+    let Some(post) = posts(p)?
         .get(PostRef::Id(PostId(id as u64)), Filter::Raw)
         .map_err(|_| internal(p))?
     else {
@@ -47,7 +46,7 @@ pub(crate) fn request_type(
 
 /// `wp_admin_privacy_request_ids( $type, $ids )`: the requests `ids` name, unique, in order; refused all or nothing
 /// (400 `privacy_request_invalid`) when one is not a positive integer (or a string of digits) naming a
-/// `user_request` post whose `post_name` is `kind`. A post that cannot be read is 500.
+/// `user_request` post whose `post_name` is `kind`. A post that cannot be read is 500; the posts area unbound is 501 `posts`.
 pub(crate) fn request_ids(
     p: &PrivacyPorts,
     kind: RequestType,
@@ -60,6 +59,9 @@ pub(crate) fn request_ids(
         one => vec![one],
     };
     let mut requests: Vec<u64> = Vec::with_capacity(given.len());
+    if !given.is_empty() {
+        posts(p)?;
+    }
     for id in given {
         let id = match id {
             Value::Int(id) if *id > 0 => Some(*id as u64),
@@ -71,8 +73,7 @@ pub(crate) fn request_ids(
             _ => None,
         };
         let post = match id {
-            Some(id) => p
-                .posts
+            Some(id) => posts(p)?
                 .get(PostRef::Id(PostId(id)), Filter::Raw)
                 .map_err(|_| internal(p))?,
             None => None,
@@ -85,6 +86,11 @@ pub(crate) fn request_ids(
         }
     }
     Ok(requests)
+}
+
+/// `get_post()`: 501 `ss_admin_unavailable` with area `posts` when the posts area is unbound.
+fn posts(p: &PrivacyPorts) -> Result<&dyn Posts, AdminError> {
+    p.posts.as_deref().ok_or_else(|| unavailable("posts"))
 }
 
 /// A `user_request` post whose `post_name` is `kind`.

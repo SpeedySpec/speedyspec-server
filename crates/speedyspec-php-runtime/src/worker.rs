@@ -455,7 +455,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         })
     };
     // The People routes: users over the same identity, options and metadata; privacy over the posts API (none, without
-    // a database: no request exists then). An area bound to nothing answers 501 `ss_admin_unavailable`.
+    // a database: they answer 501 `posts` then). An area bound to nothing answers 501 `ss_admin_unavailable`.
     let users_ports: speedyspec_admin_users::UsersPortsFactory = {
         let admin = admin.clone();
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
@@ -467,10 +467,14 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         let admin = admin.clone();
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
             Rc::new(speedyspec_operation_php::PhpIdentity::new());
-        let (posts, post_writes): (Rc<dyn speedyspec_wp_posts_contracts::Posts>, _) =
+        // The posts area is the database's: without one, the privacy routes that read a post answer 501 `posts`.
+        let (posts, post_writes): (Option<Rc<dyn speedyspec_wp_posts_contracts::Posts>>, _) =
             match &database {
-                Some(database) => (database.posts.clone(), Some(database.post_writes.clone())),
-                None => (Rc::new(crate::no_posts::NoPosts), None),
+                Some(database) => (
+                    Some(database.posts.clone()),
+                    Some(database.post_writes.clone()),
+                ),
+                None => (None, None),
             };
         Rc::new(move || admin.privacy_ports(identity.clone(), posts.clone(), post_writes.clone()))
     };

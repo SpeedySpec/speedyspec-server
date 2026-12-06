@@ -714,3 +714,18 @@ fn step_routes_are_operations_with_hooks() {
         .collect();
     assert_eq!(names, vec![EXPORT_STEP.to_owned(), ERASE_STEP.to_owned()]);
 }
+
+/// Without the posts area the request the step names cannot be read: 501 `posts`, after the permission check, and
+/// nothing runs.
+#[test]
+fn unbound_posts_501() {
+    let world = requests_world();
+    world.posts_bound.set(false);
+    assert_eq!(area(&export(&world, 7, 1, 1, false)), "posts");
+    assert_eq!(area(&erase(&world, 8, 1, 1)), "posts");
+    assert_eq!(world.step.runs.get(), 0);
+    // Refused first.
+    let world = Rc::new(World::new());
+    world.posts_bound.set(false);
+    assert_eq!(refusal(&export(&world, 7, 1, 1, false)).0, 403);
+}

@@ -210,6 +210,27 @@ fn page_args(mut operation: ShellOperation) -> ShellOperation {
     operation
 }
 
+/// Declares the route parameter `id` (the id of the user or request the route names; the route always has it) on an
+/// operation's input, which stays an open object. Declared, not constrained (`Any`, not required): the REST transport
+/// refuses a binding whose route parameter is not an input, and the handler checks `id` itself, as
+/// `WP_REST_Request::has_valid_params()` does. For the area crates' operations whose route has an `{id}`.
+pub fn with_route_id(mut operation: ShellOperation) -> ShellOperation {
+    operation.spec.input.schema = Schema::of(SchemaKind::Object {
+        properties: IndexMap::from([(
+            "id".to_owned(),
+            Property {
+                schema: Schema {
+                    description: Some("The id the route names.".to_owned()),
+                    ..Schema::of(SchemaKind::Any)
+                },
+                required: false,
+            },
+        )]),
+        additional_properties: true,
+    });
+    operation
+}
+
 /// Declares the screen preferences' route parameter, `screen` (the screen ID, as `sanitize_key()` leaves it; the route
 /// always has it), and `referer` (string, default `""`), on its input. Declared, not constrained (`Any`, not required):
 /// the handler checks every argument as `WP_REST_Request::has_valid_params()` does, so a refused one answers

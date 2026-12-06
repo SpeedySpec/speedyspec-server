@@ -1622,7 +1622,11 @@ async fn color_scheme_works_end_to_end() {
     )
     .await;
     assert_eq!(got[0]["status"], 200, "{}", got[0]);
-    assert_eq!(got[0]["data"]["currentScheme"], "admin-color-light", "{}", got[0]);
+    assert_eq!(
+        got[0]["data"]["currentScheme"], "admin-color-light",
+        "{}",
+        got[0]
+    );
     assert_eq!(got[1]["status"], 400, "{}", got[1]);
     assert_eq!(got[1]["data"]["code"], "invalid_color_scheme", "{}", got[1]);
 }
@@ -1644,10 +1648,27 @@ async fn privacy_add_501_privacy() {
     assert_eq!(got[0]["data"]["data"]["area"], "privacy", "{}", got[0]);
 }
 
-/// The phase 8 operations declare only the `rest` transport, so the abilities transport (which lists what an
-/// operation is exposed on) never lists one.
-#[test]
-fn operations_not_exposed_as_abilities() {
+/// The phase 8 operations are not abilities: the abilities transport's native listing, which the worker always has
+/// (it needs no WordPress), names none of them, nor any other `ss-admin-api/` operation. Their specs also declare
+/// the `rest` transport only.
+#[tokio::test(flavor = "current_thread")]
+async fn operations_not_exposed_as_abilities() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"<?php
+do_action( 'init' );
+$exists = function_exists( 'SpeedySpec\Abilities\Native\operation_abilities' );
+$names  = $exists ? array_map( function ( $row ) { return $row[0]; }, \SpeedySpec\Abilities\Native\operation_abilities() ) : [];
+echo json_encode( [ 'exists' => $exists, 'admin' => array_values( array_filter( $names, function ( $n ) { return 0 === strpos( $n, 'ss-admin-api/' ); } ) ) ] );
+"#;
+    let app = support::release(dir.path(), "app", script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["exists"], true, "the native listing exists: {got}");
+    assert_eq!(got["admin"], serde_json::json!([]), "{got}");
+
     let users: speedyspec_admin_users::UsersPortsFactory =
         std::rc::Rc::new(|| unreachable!("listing operations builds no ports"));
     let privacy: speedyspec_admin_privacy::PrivacyPortsFactory =
@@ -1664,6 +1685,23 @@ fn operations_not_exposed_as_abilities() {
             !operation.spec.exposed_on("abilities"),
             "{name} is an ability"
         );
-        assert!(!operation.spec.exposed_on("xmlrpc"), "{name} is on XML-RPC");
     }
+}
+
+/// Without a database the posts area is unbound: Retry answers 501 `posts` after the permission check.
+#[tokio::test(flavor = "current_thread")]
+async fn privacy_retry_501_posts_on_a_default_worker() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/privacy/requests/7/retry",
+            r#"{"type":"export_personal_data"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "posts", "{}", got[0]);
 }

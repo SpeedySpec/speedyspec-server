@@ -875,7 +875,7 @@ impl PersonalDataPages for Pages {
 fn call_step(env: &Env, name: &str, id: i64, body: &[(&str, Neutral)]) -> StepReply {
     let admin = env.admin.clone();
     let factory: speedyspec_admin_privacy::PrivacyPortsFactory =
-        Rc::new(move || admin.privacy_ports(Rc::new(Everyone), Rc::new(RequestPosts), None));
+        Rc::new(move || admin.privacy_ports(Rc::new(Everyone), Some(Rc::new(RequestPosts)), None));
     let operation = speedyspec_admin_privacy::privacy_operations(factory)
         .into_iter()
         .find(|o| o.spec.name.as_str() == name)

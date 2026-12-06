@@ -908,6 +908,7 @@ pub struct World {
     pub step: Rc<FakeStep>,
     pub pages_bound: Cell<bool>,
     pub posts: Rc<FakePosts>,
+    pub posts_bound: Cell<bool>,
     pub post_writes_bound: Cell<bool>,
     pub users: Option<Rc<FakeUsers>>,
     pub requests: Option<Rc<FakeRequests>>,
@@ -928,6 +929,7 @@ impl World {
             step: Rc::default(),
             pages_bound: Cell::new(true),
             posts: Rc::default(),
+            posts_bound: Cell::new(true),
             post_writes_bound: Cell::new(true),
             users: Some(Rc::default()),
             requests: Some(Rc::default()),
@@ -986,7 +988,10 @@ impl World {
             text: self.helpers.clone(),
             writes_scope: self.scope.clone(),
             step: self.step.clone(),
-            posts: self.posts.clone(),
+            posts: self
+                .posts_bound
+                .get()
+                .then(|| self.posts.clone() as Rc<dyn Posts>),
             post_writes: self
                 .post_writes_bound
                 .get()

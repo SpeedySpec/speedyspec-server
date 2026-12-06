@@ -40,7 +40,7 @@ impl AdminArea {
     pub fn privacy_ports(
         &self,
         identity: Rc<dyn Identity>,
-        posts: Rc<dyn Posts>,
+        posts: Option<Rc<dyn Posts>>,
         post_writes: Option<Rc<dyn PostWrites>>,
     ) -> PrivacyPorts {
         use speedyspec_wp_privacy_contracts as privacy;

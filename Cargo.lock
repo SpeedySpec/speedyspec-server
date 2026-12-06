@@ -5582,7 +5582,6 @@ dependencies = [
  "speedyspec-operation-php",
  "speedyspec-php",
  "speedyspec-php-ext",
- "speedyspec-php-serialize",
  "speedyspec-rest-php",
  "speedyspec-runtime-contract",
  "speedyspec-secrets",

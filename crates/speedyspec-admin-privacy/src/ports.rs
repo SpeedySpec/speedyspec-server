@@ -26,8 +26,8 @@ pub struct PrivacyPorts {
     pub writes_scope: Rc<dyn WriteScope>,
     /// The exporter and eraser steps' bracket (`_wp_admin_privacy_rest_step()`).
     pub step: Rc<dyn PrivacyStep>,
-    /// `get_post()`: always bound.
-    pub posts: Rc<dyn Posts>,
+    /// `get_post()`, to tell which requests an id names. Unbound: the routes that read a post answer 501 `posts`.
+    pub posts: Option<Rc<dyn Posts>>,
     /// `wp_delete_post()`, for the bulk Delete.
     pub post_writes: Option<Rc<dyn PostWrites>>,
     /// `get_user_by( 'login' )`, for Add's username.

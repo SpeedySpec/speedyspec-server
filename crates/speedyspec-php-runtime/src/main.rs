@@ -5,7 +5,6 @@
 
 mod admin_operations;
 mod database;
-mod no_posts;
 mod ports;
 mod preflight;
 mod probes;

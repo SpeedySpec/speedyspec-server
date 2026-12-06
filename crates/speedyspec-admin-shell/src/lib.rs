@@ -68,7 +68,7 @@ pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
     Everyone, NOTICES, Neutral, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SCREENS_POST,
     SCREENS_RENDER, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation,
-    operation as rest_operation, shell_operations,
+    operation as rest_operation, shell_operations, with_route_id,
 };
 pub use ports::{
     DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ScreenExitAnswer,

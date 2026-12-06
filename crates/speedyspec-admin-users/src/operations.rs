@@ -4,12 +4,13 @@
 //! `rest` transport and checks its own permission as its reference does.
 //!
 //! The input schema is an open object: the handler reads and checks the request's parameters itself, so a refused
-//! argument answers WordPress's error, not the operation API's.
+//! argument answers WordPress's error, not the operation API's. A route with an `{id}` declares it on that input
+//! (`with_route_id`): the REST transport refuses a route parameter that is not an input.
 
 use std::rc::Rc;
 
-use speedyspec_admin_shell::{ShellOperation, rest_operation as operation};
-use speedyspec_operation_contracts::{Kind, Schema, SchemaKind};
+use speedyspec_admin_shell::{ShellOperation, rest_operation as operation, with_route_id};
+use speedyspec_operation_contracts::Kind;
 
 use crate::UsersPortsFactory;
 use crate::application_passwords::ApplicationPasswordRows;
@@ -40,13 +41,6 @@ pub const USERS_PASSWORD_RESET: &str = "ss-admin-api/users-password-reset";
 pub const USERS_APPLICATION_PASSWORDS: &str = "ss-admin-api/users-application-passwords";
 /// Cancelling a pending email change (`DELETE users/me/email-change`).
 pub const USERS_EMAIL_CHANGE_DISMISS: &str = "ss-admin-api/users-email-change-dismiss";
-
-/// An operation whose route carries an `id`: its input is open (`Any`), so the REST transport accepts the route
-/// parameter as an input, as it does for legacy routes (the handler reads and checks `id` itself).
-fn with_route_id(mut operation: ShellOperation) -> ShellOperation {
-    operation.spec.input.schema = Schema::of(SchemaKind::Any);
-    operation
-}
 
 /// The users routes' operations, answering through the ports `ports` builds.
 pub fn users_operations(ports: UsersPortsFactory) -> Vec<ShellOperation> {
