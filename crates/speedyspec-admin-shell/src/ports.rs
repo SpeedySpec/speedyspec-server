@@ -320,7 +320,8 @@ pub trait ShellHelpers: RedirectHelpers {
 /// `{root}sites/{blog}/` for its other blogs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberNetworkRoot {
-    /// The front's member root, made absolute with the request's scheme and host, ending in `/`.
+    /// The front's member root, made absolute with the origin of the hub's signed admin base (never the request's
+    /// Host), ending in `/`.
     pub root: String,
     /// The network's main blog.
     pub main_blog: u64,

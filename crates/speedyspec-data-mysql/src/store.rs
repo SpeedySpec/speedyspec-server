@@ -14,39 +14,224 @@ use speedyspec_data_query::parse_one;
 
 use crate::MySqlDialect;
 
+/// One session with the server (Adapter over the driver's `Conn`; tests use a fake).
+pub(crate) trait Wire {
+    /// Sends `sql` as it is (the text protocol without `params`, the binary one with them) and collects its first
+    /// result set.
+    fn query(&mut self, sql: &str, params: Vec<Value>) -> mysql::Result<(Rows, ExecResult)>;
+    /// `COM_RESET_CONNECTION`: the session's state is cleared.
+    fn reset(&mut self) -> mysql::Result<()>;
+}
+
+impl Wire for Conn {
+    fn query(&mut self, sql: &str, params: Vec<Value>) -> mysql::Result<(Rows, ExecResult)> {
+        if params.is_empty() {
+            self.query_iter(sql).and_then(collect)
+        } else {
+            self.exec_iter(sql, Params::Positional(params))
+                .and_then(collect)
+        }
+    }
+
+    fn reset(&mut self) -> mysql::Result<()> {
+        Conn::reset(self)
+    }
+}
+
+/// Opens sessions (Factory Method).
+pub(crate) trait Dial {
+    fn dial(&self) -> mysql::Result<Box<dyn Wire>>;
+}
+
+impl Dial for Opts {
+    fn dial(&self) -> mysql::Result<Box<dyn Wire>> {
+        Ok(Box::new(Conn::new(self.clone())?))
+    }
+}
+
+/// What every session runs before it serves anything (Command).
+pub(crate) enum Init {
+    /// A statement, emitted by the dialect (`SET NAMES ..`).
+    Statement(Box<Statement>),
+    /// The session's access mode, read-only, read back to confirm it ([`MySqlStore::read_only_mode`]).
+    ReadOnly,
+}
+
+/// The session's access mode, read-only: MySQL's and MariaDB's own statement (MySQL 5.6.5+, MariaDB 10.0+), sent as
+/// written. It never goes through the SQL parser, which reads its `SESSION` as nothing and would send
+/// `SET TRANSACTION READ ONLY`: that sets only the next transaction.
+pub(crate) const READ_ONLY_SESSION: &str = "SET SESSION TRANSACTION READ ONLY";
+
+/// The prefix of every error of a session whose init statements did not complete.
+pub const SESSION_INIT_FAILED: &str = "the database session could not be prepared";
+
+/// The session variables that read back its access mode: MySQL 5.7.20+ and MariaDB 11.1+, then the older name
+/// (MySQL 5.7, MariaDB before 11.1).
+const ACCESS_MODE_VARIABLES: [&str; 2] = [
+    "SELECT @@session.transaction_read_only",
+    "SELECT @@session.tx_read_only",
+];
+
+/// MySQL's and MariaDB's "unknown system variable".
+const UNKNOWN_SYSTEM_VARIABLE: u16 = 1193;
+
 /// One MySQL connection for one worker; it reconnects after a lost connection.
+///
+/// A session serves only once every init statement succeeded, on connect, on every reconnect and after every reset; a
+/// session whose init failed is dropped, and the statement that needed it fails as the database being unavailable
+/// ([`SESSION_INIT_FAILED`]). While a request's read-only lock holds ([`crate::SessionAccess`]), every session is made
+/// read-only too before it serves; the reset at request end lifts the lock.
 pub struct MySqlStore {
     engine: String,
-    opts: Opts,
-    init: Vec<Statement>,
-    conn: RefCell<Option<Conn>>,
+    dial: Box<dyn Dial>,
+    init: Vec<Init>,
+    conn: RefCell<Option<Box<dyn Wire>>>,
     in_tx: Cell<bool>,
+    /// The request's read-only lock, shared by the stores one [`crate::SessionAccess`] locks.
+    locked: Rc<Cell<bool>>,
 }
 
 impl MySqlStore {
-    /// Connects and runs the init statements (`SET NAMES ..`).
-    pub fn connect(engine: &str, opts: Opts, init: Vec<Statement>) -> Result<MySqlStore, DbError> {
+    /// Connects and runs the init statements (`SET NAMES ..`), with the session read-only when `read_only`.
+    pub fn connect(
+        engine: &str,
+        opts: Opts,
+        init: Vec<Statement>,
+        read_only: bool,
+    ) -> Result<MySqlStore, DbError> {
+        let mut steps: Vec<Init> = init
+            .into_iter()
+            .map(|stmt| Init::Statement(Box::new(stmt)))
+            .collect();
+        if read_only {
+            steps.push(Init::ReadOnly);
+        }
+        MySqlStore::over(engine, Box::new(opts), steps, Rc::default())
+    }
+
+    /// A store whose sessions `dial` opens, prepared by `init`, under the request lock `locked`.
+    pub(crate) fn over(
+        engine: &str,
+        dial: Box<dyn Dial>,
+        init: Vec<Init>,
+        locked: Rc<Cell<bool>>,
+    ) -> Result<MySqlStore, DbError> {
         let store = MySqlStore {
             engine: engine.into(),
-            opts,
+            dial,
             init,
             conn: RefCell::new(None),
             in_tx: Cell::new(false),
+            locked,
         };
         store.ensure()?;
         Ok(store)
+    }
+
+    /// This store under `access`'s request lock.
+    pub(crate) fn locked_by(mut self, access: &crate::SessionAccess) -> MySqlStore {
+        self.locked = access.lock();
+        self
     }
 
     fn ensure(&self) -> Result<(), DbError> {
         if self.conn.borrow().is_some() {
             return Ok(());
         }
-        let conn = Conn::new(self.opts.clone()).map_err(|e| self.map(e))?;
-        *self.conn.borrow_mut() = Some(conn);
-        for stmt in &self.init.clone() {
-            self.run(stmt)?;
+        let mut wire = self.dial.dial().map_err(|e| self.map(e))?;
+        self.prepare(wire.as_mut())?;
+        *self.conn.borrow_mut() = Some(wire);
+        Ok(())
+    }
+
+    /// Runs the init statements on a session that is not served yet, and its read-only mode under a request lock.
+    fn prepare(&self, wire: &mut dyn Wire) -> Result<(), DbError> {
+        let mut read_only = false;
+        for step in &self.init {
+            match step {
+                Init::Statement(stmt) => {
+                    let (sql, params) = self.emit(stmt)?;
+                    wire.query(&sql, params)
+                        .map_err(|e| self.init_failed(&self.map(e).to_string()))?;
+                }
+                Init::ReadOnly => {
+                    self.read_only_mode(wire)?;
+                    read_only = true;
+                }
+            }
+        }
+        if self.locked.get() && !read_only {
+            self.read_only_mode(wire)?;
         }
         Ok(())
+    }
+
+    /// Makes `wire`'s session read-only ([`READ_ONLY_SESSION`]) and reads its access mode back; anything but
+    /// read-only is a failure.
+    fn read_only_mode(&self, wire: &mut dyn Wire) -> Result<(), DbError> {
+        wire.query(READ_ONLY_SESSION, Vec::new()).map_err(|e| {
+            self.init_failed(&format!(
+                "the read-only access mode was refused: {}",
+                self.map(e)
+            ))
+        })?;
+        for variable in ACCESS_MODE_VARIABLES {
+            match wire.query(variable, Vec::new()) {
+                Ok((rows, _)) => {
+                    let mode = rows
+                        .rows
+                        .first()
+                        .and_then(|row| row.get_index(0))
+                        .and_then(DbValue::to_mysql_text);
+                    return match mode.as_deref() {
+                        Some(b"1") => Ok(()),
+                        _ => Err(self.init_failed("the session is not read-only")),
+                    };
+                }
+                Err(mysql::Error::MySqlError(e)) if e.code == UNKNOWN_SYSTEM_VARIABLE => {}
+                Err(e) => {
+                    return Err(self.init_failed(&format!(
+                        "the access mode could not be read: {}",
+                        self.map(e)
+                    )));
+                }
+            }
+        }
+        Err(self.init_failed("the server has no access mode variable"))
+    }
+
+    /// The unavailable database of a session whose init did not complete.
+    fn init_failed(&self, why: &str) -> DbError {
+        DbError::Connection {
+            engine: self.engine.clone(),
+            message: format!("{SESSION_INIT_FAILED}: {why}"),
+        }
+    }
+
+    /// Locks this store's session read-only for the rest of the request: the session it has now, and any it opens
+    /// before the reset. A session that cannot be locked is dropped.
+    pub(crate) fn lock_read_only(&self) -> Result<(), DbError> {
+        self.locked.set(true);
+        let Some(mut wire) = self.conn.borrow_mut().take() else {
+            return self.ensure();
+        };
+        self.read_only_mode(wire.as_mut())?;
+        *self.conn.borrow_mut() = Some(wire);
+        Ok(())
+    }
+
+    /// The SQL and params the dialect emits for `stmt`.
+    fn emit(&self, stmt: &Statement) -> Result<(String, Vec<Value>), DbError> {
+        match self.dialect().prepare(stmt)? {
+            Prepared::Sql(mut sql) if sql.len() == 1 => {
+                let emitted = sql.remove(0);
+                Ok((emitted.sql, emitted.params.iter().map(to_mysql).collect()))
+            }
+            other => Err(DbError::Unsupported {
+                construct: format!("{other:?}"),
+                dialect: speedyspec_data::DialectKind::MySql,
+            }),
+        }
     }
 
     fn map(&self, error: mysql::Error) -> DbError {
@@ -104,24 +289,11 @@ impl MySqlStore {
     /// Runs one statement and collects its first result set.
     pub(crate) fn run(&self, stmt: &Statement) -> Result<(Rows, ExecResult), DbError> {
         self.ensure()?;
-        let emitted = match self.dialect().prepare(stmt)? {
-            Prepared::Sql(mut sql) if sql.len() == 1 => sql.remove(0),
-            other => {
-                return Err(DbError::Unsupported {
-                    construct: format!("{other:?}"),
-                    dialect: speedyspec_data::DialectKind::MySql,
-                });
-            }
-        };
+        let (sql, params) = self.emit(stmt)?;
         let result = {
             let mut guard = self.conn.borrow_mut();
             let conn = guard.as_mut().expect("ensured above");
-            if emitted.params.is_empty() {
-                conn.query_iter(&emitted.sql).and_then(collect)
-            } else {
-                let params = Params::Positional(emitted.params.iter().map(to_mysql).collect());
-                conn.exec_iter(&emitted.sql, params).and_then(collect)
-            }
+            conn.query(&sql, params)
         };
         match result {
             Ok(out) => {
@@ -459,7 +631,10 @@ impl SqlStore for MySqlStore {
         self
     }
 
+    /// Ends the request: an open transaction is rolled back, the request's read-only lock is lifted and the session
+    /// is reset and prepared again. A session that fails either is dropped (the next statement opens a fresh one).
     fn reset(&self) -> Result<(), DbError> {
+        self.locked.set(false);
         if self.conn.borrow().is_none() {
             self.in_tx.set(false);
             return Ok(());
@@ -468,14 +643,12 @@ impl SqlStore for MySqlStore {
             let _ = self.rollback();
         }
         self.in_tx.set(false);
-        let reset = self.conn.borrow_mut().as_mut().map(|c| c.reset());
-        if let Some(Err(e)) = reset {
-            *self.conn.borrow_mut() = None;
-            return Err(self.map(e));
-        }
-        for stmt in &self.init.clone() {
-            self.run(stmt)?;
-        }
+        let Some(mut wire) = self.conn.borrow_mut().take() else {
+            return Ok(());
+        };
+        wire.reset().map_err(|e| self.map(e))?;
+        self.prepare(wire.as_mut())?;
+        *self.conn.borrow_mut() = Some(wire);
         Ok(())
     }
 }
@@ -484,3 +657,7 @@ impl SqlStore for MySqlStore {
 pub(crate) fn quote(name: &str) -> String {
     format!("`{}`", name.replace('`', "``"))
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

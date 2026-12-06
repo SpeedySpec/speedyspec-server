@@ -142,13 +142,16 @@ fn preload(site_dir: Option<&std::path::Path>, network: Option<&NetworkFacts>) -
 }
 
 /// The network a member worker serves ([`MEMBER_NETWORK_ENV`], the JSON of its `NetworkFacts`); `None` when it is not
-/// a network.
+/// a network, and in every worker that is not a connected installation's (`admin-api-member`).
 ///
 /// # Errors
 ///
 /// A message naming the variable when it is set but is not that JSON: such a worker must not serve the network as a
 /// single site.
 fn member_network(env: &[(String, String)]) -> Result<Option<NetworkFacts>, String> {
+    if !speedyspec_admin_rest::is_member(env) {
+        return Ok(None);
+    }
     let Some((_, json)) = env.iter().rev().find(|(key, _)| key == MEMBER_NETWORK_ENV) else {
         return Ok(None);
     };
@@ -811,7 +814,7 @@ mod tests {
             blog_id: 5,
         })
         .unwrap();
-        let facts = member_network(&env(&[(MEMBER_NETWORK_ENV, &json)]))
+        let facts = member_network(&env(&[MEMBER, (MEMBER_NETWORK_ENV, &json)]))
             .unwrap()
             .unwrap();
         let code = preload(None, Some(&facts));
@@ -829,16 +832,37 @@ mod tests {
 
     #[test]
     fn without_a_network_nothing_is_defined() {
-        assert_eq!(member_network(&env(&[])).unwrap(), None);
+        assert_eq!(member_network(&env(&[MEMBER])).unwrap(), None);
         assert!(!preload(None, None).contains("MULTISITE"));
     }
 
     #[test]
     fn a_network_that_does_not_parse_refuses_to_boot() {
         for bad in ["", "{}", "not json", r#"{"domain":"x"}"#] {
-            let err = member_network(&env(&[(MEMBER_NETWORK_ENV, bad)])).unwrap_err();
+            let err = member_network(&env(&[MEMBER, (MEMBER_NETWORK_ENV, bad)])).unwrap_err();
             assert!(err.contains(MEMBER_NETWORK_ENV), "{err}");
         }
+    }
+
+    /// A connected installation's worker.
+    const MEMBER: (&str, &str) = (
+        speedyspec_admin_rest::APP_ROLE_ENV,
+        speedyspec_admin_rest::MEMBER_ROLE,
+    );
+
+    #[test]
+    fn a_network_is_honoured_only_in_a_member_worker() {
+        let json = serde_json::to_string(&network("net.example")).unwrap();
+        for role in ["admin-api", "app", ""] {
+            let env = env(&[
+                (speedyspec_admin_rest::APP_ROLE_ENV, role),
+                (MEMBER_NETWORK_ENV, &json),
+            ]);
+            assert_eq!(member_network(&env).unwrap(), None, "{role:?}");
+        }
+        // Nor does one that does not parse refuse a worker that is not a member's.
+        let env = env(&[(MEMBER_NETWORK_ENV, "not json")]);
+        assert_eq!(member_network(&env).unwrap(), None);
     }
 
     #[test]

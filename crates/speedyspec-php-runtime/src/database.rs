@@ -2,8 +2,9 @@
 
 use std::rc::Rc;
 
+use speedyspec_admin_members::{READ_ONLY_SESSION, ReadOnlySession};
 use speedyspec_container::Container;
-use speedyspec_data_mysql::MySqlEngineFactory;
+use speedyspec_data_mysql::{SESSION_INIT_FAILED, SessionAccess};
 use speedyspec_data_query::{EngineRegistry, Query};
 use speedyspec_front_wire::DB_READ_ONLY_ENV;
 use speedyspec_php::NativeArea;
@@ -42,15 +43,43 @@ pub enum BootFailure {
     Config(String),
     /// The `default` engine does not answer (logged as `php_worker_database_unreachable`).
     Unreachable(String),
+    /// The `default` engine answers, but its session could not be prepared: an init statement failed, or a read-only
+    /// session did not read back read-only (logged as `php_worker_database_session_refused`; the message says which).
+    SessionRefused(String),
 }
 
 impl BootFailure {
+    /// The `default` engine's check failed with `message`: a session the store refused to prepare
+    /// ([`SESSION_INIT_FAILED`]), or an engine that does not answer.
+    pub fn unreachable(message: String) -> BootFailure {
+        if message.contains(SESSION_INIT_FAILED) {
+            BootFailure::SessionRefused(message)
+        } else {
+            BootFailure::Unreachable(message)
+        }
+    }
+
     /// The log event and the message.
     pub fn event(&self) -> (&'static str, &str) {
         match self {
             BootFailure::Config(message) => ("php_worker_boot_failed", message),
             BootFailure::Unreachable(message) => ("php_worker_database_unreachable", message),
+            BootFailure::SessionRefused(message) => {
+                ("php_worker_database_session_refused", message)
+            }
         }
+    }
+}
+
+/// The member's database session, locked read-only for one request (Adapter: the members crate's
+/// [`ReadOnlySession`] over the MySQL engines' [`SessionAccess`]).
+struct MemberSession(SessionAccess);
+
+impl ReadOnlySession for MemberSession {
+    fn lock(&self) -> Result<(), &'static str> {
+        self.0
+            .read_only()
+            .map_err(|_| "the database session could not be made read-only")
     }
 }
 
@@ -84,7 +113,9 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
 ///
 /// A `read_only` database ([`database_read_only`]) opens its MySQL session read-only (the engine's `read_only`
-/// option), on every connect, reconnect and reset.
+/// option), on every connect, reconnect and reset. Either way, the members crate's [`ReadOnlySession`] is bound over
+/// the engines: a member locks the session read-only for a request whose grant may only read, until the request's
+/// end resets it.
 pub fn boot_database(
     config: WpDbConfig,
     read_only: bool,
@@ -93,7 +124,11 @@ pub fn boot_database(
     wake: Rc<crate::wake::NextWake>,
 ) -> Result<(WorkerDatabase, Vec<Rc<dyn NativeArea>>), BootFailure> {
     let registry = Rc::new(EngineRegistry::new());
-    registry.register_factory(Rc::new(MySqlEngineFactory));
+    let access = SessionAccess::new();
+    registry.register_factory(access.factory());
+    let session: Rc<dyn ReadOnlySession> = Rc::new(MemberSession(access));
+    container
+        .singleton_port::<dyn ReadOnlySession>(READ_ONLY_SESSION, move |_, _| Ok(session.clone()));
     let mut engine = config
         .engine_config("default")
         .map_err(|e| BootFailure::Config(e.to_string()))?;
@@ -105,7 +140,7 @@ pub fn boot_database(
     registry
         .configure(engine)
         .map_err(|e| BootFailure::Config(e.to_string()))?;
-    check(&registry).map_err(BootFailure::Unreachable)?;
+    check(&registry).map_err(BootFailure::unreachable)?;
     let wpdb = WpDbArea::new(
         container.clone(),
         hook_api.clone(),
@@ -282,6 +317,19 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_session_whose_init_failed_says_so_at_boot() {
+        let failure = BootFailure::unreachable(format!(
+            "engine default: {}: the read-only access mode was refused: x",
+            speedyspec_data_mysql::SESSION_INIT_FAILED
+        ));
+        let (event, message) = failure.event();
+        assert_eq!(event, "php_worker_database_session_refused");
+        assert!(message.contains("read-only access mode"), "{message}");
+        let (event, _) = BootFailure::unreachable("connection refused".into()).event();
+        assert_eq!(event, "php_worker_database_unreachable");
     }
 
     #[test]

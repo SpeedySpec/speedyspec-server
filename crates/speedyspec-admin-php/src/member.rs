@@ -48,10 +48,10 @@ use std::rc::{Rc, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use speedyspec_admin::optional_port;
-use speedyspec_admin_contracts::{UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
+use speedyspec_admin_contracts::{AdminError, UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
 use speedyspec_admin_members::{
     HmacAssertionSigner, LocalUsers, MEMBER_GRANT_ROLES, MemberGrantRoles, NewLocalUser,
-    READ_ONLY_CODE, READ_ONLY_MESSAGE, WordPressMemberRoles, is_write, sign_in,
+    READ_ONLY_SESSION, ReadOnlySession, WordPressMemberRoles, is_write, read_only_refusal, sign_in,
 };
 use speedyspec_admin_members_contracts::{
     AssertedAccess, AssertionSigner, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
@@ -335,6 +335,14 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
     };
     match sign_in(roles.as_ref(), &claims, auth.read_only) {
         Ok(signed) if signed.user > 0 => {
+            let read_only = auth.read_only || claims.access == AssertedAccess::ReadOnly;
+            // A read-write connection serving a read-only grant: its session is locked before anything is served.
+            if read_only
+                && !auth.read_only
+                && let Err(refusal) = lock_session(container)
+            {
+                return Outcome::Refused(refusal);
+            }
             if signed.record_link {
                 let _ = call(
                     "header",
@@ -343,12 +351,66 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
             }
             Outcome::SignedIn {
                 user: signed.user,
-                read_only: auth.read_only || claims.access == AssertedAccess::ReadOnly,
+                read_only,
                 blog: claims.blog,
             }
         }
         Ok(_) => refused(MembersError::Storage("no local user id")),
         Err(error) => refused(error),
+    }
+}
+
+/// Locks the member's database session read-only for the rest of the request (P41): 501 `ss_admin_unavailable` area
+/// `database` when no [`ReadOnlySession`] is bound, 503 `ss_admin_database_unavailable` when it could not be locked.
+/// Either way the request is refused, never served read-write. The request's end (the engines' reset) unlocks it.
+fn lock_session(container: &Container) -> Result<(), Refusal> {
+    let Ok(Some(session)) = optional_port::<dyn ReadOnlySession>(container, READ_ONLY_SESSION)
+    else {
+        return Err(Refusal {
+            status: 501,
+            code: UNAVAILABLE_CODE.into(),
+            message: UNAVAILABLE_MESSAGE.into(),
+            area: Some("database"),
+        });
+    };
+    session.lock().map_err(|why| {
+        error_log(&format!(
+            "ss-admin-api: member session not locked read-only: {why}"
+        ));
+        Refusal {
+            status: 503,
+            code: DATABASE_UNAVAILABLE_CODE.into(),
+            message: DATABASE_UNAVAILABLE_MESSAGE.into(),
+            area: None,
+        }
+    })
+}
+
+/// The code of a request refused because its database session could not be locked read-only (503).
+const DATABASE_UNAVAILABLE_CODE: &str = "ss_admin_database_unavailable";
+/// The message of [`DATABASE_UNAVAILABLE_CODE`].
+const DATABASE_UNAVAILABLE_MESSAGE: &str =
+    "This site's database is unavailable. Please try again shortly.";
+
+/// A handler's [`AdminError`] as a refusal: its code, message and status (anything else is a 500).
+fn refusal_of(error: AdminError) -> Refusal {
+    match error {
+        AdminError::Handler {
+            code,
+            message,
+            status,
+        } => Refusal {
+            status,
+            code,
+            message,
+            area: None,
+        },
+        _ => Refusal {
+            status: 500,
+            code: "ss_admin_member_failed".into(),
+            message: "This site could not answer.".into(),
+            area: None,
+        },
     }
 }
 
@@ -508,8 +570,8 @@ pub(crate) fn signed_in(container: &Container, auth: &MemberAuth) -> Option<(i64
 }
 
 /// `_ss_admin_member_request_guard( $result, $server, $request )` (`rest_pre_dispatch`, last): 404 `rest_no_route`
-/// for the outermost request outside the admin API; 403 `ss_admin_read_only` for a read-only user's write; else
-/// `$result` as it came.
+/// for the outermost request outside the admin API; the refusal of a refused assertion; 403 `ss_admin_read_only` for
+/// a read-only user's write; else `$result` as it came.
 pub(crate) fn request_guard(
     container: &Container,
     auth: &MemberAuth,
@@ -523,14 +585,14 @@ pub(crate) fn request_guard(
     if outermost(&server)? && !admin_route(&method(request, "get_route")?) {
         return wp_error(&no_route());
     }
+    // A refused assertion (one whose session could not be locked among them) is refused here too, whether or not
+    // the server checked authentication before dispatching.
+    if let Some(Outcome::Refused(refusal)) = outcome(container, auth) {
+        return wp_error(&refusal);
+    }
     let verb = text_of(&method(request, "get_method")?);
     if is_write(&verb) && read_only(container, auth) {
-        return wp_error(&Refusal {
-            status: 403,
-            code: READ_ONLY_CODE.into(),
-            message: READ_ONLY_MESSAGE.into(),
-            area: None,
-        });
+        return wp_error(&refusal_of(read_only_refusal()));
     }
     Ok(response)
 }

@@ -12,13 +12,15 @@
 //! ([`effective`]), Application Service ([`AdmitService`], [`sign_in`]), Adapter ([`WordPressMemberRoles`]
 //! implements the contracts' `MemberRoles` over [`LocalUsers`]), Adapter ([`HmacAssertionSigner`] implements the
 //! contracts' `AssertionSigner`), Registrar ([`registrar`]: the super admin's management routes, plain Rust over ports;
-//! [`front_registrar`]: the routes only the runtime front calls, admit, launch and link).
+//! [`front_registrar`]: the routes only the runtime front calls, admit, launch and link), Port
+//! ([`ReadOnlySession`]: the member's database session, locked read-only for one request).
 
 mod admit;
 mod assertion;
 mod policy;
 mod roles;
 mod routes;
+mod session;
 mod strategy;
 
 pub use admit::AdmitService;
@@ -33,6 +35,7 @@ pub use routes::{
     ADMIT_ROUTE, FrontPorts, FrontRequest, LAUNCH_ROUTE, LINK_ROUTE, MembersPorts, MembersStore,
     front_registrar, registrar,
 };
+pub use session::{READ_ONLY_SESSION, ReadOnlySession};
 pub use strategy::{
     AssertionContext, ConnectionStrategy, DatabaseMember, READ_ONLY_CODE, READ_ONLY_MESSAGE,
     ReadOnly, TokenMember, is_write, read_only_refusal, strategy_for,

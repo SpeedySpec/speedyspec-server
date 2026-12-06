@@ -26,8 +26,8 @@ use speedyspec_admin_php::{
 use speedyspec_admin_rest::{APP_ROLE_ENV, MEMBER_ROLE};
 use speedyspec_container::{Container, Lifetime};
 use speedyspec_front_wire::{
-    ASSERTION_PARAM, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV, MEMBER_ASSERTION_KEY_ENV,
-    MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM,
+    ADMIN_BASE_PARAM, ASSERTION_PARAM, HUB_INSTALLATION_ID_ENV, MEMBER_ACCESS_ENV,
+    MEMBER_ASSERTION_KEY_ENV, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM,
 };
 use speedyspec_hooks::Value;
 use speedyspec_hooks_memory::MemoryHooks;
@@ -325,6 +325,8 @@ impl Request {
         let mut params = vec![
             ("HTTP_HOST", "hub.example".to_string()),
             ("HTTPS", "on".to_string()),
+            // The hub-signed admin base the front passes: adminRoot's origin.
+            (ADMIN_BASE_PARAM, "https://hub.example/admin/".to_string()),
         ];
         match blog {
             Some(blog) => {
@@ -384,6 +386,7 @@ impl Member {
             ASSERTION_PARAM,
             MEMBER_BLOG_PARAM,
             MEMBER_ROOT_PARAM,
+            ADMIN_BASE_PARAM,
             "HTTP_HOST",
             "HTTPS",
         ] {
@@ -578,9 +581,9 @@ fn case_sites_unbound_is_unavailable(member: &Member) -> Result<(), String> {
     )
 }
 
-fn case_my_sites_lists_admin_roots_under_the_member_root(member: &Member) -> Result<(), String> {
-    member.reset()?;
-    let reply = member.send(&Request::blog(Some(3)), |m| {
+/// Each blog's `adminRoot` in `My Sites`, answering `request`.
+fn admin_roots(member: &Member, request: &Request) -> Result<Vec<(i64, String)>, String> {
+    let reply = member.send(request, |m| {
         m.dispatch("GET", "/ss-admin-api/v1/sites")?;
         let routes = m.area.routes();
         let sites = routes
@@ -621,6 +624,12 @@ fn case_my_sites_lists_admin_roots_under_the_member_root(member: &Member) -> Res
             (id, root)
         })
         .collect();
+    Ok(roots)
+}
+
+fn case_my_sites_lists_admin_roots_under_the_member_root(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let roots = admin_roots(member, &Request::blog(Some(3)))?;
     check(
         roots
             == [
@@ -638,6 +647,29 @@ fn case_my_sites_lists_admin_roots_under_the_member_root(member: &Member) -> Res
     check(
         roots[1].1 == format!("https://hub.example{ROOT_OF_BLOG_3}"),
         || format!("{roots:?}"),
+    )?;
+    // The client's Host header changes nothing: the origin is the hub's signed admin base.
+    let mut hostile = Request::blog(Some(3));
+    for (name, value) in &mut hostile.params {
+        if *name == "HTTP_HOST" {
+            *value = "evil.example".into();
+        }
+    }
+    let from_hostile = admin_roots(member, &hostile)?;
+    check(from_hostile == roots, || {
+        format!("Host header reflected: {from_hostile:?}")
+    })?;
+    // Without the hub's admin base no network root is built from the request.
+    let mut unsigned = Request::blog(Some(3));
+    unsigned
+        .params
+        .retain(|(name, _)| *name != ADMIN_BASE_PARAM);
+    let from_unsigned = admin_roots(member, &unsigned)?;
+    check(
+        from_unsigned
+            .iter()
+            .all(|(_, root)| !root.contains("evil.example") && !root.contains("/sites/12/sites/")),
+        || format!("{from_unsigned:?}"),
     )
 }
 

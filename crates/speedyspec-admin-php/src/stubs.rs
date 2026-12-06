@@ -207,7 +207,7 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
                 p("request", "", None),
             ],
             "mixed",
-            "In a connected installation's worker, a 404 rest_no_route WP_Error when the outermost request the REST server serves is outside ss-admin-api/v1, a 403 ss_admin_read_only WP_Error for a read-only user's write (any method but GET, HEAD, OPTIONS) on any request, else the result as it came (a rest_pre_dispatch filter, last: before Plain, operation and legacy routes).",
+            "In a connected installation's worker, a 404 rest_no_route WP_Error when the outermost request the REST server serves is outside ss-admin-api/v1, the refusal's WP_Error when the assertion was refused (its database session not locked read-only among them), a 403 ss_admin_read_only WP_Error for a read-only user's write (any method but GET, HEAD, OPTIONS) on any request, else the result as it came (a rest_pre_dispatch filter, last: before Plain, operation and legacy routes).",
         ),
         f(
             "_ss_admin_blog_guard",

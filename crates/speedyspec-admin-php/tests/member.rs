@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use speedyspec_admin_members::HmacAssertionSigner;
+use speedyspec_admin_members::{HmacAssertionSigner, READ_ONLY_SESSION, ReadOnlySession};
 use speedyspec_admin_members_contracts::{
     AssertedAccess, AssertionClaims, AssertionSigner, EffectiveRole, InstallationId, LinkRequest,
     MemberId,
@@ -164,8 +164,10 @@ function test_plain($request, $server) { return ['plain' => true]; }
 function test_screen($request, $server) {
     return ['inner' => member_answer($server->dispatch(new Test_REST_Request('GET', '/wp/v2/types')))];
 }
+/// A plugin's screen that records when it ran.
+function test_logged_screen($request, $server) { $GLOBALS['ss_log'][] = 'screen'; return ['screen' => true]; }
 function member_answer($result) {
-    return $result instanceof WP_Error ? ['code' => $result->code, 'status' => $result->data['status'] ?? null] : $result;
+    return $result instanceof WP_Error ? ['code' => $result->code, 'status' => $result->data['status'] ?? null, 'area' => $result->data['area'] ?? null] : $result;
 }
 $GLOBALS['rest_server'] = new WP_REST_Server();
 $GLOBALS['rest_server']->native = [
@@ -174,6 +176,7 @@ $GLOBALS['rest_server']->native = [
     'GET /wp/v2/plain' => 'test_plain',
     'POST /wp/v2/plain' => 'test_plain',
     'GET /ss-admin-api/v1/screens/edit' => 'test_screen',
+    'GET /ss-admin-api/v1/screens/plugin' => 'test_logged_screen',
 ];
 $GLOBALS['signed_out'] = false;
 /// `method route` through the REST server: `before` is the refusal (code and status) or null, `answer` what it
@@ -450,12 +453,38 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-/// One member request: its params, with `UserWrites` bound when `writes`, determined from `cookie_user` as input.
+/// One member request: its params, with `UserWrites` bound when `writes`, determined from `cookie_user` as input,
+/// and its database session as `session` says.
 struct Request<'a> {
     assertion: Option<String>,
     params: Vec<(&'a str, String)>,
     writes: bool,
     cookie_user: i64,
+    session: Session,
+}
+
+/// How the request's `ReadOnlySession` behaves.
+#[derive(Clone, Copy, PartialEq)]
+enum Session {
+    /// Bound; locking records `lock` in PHP's `$GLOBALS['ss_log']`.
+    Locks,
+    /// Bound; locking fails.
+    Fails,
+    /// Not bound.
+    Unbound,
+}
+
+/// The member's database session (fake): records each lock where the request's PHP can see its order.
+struct FakeSession(Session);
+
+impl ReadOnlySession for FakeSession {
+    fn lock(&self) -> Result<(), &'static str> {
+        let _ = speedyspec_php::eval("speedyspec://test/lock", "$GLOBALS['ss_log'][] = 'lock';");
+        match self.0 {
+            Session::Fails => Err("the database session could not be locked"),
+            _ => Ok(()),
+        }
+    }
 }
 
 impl<'a> Request<'a> {
@@ -465,6 +494,7 @@ impl<'a> Request<'a> {
             params: Vec::new(),
             writes: true,
             cookie_user: 0,
+            session: Session::Locks,
         }
     }
 }
@@ -512,6 +542,13 @@ impl Member {
         }
         self.container
             .bind_port::<dyn SessionTokens>(SESSION_TOKENS, |_, _| Ok(Rc::new(HubTokens)));
+        let session = request.session;
+        if session != Session::Unbound {
+            self.container
+                .bind_port::<dyn ReadOnlySession>(READ_ONLY_SESSION, move |_, _| {
+                    Ok(Rc::new(FakeSession(session)))
+                });
+        }
         drop(_scope);
         self.area.request_start();
         let out = run(&self.php, probe);
@@ -664,6 +701,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "a_read_only_grant_may_read_but_not_write",
         case_read_only_grant,
+    ),
+    (
+        "a_read_only_grant_locks_the_database_session_before_the_route",
+        case_read_only_grant_locks_the_session,
     ),
     (
         "a_form_body_rest_route_outside_the_admin_api_is_404",
@@ -1315,6 +1356,63 @@ fn case_matched_route_outside(member: &Member) -> Result<(), String> {
         )?;
     }
     Ok(())
+}
+
+/// `request`'s `GET /ss-admin-api/v1/screens/plugin` (a plugin's screen), with the order of the session's locks and
+/// the screen's run in `log`.
+fn locked_read(member: &Member, request: Request<'_>) -> Result<serde_json::Value, String> {
+    let probe = "$GLOBALS['ss_log'] = []; $got = json_decode(member_dispatch('GET', '/ss-admin-api/v1/screens/plugin'), true); $GLOBALS['ss_log'][] = 'answered'; $got['log'] = $GLOBALS['ss_log']; return json_encode($got);";
+    match member.send_to(request, probe)? {
+        Value::Str(json) => serde_json::from_str(&json).map_err(|e| format!("{e}: {json}")),
+        other => Err(format!("the dispatch answered {other:?}")),
+    }
+}
+
+fn case_read_only_grant_locks_the_session(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let mut first = Assertion::first(EffectiveRole::Role("editor".into()));
+    first.access = AssertedAccess::ReadOnly;
+    let token = first.sign();
+    // A read-only grant on this read-write connection: the session is locked once, before the route answers.
+    let got = locked_read(member, Request::with(Some(token.clone())))?;
+    check(
+        got["user"] == 1
+            && got["before"].is_null()
+            && got["log"] == serde_json::json!(["lock", "screen", "answered"]),
+        || format!("{got}"),
+    )?;
+    // A read-write grant leaves the session as the connection opens it.
+    let got = locked_read(
+        member,
+        linked_at(1, EffectiveRole::Role("editor".into()), 1, now()),
+    )?;
+    check(
+        got["before"].is_null() && got["log"] == serde_json::json!(["screen", "answered"]),
+        || format!("{got}"),
+    )?;
+    // A session that cannot be locked refuses the request: nobody is signed in and nothing is served.
+    let mut failing = Request::with(Some(token.clone()));
+    failing.session = Session::Fails;
+    let got = locked_read(member, failing)?;
+    check(
+        got["user"] == false
+            && got["before"]["code"] == "ss_admin_database_unavailable"
+            && got["before"]["status"] == 503
+            && !got["log"].to_string().contains("screen"),
+        || format!("{got}"),
+    )?;
+    // So does a member with no session port bound.
+    let mut unbound = Request::with(Some(token));
+    unbound.session = Session::Unbound;
+    let got = locked_read(member, unbound)?;
+    check(
+        got["user"] == false
+            && got["before"]["code"] == "ss_admin_unavailable"
+            && got["before"]["status"] == 501
+            && got["before"]["area"] == "database"
+            && !got["log"].to_string().contains("screen"),
+        || format!("{got}"),
+    )
 }
 
 fn case_read_only_plain_write(member: &Member) -> Result<(), String> {

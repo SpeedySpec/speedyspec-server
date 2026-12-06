@@ -7,17 +7,20 @@ use mysql::{Opts, OptsBuilder};
 use speedyspec_data::{DbError, Engine, EngineConfig, EngineFactory, EngineHandle, EngineKind};
 use speedyspec_data_query::parse_one;
 
-use crate::MySqlStore;
+use crate::{MySqlStore, SessionAccess};
 
 /// Builds MySQL engines from `mysql://user:password@host[:port]/database`, with options `socket`, `charset`
 /// (default `utf8mb4`), `collate` (default: the server's) and `read_only` (`true` or `false`, default `false`).
 ///
-/// A `read_only` engine's session is read-only (MySQL's `SET SESSION TRANSACTION READ ONLY`, written as
-/// [`READ_ONLY_SESSION`]) after `SET NAMES`, as part of the store's init statements: on connect, on every reconnect
-/// after a lost connection, and after every reset (which clears session state), so no pooled or replaced connection is
-/// ever read-write. A write then fails in MySQL (error 1792). It guards against a write by mistake (a read that writes
-/// as a side effect); SQL that sets the access mode itself (`START TRANSACTION READ WRITE`) still changes it, so a
-/// read-only connection should also use a database user without write privileges.
+/// A `read_only` engine's session is read-only (`SET SESSION TRANSACTION READ ONLY`, sent as written and read back
+/// from `@@session.transaction_read_only`, or `@@session.tx_read_only` on older servers) after `SET NAMES`, as part of
+/// the store's init statements: on connect, on every reconnect after a lost connection, and after every reset (which
+/// clears session state). Init fails closed: a session whose init statements did not all succeed, or that does not
+/// read back read-only, is dropped and never served, and the statement that needed it fails as the database being
+/// unavailable. So no connection serves read-write. A write then fails in MySQL (error 1792). It guards against a
+/// write by mistake (a read that writes as a side effect); SQL that sets the access mode itself
+/// (`START TRANSACTION READ WRITE`) still changes it, so a read-only connection should also use a database user
+/// without write privileges.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MySqlEngineFactory;
 
@@ -27,33 +30,49 @@ impl EngineFactory for MySqlEngineFactory {
     }
 
     fn create(&self, config: EngineConfig) -> Result<Rc<dyn Engine>, DbError> {
-        let opts = Opts::from_url(&config.url)
-            .map_err(|e| DbError::Config(format!("engine `{}`: {e}", config.name)))?;
-        let mut builder = OptsBuilder::from_opts(opts);
-        if let Some(socket) = config.options.get("socket") {
-            builder = builder.socket(Some(socket.clone()));
-        }
-        let init = init_sql(&config.options)
-            .map_err(|e| DbError::Config(format!("engine `{}`: {e}", config.name)))?;
-        for sql in &init {
-            parse_one(sql)?;
-        }
-        Ok(Rc::new(MySqlEngine {
-            name: config.name,
-            opts: builder.into(),
-            init,
-        }))
+        create(config, None)
     }
 }
 
-/// The session's access mode, read-only: `SET SESSION TRANSACTION READ ONLY` as a variable, because the SQL parser
-/// reads that statement's `SESSION` as nothing and would send `SET TRANSACTION READ ONLY`, which sets only the next
-/// transaction. `transaction_read_only` is MySQL's since 5.7.20 and MariaDB's since 11.1; a server without it refuses
-/// the session, so a read-only engine never opens read-write.
-pub(crate) const READ_ONLY_SESSION: &str = "SET SESSION transaction_read_only = 1";
+/// [`MySqlEngineFactory`]'s engines, whose stores `access` locks (Decorator, [`SessionAccess::factory`]).
+pub(crate) struct LockedMySqlEngineFactory(pub(crate) SessionAccess);
 
-/// The SQL every session of an engine with `options` runs first: `SET NAMES`, then the read-only access mode when
-/// `read_only` is `true`. Any other `read_only` value is refused.
+impl EngineFactory for LockedMySqlEngineFactory {
+    fn scheme(&self) -> &'static str {
+        "mysql"
+    }
+
+    fn create(&self, config: EngineConfig) -> Result<Rc<dyn Engine>, DbError> {
+        create(config, Some(self.0.clone()))
+    }
+}
+
+/// An engine from `config`, its stores under `access`'s request lock when there is one.
+fn create(config: EngineConfig, access: Option<SessionAccess>) -> Result<Rc<dyn Engine>, DbError> {
+    let opts = Opts::from_url(&config.url)
+        .map_err(|e| DbError::Config(format!("engine `{}`: {e}", config.name)))?;
+    let mut builder = OptsBuilder::from_opts(opts);
+    if let Some(socket) = config.options.get("socket") {
+        builder = builder.socket(Some(socket.clone()));
+    }
+    let init = init_sql(&config.options)
+        .map_err(|e| DbError::Config(format!("engine `{}`: {e}", config.name)))?;
+    let read_only = read_only_option(&config.options)
+        .map_err(|e| DbError::Config(format!("engine `{}`: {e}", config.name)))?;
+    for sql in &init {
+        parse_one(sql)?;
+    }
+    Ok(Rc::new(MySqlEngine {
+        name: config.name,
+        opts: builder.into(),
+        init,
+        read_only,
+        access,
+    }))
+}
+
+/// The SQL every session of an engine with `options` runs first: `SET NAMES`. The read-only access mode
+/// ([`read_only_option`]) follows it, sent as written (`store::READ_ONLY_SESSION`).
 fn init_sql(options: &BTreeMap<String, String>) -> Result<Vec<String>, String> {
     let charset = options.get("charset").map_or("utf8mb4", String::as_str);
     let names = match options.get("collate").filter(|c| !c.is_empty()) {
@@ -64,16 +83,17 @@ fn init_sql(options: &BTreeMap<String, String>) -> Result<Vec<String>, String> {
         ),
         None => format!("SET NAMES '{}'", literal(charset)),
     };
-    let read_only = match options.get("read_only").map(String::as_str) {
-        None | Some("false") => false,
-        Some("true") => true,
-        Some(_) => return Err("option `read_only` must be `true` or `false`".into()),
-    };
-    let mut init = vec![names];
-    if read_only {
-        init.push(READ_ONLY_SESSION.into());
+    Ok(vec![names])
+}
+
+/// Whether an engine with `options` opens read-only sessions: `read_only` is `true`; absent or `false` is not, and any
+/// other value is refused.
+fn read_only_option(options: &BTreeMap<String, String>) -> Result<bool, String> {
+    match options.get("read_only").map(String::as_str) {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err("option `read_only` must be `true` or `false`".into()),
     }
-    Ok(init)
 }
 
 fn literal(s: &str) -> String {
@@ -85,6 +105,10 @@ struct MySqlEngine {
     opts: Opts,
     /// [`init_sql`]'s statements.
     init: Vec<String>,
+    /// Whether its sessions are read-only ([`read_only_option`]).
+    read_only: bool,
+    /// The request lock its stores share, when it has one.
+    access: Option<SessionAccess>,
 }
 
 impl Engine for MySqlEngine {
@@ -102,8 +126,16 @@ impl Engine for MySqlEngine {
             .iter()
             .map(|sql| parse_one(sql))
             .collect::<Result<Vec<_>, _>>()?;
-        let store = MySqlStore::connect(&self.name, self.opts.clone(), init)?;
-        Ok(EngineHandle::Sql(Rc::new(store)))
+        let store = MySqlStore::connect(&self.name, self.opts.clone(), init, self.read_only)?;
+        let store = match &self.access {
+            Some(access) => {
+                let store = Rc::new(store.locked_by(access));
+                access.track(&store);
+                store
+            }
+            None => Rc::new(store),
+        };
+        Ok(EngineHandle::Sql(store))
     }
 }
 
@@ -139,11 +171,11 @@ mod tests {
 
     #[test]
     fn a_read_only_engine_opens_a_read_only_session_after_its_names() {
-        let sql = emitted(&options(&[("read_only", "true")]));
-        assert_eq!(sql.len(), 2, "{sql:?}");
+        let options = options(&[("read_only", "true")]);
+        let sql = emitted(&options);
+        assert_eq!(sql.len(), 1, "{sql:?}");
         assert!(sql[0].starts_with("SET NAMES"), "{sql:?}");
-        // Exactly as written: the session's access mode, not the next transaction's.
-        assert_eq!(sql[1], "SET SESSION transaction_read_only = 1", "{sql:?}");
+        assert_eq!(read_only_option(&options), Ok(true));
     }
 
     #[test]
@@ -152,6 +184,7 @@ mod tests {
             let sql = emitted(&options);
             assert_eq!(sql.len(), 1, "{sql:?}");
             assert!(sql[0].starts_with("SET NAMES"), "{sql:?}");
+            assert_eq!(read_only_option(&options), Ok(false));
         }
     }
 

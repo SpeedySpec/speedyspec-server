@@ -24,10 +24,10 @@ use crate::classic::assets::{Origins, ajax_url, captured};
 use crate::classic::die::Interception;
 use crate::classic_admin::PhpClassicAdmin;
 use crate::convert::{from_php, to_php};
-use crate::hosting::{AdminHosting, server_var};
+use crate::hosting::{AdminHosting, member_admin_base, server_var};
 use crate::php_array::{key_of_str, key_text};
 use crate::wp::{call, constant, object_vars, prop, text_of, truthy};
-use speedyspec_front_wire::{MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM};
+use speedyspec_front_wire::{ADMIN_BASE_PARAM, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM};
 
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
@@ -722,14 +722,15 @@ impl ShellHelpers for PhpShellHelpers {
             &server_var(MEMBER_ROOT_PARAM)?,
             server_var(MEMBER_BLOG_PARAM).as_deref(),
         )?;
-        let host = server_var("HTTP_HOST").filter(|host| plain_host(host))?;
-        let scheme = if self.is_ssl() { "https" } else { "http" };
+        // The origin is the hub's, from the admin base the hub signed and the front passes, never the client's Host.
+        let base = server_var(ADMIN_BASE_PARAM).and_then(|base| member_admin_base(&base))?;
+        let origin = origin_of(&base)?;
         let main_blog = constant("BLOG_ID_CURRENT_SITE")
             .and_then(|id| id.parse::<u64>().ok())
             .filter(|id| *id > 0)
             .unwrap_or(1);
         Some(MemberNetworkRoot {
-            root: format!("{scheme}://{host}{root}"),
+            root: format!("{origin}{root}"),
             main_blog,
         })
     }
@@ -750,13 +751,13 @@ fn network_root(root: &str, blog: Option<&str>) -> Option<String> {
     }
 }
 
-/// Whether `host` (the request's `Host`) is a plain host name, IPv4 or bracketed IPv6 address, with an optional port:
-/// nothing that would change the URL it is written into.
-fn plain_host(host: &str) -> bool {
-    !host.is_empty()
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+/// `scheme://authority` of a normalised admin base (`member_admin_base`'s `scheme://authority/path/`).
+fn origin_of(base: &str) -> Option<&str> {
+    let authority = base.find("://")? + 3;
+    let end = base[authority..]
+        .find('/')
+        .map_or(base.len(), |at| authority + at);
+    Some(&base[..end])
 }
 
 /// WordPress's hooks, in PHP.
@@ -943,7 +944,7 @@ pub(crate) fn soil(dirty: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{network_root, plain_host};
+    use super::{network_root, origin_of};
 
     #[test]
     fn the_network_root_drops_the_addressed_blog() {
@@ -971,19 +972,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_plain_host_is_written_into_a_root() {
-        for good in ["hub.example", "hub.example:8443", "127.0.0.1", "[::1]:8080"] {
-            assert!(plain_host(good), "{good}");
-        }
-        for bad in [
-            "",
-            "hub.example/evil",
-            "a@b",
-            "hub example",
-            "hub.example?x",
-            "h\u{e9}",
-        ] {
-            assert!(!plain_host(bad), "{bad}");
-        }
+    fn a_roots_origin_is_the_admin_bases() {
+        assert_eq!(
+            origin_of("https://hub.example/admin/"),
+            Some("https://hub.example")
+        );
+        assert_eq!(
+            origin_of("http://hub.example:8443/"),
+            Some("http://hub.example:8443")
+        );
+        assert_eq!(origin_of("hub.example/"), None);
     }
 }
