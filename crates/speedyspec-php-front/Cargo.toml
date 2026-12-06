@@ -29,10 +29,15 @@ zeroize = "1.8"
 
 [dev-dependencies]
 tempfile = "3"
+criterion = { version = "0.8", default-features = false }
 
 # A stand-in for `speedyspec-php-runtime worker --spec-stdin` that answers every request with what it received. Built
 # as a test so `cargo test` builds it; run as a test (no arguments), it does nothing.
 [[test]]
 name = "echo_worker"
 path = "tests/bin/echo_worker.rs"
+harness = false
+
+[[bench]]
+name = "front"
 harness = false
