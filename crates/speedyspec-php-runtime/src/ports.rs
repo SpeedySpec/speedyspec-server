@@ -168,7 +168,7 @@ pub fn serve_members(
     admin: &speedyspec_admin_php::AdminArea,
     env: &[(String, String)],
     database: Option<&crate::database::WorkerDatabase>,
-    secrets: speedyspec_admin_php::SecretsApiSource,
+    secrets: crate::members_secrets::SecretsApiSource,
 ) -> Result<(), String> {
     use speedyspec_admin_php::{BlogSequence, MembersDatabase, MembersServices};
     admin.serve_members(
@@ -180,8 +180,13 @@ pub fn serve_members(
                 // The worker registers only the MySQL engine (`database::boot_database`).
                 engine: BlogSequence::MySql,
             }),
-            secrets,
-            scope: Rc::new(speedyspec_secrets_php::PhpCurrentScope),
+            secrets: Rc::new(crate::members_secrets::SecretsConnectionSecrets::new(
+                secrets,
+                Rc::new(speedyspec_secrets_php::PhpCurrentScope),
+            )),
+            multisite: Rc::new(|| {
+                speedyspec_secrets::CurrentScope::is_multisite(&speedyspec_secrets_php::PhpCurrentScope)
+            }),
         },
     )
 }

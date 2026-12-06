@@ -5591,6 +5591,7 @@ dependencies = [
  "speedyspec-abilities-php",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
+ "speedyspec-admin-members-contracts",
  "speedyspec-admin-parity",
  "speedyspec-admin-php",
  "speedyspec-admin-rest",
