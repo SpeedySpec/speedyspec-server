@@ -15,6 +15,14 @@ path = "src/main.rs"
 name = "shell"
 harness = false
 
+[[bench]]
+name = "users"
+harness = false
+
+[[bench]]
+name = "privacy"
+harness = false
+
 [package.metadata.speedyspec]
 seam = "server"
 role = "root"
