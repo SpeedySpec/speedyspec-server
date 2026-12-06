@@ -435,8 +435,13 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     };
     let shell_ports: speedyspec_admin_shell::PortsFactory = {
         let admin = admin.clone();
+        // The `Identity` bound at the users key (the users area's `NativeIdentity`), else `user_can()` through PHP,
+        // as the transport areas get it.
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
-            Rc::new(speedyspec_operation_php::PhpIdentity::new());
+            Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+                &container,
+                Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+            ));
         let database_health = database_health.clone();
         // The translation files as WordPress reads them: the Rust readers, and PHP's `include` for a `.l10n.php` file
         // outside their grammar.
