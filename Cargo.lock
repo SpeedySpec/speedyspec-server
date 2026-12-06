@@ -5565,6 +5565,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-php-front"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "getrandom 0.3.4",
+ "libc",
+ "serde_json",
+ "speedyspec-fastcgi",
+ "speedyspec-runtime-contract",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "speedyspec-php-port-macros"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5613,6 +5629,7 @@ dependencies = [
  "speedyspec-operation-php",
  "speedyspec-php",
  "speedyspec-php-ext",
+ "speedyspec-php-front",
  "speedyspec-rest-php",
  "speedyspec-runtime-contract",
  "speedyspec-secrets",

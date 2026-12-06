@@ -108,6 +108,9 @@ speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
 speedyspec-wp-auth-jwt = { path = "../speedyspec-wp-auth-jwt" }
 speedyspec-wp-users-contracts.workspace = true
 zeroize = "1.8"
+# The `front` subcommand: the FastCGI front over the workers, on a single-threaded runtime.
+speedyspec-php-front = { path = "../speedyspec-php-front" }
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }
