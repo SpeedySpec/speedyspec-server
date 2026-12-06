@@ -38,7 +38,9 @@
 //!   [`THEMES_UPLOAD_PACKAGE`], operations: they fire `install_{plugin,theme}_overwrite_comparison`,
 //!   `install_{plugin,theme}_overwrite_actions`, `install_{plugin,theme}_complete_actions` and the credentials hooks)
 //!   store an uploaded package and install it, and `DELETE …/upload/{package}` ([`PLUGINS_UPLOAD_CANCEL`],
-//!   [`THEMES_UPLOAD_CANCEL`], plain) deletes it. Those that run extension code run it under the write
+//!   [`THEMES_UPLOAD_CANCEL`], plain) deletes it; `file-editor/save` (`POST`, [`FILE_EDITOR_SAVE`], plain) writes a
+//!   theme or plugin file through the file editor, its path refused in Rust before the editor is asked, and
+//!   `file-editor/warning` (`POST`, [`FILE_EDITOR_WARNING`], plain) dismisses the editor's warning. Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - It also registers the data of the core pages `themes.php` and `theme-install.php` ([`ThemesPage`],
 //!   [`ThemeInstallPage`]) as `PageData::Source`s (R12): PHP still registers the pages themselves, without a
@@ -72,7 +74,9 @@ mod value;
 
 use std::rc::Rc;
 
-use speedyspec_admin_contracts::{AdminRoute, Registrar, RouteHandler, RouteName};
+use speedyspec_admin_contracts::{
+    AdminRoute, PlainRouteHandler, Registrar, RouteHandler, RouteName,
+};
 use speedyspec_rest_contracts::RestMethod;
 
 pub use builders::{
@@ -105,7 +109,7 @@ pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
     BulkActions, BulkOutcome, ExtensionGuard, ExtensionHelpers, ExtensionPorts,
     ExtensionPortsFactory, GuardContext, GuardEnding, GuardExitAnswer, Guarded, KsesList,
-    RequestFiles, SubmenuItem, WriteRunner,
+    LoopbackCookies, RequestFiles, SubmenuItem, WriteRunner,
 };
 pub use skin::{PackageResult, RestUpgraderSkin, package_error};
 pub use uploads::{
@@ -113,6 +117,12 @@ pub use uploads::{
     theme_comparison, theme_install_actions,
 };
 pub use value::php_value;
+
+/// Save a theme or plugin file (`POST file-editor/save`), a plain route.
+pub const FILE_EDITOR_SAVE: &str = "ss-admin-api/file-editor-save";
+
+/// Dismiss a file editor's warning (`POST file-editor/warning`), a plain route.
+pub const FILE_EDITOR_WARNING: &str = "ss-admin-api/file-editor-warning";
 
 /// Deactivate a plugin (`POST plugins/deactivate`), a plain route.
 pub const PLUGINS_DEACTIVATE: &str = "ss-admin-api/plugins-deactivate";
@@ -404,8 +414,32 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             r"/themes/upload/(?P<package>\d+)",
             &crate::routes::uploads::THEME_UPLOADS,
         );
+        let plain_post = |name: &str, route: &str, handler: Rc<dyn PlainRouteHandler>| AdminRoute {
+            name: route_name(name),
+            route: route.into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(handler),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let file_editor_save = plain_post(
+            FILE_EDITOR_SAVE,
+            "/file-editor/save",
+            Rc::new(crate::routes::file_editor::SaveRoute {
+                ports: ports.clone(),
+            }),
+        );
+        let file_editor_warning = plain_post(
+            FILE_EDITOR_WARNING,
+            "/file-editor/warning",
+            Rc::new(crate::routes::file_editor::WarningRoute {
+                ports: ports.clone(),
+            }),
+        );
         for route in [
             filesystem_credentials,
+            file_editor_save,
+            file_editor_warning,
             plugins_activate,
             plugins_deactivate,
             plugins_resume,

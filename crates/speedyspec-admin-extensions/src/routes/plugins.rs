@@ -568,7 +568,7 @@ pub(crate) fn list_target(p: &ExtensionPorts, list_location: &str) -> AdminReply
 }
 
 /// PHP's `dirname()` of a relative path: what comes before the last `/`, else `.`.
-fn dirname(path: &str) -> &str {
+pub(crate) fn dirname(path: &str) -> &str {
     match path.trim_end_matches('/').rsplit_once('/') {
         Some(("", _)) => "/",
         Some((parent, _)) => parent,

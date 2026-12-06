@@ -58,7 +58,7 @@ pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use extensions::{
     PhpAnswerBuilders, PhpBulkActions, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers,
-    PhpRequestFiles, PhpWriteRunner, thrown_error,
+    PhpLoopbackCookies, PhpRequestFiles, PhpWriteRunner, thrown_error,
 };
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
@@ -350,6 +350,7 @@ impl AdminArea {
             writes: Rc::new(PhpWriteRunner),
             guard: Rc::new(PhpExtensionGuard::new()),
             files: Rc::new(PhpRequestFiles),
+            loopback: Rc::new(PhpLoopbackCookies),
             bulk: Rc::new(PhpBulkActions),
             classic: Rc::new(
                 PhpClassicEnvironment::new(screens.clone(), scripts, styles)

@@ -9,7 +9,7 @@ use speedyspec_admin_contracts::{ClassicEnvironment, ScreenScope};
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_extension_directory_contracts::ExtensionDirectory;
-use speedyspec_wp_filesystem_contracts::{FileEditor, Filesystem};
+use speedyspec_wp_filesystem_contracts::{FileEditor, Filesystem, LoopbackAuth};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
 use speedyspec_wp_plugins_contracts::Plugins;
@@ -43,6 +43,8 @@ pub struct ExtensionPorts {
     pub writes: Rc<dyn WriteRunner>,
     pub guard: Rc<dyn ExtensionGuard>,
     pub files: Rc<dyn RequestFiles>,
+    /// The file editor's loopback credential (R7); always bound, as the helpers are.
+    pub loopback: Rc<dyn LoopbackCookies>,
     /// Phase 2's classic screen entry (R8: bulk handlers run in it); always bound, as in the shell.
     pub classic: Rc<dyn ClassicEnvironment>,
     /// The plugins' bulk handlers (`handle_bulk_actions-plugins`), run in the classic screen; always bound, as the
@@ -315,4 +317,13 @@ pub trait BulkActions {
 pub trait RequestFiles {
     /// `$_FILES[ $field ]`; `None` when it is missing or not a single file's array.
     fn file(&self, field: &str) -> Option<UploadedFile>;
+}
+
+/// The login cookie the file editor's loopback carries (R7): the scrape of an edited PHP file asks the site's own
+/// admin URL, which a REST request's own authentication does not reach.
+pub trait LoopbackCookies {
+    /// `WP_REST_Admin_File_Editor_Controller::session_cookie()`: an auth cookie of about two minutes for the current
+    /// user's own WordPress session (the secure one when the admin is HTTPS), or `None` without one: no session
+    /// token, a `logged_in` cookie that is not the current user's, or an application password.
+    fn mint(&self) -> Option<LoopbackAuth>;
 }

@@ -49,7 +49,7 @@ pub fn validate_file(file: &str, allowed: &[String]) -> u8 {
 
 /// `wp_normalize_path( $path )`: a registered stream wrapper's `scheme://` kept, `\` made `/`, each run of `/` after
 /// the first character made one (`|(?<=.)/+|`, so a leading `//` stays), and a drive letter upper-cased.
-fn normalize_path(path: &str) -> String {
+pub(crate) fn normalize_path(path: &str) -> String {
     let (wrapper, rest) = match path.split_once("://") {
         Some((scheme, rest)) if STREAM_WRAPPERS.contains(&scheme) => {
             (&path[..scheme.len() + 3], rest)

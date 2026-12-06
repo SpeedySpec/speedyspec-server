@@ -14,14 +14,15 @@ use speedyspec_admin_contracts::{
 use speedyspec_admin_extensions::{
     AnswerBuilders, BuilderEntry, BuilderFamily, BulkActions, BulkOutcome, ExtError,
     ExtensionGuard, ExtensionHelpers, ExtensionPorts, GuardContext, GuardExitAnswer, Guarded,
-    KsesList, RequestFiles, SubmenuItem, WriteRunner,
+    KsesList, LoopbackCookies, RequestFiles, SubmenuItem, WriteRunner,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_extension_directory_contracts::{DirectoryError, ExtensionDirectory};
 use speedyspec_wp_filesystem_contracts::{
-    Filesystem, FsConstants, FsContext, FsError, FsMethod, Resolved, Transports,
+    EditError, FileEdit, FileEditor, Filesystem, FsConstants, FsContext, FsError, FsMethod,
+    LoopbackAuth, Resolved, Secret, Transports,
 };
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_meta_contracts::{
@@ -464,6 +465,8 @@ pub struct FakeHelpers {
     /// The named callbacks of a hook, `(callback, priority)`; a hook listed here answers `has_callbacks_except()` by
     /// them, any other by [`FakeHelpers::filters`].
     pub callbacks: RefCell<HashMap<String, Vec<(String, i64)>>>,
+    /// The files under the plugins directory that exist (`plugin_file_exists()`).
+    pub plugin_files: RefCell<Vec<String>>,
 }
 
 /// A dependency's `(name, slug, version)`.
@@ -666,8 +669,8 @@ impl ExtensionHelpers for FakeHelpers {
     fn plugin_page_hook(&self, _: &str, _: &str) -> Option<String> {
         None
     }
-    fn plugin_file_exists(&self, _: &str) -> bool {
-        false
+    fn plugin_file_exists(&self, file: &str) -> bool {
+        self.plugin_files.borrow().iter().any(|f| f == file)
     }
     fn admin_file_exists(&self, file: &str) -> bool {
         self.admin_files.borrow().iter().any(|f| f == file)
@@ -1104,6 +1107,10 @@ pub struct FakePlugins {
     pub delete_outcome: RefCell<Option<DeleteOutcome>>,
     /// The credentials each `delete_plugins()` call was given.
     pub deleted_with: RefCell<Vec<Resolved>>,
+    /// `get_plugin_files()`, by plugin (only the plugin itself when unset).
+    pub files_of: RefCell<HashMap<String, Vec<String>>>,
+    /// What `wp_get_plugin_file_editable_extensions()` answers for every plugin.
+    pub extensions: RefCell<Vec<String>>,
 }
 
 impl FakePlugins {
@@ -1232,11 +1239,21 @@ impl Plugins for FakePlugins {
             .borrow_mut()
             .push(format!("clean_cache {clear_update_cache}"));
     }
-    fn files(&self, _: &PluginFile) -> Vec<String> {
-        unimplemented!()
+    fn files(&self, plugin: &PluginFile) -> Vec<String> {
+        self.calls
+            .borrow_mut()
+            .push(format!("files {}", plugin.as_str()));
+        self.files_of
+            .borrow()
+            .get(plugin.as_str())
+            .cloned()
+            .unwrap_or_else(|| vec![plugin.as_str().to_owned()])
     }
-    fn editable_extensions(&self, _: &PluginFile) -> Vec<String> {
-        unimplemented!()
+    fn editable_extensions(&self, plugin: &PluginFile) -> Vec<String> {
+        self.calls
+            .borrow_mut()
+            .push(format!("editable_extensions {}", plugin.as_str()));
+        self.extensions.borrow().clone()
     }
 }
 
@@ -1257,6 +1274,8 @@ pub struct FakeThemes {
     pub delete_outcome: RefCell<Option<ThemeDeleteOutcome>>,
     /// The credentials each `delete_theme()` call was given.
     pub deleted_with: RefCell<Vec<Resolved>>,
+    /// The editable files of each theme, relative to its folder.
+    pub editable: RefCell<HashMap<String, Vec<String>>>,
 }
 
 impl FakeThemes {
@@ -1344,8 +1363,15 @@ impl Themes for FakeThemes {
             .borrow_mut()
             .push(format!("clean_cache {clear_update_cache}"));
     }
-    fn editable_files(&self, _: &str) -> Vec<String> {
-        unimplemented!()
+    fn editable_files(&self, stylesheet: &str) -> Vec<String> {
+        self.calls
+            .borrow_mut()
+            .push(format!("editable_files {stylesheet}"));
+        self.editable
+            .borrow()
+            .get(stylesheet)
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
@@ -1555,6 +1581,8 @@ pub type MetaUpdate = (String, u64, Vec<u8>, PhpValue);
 pub struct FakeMeta {
     pub updates: RefCell<Vec<MetaUpdate>>,
     pub outcome: RefCell<Option<Result<UpdateOutcome, MetadataError>>>,
+    /// What `get_metadata( …, $single = true )` answers, by `(object, key)` (an empty string when unset).
+    pub stored: RefCell<HashMap<(u64, Vec<u8>), PhpValue>>,
 }
 
 impl Metadata for FakeMeta {
@@ -1600,11 +1628,18 @@ impl Metadata for FakeMeta {
     fn get(
         &self,
         _: &MetaType,
-        _: ObjectId,
-        _: Option<&MetaKey>,
-        _: bool,
+        object: ObjectId,
+        key: Option<&MetaKey>,
+        single: bool,
     ) -> Result<PhpValue, MetadataError> {
-        unimplemented!()
+        assert!(single, "only single reads are faked");
+        let key = key.expect("a key").as_bytes().to_vec();
+        Ok(self
+            .stored
+            .borrow()
+            .get(&(object.0, key))
+            .cloned()
+            .unwrap_or_else(|| PhpValue::Str(Vec::new())))
     }
     fn get_raw(
         &self,
@@ -1729,6 +1764,63 @@ pub fn php_str(text: &str) -> PhpValue {
     PhpValue::Str(text.as_bytes().to_vec())
 }
 
+// ---- The file editor -------------------------------------------------------------------------------------------
+
+/// `session_cookie()`: the cookie set, counting each mint.
+#[derive(Default)]
+pub struct FakeLoopback {
+    pub cookie: RefCell<Option<(String, String)>>,
+    pub minted: Cell<u32>,
+}
+
+impl LoopbackCookies for FakeLoopback {
+    fn mint(&self) -> Option<LoopbackAuth> {
+        self.minted.set(self.minted.get() + 1);
+        self.cookie
+            .borrow()
+            .as_ref()
+            .map(|(name, value)| LoopbackAuth {
+                cookie_name: name.clone(),
+                cookie_value: Secret::new(value.clone()),
+            })
+    }
+}
+
+/// One recorded edit, with the loopback cookie's `(name, value)` it was given.
+pub type RecordedEdit = (FileEdit, Option<(String, String)>);
+
+/// `wp_edit_theme_plugin_file()`: each edit recorded with the loopback cookie's `(name, value)`; it answers `fails`
+/// (`Ok` when unset), and `missing_theme_or_plugin` for an empty theme or plugin, as WordPress does.
+#[derive(Default)]
+pub struct FakeFileEditor {
+    pub edits: RefCell<Vec<RecordedEdit>>,
+    pub fails: RefCell<Option<EditError>>,
+}
+
+impl FileEditor for FakeFileEditor {
+    fn edit(&self, edit: &FileEdit, loopback: Option<&LoopbackAuth>) -> Result<(), EditError> {
+        self.edits.borrow_mut().push((
+            edit.clone(),
+            loopback.map(|l| (l.cookie_name.clone(), l.cookie_value.as_str().to_owned())),
+        ));
+        let owner = match &edit.target {
+            speedyspec_wp_filesystem_contracts::EditTarget::Theme(o)
+            | speedyspec_wp_filesystem_contracts::EditTarget::Plugin(o) => o,
+        };
+        if owner.is_empty() {
+            return Err(EditError {
+                code: "missing_theme_or_plugin".into(),
+                message: String::new(),
+                data: PhpValue::Null,
+            });
+        }
+        match self.fails.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
 // ---- The world --------------------------------------------------------------------------------------------------
 
 /// Every area unbound; the always-bound ports are the fakes above.
@@ -1742,6 +1834,7 @@ pub struct World {
     pub writes: Rc<FakeWriteRunner>,
     pub guard: Rc<FakeGuard>,
     pub files: Rc<FakeFiles>,
+    pub loopback: Rc<FakeLoopback>,
     pub bulk: Rc<FakeBulk>,
     /// The classic screen; `None` is [`UnusedClassic`].
     pub classic: Option<Rc<FakeClassic>>,
@@ -1765,6 +1858,7 @@ impl World {
             writes: Rc::new(FakeWriteRunner::default()),
             guard: Rc::new(FakeGuard::default()),
             files: Rc::new(FakeFiles::default()),
+            loopback: Rc::new(FakeLoopback::default()),
             classic: None,
             multisite: false,
         }
@@ -1782,6 +1876,7 @@ impl World {
             writes: self.writes.clone(),
             guard: self.guard.clone(),
             files: self.files.clone(),
+            loopback: self.loopback.clone(),
             bulk: self.bulk.clone(),
             classic: match &self.classic {
                 Some(classic) => classic.clone(),

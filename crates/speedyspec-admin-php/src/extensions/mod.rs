@@ -1,7 +1,8 @@
 //! The extension routes' PHP edge (`speedyspec-admin-extensions`' ports, adapted to PHP): [`PhpWriteRunner`]
 //! (`_wp_admin_rest_write()`), [`PhpExtensionGuard`] (`_wp_admin_code_guarded()` and the answer guard),
 //! [`PhpBulkActions`] (the plugins' bulk handlers, `wp_admin_bulk_in_screen()`),
-//! [`PhpRequestFiles`] (`$_FILES`), [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet) and
+//! [`PhpRequestFiles`] (`$_FILES`), [`PhpLoopbackCookies`] (the file editor's loopback cookie),
+//! [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet) and
 //! [`PhpAnswerBuilders`] (the answer builders filters, a plugin's callable adapted by [`PhpCallableBuilder`]).
 //!
 //! `wp_die()` and `wp_redirect()` are caught by phase 2's one interception (`crate::classic::die`), and an `exit` is
@@ -15,6 +16,7 @@ mod callable_builder;
 mod files;
 mod guard;
 mod helpers;
+mod loopback;
 mod write_runner;
 
 pub use bulk::PhpBulkActions;
@@ -22,6 +24,7 @@ pub use callable_builder::{PhpAnswerBuilders, PhpCallableBuilder};
 pub use files::PhpRequestFiles;
 pub use guard::PhpExtensionGuard;
 pub use helpers::PhpExtensionHelpers;
+pub use loopback::PhpLoopbackCookies;
 pub use write_runner::PhpWriteRunner;
 
 use speedyspec_admin_extensions::ExtError;

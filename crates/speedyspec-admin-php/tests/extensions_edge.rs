@@ -15,13 +15,13 @@ use speedyspec_admin_contracts::{
 use speedyspec_admin_extensions::{
     AnswerBuilders, BuilderEntry, BuilderFamily, BulkActions, BulkOutcome, ExtError,
     ExtensionGuard, ExtensionHelpers, ExtensionPorts, ExtensionPortsFactory, GuardContext,
-    GuardEnding, GuardExitAnswer, Guarded, PLUGINS_ACTIVATE, RequestFiles, WriteRunner,
-    extensions_operations,
+    GuardEnding, GuardExitAnswer, Guarded, LoopbackCookies, PLUGINS_ACTIVATE, RequestFiles,
+    WriteRunner, extensions_operations,
 };
 use speedyspec_admin_php::{
     AdminArea, PhpAnswerBuilders, PhpBulkActions, PhpClassicEnvironment, PhpExtensionGuard,
-    PhpExtensionHelpers, PhpMetadata, PhpNetworkOptions, PhpOptions, PhpRequestFiles,
-    PhpShellHooks, PhpWriteRunner, thrown_error,
+    PhpExtensionHelpers, PhpLoopbackCookies, PhpMetadata, PhpNetworkOptions, PhpOptions,
+    PhpRequestFiles, PhpShellHooks, PhpWriteRunner, thrown_error,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -149,6 +149,10 @@ const CASES: &[(&str, Case)] = &[
         case_guard_passes,
     ),
     ("request_files_read_single_files", case_files),
+    (
+        "loopback_cookie_is_minted_for_a_cookie_session_only",
+        case_loopback_cookie,
+    ),
     ("helpers_has_callbacks_except", case_has_callbacks_except),
     (
         "helpers_user_option_fires_its_filter",
@@ -372,6 +376,67 @@ fn case_files(php: &Php) -> Result<(), String> {
         for field in ["many", "text", "missing"] {
             check(files.file(field).is_none(), || format!("{field} read"))?;
         }
+        Ok(())
+    })
+}
+
+/// The file editor's loopback cookie, as `session_cookie()` mints it: the secure auth cookie of the current user's
+/// own session for about two minutes; none for an application password, without a session token, or when the
+/// `logged_in` cookie is someone else's. Its value never prints.
+fn case_loopback_cookie(php: &Php) -> Result<(), String> {
+    restored(php, || {
+        run(
+            php,
+            r#"if (!defined('AUTH_COOKIE')) { define('AUTH_COOKIE', 'wordpress_abc'); define('SECURE_AUTH_COOKIE', 'wordpress_sec_abc'); }
+            function get_current_user_id() { return $GLOBALS['lb']['user']; }
+            function wp_get_session_token() { return $GLOBALS['lb']['token']; }
+            function rest_get_authenticated_app_password() { return $GLOBALS['lb']['app']; }
+            function wp_validate_auth_cookie($cookie = '', $scheme = '') { return 'logged_in' === $scheme ? $GLOBALS['lb']['cookie_user'] : false; }
+            function wp_generate_auth_cookie($user, $expiration, $scheme = 'auth', $token = '') { $GLOBALS['lb']['minted'][] = $expiration - time(); return "$user|$scheme|$token"; }
+            $GLOBALS['lb'] = ['user' => 7, 'token' => 'tok', 'app' => null, 'cookie_user' => 7, 'minted' => []];"#,
+        )?;
+        let cookies = PhpLoopbackCookies;
+        let minted = cookies
+            .mint()
+            .ok_or_else(|| "no cookie for a cookie session".to_owned())?;
+        check(minted.cookie_name == "wordpress_sec_abc", || {
+            format!("named {}", minted.cookie_name)
+        })?;
+        check(minted.cookie_value.as_str() == "7|secure_auth|tok", || {
+            "the session's secure auth cookie".into()
+        })?;
+        check(!format!("{minted:?}").contains("tok"), || {
+            "the value printed".into()
+        })?;
+        let lifetime = text(&run(php, "return (string) $GLOBALS['lb']['minted'][0];")?);
+        check(matches!(lifetime.as_str(), "119" | "120"), || {
+            format!("lasts {lifetime}")
+        })?;
+        for (setting, why) in [
+            (
+                "$GLOBALS['lb']['app'] = 'b5e9c1d2';",
+                "an application password",
+            ),
+            ("$GLOBALS['lb']['token'] = '';", "no session token"),
+            (
+                "$GLOBALS['lb']['cookie_user'] = false;",
+                "no logged_in cookie",
+            ),
+            (
+                "$GLOBALS['lb']['cookie_user'] = 8;",
+                "someone else's cookie",
+            ),
+            ("$GLOBALS['lb']['user'] = 0;", "nobody signed in"),
+        ] {
+            run(
+                php,
+                &format!(
+                    "$GLOBALS['lb'] = ['user' => 7, 'token' => 'tok', 'app' => null, 'cookie_user' => 7, 'minted' => []]; {setting}"
+                ),
+            )?;
+            check(cookies.mint().is_none(), || format!("minted for {why}"))?;
+        }
+        run(php, "unset($GLOBALS['lb']);")?;
         Ok(())
     })
 }
@@ -830,6 +895,7 @@ fn activate_route(code: String) -> AdminReply {
         writes: Rc::new(PhpWriteRunner),
         guard: Rc::new(PhpExtensionGuard::new()),
         files: Rc::new(PhpRequestFiles),
+        loopback: Rc::new(PhpLoopbackCookies),
         bulk: Rc::new(PhpBulkActions),
         classic: Rc::new(PhpClassicEnvironment::new(None, None, None)),
         screens: None,
