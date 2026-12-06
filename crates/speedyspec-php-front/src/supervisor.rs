@@ -135,30 +135,31 @@ impl PoolSupervisor {
         }
     }
 
-    /// Starts `launch`'s pool, or, when it runs at another revision, starts a new one and drains the old (its idle
-    /// workers stop now, its leased ones after their request). Nothing happens when it runs at this revision.
+    /// Starts `launch`'s pool, or, when it runs at an older revision, starts a new one and drains the old (its idle
+    /// workers stop now, its leased ones after their request). Nothing happens when it runs at this revision or a
+    /// newer one: revisions only move forward, so a stale launch never rolls a member back.
     pub async fn ensure_member(&self, launch: MemberLaunch) -> Result<(), FrontError> {
         if !self.members_enabled() {
             return Err(FrontError::MembersOff);
         }
         let installation = launch.installation;
-        {
-            let mut members = self.inner.members.lock().unwrap();
-            match members.get(&installation) {
-                Some(member) if member.revision == launch.revision => {
-                    member.pool.touch();
-                    return Ok(());
-                }
-                Some(_) => {}
-                None => self.make_room(&mut members)?,
-            }
+        if let Some(pool) = self.running(&installation, launch.revision) {
+            pool.touch();
+            return Ok(());
         }
         let spec = member_spec(
             &self.inner.hub_spec,
             &launch,
             &self.inner.settings,
             self.inner.key.bytes(),
-        )?;
+        )
+        .inspect_err(|err| {
+            // member_spec's errors are the front's own fixed reasons and paths, never a secret.
+            log(
+                "php_front_member_spec_refused",
+                serde_json::json!({ "installation": installation.as_str(), "error": err.to_string() }),
+            );
+        })?;
         let revision = launch.revision;
         drop(launch);
         let pool = WorkerPool::new(PoolConfig {
@@ -172,12 +173,14 @@ impl PoolSupervisor {
         let replaced = {
             let mut members = self.inner.members.lock().unwrap();
             match members.get(&installation) {
-                // Another request started this revision meanwhile.
-                Some(member) if member.revision == revision => {
+                // Revisions only move forward: this one, or a newer one, runs already (another request started it
+                // meanwhile, or this launch is stale). The request uses the running pool.
+                Some(member) if member.revision >= revision => {
                     member.pool.touch();
                     return Ok(());
                 }
                 Some(_) => {}
+                // Only now, with the spec built, may an idle pool be stopped to make room.
                 None => self.make_room(&mut members)?,
             }
             members.insert(
@@ -198,14 +201,20 @@ impl PoolSupervisor {
         pool.fill().await
     }
 
-    /// Whether `installation`'s pool runs at `revision`.
+    /// Whether `installation`'s pool runs at `revision` or a newer one (revisions only move forward).
     pub fn has_member(&self, installation: &InstallationId, revision: u64) -> bool {
+        self.running(installation, revision).is_some()
+    }
+
+    /// `installation`'s pool, when it runs at `revision` or a newer one.
+    fn running(&self, installation: &InstallationId, revision: u64) -> Option<WorkerPool> {
         self.inner
             .members
             .lock()
             .unwrap()
             .get(installation)
-            .is_some_and(|member| member.revision == revision)
+            .filter(|member| member.revision >= revision)
+            .map(|member| member.pool.clone())
     }
 
     /// Gives a leased worker back.

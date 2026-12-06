@@ -124,7 +124,7 @@ pub(crate) fn hub_spec(mut spec: WorkerSpec, front_key: &[u8]) -> SealedSpec {
 /// environment from the member's connection alone.
 ///
 /// Refused when the member's site directory is not a directory directly under the installations root (a link is
-/// refused, wherever it points), when its `wp-content` is not a directory under the root, when the hub has no
+/// refused, wherever it points), when its `wp-content` is not a directory under its own directory, when the hub has no
 /// installation id, or when the password is not UTF-8. No error carries the password.
 pub fn member_spec(
     hub: &WorkerSpec,
@@ -187,14 +187,16 @@ pub fn member_spec(
     set("SPEEDYSPEC_SECRETS_KEY_GENERATE", "never");
 
     let mut ini = hub.ini.clone();
-    if let Some(value) = ini.get_mut("max_input_vars")
-        && value
-            .trim()
-            .parse::<u64>()
-            .ok()
-            .is_none_or(|n| n < MAX_INPUT_VARS)
+    let max_input_vars = ini
+        .entry("max_input_vars".to_string())
+        .or_insert_with(|| MAX_INPUT_VARS.to_string());
+    if max_input_vars
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .is_none_or(|n| n < MAX_INPUT_VARS)
     {
-        *value = MAX_INPUT_VARS.to_string();
+        *max_input_vars = MAX_INPUT_VARS.to_string();
     }
     let spec = WorkerSpec {
         contract: hub.contract,
@@ -216,7 +218,7 @@ pub fn member_spec(
 }
 
 /// `{root}/{installation}`, canonical: a real directory (not a link) directly under the canonical root, whose
-/// `wp-content` resolves to a directory under the root.
+/// `wp-content` resolves to a directory under its own directory.
 fn site_dir(root: &Path, installation: &InstallationId) -> Result<PathBuf, FrontError> {
     let refused = |why: &str| FrontError::Member(format!("member {installation}: {why}"));
     let root = root
@@ -234,9 +236,11 @@ fn site_dir(root: &Path, installation: &InstallationId) -> Result<PathBuf, Front
         .join("wp-content")
         .canonicalize()
         .map_err(|_| refused("its wp-content does not exist"))?;
-    if !wp_content.is_dir() || !wp_content.starts_with(&root) {
+    // Under the member's own directory: a wp-content linked into another member's would give it that member's
+    // plugins and uploads.
+    if !wp_content.is_dir() || !wp_content.starts_with(&dir) {
         return Err(refused(
-            "its wp-content is not a directory under the installations root",
+            "its wp-content is not a directory under its own directory",
         ));
     }
     Ok(dir)

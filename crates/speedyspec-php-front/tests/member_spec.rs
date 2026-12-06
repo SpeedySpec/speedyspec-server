@@ -334,6 +334,28 @@ fn a_wp_content_linked_outside_the_root_is_refused() {
 }
 
 #[test]
+fn a_wp_content_linked_into_another_members_directory_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let other = root.path().join("9e9e9e9e-55a4-4a7e-9c1e-1f2d3c4b5a69");
+    std::fs::create_dir_all(other.join("wp-content")).unwrap();
+    std::fs::create_dir(root.path().join(MEMBER)).unwrap();
+    std::os::unix::fs::symlink(
+        other.join("wp-content"),
+        root.path().join(MEMBER).join("wp-content"),
+    )
+    .unwrap();
+    assert!(
+        member_spec(
+            &hub(),
+            &launch(Access::ReadWrite, None),
+            &settings(root.path()),
+            &KEY
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn a_hub_without_an_installation_id_launches_no_member() {
     let root = root();
     let mut hub = hub();
@@ -370,10 +392,10 @@ fn the_rest_prefix_defaults_when_the_hub_sets_none() {
 #[test]
 fn a_member_reads_at_least_phps_default_max_input_vars() {
     // The front leaves a query of over 1000 pairs to the hub (route.rs); a member reading fewer would miss a
-    // rest_route the front saw.
+    // rest_route the front saw. Unset, it is set, so no php.ini the runtime loads can lower it.
     let root = root();
     for (hub_value, member_value) in [
-        (None, None),
+        (None, Some("1000")),
         (Some("200"), Some("1000")),
         (Some("lots"), Some("1000")),
         (Some("1000"), Some("1000")),

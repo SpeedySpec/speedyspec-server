@@ -6,14 +6,15 @@
 //! request mid-exchange. Each worker is started the way the server starts its own: the spec, secrets included, on
 //! standard input only, and an environment of the allowlisted variables alone.
 //!
-//! Starts are rate-limited by a [`RestartGate`] (the same bounds, 1 s doubling to 60 s, for every pool):
+//! Starts are rate-limited by a [`RestartGate`], with two separate policies (the same for every pool):
 //!
-//! - A worker that exits while it boots refuses the pool's next start for 1 s, then 2 s, 4 s … 60 s while boots keep
-//!   failing; meanwhile a request needing a new worker is refused at once ([`FrontError::BackingOff`]).
-//! - A worker stopped broken (a timeout, a client gone) is replaced at once when the pool has been quiet; another
-//!   within the delay waits for it, and each such one doubles the delay (up to 60 s) until a quiet delay passes. So a
-//!   client that keeps aborting cannot make a pool start workers faster than about one a second, while an occasional
-//!   timeout costs nothing. A request waiting on the gate is still bounded by the request timeout.
+//! - **Boot failures.** A worker that exits while it boots refuses the pool's next start for 1 s, then 2 s, 4 s … 60 s
+//!   while boots keep failing; meanwhile a request needing a new worker is refused at once
+//!   ([`FrontError::BackingOff`]).
+//! - **Broken workers** (one that booted fine and later broke: a timeout, a client gone) are replaced through a token
+//!   bucket: a burst of `max` immediate replacements, refilled at one per 250 ms; a replacement waiting for a token
+//!   waits at most 1 s. So a client that keeps aborting cannot make a pool start more than about four workers a
+//!   second, and an honest request is never held more than a second by it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,7 +38,12 @@ const WORKER_ENV_ALLOWLIST: &[&str] = &["PATH", "HOME", "USER", "TMPDIR", "TZ", 
 /// How long a new worker has to answer `GET_VALUES`.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The first delay after a failed or broken worker.
+/// The broken-worker bucket refills one token this often.
+const TOKEN_EVERY: Duration = Duration::from_millis(250);
+/// The longest a replacement waits for a token.
+const MAX_TOKEN_WAIT: Duration = Duration::from_secs(1);
+
+/// The first delay after a failed boot.
 const FIRST_DELAY: Duration = Duration::from_secs(1);
 /// The longest delay.
 const MAX_DELAY: Duration = Duration::from_secs(60);
@@ -133,19 +139,22 @@ pub(crate) enum Gate {
     Refuse,
 }
 
-/// The pool's start rate limit: the back-off after workers that fail to boot or are stopped broken.
-#[derive(Debug, Default)]
+/// The pool's start rate limit: the back-off after workers that fail to boot, and the token bucket for replacing
+/// broken ones.
+#[derive(Debug)]
 pub(crate) struct RestartGate {
-    /// No start before this instant.
-    not_before: Option<Instant>,
+    /// The broken-worker bucket's size: the pool's `max`.
+    burst: u32,
+    /// No start before this instant, after a failed boot.
+    boot_until: Option<Instant>,
     /// Whether the last start failed.
     failing: bool,
     /// The delay after the last failed boot.
     boot_delay: Duration,
-    /// The delay after the last broken worker.
-    broken_delay: Duration,
-    /// Until when a broken worker counts as following the last one (and waits, rather than being replaced at once).
-    broken_window: Option<Instant>,
+    /// No start before this instant, waiting for a replacement token.
+    broken_until: Option<Instant>,
+    /// The bucket's theoretical arrival time (GCRA): the bucket is full when this is not after now.
+    tat: Option<Instant>,
 }
 
 /// `delay` doubled, from [`FIRST_DELAY`] up to [`MAX_DELAY`].
@@ -158,8 +167,16 @@ fn doubled(delay: Duration) -> Duration {
 }
 
 impl RestartGate {
-    fn hold(&mut self, until: Instant) {
-        self.not_before = Some(self.not_before.map_or(until, |at| at.max(until)));
+    /// A gate whose broken-worker bucket holds `burst` tokens (at least one).
+    pub(crate) fn new(burst: usize) -> RestartGate {
+        RestartGate {
+            burst: u32::try_from(burst.max(1)).unwrap_or(u32::MAX),
+            boot_until: None,
+            failing: false,
+            boot_delay: Duration::ZERO,
+            broken_until: None,
+            tat: None,
+        }
     }
 
     /// A worker exited while it booted.
@@ -170,7 +187,7 @@ impl RestartGate {
             FIRST_DELAY
         };
         self.failing = true;
-        self.hold(now + self.boot_delay);
+        self.boot_until = Some(now + self.boot_delay);
     }
 
     /// A worker booted.
@@ -178,23 +195,28 @@ impl RestartGate {
         self.failing = false;
     }
 
-    /// A worker was stopped broken (its exchange broke off), or died while idle.
+    /// A worker that had booted was stopped broken (its exchange broke off), or died while idle: its replacement takes
+    /// a token, or waits for one (at most [`MAX_TOKEN_WAIT`]).
     pub(crate) fn broken(&mut self, now: Instant) {
-        match self.broken_window {
-            Some(window) if now < window => {
-                self.hold(window);
-                self.broken_delay = doubled(self.broken_delay);
-            }
-            _ => self.broken_delay = FIRST_DELAY,
+        let burst = TOKEN_EVERY * self.burst;
+        let tat = self.tat.map_or(now, |tat| tat.max(now)) + TOKEN_EVERY;
+        // Never owe more than the longest wait: a flood does not push honest starts further out.
+        self.tat = Some(tat.min(now + burst + MAX_TOKEN_WAIT));
+        let ahead = tat.saturating_duration_since(now);
+        if ahead > burst {
+            let until = now + (ahead - burst).min(MAX_TOKEN_WAIT);
+            self.broken_until = Some(self.broken_until.map_or(until, |at| at.max(until)));
         }
-        self.broken_window = Some(now + self.broken_delay);
     }
 
     pub(crate) fn check(&self, now: Instant) -> Gate {
-        match self.not_before {
-            Some(at) if at > now && self.failing => Gate::Refuse,
-            Some(at) if at > now => Gate::Wait(at),
-            _ => Gate::Open,
+        let pending = |at: Option<Instant>| at.filter(|at| *at > now);
+        match (pending(self.boot_until), pending(self.broken_until)) {
+            (Some(_), _) if self.failing => Gate::Refuse,
+            (boot, broken) => match boot.max(broken) {
+                Some(at) => Gate::Wait(at),
+                None => Gate::Open,
+            },
         }
     }
 }
@@ -294,18 +316,20 @@ enum Next {
     Start,
     Wait(Option<Instant>),
     Refuse,
+    Stopped,
 }
 
 impl WorkerPool {
     /// A pool with no worker yet.
     pub(crate) fn new(config: PoolConfig) -> WorkerPool {
+        let gate = RestartGate::new(config.settings.max);
         WorkerPool {
             inner: Arc::new(PoolInner {
                 config,
                 state: Mutex::new(PoolState {
                     idle: Vec::new(),
                     total: 0,
-                    gate: RestartGate::default(),
+                    gate,
                     last_used: Instant::now(),
                 }),
                 wake: Notify::new(),
@@ -347,9 +371,6 @@ impl WorkerPool {
     /// one. A retired pool answers [`FrontError::Stopped`].
     pub(crate) async fn acquire(&self) -> Result<Lease, FrontError> {
         loop {
-            if self.inner.retired.load(Ordering::SeqCst) {
-                return Err(FrontError::Stopped);
-            }
             let notified = self.inner.wake.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -358,6 +379,8 @@ impl WorkerPool {
                 let mut state = self.inner.state.lock().unwrap();
                 let now = Instant::now();
                 state.last_used = now;
+                // `retire` sets the flag under this lock: no worker starts on a retired pool's spec.
+                let retired = self.inner.retired.load(Ordering::SeqCst);
                 let mut found = None;
                 while let Some(mut worker) = state.idle.pop() {
                     if worker.alive() {
@@ -369,6 +392,7 @@ impl WorkerPool {
                     dead.push(worker);
                 }
                 match found {
+                    _ if retired => Next::Stopped,
                     Some(worker) => Next::Lease(worker),
                     None if state.total >= self.inner.config.settings.max => Next::Wait(None),
                     None => match state.gate.check(now) {
@@ -385,6 +409,7 @@ impl WorkerPool {
             match next {
                 Next::Lease(worker) => return Ok(self.lease(worker)),
                 Next::Refuse => return Err(FrontError::BackingOff),
+                Next::Stopped => return Err(FrontError::Stopped),
                 Next::Start => {
                     let mut slot = Slot {
                         pool: &self.inner,
@@ -414,9 +439,9 @@ impl WorkerPool {
 
     /// Stops the pool: its idle workers now, its leased ones as they come back.
     pub(crate) fn retire(&self) {
-        self.inner.retired.store(true, Ordering::SeqCst);
         let idle = {
             let mut state = self.inner.state.lock().unwrap();
+            self.inner.retired.store(true, Ordering::SeqCst);
             let idle = std::mem::take(&mut state.idle);
             state.total -= idle.len();
             idle
@@ -552,7 +577,7 @@ mod tests {
 
     #[test]
     fn the_gate_backs_off_one_two_four_up_to_sixty_seconds() {
-        let mut gate = RestartGate::default();
+        let mut gate = RestartGate::new(1);
         let start = Instant::now();
         assert_eq!(gate.check(start), Gate::Open);
         let mut now = start;
@@ -568,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_booted_worker_starts_the_boot_delays_over() {
-        let mut gate = RestartGate::default();
+        let mut gate = RestartGate::new(1);
         let now = Instant::now();
         gate.boot_failed(now);
         gate.boot_failed(now);
@@ -583,37 +608,56 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_worker_after_a_quiet_spell_is_replaced_at_once() {
-        let mut gate = RestartGate::default();
+    fn broken_workers_take_a_burst_of_max_tokens_at_once() {
+        let mut gate = RestartGate::new(4);
+        let now = Instant::now();
+        for _ in 0..4 {
+            gate.broken(now);
+            assert_eq!(gate.check(now), Gate::Open);
+        }
+        // The fifth waits for the next token.
+        gate.broken(now);
+        assert_eq!(gate.check(now), Gate::Wait(now + TOKEN_EVERY));
+        // A broken worker never refuses: only a failed boot does.
+        assert_ne!(gate.check(now), Gate::Refuse);
+    }
+
+    #[test]
+    fn the_bucket_refills_one_token_every_250_ms() {
+        let mut gate = RestartGate::new(1);
         let now = Instant::now();
         gate.broken(now);
         assert_eq!(gate.check(now), Gate::Open);
-        let later = now + FIRST_DELAY;
+        let later = now + TOKEN_EVERY;
         gate.broken(later);
         assert_eq!(gate.check(later), Gate::Open);
     }
 
     #[test]
-    fn broken_workers_in_a_row_wait_one_two_four_up_to_sixty_seconds() {
-        let mut gate = RestartGate::default();
+    fn a_flood_never_makes_a_start_wait_more_than_a_second() {
+        let mut gate = RestartGate::new(2);
         let mut now = Instant::now();
-        let mut window: Option<Instant> = None;
-        for delay in [1, 2, 4, 8, 16, 32, 60, 60] {
+        for _ in 0..1000 {
             gate.broken(now);
-            // The first is replaced at once; each later one waits for the window the one before it opened.
-            let opens = match window {
-                None => {
-                    assert_eq!(gate.check(now), Gate::Open);
-                    now
-                }
-                Some(previous) => {
-                    assert_eq!(gate.check(now), Gate::Wait(previous));
-                    previous
-                }
-            };
-            window = Some(now + Duration::from_secs(delay));
-            // The replacement starts when the gate opens, and breaks 10 ms later.
-            now = opens + Duration::from_millis(10);
+            if let Gate::Wait(at) = gate.check(now) {
+                assert!(at - now <= MAX_TOKEN_WAIT, "{:?}", at - now);
+            }
+            now += Duration::from_millis(1);
         }
+        // Once the flood stops, the wait it left runs out within the second.
+        assert_eq!(gate.check(now + MAX_TOKEN_WAIT), Gate::Open);
+    }
+
+    #[test]
+    fn boot_failures_and_broken_workers_are_separate_policies() {
+        let mut gate = RestartGate::new(1);
+        let now = Instant::now();
+        gate.broken(now);
+        gate.broken(now);
+        assert_eq!(gate.check(now), Gate::Wait(now + TOKEN_EVERY));
+        gate.boot_failed(now);
+        assert_eq!(gate.check(now), Gate::Refuse);
+        gate.booted();
+        assert_eq!(gate.check(now), Gate::Wait(now + FIRST_DELAY));
     }
 }

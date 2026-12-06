@@ -5,8 +5,9 @@
 //! that, and gives the member's connection when its pool must start (Task 12's adapter asks the hub). With no
 //! directory bound, member routes go to the hub as sent.
 
+use std::collections::HashMap;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -21,6 +22,9 @@ use crate::pool::{Fate, Lease};
 use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, log};
+
+/// How long the front answers 502 without fetching again a launch that came back older than the admitted revision.
+const STALE_PAUSE: Duration = Duration::from_secs(1);
 
 /// The installation that serves a member site, at its record's revision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +123,9 @@ pub(crate) struct Proxy {
     directory: Option<Arc<dyn MemberDirectory>>,
     timeout: Duration,
     rest_prefix: String,
+    /// Installations whose launch came back older than the admitted revision, and until when the front answers 502
+    /// without fetching it again.
+    stale: Mutex<HashMap<InstallationId, (u64, Instant)>>,
 }
 
 impl Proxy {
@@ -133,6 +140,7 @@ impl Proxy {
             directory,
             timeout,
             rest_prefix,
+            stale: Mutex::new(HashMap::new()),
         }
     }
 
@@ -185,6 +193,16 @@ impl Proxy {
         })
     }
 
+    /// Whether a launch for `admitted` came back stale within the last [`STALE_PAUSE`].
+    fn recently_stale(&self, admitted: &Admitted) -> bool {
+        let mut stale = self.stale.lock().unwrap();
+        let now = Instant::now();
+        stale.retain(|_, (_, until)| *until > now);
+        stale
+            .get(&admitted.installation)
+            .is_some_and(|(revision, _)| *revision == admitted.revision)
+    }
+
     /// The installation whose pool serves `site`, that pool running at the directory's revision; `None` when no
     /// directory is bound or no member has that id (the hub answers).
     async fn member(
@@ -206,11 +224,23 @@ impl Proxy {
                 .pools
                 .has_member(&admitted.installation, admitted.revision)
             {
+                if self.recently_stale(&admitted) {
+                    return Err(FrontError::StaleLaunch);
+                }
                 let launch = directory.launch(site).await?;
                 if launch.installation != admitted.installation {
                     return Err(FrontError::Member(format!(
                         "site {site}'s launch names another installation"
                     )));
+                }
+                // Revisions only move forward: a launch older than the admitted revision is refused, not retried,
+                // and is not fetched again for a while.
+                if launch.revision < admitted.revision {
+                    self.stale.lock().unwrap().insert(
+                        admitted.installation,
+                        (admitted.revision, Instant::now() + STALE_PAUSE),
+                    );
+                    return Err(FrontError::StaleLaunch);
                 }
                 self.pools.ensure_member(launch).await?;
             }
@@ -220,9 +250,10 @@ impl Proxy {
             Err(_) => Err(Gateway::MemberTimeout),
             Ok(Ok(found)) => Ok(found),
             Ok(Err(err)) => {
+                // A fixed description only: a directory adapter's message is not the front's to log.
                 log(
                     "php_front_member_failed",
-                    serde_json::json!({ "site": site, "error": err.to_string() }),
+                    serde_json::json!({ "site": site, "error": err.fixed_description() }),
                 );
                 Err(Gateway::of(&err, Scope::Member))
             }

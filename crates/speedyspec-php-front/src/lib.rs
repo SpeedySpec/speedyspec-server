@@ -76,6 +76,30 @@ pub enum FrontError {
     UnknownMember,
     /// The pool was stopped (idle, or replaced by a new revision).
     Stopped,
+    /// The member's launch is older than the revision the hub admitted.
+    StaleLaunch,
+}
+
+impl FrontError {
+    /// A fixed description of the error's kind, for logs that must not carry an adapter's message.
+    pub fn fixed_description(&self) -> &'static str {
+        match self {
+            FrontError::Setting { .. } => "a setting is not usable",
+            FrontError::Spec(_) => "the spec is of another contract",
+            FrontError::Listen(_) => "the listening socket could not be bound",
+            FrontError::Workers(_) => "a worker could not be started",
+            FrontError::Random => "the OS random number generator failed",
+            FrontError::Member(_) => "the member's workers cannot be started from its connection",
+            FrontError::BackingOff => {
+                "the pool's last worker failed to start; it waits before the next"
+            }
+            FrontError::PoolsFull => "every member pool is busy",
+            FrontError::MembersOff => "member pools are off",
+            FrontError::UnknownMember => "no pool runs for the member",
+            FrontError::Stopped => "the pool was stopped",
+            FrontError::StaleLaunch => "the member's launch is older than its admitted revision",
+        }
+    }
 }
 
 impl std::fmt::Display for FrontError {
@@ -86,14 +110,7 @@ impl std::fmt::Display for FrontError {
             | FrontError::Listen(why)
             | FrontError::Workers(why)
             | FrontError::Member(why) => f.write_str(why),
-            FrontError::Random => f.write_str("the OS random number generator failed"),
-            FrontError::BackingOff => {
-                f.write_str("the pool's last worker failed to start; it waits before the next")
-            }
-            FrontError::PoolsFull => f.write_str("every member pool is busy"),
-            FrontError::MembersOff => f.write_str("member pools are off"),
-            FrontError::UnknownMember => f.write_str("no pool runs for the member"),
-            FrontError::Stopped => f.write_str("the pool was stopped"),
+            other => f.write_str(other.fixed_description()),
         }
     }
 }
