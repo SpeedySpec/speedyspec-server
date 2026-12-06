@@ -285,8 +285,9 @@ impl UpgraderSkin for RestUpgraderSkin {
     }
 }
 
-/// What an upgrader run returned, as `wp_admin_package_error()` tells it apart.
-#[derive(Debug, Clone, Copy)]
+/// What an upgrader run returned, as `wp_admin_package_error()` tells it apart. Its `Debug` prints an error's code
+/// only: an upgrader's message may quote a path or a server's answer, so it is never printed unredacted.
+#[derive(Clone, Copy)]
 pub enum PackageResult<'a> {
     /// A `WP_Error`.
     Error(&'a UpgraderError),
@@ -294,6 +295,16 @@ pub enum PackageResult<'a> {
     NotConnected,
     /// Anything else.
     Ok,
+}
+
+impl std::fmt::Debug for PackageResult<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PackageResult::Error(error) => f.debug_tuple("Error").field(&error.code).finish(),
+            PackageResult::NotConnected => f.write_str("NotConnected"),
+            PackageResult::Ok => f.write_str("Ok"),
+        }
+    }
 }
 
 /// `wp_admin_package_error( $skin, $result, $status )`: the error of an upgrader run, in the reference's order.

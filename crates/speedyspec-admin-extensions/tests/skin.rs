@@ -450,3 +450,18 @@ fn the_stored_option_never_keeps_the_password() {
     assert_eq!(updates.len(), 1);
     assert!(!format!("{:?}", updates[0].1).contains(PASSWORD));
 }
+
+/// A result's `Debug` names the error's code only: its message (which may quote a secret or a path) is never printed.
+#[test]
+fn package_result_debug_prints_codes_only() {
+    let error = UpgraderError {
+        code: "download_failed".into(),
+        message: format!("Could not log in with {PASSWORD}"),
+        data: PhpValue::Null,
+    };
+    let printed = format!("{:?}", PackageResult::Error(&error));
+    assert_eq!(printed, r#"Error("download_failed")"#);
+    assert!(!printed.contains(PASSWORD));
+    assert_eq!(format!("{:?}", PackageResult::NotConnected), "NotConnected");
+    assert_eq!(format!("{:?}", PackageResult::Ok), "Ok");
+}
