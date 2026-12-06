@@ -41,8 +41,8 @@ pub struct AuthorizeAnswer {
     pub redirect: Option<String>,
     /// The new password, approved only.
     pub password: Option<Redacted>,
-    /// The new password in chunks, for display.
-    pub chunked: Option<String>,
+    /// The new password in chunks, for display: the secret too, so `Redacted` as well.
+    pub chunked: Option<Redacted>,
 }
 
 impl AuthorizeAnswer {
@@ -50,19 +50,22 @@ impl AuthorizeAnswer {
     /// exposed.
     pub fn to_value(&self) -> Value {
         let text = |value: &Option<String>| value.as_deref().map_or(Value::Null, Value::from);
-        let password = self.password.as_ref().map_or(Value::Null, |password| {
-            Value::from(String::from_utf8_lossy(password.expose()).into_owned())
-        });
+        let exposed = |value: &Option<Redacted>| {
+            value.as_ref().map_or(Value::Null, |secret| {
+                Value::from(String::from_utf8_lossy(secret.expose()).into_owned())
+            })
+        };
         Value::map([
             ("location", text(&self.location)),
             ("redirect", text(&self.redirect)),
-            ("password", password),
-            ("chunked", text(&self.chunked)),
+            ("password", exposed(&self.password)),
+            ("chunked", exposed(&self.chunked)),
         ])
     }
 }
 
-/// Redacts the password and, when there is one, everything that carries it (the success URL's query, the chunks).
+/// Redacts the password, its chunks and, when there is a password, everything that carries it (the success URL's
+/// query).
 impl fmt::Debug for AuthorizeAnswer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let secret = self.password.is_some();
@@ -74,7 +77,7 @@ impl fmt::Debug for AuthorizeAnswer {
             .field("location", &shown(&self.location))
             .field("redirect", &shown(&self.redirect))
             .field("password", &self.password)
-            .field("chunked", &shown(&self.chunked))
+            .field("chunked", &self.chunked)
             .finish()
     }
 }

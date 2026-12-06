@@ -683,12 +683,23 @@ fn authorize_password_not_in_debug() {
         location: Some(format!("https://app.example/cb?password={APP_PASSWORD}")),
         redirect: Some(format!("tools.php?password={APP_PASSWORD}")),
         password: Some(Redacted::new(APP_PASSWORD)),
-        chunked: Some(CHUNKED.into()),
+        chunked: Some(Redacted::new(CHUNKED)),
     };
     let debug = format!("{answer:?}");
     assert!(!debug.contains(APP_PASSWORD), "{debug}");
     assert!(!debug.contains(CHUNKED), "{debug}");
     assert_eq!(answer.to_value().get("password"), Some(&s(APP_PASSWORD)));
+    assert_eq!(answer.to_value().get("chunked"), Some(&s(CHUNKED)));
+    // The chunks alone are redacted too, with no password beside them.
+    let chunks_only = AuthorizeAnswer {
+        location: None,
+        redirect: None,
+        password: None,
+        chunked: Some(Redacted::new(CHUNKED)),
+    };
+    let debug = format!("{chunks_only:?}");
+    assert!(!debug.contains(CHUNKED), "{debug}");
+    assert!(!debug.contains("abcd"), "{debug}");
     // A reject's answer has nothing to hide.
     let reject = AuthorizeAnswer {
         location: Some("https://app.example/rejected".into()),

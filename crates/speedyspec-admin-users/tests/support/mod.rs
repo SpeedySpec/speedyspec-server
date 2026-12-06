@@ -1407,15 +1407,17 @@ impl ApplicationPasswords for FakeAppPasswords {
             item,
         }))
     }
-    fn chunk(&self, password: &Redacted) -> String {
+    fn chunk(&self, password: &Redacted) -> Redacted {
         // trim( chunk_split( $raw_password, 4, ' ' ) )
         let text = String::from_utf8_lossy(password.expose()).into_owned();
         let chars: Vec<char> = text.chars().collect();
-        chars
-            .chunks(4)
-            .map(|c| c.iter().collect::<String>())
-            .collect::<Vec<_>>()
-            .join(" ")
+        Redacted::new(
+            chars
+                .chunks(4)
+                .map(|c| c.iter().collect::<String>())
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
     }
     fn validate_authorize(
         &self,
