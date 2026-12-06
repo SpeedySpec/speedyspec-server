@@ -435,8 +435,13 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     };
     let shell_ports: speedyspec_admin_shell::PortsFactory = {
         let admin = admin.clone();
+        // The `Identity` bound at the users key (the users area's `NativeIdentity`), else `user_can()` through PHP,
+        // as the transport areas get it.
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
-            Rc::new(speedyspec_operation_php::PhpIdentity::new());
+            Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+                &container,
+                Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+            ));
         let (shell_options, shell_meta) = (shell_options.clone(), shell_meta.clone());
         let database_health = database_health.clone();
         // The translation files as WordPress reads them: the Rust readers, and PHP's `include` for a `.l10n.php` file
@@ -458,15 +463,23 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // a database: they answer 501 `posts` then). An area bound to nothing answers 501 `ss_admin_unavailable`.
     let users_ports: speedyspec_admin_users::UsersPortsFactory = {
         let admin = admin.clone();
+        // The same identity as the shell's: the users key's, else `user_can()` through PHP.
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
-            Rc::new(speedyspec_operation_php::PhpIdentity::new());
+            Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+                &container,
+                Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+            ));
         let (options, meta) = (shell_options.clone(), shell_meta.clone());
         Rc::new(move || admin.users_ports(identity.clone(), options.clone(), meta.clone()))
     };
     let privacy_ports: speedyspec_admin_privacy::PrivacyPortsFactory = {
         let admin = admin.clone();
+        // The same identity as the shell's: the users key's, else `user_can()` through PHP.
         let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
-            Rc::new(speedyspec_operation_php::PhpIdentity::new());
+            Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+                &container,
+                Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+            ));
         // The posts area is the database's: without one, the privacy routes that read a post answer 501 `posts`.
         let (posts, post_writes): (Option<Rc<dyn speedyspec_wp_posts_contracts::Posts>>, _) =
             match &database {

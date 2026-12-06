@@ -4844,8 +4844,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-abilities-contracts"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d432b2117d78a3dc9849938a6be2cd759438038abe2a96dfb1629ad03866c1ef"
 dependencies = [
  "speedyspec-operation-contracts",
 ]
@@ -4891,8 +4889,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-admin-contracts"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0195bed840b5f1d44c6fbd54a716fece8e20af92fddd1c669274ea4211da4984"
 dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-rest-contracts",
@@ -5028,8 +5024,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-cache"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84132e59b1c77f583b54c0126e1592a544f4b46de5c017d611974362c9e09e58"
 
 [[package]]
 name = "speedyspec-cache-conformance"
@@ -5124,8 +5118,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-container"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdb0ca81472b9950fe07e619b819ccda27a7a7d73abb06681ba249374cee309c"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -5145,8 +5137,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-cqrs"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f573a325ba27587806d7fbce368d3ec4920efa21848f7c98aff0d099710301d"
 dependencies = [
  "speedyspec-container",
  "thiserror 2.0.21",
@@ -5167,8 +5157,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-data"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6e7a64bd5f306bd08ada78041791c23d1fd8e63efe7090239fbf6470aa6f768"
 dependencies = [
  "sqlparser",
 ]
@@ -5319,8 +5307,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-fastcgi"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e35c4b76bdcf2e94eac8850904c57632e48357d4fb152ddeea2df1f0779e3632"
 dependencies = [
  "bytes",
  "futures-util",
@@ -5399,8 +5385,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-hooks"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "377df723fb74679feb5ade5233b9b6db8c93c782a6f3bc4e75de063d3fc704b3"
 dependencies = [
  "serde",
 ]
@@ -5417,8 +5401,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-http"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7862ce87c58507951f03e63eab2963de218c60be347077a64160e5374fbd762c"
 
 [[package]]
 name = "speedyspec-http-fastcgi"
@@ -5447,8 +5429,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-native-stage"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0a55658179cf365928949d156b6aa14e14250f34e41952f46a582136757408d"
 
 [[package]]
 name = "speedyspec-operation"
@@ -5465,8 +5445,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-operation-contracts"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "761f9bfe1b8e236ee28788a77f66e7123b79abc66f9e92a9304831b9fcb4e7c4"
 dependencies = [
  "chrono",
  "indexmap",
@@ -5512,8 +5490,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-php"
 version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f86ed7d1140bbee2dc76af96f4f75815145456c569e95acc7927c98c0bc40314"
 dependencies = [
  "ext-php-rs",
  "speedyspec-hooks",
@@ -5534,8 +5510,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-php-port-macros"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "348818030c09a4ea670b14baa3db11184c2fe4d241039668edbf814d920ae1fe"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5644,8 +5618,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-php-serialize"
 version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e46414d6604e2a244e648cb12b0ed37431de8f4139dfd5d80541166836d3a0c"
 dependencies = [
  "speedyspec-hooks",
 ]
@@ -5653,8 +5625,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-php-stubs"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbf7ddbd924fbf7e8583cbd52bcfd92bb16fd84df5b2ce38d6895e25be22c821"
 
 [[package]]
 name = "speedyspec-rest"
@@ -5677,8 +5647,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-rest-contracts"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79e6f61cbd29031feee969dbb7f6677e3769142ab317ddcca837fe1f3d3b5b90"
 dependencies = [
  "indexmap",
  "speedyspec-operation-contracts",
@@ -5768,8 +5736,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-routing"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8f1c67b9f050bf3b15ebe45e3130e52e0226eb7e9ff3e4ddd6f29cb1ddfd8f"
 dependencies = [
  "speedyspec-http",
 ]
@@ -5777,8 +5743,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-runtime-contract"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1164c6be3a3d1f85a3171397b3a65386b3a82f2c011f95d4d16f9c90f20c1913"
 dependencies = [
  "semver",
  "serde",
@@ -6101,8 +6065,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-transport-contracts"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3fa06d62beb0e6ff285edddc6814c8cd2c0bfeed786031ad34d2d873961500d3"
 dependencies = [
  "speedyspec-operation-contracts",
  "thiserror 2.0.21",
@@ -6218,8 +6180,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-crypto-contracts"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b8707255ea528b010182789d5388c40e0eba1659821a7708f1dea056e1b2059"
 
 [[package]]
 name = "speedyspec-wp-crypto-php"
@@ -6335,8 +6295,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-hooks-contracts"
 version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0209f21d2a521bcb0f8bc3c0c80d2a57f2d682c5a95cb06275ebc200857bf59"
 dependencies = [
  "speedyspec-hooks",
 ]
@@ -6370,8 +6328,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-html-split"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7ab5eda226061267c663c40598caf56b5ee9c0c889ca2f4bf87cfa726490239"
 dependencies = [
  "memchr",
 ]
@@ -6379,8 +6335,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-html-syntax"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebe5eb30b11ca5692656447ef4e5be1a0e2d24bc62cd504341b58ee17d39fe2a"
 dependencies = [
  "memchr",
  "speedyspec-wp-token-map",
@@ -6404,8 +6358,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-i18n-contracts"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bffe75adb43ef8f159787a756409e878b195ed3378b122d4d28d540eeeab5ef8"
 dependencies = [
  "speedyspec-hooks",
 ]
@@ -6497,8 +6449,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-kses-contracts"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d0e8f1e3df08cdca0a42bb09f8bb5db8ea7f82b6495fd7db20f1ab2518d5290"
 dependencies = [
  "indexmap",
 ]
@@ -6506,8 +6456,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-kses-lexical"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0a44a8fc6f2a2ce24966102a11c0156d0f63e746e1c3a088be59ab9dbac2b4d"
 dependencies = [
  "indexmap",
  "memchr",
@@ -6586,8 +6534,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-media-contracts"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c29e98c1d36694d436f8e6e9c84120acd81ff7ec93555f7e5869e14af01a4f3"
 
 [[package]]
 name = "speedyspec-wp-media-corpus"
@@ -7261,14 +7207,10 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-screen-contracts"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad042f1264b8d035b65f3dc210a0ce96aea0b841146e638aa551f6393364fdc8"
 
 [[package]]
 name = "speedyspec-wp-scripts-contracts"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38a8b04c91dbe02f61810fbfb555dc687102b80f85b6bfe180b600f6d8d9684c"
 
 [[package]]
 name = "speedyspec-wp-shortcode"
@@ -7328,8 +7270,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-sites-contracts"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bed1fac961b6d0142a50d7a2ef412aa9430ce924491c3bde08289b34e20c31ef"
 dependencies = [
  "speedyspec-wp-users-contracts",
 ]
@@ -7421,8 +7361,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-text-contracts"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4282f1fe84e452793f052ea8f3b97032d53180a2cbe80e6e14004bdf793e6c20"
 
 [[package]]
 name = "speedyspec-wp-text-corpus"
@@ -7608,8 +7546,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-token-map"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e0676db1d89024fd95a48e4e35d81c410eab8b9b9978c0bba66dc7d89919942"
 dependencies = [
  "memchr",
 ]
@@ -7655,8 +7591,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-users-contracts"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8ed8a5cd046be10e8e23582a3fcf8bd560e395a9af6e7038ef6065b5b1e448"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
@@ -7761,8 +7695,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-utf8"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48dd0c5573cb0d6e76fda263cb97bb08fddada41bed630202cc2a5bc986846ea"
 dependencies = [
  "simdutf8",
 ]
@@ -7808,8 +7740,6 @@ dependencies = [
 [[package]]
 name = "speedyspec-xmlrpc-contracts"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d559ee84f2e516ae7b7ff5f56e4981bd30452445646395e58129105fbb37f2fe"
 dependencies = [
  "speedyspec-operation-contracts",
 ]
@@ -9339,3 +9269,91 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
+
+[[patch.unused]]
+name = "speedyspec-compat"
+version = "0.11.3"
+
+[[patch.unused]]
+name = "speedyspec-container-php"
+version = "0.2.4"
+
+[[patch.unused]]
+name = "speedyspec-hooks-memory"
+version = "0.2.1"
+
+[[patch.unused]]
+name = "speedyspec-php-ext"
+version = "0.2.4"
+
+[[patch.unused]]
+name = "speedyspec-port-macros"
+version = "0.2.0"
+
+[[patch.unused]]
+name = "speedyspec-secrets-contracts"
+version = "0.1.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-cron-contracts"
+version = "0.5.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-db-contracts"
+version = "0.2.2"
+
+[[patch.unused]]
+name = "speedyspec-wp-hooks"
+version = "0.2.2"
+
+[[patch.unused]]
+name = "speedyspec-wp-hooks-memory"
+version = "0.2.2"
+
+[[patch.unused]]
+name = "speedyspec-wp-hooks-php"
+version = "0.2.7"
+
+[[patch.unused]]
+name = "speedyspec-wp-meta-contracts"
+version = "0.4.2"
+
+[[patch.unused]]
+name = "speedyspec-wp-object-cache-contracts"
+version = "0.2.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-options-contracts"
+version = "0.2.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-password-contracts"
+version = "0.4.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-posts-contracts"
+version = "0.4.2"
+
+[[patch.unused]]
+name = "speedyspec-wp-query-contracts"
+version = "0.2.3"
+
+[[patch.unused]]
+name = "speedyspec-wp-shortcode-contracts"
+version = "0.6.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-taxonomy-contracts"
+version = "0.1.2"
+
+[[patch.unused]]
+name = "speedyspec-wp-text-diff"
+version = "0.3.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-text-diff-contracts"
+version = "0.3.1"
+
+[[patch.unused]]
+name = "speedyspec-wp-theme-json-contracts"
+version = "0.2.1"
