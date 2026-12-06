@@ -1,16 +1,24 @@
 //! The routes only the runtime front calls: `sites/{site}/…` (admit), `members/{member}/launch` and
 //! `members/{member}/links/{user}`.
 //!
-//! The front proves itself with a signed proof in a param no client can set ([`FrontRequest::proven`]). Without it
-//! every route here answers WordPress's own `404 rest_no_route`, so a hub worker reached any other way never admits
-//! anyone, never reveals a connection and never records a link. A worker no front started has no front key at all
-//! ([`FrontPorts::front`] is `None`): it answers the same 404 and says in its body that `members` are unavailable (R8).
+//! The front proves itself with a signed proof in a param no client can set ([`FrontRequest::proof`]), bound to one
+//! purpose and one target (P31): an admit proof names the site of the admit route, a launch proof the member of the
+//! launch route, a link proof the member and the hub user of the link route. Each route accepts only its own
+//! purpose, and only for the target its matched route names; launch and link also refuse any request the front
+//! marked as its admit request. So the admit hop, which carries a client's request as sent (a `rest_route` in a POST
+//! body included), can reach the admit route and nothing else. Without a proof that passes, every route here answers
+//! WordPress's own `404 rest_no_route`. A worker no front started has no front key at all ([`FrontPorts::front`] is
+//! `None`): it answers the same 404 and says in its body that `members` are unavailable (R8).
 //!
 //! WordPress matches REST routes ignoring case, so `SITES/12/` reaches the admit route too: the proof, not the
 //! spelling, decides. The site comes only from the matched route, and is held to the member id rule (`MemberId`).
 //!
+//! The launch answer seals the member's password to the front ([`FrontRequest::seal`]), bound to the site and the
+//! launch proof's `jti` (P32): hub plugins that see REST responses see only ciphertext.
+//!
 //! Patterns: Registrar (the routes register themselves), Command (one [`Action`] per route), Gateway port
-//! ([`FrontRequest`], the front's params as the PHP edge reads them), Application Service ([`AdmitService`]).
+//! ([`FrontRequest`], the front's params as the PHP edge reads them), Application Service ([`AdmitService`]),
+//! Published Language (the wire types of `speedyspec-front-wire`).
 
 use std::rc::Rc;
 
@@ -19,13 +27,16 @@ use speedyspec_admin_contracts::{
     RouteName, with_unavailable,
 };
 use speedyspec_admin_members_contracts::{Connection, Link, MemberId, SecretRef};
+use speedyspec_front_wire::{
+    ADMIT_HEADER, AdmitDecision, LaunchAnswer, ProofClaims, Purpose, launch_associated_data,
+};
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 
 use crate::admit::AdmitService;
 use crate::policy::{Admission, Viewer};
 
-use super::{MembersStore, Out, Stop, error, int, member_not_found, path_param, unavailable};
+use super::{MembersStore, Out, Stop, error, member_not_found, path_param, unavailable};
 
 /// The route name of the admit route.
 pub const ADMIT_ROUTE: &str = "ss-admin-api/member-admit";
@@ -34,21 +45,19 @@ pub const LAUNCH_ROUTE: &str = "ss-admin-api/member-launch";
 /// The route name of the link route.
 pub const LINK_ROUTE: &str = "ss-admin-api/member-link";
 
-/// The header the admit route answers its decision in. The front reads it only from its own admit request's answer
-/// and never forwards it.
-pub const ADMIT_HEADER: &str = "X-SS-Admit";
-
 /// What the hub worker knows of the front's request (port): the params the front set, which `strip_reserved` keeps
-/// clients from setting.
+/// clients from setting, and the front key's sealing.
 pub trait FrontRequest {
-    /// Whether the request carries a front proof that verifies under this worker's front key and is fresh.
-    fn proven(&self) -> bool;
+    /// The claims of the request's front proof, when it verifies under this worker's front key and is fresh.
+    fn proof(&self) -> Option<ProofClaims>;
     /// Whether the front marked the request as its admit request (`SPEEDYSPEC_ADMIT=1`).
     fn admitting(&self) -> bool;
     /// The blog of a connected network the request addresses (`SPEEDYSPEC_MEMBER_BLOG`).
     fn member_blog(&self) -> Option<u64>;
     /// The admin base the hub accepted for this request, if any.
     fn admin_base(&self) -> Option<String>;
+    /// `secret` sealed to the front with `associated` bound to it; `None` when it could not be sealed.
+    fn seal(&self, secret: &[u8], associated: &[u8]) -> Option<String>;
 }
 
 /// What the front's routes work over.
@@ -63,11 +72,21 @@ pub struct FrontPorts {
     pub viewer: Rc<dyn Fn(u64) -> Option<Viewer>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Admit,
     Launch,
     Link,
+}
+
+impl Action {
+    fn purpose(self) -> Purpose {
+        match self {
+            Action::Admit => Purpose::Admit,
+            Action::Launch => Purpose::Launch,
+            Action::Link => Purpose::Link,
+        }
+    }
 }
 
 /// Registers the front's routes; `ports` is shared by them.
@@ -124,13 +143,22 @@ struct Route {
     action: Action,
 }
 
+/// A request the front proved for this route: its front, its proof and the target the matched route names.
+struct Proven<'a> {
+    front: &'a dyn FrontRequest,
+    proof: ProofClaims,
+    site: u64,
+    user: Option<u64>,
+}
+
 impl PlainRouteHandler for Route {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
-        let result = from_the_front(&self.ports, self.action).and_then(|front| match self.action {
-            Action::Admit => admit(&self.ports, front, call),
-            Action::Launch => launch(&self.ports, call),
-            Action::Link => link(&self.ports, call),
-        });
+        let result =
+            from_the_front(&self.ports, self.action, call).and_then(|proven| match self.action {
+                Action::Admit => admit(&self.ports, &proven, call),
+                Action::Launch => launch(&self.ports, &proven),
+                Action::Link => link(&self.ports, &proven, call),
+            });
         match result {
             Ok(reply) | Err(Stop::Reply(reply)) => Ok(reply),
             Err(Stop::Error(error)) => Err(error),
@@ -154,42 +182,67 @@ fn no_route() -> AdminReply {
     }
 }
 
-/// The front's request, when this request is one: otherwise WordPress's 404, saying `members` are unavailable when
-/// no front started this worker.
-fn from_the_front(ports: &FrontPorts, action: Action) -> Out<&dyn FrontRequest> {
+/// An id of the matched route under the member id rule.
+fn id_param(call: &AdminCall, name: &str) -> Option<u64> {
+    path_param(call, name)
+        .and_then(|s| MemberId::parse(&s).ok())
+        .map(MemberId::get)
+}
+
+/// The request, when the front proved it for this very route and target: otherwise WordPress's 404, saying
+/// `members` are unavailable when no front started this worker.
+fn from_the_front<'a>(ports: &'a FrontPorts, action: Action, call: &AdminCall) -> Out<Proven<'a>> {
     let Some(front) = ports.front.as_deref() else {
         let mut reply = no_route();
         reply.body = with_unavailable(reply.body, &["members"]);
         return Err(Stop::Reply(reply));
     };
-    let admit_marked = !matches!(action, Action::Admit) || front.admitting();
-    if admit_marked && front.proven() {
-        Ok(front)
+    let refused = || Stop::Reply(no_route());
+    let proof = front.proof().ok_or_else(refused)?;
+    let site = id_param(
+        call,
+        if action == Action::Admit {
+            "site"
+        } else {
+            "member"
+        },
+    )
+    .ok_or_else(refused)?;
+    let user = match action {
+        Action::Link => Some(
+            path_param(call, "user")
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|u| *u > 0)
+                .ok_or_else(refused)?,
+        ),
+        _ => None,
+    };
+    // Only the admit route takes the admit hop; the admit hop carries a client's request as sent.
+    let marked_right = front.admitting() == (action == Action::Admit);
+    if marked_right && proof.is_for(action.purpose(), site, user) {
+        Ok(Proven {
+            front,
+            proof,
+            site,
+            user,
+        })
     } else {
-        Err(Stop::Reply(no_route()))
+        Err(refused())
     }
-}
-
-/// The `{site}` of the path under the member id rule; anything else matches no route.
-fn site(call: &AdminCall) -> Out<u64> {
-    path_param(call, "site")
-        .and_then(|s| MemberId::parse(&s).ok())
-        .map(MemberId::get)
-        .ok_or(Stop::Reply(no_route()))
 }
 
 /// A `204` carrying the admit decision.
-fn admitted(decision: String) -> AdminReply {
-    AdminReply {
+fn admitted(decision: &AdmitDecision) -> Out<AdminReply> {
+    let header = serde_json::to_string(decision).map_err(|_| failed())?;
+    Ok(AdminReply {
         status: 204,
         body: Value::Null,
-        headers: vec![(ADMIT_HEADER.to_owned(), decision)],
-    }
+        headers: vec![(ADMIT_HEADER.to_owned(), header)],
+    })
 }
 
 /// `sites/{site}/…`, any method: whether the signed-in viewer may reach the site, and how.
-fn admit(ports: &FrontPorts, front: &dyn FrontRequest, call: &AdminCall) -> Out<AdminReply> {
-    let site = site(call)?;
+fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<AdminReply> {
     let service = ports.admit.as_ref().ok_or_else(|| unavailable("members"))?;
     let viewer = call
         .user
@@ -200,14 +253,14 @@ fn admit(ports: &FrontPorts, front: &dyn FrontRequest, call: &AdminCall) -> Out<
         call.method,
         RestMethod::Get | RestMethod::Head | RestMethod::Options
     );
-    let blog = front.member_blog();
+    let blog = proven.front.member_blog();
     let admission = service
         .admit(
             viewer.as_ref(),
-            site,
+            proven.site,
             blog,
             write,
-            front.admin_base().as_deref(),
+            proven.front.admin_base().as_deref(),
         )
         .map_err(Stop::Error)?;
     match admission {
@@ -215,24 +268,17 @@ fn admit(ports: &FrontPorts, front: &dyn FrontRequest, call: &AdminCall) -> Out<
         Admission::HubBlog { .. } if blog.is_some() => {
             Err(error("ss_admin_member_not_found", "No such site.", 404))
         }
-        Admission::HubBlog { blog } => Ok(admitted(format!(r#"{{"kind":"blog","blog":{blog}}}"#))),
+        Admission::HubBlog { blog } => admitted(&AdmitDecision::Blog { blog }),
         Admission::Database { member, assertion } => {
             let token = service.sign(&assertion).map_err(Stop::Error)?;
-            Ok(admitted(format!(
-                r#"{{"kind":"database","installation":"{}","revision":{},"assertion":"{token}"}}"#,
-                member.installation.as_str(),
-                member.revision,
-            )))
+            admitted(&AdmitDecision::Database {
+                installation: member.installation,
+                revision: member.revision,
+                assertion: token,
+            })
         }
         Admission::Token { .. } => Err(unavailable("tokens")),
     }
-}
-
-/// The `{member}` of the path.
-fn member(call: &AdminCall) -> Out<MemberId> {
-    path_param(call, "member")
-        .and_then(|s| MemberId::parse(&s).ok())
-        .ok_or_else(member_not_found)
 }
 
 fn store(ports: &FrontPorts) -> Out<&MembersStore> {
@@ -247,11 +293,11 @@ fn failed() -> Stop {
     )
 }
 
-/// `GET members/{member}/launch`: what starting a database member's workers needs, its revealed password included.
-/// The front alone asks, over its private socket.
-fn launch(ports: &FrontPorts, call: &AdminCall) -> Out<AdminReply> {
+/// `GET members/{member}/launch`: what starting a database member's workers needs, its password sealed to the
+/// front under the launch proof. The front alone asks, over its private socket.
+fn launch(ports: &FrontPorts, proven: &Proven<'_>) -> Out<AdminReply> {
     let store = store(ports)?;
-    let id = member(call)?;
+    let id = MemberId::new(proven.site).map_err(|_| member_not_found())?;
     let member = store.registry.get(id)?.ok_or_else(member_not_found)?;
     let Connection::Database(db) = &member.connection else {
         return Err(member_not_found());
@@ -260,53 +306,33 @@ fn launch(ports: &FrontPorts, call: &AdminCall) -> Out<AdminReply> {
         .secrets
         .reveal(&SecretRef::db_password(&member.installation))?
         .ok_or_else(failed)?;
-    let password = std::str::from_utf8(secret.reveal()).map_err(|_| failed())?;
-    let text = |s: &Option<String>| s.clone().map_or(Value::Null, Value::from);
-    let network = member.network.as_ref().map_or(Value::Null, |n| {
-        Value::map([
-            ("subdomain_install", Value::Bool(n.subdomain_install)),
-            ("domain", Value::from(n.domain.clone())),
-            ("path", Value::from(n.path.clone())),
-            ("site_id", int(n.site_id)),
-            ("blog_id", int(n.blog_id)),
-        ])
-    });
-    let access = match db.access {
-        speedyspec_admin_members_contracts::Access::ReadWrite => "read-write",
-        speedyspec_admin_members_contracts::Access::ReadOnly => "read-only",
+    let sealed_password = proven
+        .front
+        .seal(
+            secret.reveal(),
+            &launch_associated_data(proven.site, &proven.proof.jti),
+        )
+        .ok_or_else(failed)?;
+    let answer = LaunchAnswer {
+        installation: member.installation,
+        revision: member.revision,
+        database: db.clone(),
+        network: member.network.clone(),
+        home: member.home.clone(),
+        site_url: member.site_url.clone(),
+        sealed_password,
+        fingerprint: secret.fingerprint().to_owned(),
     };
-    Ok(AdminReply::ok(Value::map([
-        ("installation", Value::from(member.installation.as_str())),
-        ("revision", int(member.revision)),
-        (
-            "database",
-            Value::map([
-                ("host", Value::from(db.host.clone())),
-                ("database", Value::from(db.database.clone())),
-                ("user", Value::from(db.user.clone())),
-                ("table_prefix", Value::from(db.table_prefix.clone())),
-                ("charset", text(&db.charset)),
-                ("collate", text(&db.collate)),
-                ("access", Value::from(access)),
-            ]),
-        ),
-        ("network", network),
-        ("home", Value::from(member.home.clone())),
-        ("site_url", Value::from(member.site_url.clone())),
-        ("password", Value::from(password)),
-        ("fingerprint", Value::from(secret.fingerprint())),
-    ])))
+    let json = serde_json::to_value(&answer).map_err(|_| failed())?;
+    Ok(AdminReply::ok(from_json(&json)))
 }
 
 /// `PUT members/{member}/links/{user}` with `{"localUser": n}`: the member linked hub user `user` to its local user
 /// `n` (it said so in `X-SS-Member-Link`). The front alone records it.
-fn link(ports: &FrontPorts, call: &AdminCall) -> Out<AdminReply> {
+fn link(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<AdminReply> {
     let store = store(ports)?;
-    let id = member(call)?;
-    let user = path_param(call, "user")
-        .and_then(|s| s.parse::<u64>().ok())
-        .filter(|u| *u > 0)
-        .ok_or_else(|| super::invalid_param("user", "not a valid user id"))?;
+    let id = MemberId::new(proven.site).map_err(|_| member_not_found())?;
+    let user = proven.user.ok_or_else(member_not_found)?;
     let local_user = match call.body.get("localUser") {
         Some(Value::Int(n)) if *n > 0 => *n,
         _ => {
@@ -329,4 +355,23 @@ fn link(ports: &FrontPorts, call: &AdminCall) -> Out<AdminReply> {
         body: Value::Null,
         headers: Vec::new(),
     })
+}
+
+/// A JSON value as a neutral one.
+fn from_json(json: &serde_json::Value) -> Value {
+    match json {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::Bool(b) => Value::Bool(*b),
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .map(Value::Int)
+            .or_else(|| n.as_u64().map(|u| Value::Float(u as f64)))
+            .or_else(|| n.as_f64().map(Value::Float))
+            .unwrap_or(Value::Null),
+        serde_json::Value::String(s) => Value::String(s.clone()),
+        serde_json::Value::Array(items) => Value::List(items.iter().map(from_json).collect()),
+        serde_json::Value::Object(map) => {
+            Value::Map(map.iter().map(|(k, v)| (k.clone(), from_json(v))).collect())
+        }
+    }
 }

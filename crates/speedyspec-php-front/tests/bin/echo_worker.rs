@@ -142,7 +142,11 @@ mod hub {
     use std::io::Write;
     use std::path::Path;
 
-    use speedyspec_jws::{ASSERTION_CONTEXT, FRONT_PROOF_CONTEXT, Hs256};
+    use speedyspec_front_wire::{ProofClaims, Purpose, launch_associated_data};
+    use speedyspec_jws::{
+        ASSERTION_CONTEXT, FRONT_PROOF_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer,
+        member_assertion_secret,
+    };
 
     fn param<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
         params
@@ -186,12 +190,24 @@ mod hub {
     pub fn answer(dir: &Path, params: &[(String, String)], body: &[u8]) -> Vec<u8> {
         let key = key();
         let proof = param(params, "SPEEDYSPEC_FRONT_PROOF").unwrap_or("");
-        let fresh = Hs256::derive(&key, FRONT_PROOF_CONTEXT)
-            .verify::<serde_json::Value>(proof, 512)
+        let Some(claims) = Hs256::derive(&key, FRONT_PROOF_CONTEXT)
+            .verify::<ProofClaims>(proof, 512)
             .ok()
-            .and_then(|claims| claims["iat"].as_i64())
-            .is_some_and(|iat| (now() - iat).abs() <= 30);
-        if key.len() != 32 || !fresh {
+            .filter(|claims| key.len() == 32 && claims.fresh_at(now()))
+        else {
+            return cgi(404, &[], r#"{"code":"rest_no_route"}"#);
+        };
+        // As the hub does: a proof is good for its own hop alone.
+        let uri = param(params, "REQUEST_URI").unwrap_or("");
+        let admitting = param(params, "SPEEDYSPEC_ADMIT") == Some("1");
+        let hop = if admitting {
+            Purpose::Admit
+        } else if uri.ends_with("/launch") {
+            Purpose::Launch
+        } else {
+            Purpose::Link
+        };
+        if claims.purpose != hop {
             return cgi(404, &[], r#"{"code":"rest_no_route"}"#);
         }
         if let Ok(mut log) = std::fs::OpenOptions::new()
@@ -202,10 +218,10 @@ mod hub {
             let line = serde_json::json!({
                 "params": params,
                 "body": String::from_utf8_lossy(body),
+                "claims": claims,
             });
             let _ = writeln!(log, "{line}");
         }
-        let uri = param(params, "REQUEST_URI").unwrap_or("");
         let headers = |answer: &serde_json::Value| -> Vec<(String, String)> {
             serde_json::from_value(answer["headers"].clone()).unwrap_or_default()
         };
@@ -221,7 +237,15 @@ mod hub {
                 claims["iat"] = now().into();
                 claims["exp"] = (now() + 30).into();
                 claims["jti"] = "j".into();
-                let assertion = Hs256::derive(&key, ASSERTION_CONTEXT).sign(&claims);
+                // Signed under the installation's own secret (P34), or under `signed_for` to forge one.
+                let signer = decision
+                    .get("signed_for")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| claims["aud"].as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let secret = member_assertion_secret(&key, &signer);
+                let assertion = Hs256::derive(secret.as_slice(), ASSERTION_CONTEXT).sign(&claims);
                 let header = serde_json::json!({
                     "kind": "database",
                     "installation": decision["installation"],
@@ -236,8 +260,24 @@ mod hub {
             return cgi(status, &out, admit["body"].as_str().unwrap_or(""));
         }
         if uri.ends_with("/launch") {
-            let launch = script(dir, "launch.json");
+            let mut launch = script(dir, "launch.json");
             let status = launch["status"].as_u64().unwrap_or(200) as u16;
+            // The password is sealed to the launch proof (P32), or to `seal_jti` to forge one.
+            let jti = launch["seal_jti"]
+                .as_str()
+                .map_or(claims.jti.clone(), str::to_owned);
+            if let Some(password) = launch["body"]
+                .as_object_mut()
+                .and_then(|body| body.remove("password"))
+            {
+                let sealed = Sealer::derive(&key, LAUNCH_SEAL_CONTEXT)
+                    .seal(
+                        password.as_str().unwrap_or("").as_bytes(),
+                        &launch_associated_data(claims.site, &jti),
+                    )
+                    .unwrap();
+                launch["body"]["sealed_password"] = sealed.into();
+            }
             let body = match &launch["body"] {
                 serde_json::Value::String(text) => text.clone(),
                 other => other.to_string(),

@@ -51,10 +51,7 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
-pub use admit::{
-    ADMIT_PARAM, FRONT_KEY_ENV, FRONT_PROOF_PARAM, FrontKey, MEMBER_BLOG_PARAM, PROOF_LEEWAY_SECS,
-    PROOF_TTL_SECS, front_key_from_env, verify_proof,
-};
+pub use admit::{FrontKey, front_key_from_env, seal_launch_secret, verify_proof};
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
@@ -215,13 +212,13 @@ impl AdminArea {
     /// database, so every route answers 501 area `members`) and the management routes registered. The hub's
     /// installation id is read from [`INSTALLATION_ID_ENV`] there; without it the routes still work, and admitting a
     /// viewer to a member cannot (501 area `members`). The front's routes (admit, launch, link) register there too;
-    /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`], and without that key (no front
+    /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV), and without that key (no front
     /// started this worker) they answer 404 with `members` unavailable.
     ///
     /// # Errors
     ///
     /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID, or naming
-    /// [`FRONT_KEY_ENV`] when it is set but not 64 hex characters.
+    /// [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV) when it is set but not 64 hex characters.
     pub fn serve_members(
         &self,
         env: &[(String, String)],

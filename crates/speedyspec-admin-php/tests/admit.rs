@@ -27,13 +27,19 @@ use speedyspec_container::Container;
 use speedyspec_data::EngineConfig;
 use speedyspec_data_query::EngineRegistry;
 use speedyspec_data_sqlite::SqliteEngineFactory;
+use speedyspec_front_wire::{LinkBody, Purpose, launch_associated_data};
 use speedyspec_hooks::Value;
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_http::{Message, Method, ServerRequestFactory, StreamFactory};
 use speedyspec_http_message::MessageFactory;
-use speedyspec_jws::{FRONT_PROOF_CONTEXT, Hs256};
+use speedyspec_jws::{
+    FRONT_PROOF_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer, member_assertion_secret,
+};
 use speedyspec_operation_contracts::{Caller, Identity};
 use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_php_front::{
+    Admission, HubAnswer, mint_proof, read_admit_answer, read_launch_answer,
+};
 use speedyspec_rest::NativeRoutes;
 use speedyspec_rest_contracts::RestResponse;
 use speedyspec_secrets::{
@@ -107,8 +113,14 @@ fn now() -> i64 {
         .as_secs() as i64
 }
 
-fn proof(key: &[u8], iat: i64) -> String {
-    Hs256::derive(key, FRONT_PROOF_CONTEXT).sign(&serde_json::json!({ "iat": iat, "jti": "t" }))
+/// A front proof under `key`, issued at `iat`, for `purpose` on `site` (and `user`, for a link).
+fn proof(key: &[u8], iat: i64, purpose: &str, site: u64, user: Option<u64>) -> String {
+    let mut claims =
+        serde_json::json!({ "iat": iat, "jti": "t", "purpose": purpose, "site": site });
+    if let Some(user) = user {
+        claims["user"] = user.into();
+    }
+    Hs256::derive(key, FRONT_PROOF_CONTEXT).sign(&claims)
 }
 
 /// Network 1, blog 1, a single site.
@@ -299,15 +311,23 @@ impl<'a> Request<'a> {
         }
     }
 
-    /// The front's admit params, with a proof under `key` issued at `iat`.
-    fn admitting(mut self, key: &[u8], iat: i64) -> Self {
+    /// The front's admit params, with an admit proof for `site` under `key` issued at `iat`.
+    fn admitting(mut self, key: &[u8], iat: i64, site: u64) -> Self {
         self.params.push(("SPEEDYSPEC_ADMIT", "1".into()));
-        self.proven(key, iat)
+        self.proven(key, iat, "admit", site, None)
     }
 
-    fn proven(mut self, key: &[u8], iat: i64) -> Self {
-        self.params
-            .push(("SPEEDYSPEC_FRONT_PROOF", proof(key, iat)));
+    /// A launch proof for `site` under `key` issued at `iat`.
+    fn launching(self, key: &[u8], iat: i64, site: u64) -> Self {
+        self.proven(key, iat, "launch", site, None)
+    }
+
+    /// A proof for `purpose` on `site` (and `user`) under `key` issued at `iat`.
+    fn proven(mut self, key: &[u8], iat: i64, purpose: &str, site: u64, user: Option<u64>) -> Self {
+        self.params.push((
+            "SPEEDYSPEC_FRONT_PROOF",
+            proof(key, iat, purpose, site, user),
+        ));
         self
     }
 
@@ -333,12 +353,12 @@ fn send(php: &Php, area: &AdminArea, request: &Request<'_>) -> Result<RestRespon
     send_with(php, area, request, None)
 }
 
-/// [`send`], with a JSON body when `json` is given.
+/// [`send`], with `body` (its content type and text) when given.
 fn send_with(
     php: &Php,
     area: &AdminArea,
     request: &Request<'_>,
-    json: Option<&str>,
+    body: Option<(&str, &str)>,
 ) -> Result<RestResponse, String> {
     php.restart_request().map_err(|e| e.to_string())?;
     run(
@@ -368,12 +388,13 @@ fn send_with(
             .with_header(name, vec![(*value).to_string()])
             .map_err(|e| format!("{e:?}"))?;
     }
-    if json.is_some() {
+    if let Some((content_type, _)) = body {
         http = http
-            .with_header("Content-Type", vec!["application/json".into()])
+            .with_header("Content-Type", vec![content_type.to_string()])
             .map_err(|e| format!("{e:?}"))?;
     }
-    http = http.with_body(MessageFactory.create_stream(json.unwrap_or("").as_bytes()));
+    http =
+        http.with_body(MessageFactory.create_stream(body.map_or("", |(_, text)| text).as_bytes()));
     let rest = speedyspec_rest::decode::rest_request(&http).ok_or("not a REST request")?;
     let caller = Caller::new(request.user, "rest", Rc::new(Nobody));
     let answer =
@@ -439,6 +460,26 @@ const CASES: &[(&str, Case)] = &[
         "no_front_key_is_no_route_and_members_unavailable",
         case_no_front,
     ),
+    (
+        "the_admit_hop_cannot_reach_launch_through_a_body_rest_route",
+        case_admit_hop_launch,
+    ),
+    (
+        "the_admit_hop_cannot_reach_link_through_a_body_rest_route",
+        case_admit_hop_link,
+    ),
+    (
+        "a_proof_for_one_purpose_is_refused_for_another",
+        case_purpose_bound,
+    ),
+    (
+        "a_proof_for_one_site_is_refused_on_another",
+        case_site_bound,
+    ),
+    (
+        "the_fronts_code_and_the_hubs_read_each_other",
+        case_round_trip,
+    ),
 ];
 
 fn site_path(site: u64, sites: &str) -> String {
@@ -460,13 +501,15 @@ fn case_bad_proof(php: &Php, hub: &Hub) -> Result<(), String> {
     let site = hub.read_write.0.get();
     for sites in ["sites", "SITES", "Sites"] {
         let path = site_path(site, sites);
-        let forged = Request::new(Method::Get, &path)
-            .signed_in(1)
-            .admitting(&OTHER_KEY, now());
+        let forged =
+            Request::new(Method::Get, &path)
+                .signed_in(1)
+                .admitting(&OTHER_KEY, now(), site);
         no_route(&send(php, &hub.area, &forged)?).map_err(|e| format!("{sites} forged: {e}"))?;
-        let old = Request::new(Method::Get, &path)
-            .signed_in(1)
-            .admitting(&FRONT_KEY, now() - 31);
+        let old =
+            Request::new(Method::Get, &path)
+                .signed_in(1)
+                .admitting(&FRONT_KEY, now() - 31, site);
         no_route(&send(php, &hub.area, &old)?).map_err(|e| format!("{sites} old: {e}"))?;
     }
     Ok(())
@@ -474,9 +517,13 @@ fn case_bad_proof(php: &Php, hub: &Hub) -> Result<(), String> {
 
 fn case_unmarked(php: &Php, hub: &Hub) -> Result<(), String> {
     let path = site_path(hub.read_write.0.get(), "sites");
-    let request = Request::new(Method::Get, &path)
-        .signed_in(1)
-        .proven(&FRONT_KEY, now());
+    let request = Request::new(Method::Get, &path).signed_in(1).proven(
+        &FRONT_KEY,
+        now(),
+        "admit",
+        hub.read_write.0.get(),
+        None,
+    );
     no_route(&send(php, &hub.area, &request)?)
 }
 
@@ -485,13 +532,14 @@ fn case_bad_id(php: &Php, hub: &Hub) -> Result<(), String> {
     let path = "/wp-json/ss-admin-api/v1/sites/123456789012345678901/posts";
     let request = Request::new(Method::Get, path)
         .signed_in(1)
-        .admitting(&FRONT_KEY, now());
+        .admitting(&FRONT_KEY, now(), 1);
     no_route(&send(php, &hub.area, &request)?)
 }
 
 fn case_signed_out(php: &Php, hub: &Hub) -> Result<(), String> {
     let path = site_path(hub.read_write.0.get(), "sites");
-    let request = Request::new(Method::Get, &path).admitting(&FRONT_KEY, now());
+    let request =
+        Request::new(Method::Get, &path).admitting(&FRONT_KEY, now(), hub.read_write.0.get());
     let response = send(php, &hub.area, &request)?;
     check(
         response.status == 401 && code(&response) == "rest_not_logged_in",
@@ -510,9 +558,10 @@ fn case_admitted(php: &Php, hub: &Hub) -> Result<(), String> {
     let (id, installation) = &hub.read_write;
     for sites in ["sites", "Sites"] {
         let path = site_path(id.get(), sites);
-        let request = Request::new(Method::Post, &path)
-            .signed_in(1)
-            .admitting(&FRONT_KEY, now());
+        let request =
+            Request::new(Method::Post, &path)
+                .signed_in(1)
+                .admitting(&FRONT_KEY, now(), id.get());
         let admit = decision(&send(php, &hub.area, &request)?)?;
         check(
             admit["kind"] == "database"
@@ -520,7 +569,22 @@ fn case_admitted(php: &Php, hub: &Hub) -> Result<(), String> {
                 && admit["revision"].as_u64().is_some(),
             || format!("{admit}"),
         )?;
-        let claims = verify(installation, admit["assertion"].as_str().unwrap_or(""))?;
+        let token = admit["assertion"].as_str().unwrap_or("");
+        let claims = verify(installation, token)?;
+        // P34: the member's worker, holding only its own secret, verifies it; another member's does not.
+        let hub_id = InstallationId::parse(HUB).unwrap();
+        let own = member_assertion_secret(&FRONT_KEY, &installation.as_str());
+        HmacAssertionSigner::member(own.as_slice(), *installation, hub_id)
+            .verify(token, installation, now())
+            .map_err(|e| format!("the member's own secret does not verify it: {e}"))?;
+        let other = hub.read_only.1;
+        let foreign = member_assertion_secret(&FRONT_KEY, &other.as_str());
+        check(
+            HmacAssertionSigner::member(foreign.as_slice(), other, hub_id)
+                .verify(token, &other, now())
+                .is_err(),
+            || "another member's secret verifies it".into(),
+        )?;
         check(
             claims.member == *id
                 && claims.hub_user == 1
@@ -534,9 +598,10 @@ fn case_admitted(php: &Php, hub: &Hub) -> Result<(), String> {
 fn case_override(php: &Php, hub: &Hub) -> Result<(), String> {
     let (id, installation) = &hub.read_only;
     let path = site_path(id.get(), "sites");
-    let mut overridden = Request::new(Method::Post, &path)
-        .signed_in(1)
-        .admitting(&FRONT_KEY, now());
+    let mut overridden =
+        Request::new(Method::Post, &path)
+            .signed_in(1)
+            .admitting(&FRONT_KEY, now(), id.get());
     overridden.headers = &[("X-HTTP-Method-Override", "GET")];
     let admit = decision(&send(php, &hub.area, &overridden)?)?;
     let claims = verify(installation, admit["assertion"].as_str().unwrap_or(""))?;
@@ -544,9 +609,10 @@ fn case_override(php: &Php, hub: &Hub) -> Result<(), String> {
         format!("{claims:?}")
     })?;
     // The same POST without the override is a write, which a read-only member refuses.
-    let write = Request::new(Method::Post, &path)
-        .signed_in(1)
-        .admitting(&FRONT_KEY, now());
+    let write =
+        Request::new(Method::Post, &path)
+            .signed_in(1)
+            .admitting(&FRONT_KEY, now(), id.get());
     let response = send(php, &hub.area, &write)?;
     check(
         response.status == 403 && code(&response) == "ss_admin_read_only",
@@ -557,9 +623,10 @@ fn case_override(php: &Php, hub: &Hub) -> Result<(), String> {
 fn case_hub_blog_with_blog(php: &Php, hub: &Hub) -> Result<(), String> {
     // Blog 1 is the hub's own (no member has id 1): admitted as a blog, which has no blogs of its own to address.
     let path = site_path(HUB_BLOG, "sites");
-    let mut request = Request::new(Method::Get, &path)
-        .signed_in(1)
-        .admitting(&FRONT_KEY, now());
+    let mut request =
+        Request::new(Method::Get, &path)
+            .signed_in(1)
+            .admitting(&FRONT_KEY, now(), HUB_BLOG);
     let admit = decision(&send(php, &hub.area, &request)?)?;
     check(
         admit == serde_json::json!({"kind": "blog", "blog": HUB_BLOG}),
@@ -579,11 +646,11 @@ fn case_launch(php: &Php, hub: &Hub) -> Result<(), String> {
     for (request, what) in [
         (Request::new(Method::Get, &path), "no proof"),
         (
-            Request::new(Method::Get, &path).proven(&OTHER_KEY, now()),
+            Request::new(Method::Get, &path).launching(&OTHER_KEY, now(), id.get()),
             "forged",
         ),
         (
-            Request::new(Method::Get, &path).proven(&FRONT_KEY, now() - 31),
+            Request::new(Method::Get, &path).launching(&FRONT_KEY, now() - 31, id.get()),
             "old",
         ),
         (
@@ -600,7 +667,7 @@ fn case_launch(php: &Php, hub: &Hub) -> Result<(), String> {
     let response = send(
         php,
         &hub.area,
-        &Request::new(Method::Get, &path).proven(&FRONT_KEY, now()),
+        &Request::new(Method::Get, &path).launching(&FRONT_KEY, now(), id.get()),
     )?;
     let text = |key: &str| match response.data.get(key) {
         Some(speedyspec_operation_contracts::Value::String(s)) => s.clone(),
@@ -608,9 +675,9 @@ fn case_launch(php: &Php, hub: &Hub) -> Result<(), String> {
     };
     check(
         response.status == 200
-            && text("password") == PASSWORD
             && text("installation") == installation.as_str()
-            && !text("fingerprint").is_empty(),
+            && !text("fingerprint").is_empty()
+            && response.data.get("password").is_none(),
         || {
             format!(
                 "{} {:?}",
@@ -618,20 +685,49 @@ fn case_launch(php: &Php, hub: &Hub) -> Result<(), String> {
                 response.data.get("installation")
             )
         },
-    )
+    )?;
+    // P32: the response as the hub's REST pipeline (and any plugin filtering it) sees it holds no plaintext password;
+    // the front opens the sealed one under its key, for this site and this proof's jti alone.
+    check(!format!("{response:?}").contains(PASSWORD), || {
+        "the launch response holds the plaintext password".into()
+    })?;
+    let sealed = text("sealed_password");
+    let opener = Sealer::derive(&FRONT_KEY, LAUNCH_SEAL_CONTEXT);
+    let opened = opener
+        .open(&sealed, &launch_associated_data(id.get(), "t"))
+        .map_err(|e| format!("the sealed password does not open: {e:?}"))?;
+    check(opened.as_slice() == PASSWORD.as_bytes(), || {
+        "the sealed password is not the member's".into()
+    })?;
+    for (site, jti) in [(id.get() + 1, "t"), (id.get(), "u")] {
+        check(
+            opener
+                .open(&sealed, &launch_associated_data(site, jti))
+                .is_err(),
+            || format!("the sealed password opens for site {site}, jti {jti}"),
+        )?;
+    }
+    Ok(())
 }
 
 fn case_link(php: &Php, hub: &Hub) -> Result<(), String> {
     let (id, _) = &hub.read_write;
     let path = format!("/wp-json/ss-admin-api/v1/members/{}/links/2", id.get());
     let links: Rc<dyn MemberLinks> = hub.container.make_port(MEMBER_LINKS).unwrap();
-    let put =
-        |request: Request<'_>| send_with(php, &hub.area, &request, Some(r#"{"localUser":77}"#));
+    let put = |request: Request<'_>| {
+        send_with(
+            php,
+            &hub.area,
+            &request,
+            Some(("application/json", r#"{"localUser":77}"#)),
+        )
+    };
     no_route(&put(Request::new(Method::Put, &path).signed_in(1))?)?;
     check(links.get(2, *id).unwrap().is_none(), || {
         "linked without a proof".into()
     })?;
-    let response = put(Request::new(Method::Put, &path).proven(&FRONT_KEY, now()))?;
+    let response =
+        put(Request::new(Method::Put, &path).proven(&FRONT_KEY, now(), "link", id.get(), Some(2)))?;
     check(response.status == 204, || format!("{response:?}"))?;
     check(links.get(2, *id).unwrap() == Some(77), || {
         "the link was not recorded".into()
@@ -650,9 +746,11 @@ fn case_no_front(php: &Php, hub: &Hub) -> Result<(), String> {
     )?;
     let path = site_path(hub.read_write.0.get(), "sites");
     // Even a proof that would verify under some key: this worker holds none.
-    let request = Request::new(Method::Get, &path)
-        .signed_in(1)
-        .admitting(&FRONT_KEY, now());
+    let request = Request::new(Method::Get, &path).signed_in(1).admitting(
+        &FRONT_KEY,
+        now(),
+        hub.read_write.0.get(),
+    );
     let response = send(php, &area, &request)?;
     let unavailable = format!("{:?}", response.data.get("unavailable"));
     check(
@@ -668,9 +766,218 @@ fn case_no_front(php: &Php, hub: &Hub) -> Result<(), String> {
     let response = send(
         php,
         &area,
-        &Request::new(Method::Get, &launch).proven(&FRONT_KEY, now()),
+        &Request::new(Method::Get, &launch).launching(&FRONT_KEY, now(), hub.read_write.0.get()),
     )?;
     check(response.status == 404, || format!("{response:?}"))
+}
+
+fn launch_path(site: u64) -> String {
+    format!("/wp-json/ss-admin-api/v1/members/{site}/launch")
+}
+
+/// `response` refused the request and carries no password.
+fn refused_without_password(response: &RestResponse, what: &str) -> Result<(), String> {
+    no_route(response).map_err(|e| format!("{what}: {e}"))?;
+    check(!format!("{response:?}").contains(PASSWORD), || {
+        format!("{what}: the password leaked")
+    })
+}
+
+/// The attack: a client's `POST sites/{site}/x` carries `rest_route=…/members/{id}/launch` in its form body and an
+/// override to GET. The front routes it by its path as an admit request (proof for admit on `site`, with
+/// `SPEEDYSPEC_ADMIT`); WordPress's `WP::parse_request` takes the body's `rest_route` ahead of the path, and its
+/// REST server applies the override. So the hub's matched route is launch, the method GET, with the admit hop's
+/// params: modelled here by sending exactly that matched route and method with those params and that body.
+fn case_admit_hop_launch(php: &Php, hub: &Hub) -> Result<(), String> {
+    let routed = hub.read_write.0.get();
+    for target in [hub.read_write.0.get(), hub.read_only.0.get()] {
+        let form = format!("rest_route=/ss-admin-api/v1/members/{target}/launch");
+        let launch = launch_path(target);
+        let by_query = format!("{launch}?_method=GET");
+        let header: &[(&str, &str)] = &[("X-HTTP-Method-Override", "GET")];
+        for (path, headers, how) in [
+            (&launch, header, "X-HTTP-Method-Override"),
+            (&by_query, &[][..], "?_method"),
+        ] {
+            let mut request = Request::new(Method::Post, path).admitting(&FRONT_KEY, now(), routed);
+            request.headers = headers;
+            let response = send_with(
+                php,
+                &hub.area,
+                &request,
+                Some(("application/x-www-form-urlencoded", &form)),
+            )?;
+            refused_without_password(&response, &format!("member {target} by {how}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// The same attack aimed at link, with an override to PUT and a body whose `localUser` is an integer.
+fn case_admit_hop_link(php: &Php, hub: &Hub) -> Result<(), String> {
+    let (id, _) = &hub.read_write;
+    let links: Rc<dyn MemberLinks> = hub.container.make_port(MEMBER_LINKS).unwrap();
+    let link = format!("/wp-json/ss-admin-api/v1/members/{}/links/3", id.get());
+    let by_query = format!("{link}?_method=PUT");
+    let header: &[(&str, &str)] = &[("X-HTTP-Method-Override", "PUT")];
+    for (path, headers, how) in [
+        (&link, header, "X-HTTP-Method-Override"),
+        (&by_query, &[][..], "?_method"),
+    ] {
+        let mut request = Request::new(Method::Post, path).admitting(&FRONT_KEY, now(), id.get());
+        request.headers = headers;
+        let response = send_with(
+            php,
+            &hub.area,
+            &request,
+            Some(("application/json", r#"{"localUser":66}"#)),
+        )?;
+        no_route(&response).map_err(|e| format!("{how}: {e}"))?;
+        check(links.get(3, *id).unwrap().is_none(), || {
+            format!("{how}: the admit hop recorded a link")
+        })?;
+    }
+    Ok(())
+}
+
+fn case_purpose_bound(php: &Php, hub: &Hub) -> Result<(), String> {
+    let site = hub.read_write.0.get();
+    // A launch proof on the admit route, marked as admitting.
+    let admit = site_path(site, "sites");
+    let mut request =
+        Request::new(Method::Get, &admit)
+            .signed_in(1)
+            .launching(&FRONT_KEY, now(), site);
+    request.params.push(("SPEEDYSPEC_ADMIT", "1".into()));
+    no_route(&send(php, &hub.area, &request)?)
+        .map_err(|e| format!("launch proof on admit: {e}"))?;
+    // An admit proof on launch, with and without the admit mark.
+    let launch = launch_path(site);
+    let unmarked =
+        Request::new(Method::Get, &launch).proven(&FRONT_KEY, now(), "admit", site, None);
+    refused_without_password(&send(php, &hub.area, &unmarked)?, "admit proof on launch")?;
+    let marked = Request::new(Method::Get, &launch).admitting(&FRONT_KEY, now(), site);
+    refused_without_password(
+        &send(php, &hub.area, &marked)?,
+        "marked admit proof on launch",
+    )?;
+    // A launch proof carrying the admit mark.
+    let mut marked_launch = Request::new(Method::Get, &launch).launching(&FRONT_KEY, now(), site);
+    marked_launch.params.push(("SPEEDYSPEC_ADMIT", "1".into()));
+    refused_without_password(
+        &send(php, &hub.area, &marked_launch)?,
+        "marked launch proof",
+    )?;
+    // A link proof on launch, and a launch proof on link.
+    let link_proof =
+        Request::new(Method::Get, &launch).proven(&FRONT_KEY, now(), "link", site, Some(3));
+    refused_without_password(&send(php, &hub.area, &link_proof)?, "link proof on launch")?;
+    let link = format!("/wp-json/ss-admin-api/v1/members/{site}/links/3");
+    let launch_on_link = Request::new(Method::Put, &link).launching(&FRONT_KEY, now(), site);
+    let response = send_with(
+        php,
+        &hub.area,
+        &launch_on_link,
+        Some(("application/json", r#"{"localUser":66}"#)),
+    )?;
+    no_route(&response).map_err(|e| format!("launch proof on link: {e}"))
+}
+
+fn case_site_bound(php: &Php, hub: &Hub) -> Result<(), String> {
+    let (one, other) = (hub.read_write.0.get(), hub.read_only.0.get());
+    // An admit proof for one site on another's admit route.
+    let admit = site_path(other, "sites");
+    let request = Request::new(Method::Get, &admit)
+        .signed_in(1)
+        .admitting(&FRONT_KEY, now(), one);
+    no_route(&send(php, &hub.area, &request)?).map_err(|e| format!("admit: {e}"))?;
+    // A launch proof for one site on another's launch.
+    let launch = launch_path(other);
+    let request = Request::new(Method::Get, &launch).launching(&FRONT_KEY, now(), one);
+    refused_without_password(&send(php, &hub.area, &request)?, "launch")?;
+    // A link proof for one site, or for another user, on a link.
+    let links: Rc<dyn MemberLinks> = hub.container.make_port(MEMBER_LINKS).unwrap();
+    let link = format!("/wp-json/ss-admin-api/v1/members/{other}/links/3");
+    for (site, user, what) in [(one, 3, "another site"), (other, 4, "another user")] {
+        let request =
+            Request::new(Method::Put, &link).proven(&FRONT_KEY, now(), "link", site, Some(user));
+        let response = send_with(
+            php,
+            &hub.area,
+            &request,
+            Some(("application/json", r#"{"localUser":66}"#)),
+        )?;
+        no_route(&response).map_err(|e| format!("link for {what}: {e}"))?;
+        check(links.get(user, hub.read_only.0).unwrap().is_none(), || {
+            format!("link for {what}: recorded")
+        })?;
+    }
+    Ok(())
+}
+
+/// `response` as the CGI answer the front reads from a hub worker.
+fn cgi_answer(response: &RestResponse) -> HubAnswer {
+    let mut out = format!("Status: {}\r\n", response.status);
+    for (name, value) in &response.headers {
+        out.push_str(&format!("{name}: {value}\r\n"));
+    }
+    out.push_str("Content-Type: application/json\r\n\r\n");
+    if response.status != 204 {
+        out.push_str(&speedyspec_rest::encode::json_text(&response.data));
+    }
+    HubAnswer::new(out.into_bytes())
+}
+
+/// P33: the front's own code mints each hop's proof and reads each answer; the hub's own routes verify and answer.
+fn case_round_trip(php: &Php, hub: &Hub) -> Result<(), String> {
+    let (id, installation) = &hub.read_write;
+    let site = id.get();
+    let err = |e: speedyspec_php_front::FrontError| e.to_string();
+    // Admit.
+    let proof = mint_proof(&FRONT_KEY, Purpose::Admit, site, None).map_err(err)?;
+    let path = site_path(site, "sites");
+    let mut request = Request::new(Method::Get, &path).signed_in(1);
+    request.params.push(("SPEEDYSPEC_ADMIT", "1".into()));
+    request.params.push(("SPEEDYSPEC_FRONT_PROOF", proof.token));
+    let response = send(php, &hub.area, &request)?;
+    match read_admit_answer(&FRONT_KEY, site, None, cgi_answer(&response)).map_err(err)? {
+        Admission::Database(admitted)
+            if admitted.installation == *installation && admitted.hub_user == 1 => {}
+        other => return Err(format!("not admitted to the member: {other:?}")),
+    }
+    // The same answer read for another routed site is refused.
+    check(
+        read_admit_answer(&FRONT_KEY, site + 1, None, cgi_answer(&response)).is_err(),
+        || "a decision for one site was read for another".into(),
+    )?;
+    // Launch.
+    let proof = mint_proof(&FRONT_KEY, Purpose::Launch, site, None).map_err(err)?;
+    let launch = launch_path(site);
+    let mut request = Request::new(Method::Get, &launch);
+    request.params.push(("SPEEDYSPEC_FRONT_PROOF", proof.token));
+    let response = send(php, &hub.area, &request)?;
+    let launched =
+        read_launch_answer(&FRONT_KEY, site, &proof.jti, &cgi_answer(&response)).map_err(err)?;
+    check(
+        launched.installation == *installation && launched.password.reveal() == PASSWORD.as_bytes(),
+        || format!("{launched:?}"),
+    )?;
+    check(
+        read_launch_answer(&FRONT_KEY, site, "another", &cgi_answer(&response)).is_err(),
+        || "a launch opened for another proof".into(),
+    )?;
+    // Link.
+    let proof = mint_proof(&FRONT_KEY, Purpose::Link, site, Some(4)).map_err(err)?;
+    let link = format!("/wp-json/ss-admin-api/v1/members/{site}/links/4");
+    let mut request = Request::new(Method::Put, &link);
+    request.params.push(("SPEEDYSPEC_FRONT_PROOF", proof.token));
+    let body = serde_json::to_string(&LinkBody { local_user: 88 }).unwrap();
+    let response = send_with(php, &hub.area, &request, Some(("application/json", &body)))?;
+    let links: Rc<dyn MemberLinks> = hub.container.make_port(MEMBER_LINKS).unwrap();
+    check(
+        response.status == 204 && links.get(4, *id).unwrap() == Some(88),
+        || format!("{response:?}"),
+    )
 }
 
 /// A seeded member and its installation.

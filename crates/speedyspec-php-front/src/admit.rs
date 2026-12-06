@@ -1,48 +1,53 @@
 //! Admit: the hub decides, for every member request, whether its user may reach the site and how.
 //!
 //! The [`MemberDirectory`] port is the front's view of that decision. Its adapter, [`HubAdmit`], asks a hub worker in
-//! up to three internal hops, each carrying a fresh front proof ([`crate::proof`]) that only this front can sign:
+//! up to three internal hops, each carrying a fresh front proof ([`crate::proof`]) that only this front can sign, bound
+//! to that hop's purpose and site (P31), so the admit hop's proof is good for the admit route alone:
 //!
 //! 1. **admit**: the client's request as sent (method, headers, body, `REQUEST_URI`), plus `SPEEDYSPEC_ADMIT=1`, the
 //!    proof and `SPEEDYSPEC_MEMBER_BLOG`. The hub's `ss-admin-api/member-admit` route runs authentication, CORS and
-//!    the admin base as for any admin route, and answers `204` with `X-SS-Admit`, or refuses (that answer goes to the
-//!    client as is);
+//!    the admin base as for any admin route, and answers `204` with `X-SS-Admit`, or refuses. Only a refusal (a
+//!    status of 400 or more, without `X-SS-Admit`) goes to the client as is; any other answer without a decision is
+//!    a 502 `ss_admin_unavailable`, nothing of it passed on;
 //! 2. **launch** (only when no pool runs the member at the admitted revision): `GET …/members/{site}/launch`, with
-//!    no client header and no body, whose answer (the connection and its password) never leaves the front;
+//!    no client header and no body, whose answer (the connection, its password sealed to this front's launch proof)
+//!    never leaves the front;
 //! 3. **link** (only when the member names a new local user): `PUT …/members/{site}/links/{hub user}`.
 //!
 //! `X-SS-Admit` is read only from the answer to hop 1. The decision must name the site the front routed: a blog
-//! decision that very blog, a database decision an assertion (verified here under the front key) whose audience is
-//! the decided installation and whose member and blog are the routed ones. So nothing in the request (a `rest_route`
+//! decision that very blog, a database decision an assertion (verified here under the decided installation's own
+//! key, derived from the front key) whose audience is that installation and whose member and blog are the routed
+//! ones. So nothing in the request (a `rest_route`
 //! in a POST body included) can send it to another member.
 //!
 //! Patterns: Gateway port ([`MemberDirectory`]) and its Adapter ([`HubAdmit`]); Value Objects ([`AdmitRequest`],
-//! [`Admission`]).
+//! [`Admission`]); Published Language (the wire types of `speedyspec-front-wire`, read by [`read_admit_answer`] and
+//! [`read_launch_answer`]).
 
 use std::fmt;
 
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
-use serde::Deserialize;
-use speedyspec_admin_members_contracts::{DatabaseConnection, InstallationId, NetworkFacts};
+use speedyspec_admin_members_contracts::{AssertionClaims, InstallationId};
 use speedyspec_fastcgi::{Client, Event};
-use speedyspec_jws::{ASSERTION_CONTEXT, Hs256};
+use speedyspec_front_wire::{
+    ADMIT_HEADER, ADMIT_PARAM, AdmitDecision, FRONT_PROOF_PARAM, LaunchAnswer, LinkBody,
+    MEMBER_BLOG_PARAM, Purpose, launch_associated_data,
+};
+use speedyspec_jws::{
+    ASSERTION_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer, member_assertion_secret,
+};
 use speedyspec_secrets_contracts::Secret;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
-use crate::cgi::{self, ADMIT_HEADER};
+use crate::cgi;
 use crate::member_spec::MemberLaunch;
 use crate::pool::Fate;
-use crate::proof::{FRONT_PROOF_PARAM, mint};
+use crate::proof::mint_proof;
 use crate::route::normalized_prefix;
 use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, FrontKey};
-
-/// The param that marks the admit request.
-pub(crate) const ADMIT_PARAM: &str = "SPEEDYSPEC_ADMIT";
-/// The param that names the addressed blog of a connected network.
-pub(crate) const MEMBER_BLOG_PARAM: &str = "SPEEDYSPEC_MEMBER_BLOG";
 /// The longest answer the front reads from a hub worker for itself.
 const MAX_HUB_ANSWER: usize = 1024 * 1024;
 /// The longest assertion read.
@@ -181,45 +186,6 @@ pub(crate) struct HubAdmit {
     rest_prefix: String,
 }
 
-/// The decision in `X-SS-Admit`.
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-enum Decision {
-    Blog {
-        blog: u64,
-    },
-    Database {
-        installation: InstallationId,
-        revision: u64,
-        assertion: String,
-    },
-}
-
-/// The assertion's claims the front reads.
-#[derive(Deserialize)]
-struct AssertionView {
-    aud: InstallationId,
-    sub: u64,
-    mem: u64,
-    #[serde(default)]
-    blg: Option<u64>,
-    #[serde(default)]
-    abs: Option<String>,
-}
-
-/// The launch answer.
-#[derive(Deserialize)]
-struct LaunchView {
-    installation: InstallationId,
-    revision: u64,
-    database: DatabaseConnection,
-    network: Option<NetworkFacts>,
-    home: String,
-    site_url: String,
-    password: String,
-    fingerprint: String,
-}
-
 /// The hub's admit answer is not one the front can act on.
 fn unusable() -> FrontError {
     FrontError::Hub("the hub's admit answer is not usable")
@@ -234,6 +200,96 @@ fn no_launch() -> FrontError {
 fn set(params: &mut Vec<(String, String)>, name: &str, value: String) {
     params.retain(|(key, _)| key != name);
     params.push((name.to_owned(), value));
+}
+
+/// The hub's answer to the admit request for `site` (and `blog`), read with the front key: a refusal (400 or more,
+/// no decision) for the client, or a decision checked against the routed site.
+///
+/// # Errors
+///
+/// [`FrontError::Hub`] for any other answer: a 2xx or 3xx without a decision, a decision in anything but a `204`,
+/// more than one decision, or one that does not name the routed site (or whose assertion does not verify).
+pub fn read_admit_answer(
+    front_key: &[u8],
+    site: u64,
+    blog: Option<u64>,
+    answer: HubAnswer,
+) -> Result<Admission, FrontError> {
+    let (headers, _) = answer.head();
+    let status = cgi::status(&headers);
+    let decision = match cgi::values(&headers, ADMIT_HEADER).as_slice() {
+        // Only a refusal reaches the client: the admit hop carries a client's request, so whatever else the hub
+        // dispatched (a `rest_route` in its body, say) must not.
+        [] if status >= 400 => return Ok(Admission::Answered(answer)),
+        [one] if status == 204 => {
+            serde_json::from_str::<AdmitDecision>(one).map_err(|_| unusable())?
+        }
+        _ => return Err(unusable()),
+    };
+    let cors: Vec<(String, String)> = headers
+        .into_iter()
+        .filter(|(name, _)| cgi::is_cors(name))
+        .collect();
+    match decision {
+        AdmitDecision::Blog { blog: decided } if decided == site && blog.is_none() => {
+            Ok(Admission::Blog { blog: decided })
+        }
+        AdmitDecision::Blog { .. } => Err(unusable()),
+        AdmitDecision::Database {
+            installation,
+            revision,
+            assertion,
+        } => {
+            let secret = member_assertion_secret(front_key, &installation.as_str());
+            let claims: AssertionClaims = Hs256::derive(secret.as_slice(), ASSERTION_CONTEXT)
+                .verify(&assertion, MAX_ASSERTION)
+                .map_err(|_| unusable())?;
+            if claims.audience != installation || claims.member.get() != site || claims.blog != blog
+            {
+                return Err(unusable());
+            }
+            Ok(Admission::Database(MemberAdmission {
+                installation,
+                revision,
+                assertion,
+                admin_base: claims.admin_base,
+                hub_user: claims.hub_user,
+                cors,
+            }))
+        }
+    }
+}
+
+/// The hub's answer to the launch proof `jti` for `site`, its password opened with the front key.
+///
+/// # Errors
+///
+/// [`FrontError::Member`] with a fixed description for any answer but a `200` launch whose password opens for this
+/// very launch.
+pub fn read_launch_answer(
+    front_key: &[u8],
+    site: u64,
+    jti: &str,
+    answer: &HubAnswer,
+) -> Result<MemberLaunch, FrontError> {
+    let (headers, body) = answer.head();
+    if cgi::status(&headers) != 200 {
+        return Err(no_launch());
+    }
+    let launch: LaunchAnswer =
+        serde_json::from_slice(&answer.bytes()[body..]).map_err(|_| no_launch())?;
+    let password = Sealer::derive(front_key, LAUNCH_SEAL_CONTEXT)
+        .open(&launch.sealed_password, &launch_associated_data(site, jti))
+        .map_err(|_| no_launch())?;
+    Ok(MemberLaunch {
+        installation: launch.installation,
+        revision: launch.revision,
+        database: launch.database,
+        password: Secret::new(password, launch.fingerprint),
+        network: launch.network,
+        home: launch.home,
+        site_url: launch.site_url,
+    })
 }
 
 impl HubAdmit {
@@ -290,7 +346,8 @@ impl HubAdmit {
         tail: &str,
         content_type: Option<&str>,
         length: usize,
-    ) -> Result<Vec<(String, String)>, FrontError> {
+        proof: String,
+    ) -> Vec<(String, String)> {
         let mut params: Vec<(String, String)> = request
             .params
             .iter()
@@ -315,76 +372,27 @@ impl HubAdmit {
         if let Some(content_type) = content_type {
             set(&mut params, "CONTENT_TYPE", content_type.to_owned());
         }
-        set(&mut params, FRONT_PROOF_PARAM, mint(&self.key)?);
-        Ok(params)
+        set(&mut params, FRONT_PROOF_PARAM, proof);
+        params
     }
 
     async fn admit_request(&self, request: &AdmitRequest) -> Result<Admission, FrontError> {
+        let proof = mint_proof(self.key.bytes(), Purpose::Admit, request.site, None)?;
         let mut params = request.params.clone();
         set(&mut params, ADMIT_PARAM, "1".into());
-        set(&mut params, FRONT_PROOF_PARAM, mint(&self.key)?);
+        set(&mut params, FRONT_PROOF_PARAM, proof.token);
         if let Some(blog) = request.blog {
             set(&mut params, MEMBER_BLOG_PARAM, blog.to_string());
         }
         let answer = self.ask(params, request.body.clone()).await?;
-        let (headers, _) = answer.head();
-        let decisions = cgi::values(&headers, ADMIT_HEADER);
-        let decision = match (cgi::status(&headers), decisions.as_slice()) {
-            (_, []) => return Ok(Admission::Answered(answer)),
-            (204, [one]) => serde_json::from_str::<Decision>(one).map_err(|_| unusable())?,
-            _ => return Err(unusable()),
-        };
-        let cors: Vec<(String, String)> = headers
-            .into_iter()
-            .filter(|(name, _)| cgi::is_cors(name))
-            .collect();
-        match decision {
-            Decision::Blog { blog } if blog == request.site && request.blog.is_none() => {
-                Ok(Admission::Blog { blog })
-            }
-            Decision::Blog { .. } => Err(unusable()),
-            Decision::Database {
-                installation,
-                revision,
-                assertion,
-            } => {
-                let view: AssertionView = Hs256::derive(self.key.bytes(), ASSERTION_CONTEXT)
-                    .verify(&assertion, MAX_ASSERTION)
-                    .map_err(|_| unusable())?;
-                if view.aud != installation || view.mem != request.site || view.blg != request.blog
-                {
-                    return Err(unusable());
-                }
-                Ok(Admission::Database(MemberAdmission {
-                    installation,
-                    revision,
-                    assertion,
-                    admin_base: view.abs,
-                    hub_user: view.sub,
-                    cors,
-                }))
-            }
-        }
+        read_admit_answer(self.key.bytes(), request.site, request.blog, answer)
     }
 
     async fn launch_request(&self, request: &AdmitRequest) -> Result<MemberLaunch, FrontError> {
-        let params = self.internal(request, "GET", "launch", None, 0)?;
+        let proof = mint_proof(self.key.bytes(), Purpose::Launch, request.site, None)?;
+        let params = self.internal(request, "GET", "launch", None, 0, proof.token);
         let answer = self.ask(params, Bytes::new()).await?;
-        let (headers, body) = answer.head();
-        if cgi::status(&headers) != 200 {
-            return Err(no_launch());
-        }
-        let view: LaunchView =
-            serde_json::from_slice(&answer.bytes()[body..]).map_err(|_| no_launch())?;
-        Ok(MemberLaunch {
-            installation: view.installation,
-            revision: view.revision,
-            database: view.database,
-            password: Secret::new(Zeroizing::new(view.password.into_bytes()), view.fingerprint),
-            network: view.network,
-            home: view.home,
-            site_url: view.site_url,
-        })
+        read_launch_answer(self.key.bytes(), request.site, &proof.jti, &answer)
     }
 
     async fn link_request(
@@ -393,14 +401,23 @@ impl HubAdmit {
         hub_user: u64,
         local_user: i64,
     ) -> Result<(), FrontError> {
-        let body = Bytes::from(format!(r#"{{"localUser":{local_user}}}"#));
+        let body = serde_json::to_vec(&LinkBody { local_user })
+            .map(Bytes::from)
+            .map_err(|_| FrontError::Hub("the member's link does not serialize"))?;
+        let proof = mint_proof(
+            self.key.bytes(),
+            Purpose::Link,
+            request.site,
+            Some(hub_user),
+        )?;
         let params = self.internal(
             request,
             "PUT",
             &format!("links/{hub_user}"),
             Some("application/json"),
             body.len(),
-        )?;
+            proof.token,
+        );
         let answer = self.ask(params, body).await?;
         let (headers, _) = answer.head();
         if (200..300).contains(&cgi::status(&headers)) {

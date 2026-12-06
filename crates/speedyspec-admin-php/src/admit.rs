@@ -2,10 +2,15 @@
 //! read from the request's params and checked, and the front's routes (`member-admit`, `member-launch`,
 //! `member-link`) over the members ports.
 //!
-//! The front signs a proof (`Hs256` under [`FRONT_PROOF_CONTEXT`], claims `{iat, jti}`) with the key it gave this
-//! worker, and sends it in `SPEEDYSPEC_FRONT_PROOF`, a param the front strips from every client request. A proof is
-//! good for [`PROOF_TTL_SECS`] after its `iat` (and up to [`PROOF_LEEWAY_SECS`] before it, for clock steps). A `jti`
-//! is not remembered: a proof never leaves the front's private sockets, and the hub's workers share nothing.
+//! The front signs a proof (`Hs256` under [`FRONT_PROOF_CONTEXT`], claims [`ProofClaims`]: `iat`, `jti`, a purpose
+//! and its target) with the key it gave this worker, and sends it in [`FRONT_PROOF_PARAM`], a param the front strips
+//! from every client request. A proof is good for `PROOF_TTL_SECS` after its `iat` (and up to `PROOF_LEEWAY_SECS`
+//! before it, for clock steps), for the one route and target it names. A `jti` is not remembered: a proof never
+//! leaves the front's private sockets, the hub's workers share nothing, and a proof's purpose and target keep a
+//! replay to the very request it was made for.
+//!
+//! The launch route seals the member's password to the front ([`seal_launch_secret`]): `Sealer` under
+//! [`LAUNCH_SEAL_CONTEXT`] from the front key, so a hub plugin that sees the REST response sees only ciphertext.
 //!
 //! Patterns: Adapter ([`PhpFrontRequest`]: the members crate's `FrontRequest` port over `$_SERVER`), Registrar (the
 //! front's routes, over ports resolved as each request starts).
@@ -13,7 +18,6 @@
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::Registrar;
 use speedyspec_admin_members::{
@@ -22,27 +26,16 @@ use speedyspec_admin_members::{
 };
 use speedyspec_admin_members_contracts::{AssertionSigner, InstallationId};
 use speedyspec_container::Container;
+use speedyspec_front_wire::{
+    ADMIT_PARAM, FRONT_KEY_ENV, FRONT_PROOF_PARAM, MAX_PROOF_LEN, MEMBER_BLOG_PARAM, ProofClaims,
+};
 use speedyspec_hooks::Value;
-use speedyspec_jws::{FRONT_PROOF_CONTEXT, Hs256};
+use speedyspec_jws::{FRONT_PROOF_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer};
 use speedyspec_wp_sites_contracts::{MySites, keys::MY_SITES};
 use zeroize::Zeroizing;
 
 use crate::wp::{call, text_of, truthy};
 
-/// The worker environment variable that holds the front key, 64 hex characters.
-pub const FRONT_KEY_ENV: &str = "SPEEDYSPEC_FRONT_KEY";
-/// The param that carries the front's proof.
-pub const FRONT_PROOF_PARAM: &str = "SPEEDYSPEC_FRONT_PROOF";
-/// The param that marks the front's admit request.
-pub const ADMIT_PARAM: &str = "SPEEDYSPEC_ADMIT";
-/// The param that names the addressed blog of a connected network.
-pub const MEMBER_BLOG_PARAM: &str = "SPEEDYSPEC_MEMBER_BLOG";
-/// How long a proof is good for after it was issued, in seconds.
-pub const PROOF_TTL_SECS: i64 = 30;
-/// How far ahead of this worker's clock a proof may be issued, in seconds.
-pub const PROOF_LEEWAY_SECS: i64 = 5;
-/// The longest proof read.
-const MAX_PROOF_LEN: usize = 512;
 /// The front key's length, in bytes.
 const FRONT_KEY_LEN: usize = 32;
 
@@ -95,23 +88,19 @@ pub fn front_key_from_env(env: &[(String, String)]) -> Result<Option<FrontKey>, 
     Ok(Some(FrontKey(key)))
 }
 
-/// The proof's claims.
-#[derive(Deserialize)]
-struct ProofClaims {
-    iat: i64,
-    /// Required, though not remembered (see the module's note).
-    #[serde(rename = "jti")]
-    _jti: String,
+/// The claims of `token`, when it is a proof signed under `key` and fresh at `now` (Unix seconds).
+pub fn verify_proof(key: &FrontKey, token: &str, now: i64) -> Option<ProofClaims> {
+    Hs256::derive(key.bytes(), FRONT_PROOF_CONTEXT)
+        .verify::<ProofClaims>(token, MAX_PROOF_LEN)
+        .ok()
+        .filter(|claims| claims.fresh_at(now))
 }
 
-/// Whether `token` is a proof signed under `key` and fresh at `now` (Unix seconds).
-pub fn verify_proof(key: &FrontKey, token: &str, now: i64) -> bool {
-    let Ok(claims) =
-        Hs256::derive(key.bytes(), FRONT_PROOF_CONTEXT).verify::<ProofClaims>(token, MAX_PROOF_LEN)
-    else {
-        return false;
-    };
-    claims.iat <= now + PROOF_LEEWAY_SECS && now - claims.iat <= PROOF_TTL_SECS
+/// `secret` sealed to the front under `key` with `associated` bound to it (the launch answer's password).
+pub fn seal_launch_secret(key: &FrontKey, secret: &[u8], associated: &[u8]) -> Option<String> {
+    Sealer::derive(key.bytes(), LAUNCH_SEAL_CONTEXT)
+        .seal(secret, associated)
+        .ok()
 }
 
 /// Unix seconds now.
@@ -136,8 +125,8 @@ pub struct PhpFrontRequest {
 }
 
 impl FrontRequest for PhpFrontRequest {
-    fn proven(&self) -> bool {
-        server_var(FRONT_PROOF_PARAM).is_some_and(|proof| verify_proof(&self.key, &proof, now()))
+    fn proof(&self) -> Option<ProofClaims> {
+        verify_proof(&self.key, &server_var(FRONT_PROOF_PARAM)?, now())
     }
 
     fn admitting(&self) -> bool {
@@ -153,6 +142,10 @@ impl FrontRequest for PhpFrontRequest {
 
     fn admin_base(&self) -> Option<String> {
         crate::hosting::request_admin_base()
+    }
+
+    fn seal(&self, secret: &[u8], associated: &[u8]) -> Option<String> {
+        seal_launch_secret(&self.key, secret, associated)
     }
 }
 
@@ -223,6 +216,8 @@ fn admit_service(
 
 #[cfg(test)]
 mod tests {
+    use speedyspec_front_wire::Purpose;
+
     use super::*;
 
     fn key(byte: u8) -> FrontKey {
@@ -230,29 +225,55 @@ mod tests {
     }
 
     fn proof(key: &FrontKey, iat: i64) -> String {
-        Hs256::derive(key.bytes(), FRONT_PROOF_CONTEXT)
-            .sign(&serde_json::json!({ "iat": iat, "jti": "abc" }))
+        Hs256::derive(key.bytes(), FRONT_PROOF_CONTEXT).sign(&ProofClaims {
+            iat,
+            jti: "abc".into(),
+            purpose: Purpose::Launch,
+            site: 12,
+            user: None,
+        })
     }
 
     #[test]
-    fn a_fresh_proof_under_the_key_verifies() {
+    fn a_fresh_proof_under_the_key_verifies_with_its_claims() {
         let k = key(7);
-        assert!(verify_proof(&k, &proof(&k, 1000), 1000));
-        assert!(verify_proof(&k, &proof(&k, 1000), 1030));
-        assert!(verify_proof(&k, &proof(&k, 1005), 1000));
+        let claims = verify_proof(&k, &proof(&k, 1000), 1000).unwrap();
+        assert!(claims.is_for(Purpose::Launch, 12, None));
+        assert!(verify_proof(&k, &proof(&k, 1000), 1030).is_some());
+        assert!(verify_proof(&k, &proof(&k, 1005), 1000).is_some());
     }
 
     #[test]
-    fn an_old_early_or_foreign_proof_does_not() {
+    fn an_old_early_foreign_or_purposeless_proof_does_not() {
         let k = key(7);
-        assert!(!verify_proof(&k, &proof(&k, 1000), 1031));
-        assert!(!verify_proof(&k, &proof(&k, 1006), 1000));
-        assert!(!verify_proof(&k, &proof(&key(8), 1000), 1000));
-        assert!(!verify_proof(&k, "", 1000));
+        assert!(verify_proof(&k, &proof(&k, 1000), 1031).is_none());
+        assert!(verify_proof(&k, &proof(&k, 1006), 1000).is_none());
+        assert!(verify_proof(&k, &proof(&key(8), 1000), 1000).is_none());
+        assert!(verify_proof(&k, "", 1000).is_none());
         // A token for another purpose under the same key.
-        let other = Hs256::derive(k.bytes(), speedyspec_jws::ASSERTION_CONTEXT)
+        let other = Hs256::derive(k.bytes(), speedyspec_jws::ASSERTION_CONTEXT).sign(
+            &serde_json::json!({ "iat": 1000, "jti": "abc", "purpose": "launch", "site": 12 }),
+        );
+        assert!(verify_proof(&k, &other, 1000).is_none());
+        // The proof of before P31, with no purpose and no site.
+        let bare = Hs256::derive(k.bytes(), FRONT_PROOF_CONTEXT)
             .sign(&serde_json::json!({ "iat": 1000, "jti": "abc" }));
-        assert!(!verify_proof(&k, &other, 1000));
+        assert!(verify_proof(&k, &bare, 1000).is_none());
+    }
+
+    #[test]
+    fn the_launch_secret_opens_under_the_front_key_and_its_associated_data_only() {
+        let k = key(7);
+        let sealed = seal_launch_secret(&k, b"pw", b"ad").unwrap();
+        assert!(!sealed.contains("pw"));
+        let opener = Sealer::derive(k.bytes(), LAUNCH_SEAL_CONTEXT);
+        assert_eq!(opener.open(&sealed, b"ad").unwrap().as_slice(), b"pw");
+        assert!(opener.open(&sealed, b"other").is_err());
+        assert!(
+            Sealer::derive(k.bytes(), FRONT_PROOF_CONTEXT)
+                .open(&sealed, b"ad")
+                .is_err()
+        );
     }
 
     #[test]

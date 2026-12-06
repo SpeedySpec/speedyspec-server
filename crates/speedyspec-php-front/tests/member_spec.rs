@@ -119,7 +119,7 @@ fn the_environment_is_exactly_the_members_and_nothing_of_the_hubs() {
         "SPEEDYSPEC_APP_ROLE",
         "SPEEDYSPEC_INSTALLATION_ID",
         "SPEEDYSPEC_MEMBER_ACCESS",
-        "SPEEDYSPEC_FRONT_KEY",
+        "SPEEDYSPEC_MEMBER_ASSERTION_KEY",
         "SPEEDYSPEC_HUB_INSTALLATION_ID",
         "SPEEDYSPEC_REST_PREFIX",
         "DB_HOST",
@@ -140,6 +140,16 @@ fn the_environment_is_exactly_the_members_and_nothing_of_the_hubs() {
         expected
     );
 
+    // P34: the member's own assertion secret, never the front key.
+    let member_key: String = speedyspec_jws::member_assertion_secret(&KEY, MEMBER)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_ne!(member_key, "ab".repeat(32));
+    assert!(
+        !json.reveal().contains(&"ab".repeat(32)),
+        "the worker's spec holds the front key"
+    );
     for (key, want) in [
         ("PATH", "/usr/bin:/bin"),
         ("TZ", "UTC"),
@@ -147,7 +157,7 @@ fn the_environment_is_exactly_the_members_and_nothing_of_the_hubs() {
         ("SPEEDYSPEC_APP_ROLE", "admin-api-member"),
         ("SPEEDYSPEC_INSTALLATION_ID", MEMBER),
         ("SPEEDYSPEC_MEMBER_ACCESS", "read-write"),
-        ("SPEEDYSPEC_FRONT_KEY", &"ab".repeat(32)),
+        ("SPEEDYSPEC_MEMBER_ASSERTION_KEY", &member_key),
         ("SPEEDYSPEC_HUB_INSTALLATION_ID", HUB),
         ("SPEEDYSPEC_REST_PREFIX", "/api/"),
         ("DB_HOST", "member-db:3306"),
@@ -186,6 +196,7 @@ fn the_release_ini_and_contract_are_the_hubs_and_nothing_is_bound() {
     // The non-secret part holds neither secret.
     assert!(value(&spec.env, "DB_PASSWORD").is_none());
     assert!(value(&spec.env, "SPEEDYSPEC_FRONT_KEY").is_none());
+    assert!(value(&spec.env, "SPEEDYSPEC_MEMBER_ASSERTION_KEY").is_none());
 }
 
 #[test]
@@ -417,5 +428,24 @@ fn a_member_reads_at_least_phps_default_max_input_vars() {
             member_value,
             "hub {hub_value:?}"
         );
+    }
+}
+
+#[test]
+fn a_member_worker_never_holds_the_front_key() {
+    // P34: whatever the hub's environment holds, a member's worker gets only its own derived secret.
+    let root = root();
+    for access in [Access::ReadWrite, Access::ReadOnly] {
+        let sealed =
+            member_spec(&hub(), &launch(access, None), &settings(root.path()), &KEY).unwrap();
+        let json = sealed.to_json(Path::new("/tmp/m.sock")).unwrap();
+        let root_hex = "ab".repeat(32);
+        assert!(!json.reveal().contains(&root_hex));
+        assert!(!json.reveal().contains("a-key-from-the-server"));
+        let env = worker_env(json.reveal());
+        assert!(value(&env, "SPEEDYSPEC_FRONT_KEY").is_none());
+        let own = value(&env, "SPEEDYSPEC_MEMBER_ASSERTION_KEY").expect("its own secret");
+        assert_eq!(own.len(), 64);
+        assert_ne!(own, root_hex);
     }
 }

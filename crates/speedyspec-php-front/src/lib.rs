@@ -5,7 +5,7 @@
 //! - `listen`: the listening socket, and the FastCGI server side of each client connection.
 //! - `params`: the params a client may not set ([`strip_reserved`]).
 //! - `proxy`: each request's hop: its route, its pool, and the FastCGI client side of the exchange.
-//! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker ([`HubAdmit`]).
+//! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker (`HubAdmit`).
 //! - `proof`: the front proof a hub worker checks before it admits, launches or links anything.
 //! - `cgi`: an answer's head, and the front's header policy.
 //! - `route`: which pool a request goes to, the hub's or one member's ([`route`]), and the member's rewrite.
@@ -13,10 +13,11 @@
 //! - `pool`: one pool of worker processes ([`Lease`], [`Fate`]).
 //! - `member_spec`: a member's worker spec, from its connection ([`member_spec`]).
 //!
-//! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to every worker it starts
+//! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to the hub's workers alone
 //! as `SPEEDYSPEC_FRONT_KEY` (hex), in the spec it writes on the worker's standard input: never in argv, a log, an
-//! error or `Debug` output. A member's database password travels the same way. The hub's workers verify the front
-//! proof with it, and members verify the hub's assertion with it.
+//! error or `Debug` output. The hub's workers verify the front proof with it, sign each member's assertions under
+//! that member's own secret derived from it, and seal the launch password to it. A member's worker gets only its own
+//! secret (`SPEEDYSPEC_MEMBER_ASSERTION_KEY`, P34) and its database password, the same way.
 
 mod admit;
 mod cgi;
@@ -38,10 +39,14 @@ use std::time::Duration;
 use speedyspec_runtime_contract::WorkerSpec;
 use zeroize::Zeroizing;
 
-pub use admit::{Admission, AdmitRequest, HubAnswer, MemberAdmission, MemberDirectory};
+pub use admit::{
+    Admission, AdmitRequest, HubAnswer, MemberAdmission, MemberDirectory, read_admit_answer,
+    read_launch_answer,
+};
 pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
 pub use params::strip_reserved;
 pub use pool::{Fate, Lease};
+pub use proof::{Minted, mint_proof};
 pub use proxy::MAX_MEMBER_BODY;
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
@@ -51,9 +56,6 @@ use crate::admit::HubAdmit;
 use crate::listen::Listener;
 use crate::pool::WorkerDir;
 use crate::proxy::Proxy;
-
-/// The worker environment variable that carries the front key, hex.
-const FRONT_KEY_ENV: &str = "SPEEDYSPEC_FRONT_KEY";
 
 /// Why the front could not start.
 ///

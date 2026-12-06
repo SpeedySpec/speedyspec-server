@@ -19,11 +19,12 @@ use speedyspec_fastcgi::{Client, EndRequest, Event, Response};
 use tokio::time::{Instant, timeout_at};
 
 use crate::admit::{Admission, AdmitRequest, MemberAdmission, MemberDirectory};
-use crate::cgi::{self, MEMBER_LINK_HEADER};
+use crate::cgi;
 use crate::pool::{Fate, Lease};
 use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, log};
+use speedyspec_front_wire::{ADMIN_BASE_PARAM, ASSERTION_PARAM, MEMBER_LINK_HEADER};
 
 /// How long the front answers 502 without fetching again a launch that came back older than the admitted revision.
 const STALE_PAUSE: Duration = Duration::from_secs(1);
@@ -31,10 +32,6 @@ const STALE_PAUSE: Duration = Duration::from_secs(1);
 pub const MAX_MEMBER_BODY: usize = 64 * 1024 * 1024;
 /// The longest answer head the front reads before passing an answer on.
 const MAX_HEAD: usize = 64 * 1024;
-/// The param that carries the assertion to a member's worker.
-const ASSERTION_PARAM: &str = "SPEEDYSPEC_ASSERTION";
-/// The param that carries the admin base the hub accepted to a member's worker.
-const ADMIN_BASE_PARAM: &str = "SPEEDYSPEC_ADMIN_BASE";
 
 /// Which pools' answer the front gives when it answers a request itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

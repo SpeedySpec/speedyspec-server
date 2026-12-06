@@ -16,7 +16,10 @@ use speedyspec_secrets_contracts::Secret;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::settings::FrontSettings;
-use crate::{DEFAULT_REST_PREFIX, FRONT_KEY_ENV, FrontError, hex};
+use speedyspec_front_wire::{FRONT_KEY_ENV, MEMBER_ASSERTION_KEY_ENV};
+use speedyspec_jws::member_assertion_secret;
+
+use crate::{DEFAULT_REST_PREFIX, FrontError, hex};
 
 /// The parts of the hub's environment a member's worker gets.
 const PROCESS_ALLOWLIST: &[&str] = &["PATH", "TZ", "LANG"];
@@ -212,7 +215,12 @@ pub fn member_spec(
         spec,
         vec![
             ("DB_PASSWORD".to_string(), password),
-            (FRONT_KEY_ENV.to_string(), hex(front_key)),
+            // P34: the member's own assertion secret, never the front key, which would let member code mint
+            // proofs for the hub and assertions for every other member.
+            (
+                MEMBER_ASSERTION_KEY_ENV.to_string(),
+                hex(member_assertion_secret(front_key, &launch.installation.as_str()).as_slice()),
+            ),
         ],
     ))
 }

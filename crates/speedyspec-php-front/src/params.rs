@@ -14,7 +14,7 @@ const INTERNAL_HEADERS: [&str; 3] = [
 
 /// Removes every `SPEEDYSPEC_*` param except `SPEEDYSPEC_MOUNT` (among them `SPEEDYSPEC_ADMIT`,
 /// `SPEEDYSPEC_FRONT_PROOF`, `SPEEDYSPEC_ASSERTION`, `SPEEDYSPEC_ADMIN_BASE`, `SPEEDYSPEC_MEMBER_ROOT` and
-/// `SPEEDYSPEC_MEMBER_BLOG`), and the front's own headers ([`INTERNAL_HEADERS`]), from a client's request.
+/// `SPEEDYSPEC_MEMBER_BLOG`), and the front's own headers (`INTERNAL_HEADERS`), from a client's request.
 ///
 /// Names are compared ignoring ASCII case, so no spelling of a reserved name gets through.
 pub fn strip_reserved(params: &mut Vec<(String, String)>) {

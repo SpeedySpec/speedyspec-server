@@ -43,12 +43,13 @@ fn sign_then_verify() {
 
 #[test]
 fn wrong_audience() {
+    // Each audience has its own key (P34), so an assertion read as another audience's does not even verify.
     let (hub, m) = ids();
     let s = HmacAssertionSigner::new(KEY, hub);
     let token = s.sign(&claims(m, hub)).unwrap();
     assert_eq!(
         s.verify(&token, &hub, 1_010),
-        Err(AssertionRejected::Audience)
+        Err(AssertionRejected::Signature)
     );
 }
 
@@ -145,4 +146,38 @@ fn a_lifetime_beyond_the_ttl_or_backwards_is_malformed() {
         s.verify(&token, &m, 1_000),
         Err(AssertionRejected::Malformed)
     );
+}
+
+const OTHER_INSTALLATION: &str = "00000000-0000-4000-8000-0000000000cc";
+
+#[test]
+fn an_assertion_for_one_installation_does_not_verify_for_another() {
+    let (hub, a) = ids();
+    let b = InstallationId::parse(OTHER_INSTALLATION).unwrap();
+    let s = HmacAssertionSigner::new(KEY, hub);
+    let token = s.sign(&claims(a, hub)).unwrap();
+    // Each installation's assertions are signed under its own key, not the front key's assertion key.
+    assert!(
+        speedyspec_jws::Hs256::derive(KEY, speedyspec_jws::ASSERTION_CONTEXT)
+            .verify::<serde_json::Value>(&token, 4096)
+            .is_err()
+    );
+    // B's own signer, holding only B's secret, refuses it, even when asked as A.
+    let secret_b = speedyspec_jws::member_assertion_secret(KEY, &b.as_str());
+    let member_b = HmacAssertionSigner::member(secret_b.as_slice(), b, hub);
+    assert_eq!(
+        member_b.verify(&token, &b, 1_000),
+        Err(AssertionRejected::Signature)
+    );
+    assert_eq!(
+        member_b.verify(&token, &a, 1_000),
+        Err(AssertionRejected::Signature)
+    );
+    // A's own signer accepts it.
+    let secret_a = speedyspec_jws::member_assertion_secret(KEY, &a.as_str());
+    let member_a = HmacAssertionSigner::member(secret_a.as_slice(), a, hub);
+    assert_eq!(member_a.verify(&token, &a, 1_000).unwrap().audience, a);
+    // A member's signer signs for itself alone.
+    assert!(member_a.sign(&claims(b, hub)).is_err());
+    assert!(member_a.sign(&claims(a, hub)).is_ok());
 }

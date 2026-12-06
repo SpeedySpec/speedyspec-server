@@ -1,11 +1,7 @@
 //! A worker's CGI answer head (`Status: 204 No Content\r\nName: value\r\n…\r\n\r\n`): found, read and written back
 //! with the front's header policy applied.
 
-/// The header the hub's admit route answers its decision in. The front reads it only from the answer to its own
-/// proven admit request, and removes it from every answer a client gets.
-pub(crate) const ADMIT_HEADER: &str = "X-SS-Admit";
-/// The header a member's worker names a new local user's id in; the front records it at the hub and removes it.
-pub(crate) const MEMBER_LINK_HEADER: &str = "X-SS-Member-Link";
+use speedyspec_front_wire::{ADMIT_HEADER, MEMBER_LINK_HEADER};
 
 /// Where the head ends in `bytes`: its length (without the blank line) and where the body starts; `None` until the
 /// blank line has arrived.

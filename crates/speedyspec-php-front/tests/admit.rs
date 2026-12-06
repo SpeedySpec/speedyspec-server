@@ -367,9 +367,16 @@ async fn the_member_gets_the_request_with_the_assertion_and_nothing_of_the_front
         answer.env("SPEEDYSPEC_INSTALLATION_ID"),
         Some(installation(1).as_str().to_string())
     );
-    // The assertion is the hub's, and verifies under the front key the member was given.
+    // The assertion is the hub's, and verifies under the member's own secret, the only key it was given (P34).
     let assertion = answer.param("SPEEDYSPEC_ASSERTION").expect("an assertion");
-    let key = answer.env("SPEEDYSPEC_FRONT_KEY").expect("the front key");
+    assert_eq!(
+        answer.env("SPEEDYSPEC_FRONT_KEY"),
+        None,
+        "the member holds the front key"
+    );
+    let key = answer
+        .env("SPEEDYSPEC_MEMBER_ASSERTION_KEY")
+        .expect("its own assertion secret");
     let key: Vec<u8> = (0..32)
         .map(|i| u8::from_str_radix(&key[i * 2..i * 2 + 2], 16).unwrap())
         .collect();
@@ -421,6 +428,14 @@ async fn the_member_gets_the_request_with_the_assertion_and_nothing_of_the_front
     );
     assert!(!launch.iter().any(|(k, _)| k == "HTTP_COOKIE"));
     assert!(launch.contains(&("HTTP_HOST".into(), "hub.example".into())));
+    // Each hop's proof names that hop and the routed site alone (P31).
+    assert_eq!(log[0]["claims"]["purpose"], "admit");
+    assert_eq!(log[0]["claims"]["site"], 1);
+    assert_eq!(log[1]["claims"]["purpose"], "launch");
+    assert_eq!(log[1]["claims"]["site"], 1);
+    assert!(log[1]["claims"].get("user").is_none());
+    // The member got the password the hub sealed, opened by the front.
+    assert_eq!(answer.env("DB_PASSWORD").as_deref(), Some(PASSWORD));
     // The next request finds the pool running: no second launch.
     assert_eq!(get(&front.socket, &member_uri(1), &[]).await.status, 200);
     assert_eq!(place.hub_log().len(), 3);
@@ -463,6 +478,9 @@ async fn the_client_never_sees_x_ss_admit_x_ss_member_link_or_the_launch() {
         )]
     );
     assert_eq!(link["body"], r#"{"localUser":42}"#);
+    assert_eq!(link["claims"]["purpose"], "link");
+    assert_eq!(link["claims"]["site"], 1);
+    assert_eq!(link["claims"]["user"], 5);
     // A hub answer never carries them either.
     let hub = get(
         &front.socket,
@@ -529,6 +547,35 @@ async fn a_launch_failure_answers_502_with_no_detail() {
         serde_json::json!({ "status": 200, "body": "{}" }),
     );
     assert_eq!(get(&front.socket, &member_uri(1), &[]).await.status, 502);
+    // So is a password sealed to another launch (P32): it opens for its own proof alone.
+    launch_ok(&place, 1);
+    let mut script: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(place.script.path().join("launch.json")).unwrap(),
+    )
+    .unwrap();
+    script["seal_jti"] = "another-launch".into();
+    place.script("launch.json", script);
+    let answer = get(&front.socket, &member_uri(1), &[]).await;
+    assert_eq!(answer.status, 502, "{}", answer.body);
+    assert_eq!(place.boots(1), 0);
+}
+
+#[tokio::test]
+async fn an_assertion_signed_for_another_installation_is_refused() {
+    // The decision names installation 1, but its assertion was signed under installation 2's secret (P34).
+    let place = Place::new();
+    admit_database(&place, 1, 1, serde_json::json!([]));
+    let mut script: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(place.script.path().join("admit.json")).unwrap(),
+    )
+    .unwrap();
+    script["decision"]["signed_for"] = installation(2).as_str().into();
+    place.script("admit.json", script);
+    launch_ok(&place, 1);
+    let front = place.front().await;
+    let answer = get(&front.socket, &member_uri(1), &[]).await;
+    assert_eq!(answer.status, 502, "{}", answer.body);
+    assert_eq!(place.boots(1) + place.boots(2), 0);
 }
 
 #[tokio::test]
@@ -577,4 +624,61 @@ async fn a_hub_blog_is_served_by_the_hub_rewritten() {
     assert_eq!(answer.param("SPEEDYSPEC_MEMBER_BLOG").as_deref(), Some("3"));
     assert_eq!(answer.param("SPEEDYSPEC_FRONT_PROOF"), None);
     assert_eq!(answer.param("SPEEDYSPEC_ADMIT"), None);
+}
+
+#[tokio::test]
+async fn an_admit_answer_without_a_decision_reaches_the_client_only_as_an_error() {
+    // The attack: a client's POST to a member path carries `rest_route` in its form body, pointing at launch or at
+    // link, with an override. WordPress on the hub may then dispatch that route instead of admit. Whatever it
+    // answers, a 2xx or 3xx without a decision never reaches the client: 502 `ss_admin_unavailable`, nothing of it.
+    let place = Place::new();
+    let front = place.front().await;
+    let leaked = format!(r#"{{"installation":"x","password":"{PASSWORD}"}}"#);
+    let cases = [
+        ("launch", "GET", 200, leaked.as_str()),
+        ("links/5", "PUT", 204, ""),
+        ("launch", "GET", 302, leaked.as_str()),
+    ];
+    for (target, method, status, body) in cases {
+        place.script(
+            "admit.json",
+            serde_json::json!({
+                "status": status,
+                "headers": [["Content-Type", "application/json"], ["Location", "https://hub.example/"]],
+                "body": body,
+            }),
+        );
+        let form = format!("rest_route=/ss-admin-api/v1/members/1/{target}");
+        let by_query = format!("{}?_method={method}", member_uri(1));
+        let query = format!("_method={method}");
+        let overrides: [(String, Vec<(&str, &str)>); 2] = [
+            (
+                member_uri(1),
+                vec![
+                    ("CONTENT_TYPE", "application/x-www-form-urlencoded"),
+                    ("HTTP_X_HTTP_METHOD_OVERRIDE", method),
+                ],
+            ),
+            (
+                by_query,
+                vec![
+                    ("CONTENT_TYPE", "application/x-www-form-urlencoded"),
+                    ("QUERY_STRING", query.as_str()),
+                ],
+            ),
+        ];
+        for (uri, extra) in &overrides {
+            let answer = send(&front.socket, "POST", uri, extra, &form).await;
+            let what = format!("{target} {status} {uri}");
+            assert_eq!(answer.status, 502, "{what}: {}", answer.body);
+            let error: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+            assert_eq!(error["code"], "ss_admin_unavailable", "{what}");
+            assert!(
+                !answer.body.contains(PASSWORD),
+                "{what}: the password leaked"
+            );
+            assert!(answer.header("Location").is_empty(), "{what}");
+        }
+    }
+    assert_eq!(place.boots(1), 0);
 }

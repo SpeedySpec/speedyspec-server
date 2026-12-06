@@ -16,7 +16,6 @@ role = "php"
 ext-php-rs = "=0.16.5"
 indexmap = "2"
 regex = "1"
-serde = { version = "1", features = ["derive"] }
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-admin-contracts.workspace = true
@@ -27,6 +26,7 @@ speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
 speedyspec-hooks.workspace = true
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 speedyspec-jws = { path = "../speedyspec-jws" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-php.workspace = true
@@ -49,6 +49,7 @@ zeroize = "1.8"
 serde_json = "1"
 speedyspec-http.workspace = true
 speedyspec-http-message = { path = "../speedyspec-http-message" }
+speedyspec-php-front = { path = "../speedyspec-php-front" }
 speedyspec-rest = { path = "../speedyspec-rest" }
 speedyspec-data.workspace = true
 speedyspec-data-query = { path = "../speedyspec-data-query" }
