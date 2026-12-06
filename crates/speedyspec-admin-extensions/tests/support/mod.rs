@@ -465,8 +465,12 @@ pub struct FakeHelpers {
     /// The named callbacks of a hook, `(callback, priority)`; a hook listed here answers `has_callbacks_except()` by
     /// them, any other by [`FakeHelpers::filters`].
     pub callbacks: RefCell<HashMap<String, Vec<(String, i64)>>>,
-    /// The files under the plugins directory that exist (`plugin_file_exists()`).
+    /// The files under the plugins directory that exist (`plugin_file_exists()`, `plugin_is_file()`).
     pub plugin_files: RefCell<Vec<String>>,
+    /// The folders under the plugins directory that exist (`plugin_file_exists()` only).
+    pub plugin_folders: RefCell<Vec<String>>,
+    /// `WP_PLUGIN_DIR` (`/var/www/wp-content/plugins` when empty).
+    pub plugin_dir: RefCell<String>,
 }
 
 /// A dependency's `(name, slug, version)`.
@@ -670,7 +674,18 @@ impl ExtensionHelpers for FakeHelpers {
         None
     }
     fn plugin_file_exists(&self, file: &str) -> bool {
+        self.plugin_is_file(file) || self.plugin_folders.borrow().iter().any(|f| f == file)
+    }
+    fn plugin_is_file(&self, file: &str) -> bool {
         self.plugin_files.borrow().iter().any(|f| f == file)
+    }
+    fn plugin_dir(&self) -> String {
+        let dir = self.plugin_dir.borrow();
+        if dir.is_empty() {
+            "/var/www/wp-content/plugins".to_owned()
+        } else {
+            dir.clone()
+        }
     }
     fn admin_file_exists(&self, file: &str) -> bool {
         self.admin_files.borrow().iter().any(|f| f == file)
@@ -1276,6 +1291,8 @@ pub struct FakeThemes {
     pub deleted_with: RefCell<Vec<Resolved>>,
     /// The editable files of each theme, relative to its folder.
     pub editable: RefCell<HashMap<String, Vec<String>>>,
+    /// `get_template()` (the active theme's own stylesheet when empty).
+    pub template: RefCell<String>,
 }
 
 impl FakeThemes {
@@ -1318,7 +1335,12 @@ impl Themes for FakeThemes {
         self.active.borrow().clone()
     }
     fn template(&self) -> String {
-        unimplemented!()
+        let template = self.template.borrow();
+        if template.is_empty() {
+            self.active.borrow().clone()
+        } else {
+            template.clone()
+        }
     }
     fn installed_folders(&self) -> Vec<String> {
         self.calls.borrow_mut().push("installed_folders".into());

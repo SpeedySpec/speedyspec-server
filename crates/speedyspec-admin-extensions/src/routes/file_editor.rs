@@ -5,7 +5,8 @@
 //!   [`validate_file`]), so that a path that leaves its theme or plugin, a file outside the plugin's own files or an
 //!   extension the editor may not change is refused before the editor is asked. Then `wp_edit_theme_plugin_file()`
 //!   ([`FileEditor::edit`]) runs under the write runner, given the loopback cookie the [`crate::LoopbackCookies`]
-//!   port mints (R7). An error answers as `save_error()` does, with the notice of
+//!   port mints (R7) only when the editor will scrape the file (a `.php` file of an active plugin, or of the active
+//!   theme or its parent), as the reference mints it only on a live scrape. An error answers as `save_error()` does, with the notice of
 //!   `wp_admin_file_editor_error_notice()`.
 //! - `POST file-editor/warning`: "I understand", as `wp_ajax_dismiss_wp_pointer()` stores it in the user's
 //!   `dismissed_wp_pointers`. No area is needed.
@@ -17,7 +18,9 @@
 //! Drifts from the reference, each only where a contract cannot answer: a theme's editable files are compared by
 //! their paths relative to the theme's folder (the reference compares absolute paths, which agree), and a file of no
 //! installed plugin skips the extension check (`wp_get_plugin_file_editable_extensions()` needs a validated plugin)
-//! and answers `invalid_plugin` where the reference may first answer `illegal_file_type`.
+//! and answers `invalid_plugin` where the reference may first answer `illegal_file_type`. A theme file's `.php` is read
+//! from the file itself, not the theme folder's absolute path (they differ only for a file named `php` in a folder
+//! whose name ends with `.`).
 
 use indexmap::IndexMap;
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
@@ -25,7 +28,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_filesystem_contracts::{EditError, EditTarget, FileEdit};
 use speedyspec_wp_meta_contracts::{MetaKey, MetaType, ObjectId};
-use speedyspec_wp_plugins_contracts::Plugins;
+use speedyspec_wp_plugins_contracts::{PluginFile, Plugins};
 use speedyspec_wp_themes_contracts::Themes;
 
 use super::plugins::{Arg, ArgKind, Given, answered, check_args, dirname, string_param};
@@ -139,12 +142,23 @@ fn save_item(p: &ExtensionPorts, call: &AdminCall) -> Result<AdminReply, ExtErro
     kind_capability(p, call.user.filter(|u| *u > 0), theme)?;
     let owner = string_param(call, if theme { "theme" } else { "plugin" }, "");
     let file = string_param(call, "file", "");
-    let resolved = if theme {
-        resolve_theme(h, require(&p.themes, "themes")?.as_ref(), &owner, &file)
+    // Whether the editor will scrape the file through the loopback (its `$is_active && 'php' === $extension`), read
+    // only once the file resolves.
+    let scraped: Box<dyn Fn() -> bool + '_> = if theme {
+        let themes = require(&p.themes, "themes")?.clone();
+        resolve_theme(h, themes.as_ref(), &owner, &file).map_err(|error| error.text(h))?;
+        let (owner, php) = (owner.clone(), is_php(&file));
+        Box::new(move || {
+            php && !owner.is_empty() && (themes.stylesheet() == owner || themes.template() == owner)
+        })
     } else {
-        resolve_plugin(h, require(&p.plugins, "plugins")?.as_ref(), &owner, &file)
+        let plugins = require(&p.plugins, "plugins")?.clone();
+        let plugin =
+            resolve_plugin(h, plugins.as_ref(), &owner, &file).map_err(|error| error.text(h))?;
+        let php = is_php(&format!("{}/{file}", h.plugin_dir()));
+        let named = !owner.is_empty();
+        Box::new(move || php && named && plugins.is_active(&plugin))
     };
-    resolved.map_err(|error| error.text(h))?;
     let editor = require(&p.file_editor, "file-editor")?.clone();
     // `wp_edit_theme_plugin_file()` is given the request's fields as sent: the owner too, even when empty.
     let edit = FileEdit {
@@ -158,7 +172,8 @@ fn save_item(p: &ExtensionPorts, call: &AdminCall) -> Result<AdminReply, ExtErro
         nonce: string_param(call, "nonce", ""),
     };
     let result = p.writes.run(PREFIX, false, &mut || {
-        let loopback = p.loopback.mint();
+        // The cookie is minted only for a save the editor scrapes, as the reference mints it on the first scrape.
+        let loopback = if scraped() { p.loopback.mint() } else { None };
         editor
             .edit(&edit, loopback.as_ref())
             .map(|()| Value::Null)
@@ -374,7 +389,7 @@ fn resolve_plugin(
     plugins: &dyn Plugins,
     owner: &str,
     file: &str,
-) -> Result<(), ExtError> {
+) -> Result<PluginFile, ExtError> {
     let t = |text: &str| h.translate(text, None);
     let not_installed = || ExtError::new("invalid_plugin", t(CANNOT_EDIT), 404);
     let installed: Vec<String> = plugins.all().into_iter().map(|data| data.file).collect();
@@ -426,19 +441,20 @@ fn resolve_plugin(
     let extensions = validated
         .as_ref()
         .map(|valid| plugins.editable_extensions(valid));
-    if code == 2 || !h.plugin_file_exists(&file) {
+    if code == 2 || !h.plugin_is_file(&file) {
         return Err(ExtError::new(
             "file_does_not_exist",
             t("File does not exist! Please double check the name and try again."),
             404,
         ));
     }
-    let Some(extensions) = extensions else {
+    let (Some(extensions), Some(validated)) = (extensions, validated) else {
         return Err(not_installed());
     };
-    if let Some((_, extension)) = file.rsplit_once('.')
-        && !extension.is_empty()
-        && !extensions.contains(&extension.to_lowercase())
+    // `preg_match( '/\.([^.]+)$/', WP_PLUGIN_DIR . '/' . $file )`: of the whole path, so a dotless file on a dotted
+    // install path has the path's "extension".
+    if let Some(extension) = extension(&format!("{}/{file}", h.plugin_dir()))
+        && !extensions.contains(&extension)
     {
         return Err(ExtError::new(
             "illegal_file_type",
@@ -446,7 +462,20 @@ fn resolve_plugin(
             403,
         ));
     }
-    Ok(())
+    Ok(validated)
+}
+
+/// `preg_match( '/\.([^.]+)$/', $path )`, lower-cased: what follows the last `.`, when anything does.
+fn extension(path: &str) -> Option<String> {
+    path.rsplit_once('.')
+        .map(|(_, extension)| extension)
+        .filter(|extension| !extension.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// `'php' === $extension` of the edited file's path.
+fn is_php(path: &str) -> bool {
+    extension(path).as_deref() == Some("php")
 }
 
 /// `plugin_basename( WP_PLUGIN_DIR . "/$file" )`: the path normalized, relative to the plugins folder, without

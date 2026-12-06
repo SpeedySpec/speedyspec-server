@@ -190,6 +190,10 @@ pub trait ExtensionHelpers: RedirectHelpers {
     fn plugin_page_hook(&self, page: &str, parent: &str) -> Option<String>;
     /// `file_exists( WP_PLUGIN_DIR . "/$file" )`.
     fn plugin_file_exists(&self, file: &str) -> bool;
+    /// `is_file( WP_PLUGIN_DIR . "/$file" )`: a file, not a folder.
+    fn plugin_is_file(&self, file: &str) -> bool;
+    /// `WP_PLUGIN_DIR`: the plugins folder's absolute path, without a trailing slash.
+    fn plugin_dir(&self) -> String;
     /// `file_exists( ABSPATH . "wp-admin/$file" )`.
     fn admin_file_exists(&self, file: &str) -> bool;
     /// `network_admin_url( $path )`.

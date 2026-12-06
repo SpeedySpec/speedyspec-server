@@ -675,3 +675,96 @@ fn warning_works_with_no_area_bound() {
         vec![(ADMIN, "plugin_editor_notice".to_owned())]
     );
 }
+
+#[test]
+fn empty_plugin_folder_is_404_before_the_port() {
+    let setup = Setup::new();
+    // `list_files()` lists an empty folder with its slash; it exists, but is no file.
+    setup
+        .plugins()
+        .files_of
+        .borrow_mut()
+        .get_mut(PLUGIN)
+        .unwrap()
+        .push("akismet/empty/".into());
+    setup
+        .world
+        .helpers
+        .plugin_folders
+        .borrow_mut()
+        .push("akismet/empty/".into());
+    refused(
+        &setup.save(Some(ADMIN), save_body("plugin", PLUGIN, "akismet/empty/")),
+        404,
+        "file_does_not_exist",
+        "File does not exist! Please double check the name and try again.",
+    );
+    setup.assert_untouched();
+}
+
+#[test]
+fn dotless_file_on_a_dotted_install_is_403() {
+    let setup = Setup::new();
+    *setup.world.helpers.plugin_dir.borrow_mut() = "/var/www/example.com/wp-content/plugins".into();
+    setup
+        .plugins()
+        .files_of
+        .borrow_mut()
+        .get_mut(PLUGIN)
+        .unwrap()
+        .push("akismet/LICENSE".into());
+    setup
+        .world
+        .helpers
+        .plugin_files
+        .borrow_mut()
+        .push("akismet/LICENSE".into());
+    // The extension is read from the whole path: `com/wp-content/plugins/akismet/license`.
+    refused(
+        &setup.save(Some(ADMIN), save_body("plugin", PLUGIN, "akismet/LICENSE")),
+        403,
+        "illegal_file_type",
+        "Files of this type are not editable.",
+    );
+    setup.assert_untouched();
+    // On a dotless install path a dotless file has no extension, and is edited.
+    *setup.world.helpers.plugin_dir.borrow_mut() = "/var/www/wp-content/plugins".into();
+    let saved = setup.save(Some(ADMIN), save_body("plugin", PLUGIN, "akismet/LICENSE"));
+    assert_eq!(saved.status, 200, "{:?}", saved.body);
+}
+
+#[test]
+fn loopback_cookie_is_minted_only_for_an_active_php_file() {
+    let setup = Setup::new();
+    setup.themes().install("parent", "Parent", false);
+    setup.themes().install("other", "Other", false);
+    for theme in ["parent", "other"] {
+        setup.themes().editable.borrow_mut().insert(
+            theme.into(),
+            vec!["style.css".into(), "functions.php".into()],
+        );
+    }
+    *setup.themes().template.borrow_mut() = "parent".into();
+    let minted = |body: Value| {
+        let before = setup.world.loopback.minted.get();
+        let reply = setup.save(Some(ADMIN), body);
+        assert_eq!(reply.status, 200, "{:?}", reply.body);
+        setup.world.loopback.minted.get() - before
+    };
+    // No live scrape, so no cookie (and no `auth_cookie`): a non-PHP file, an inactive theme or plugin.
+    assert_eq!(minted(save_body("theme", THEME, "style.css")), 0);
+    assert_eq!(minted(save_body("theme", "other", "functions.php")), 0);
+    assert_eq!(minted(save_body("plugin", PLUGIN, PLUGIN)), 0);
+    assert_eq!(minted(save_body("plugin", PLUGIN, "akismet/readme.txt")), 0);
+    // A PHP file of the active theme, its parent, or an active plugin.
+    assert_eq!(minted(save_body("theme", THEME, "functions.php")), 1);
+    assert_eq!(minted(save_body("theme", "parent", "functions.php")), 1);
+    setup.plugins().active.borrow_mut().push(PLUGIN.into());
+    assert_eq!(minted(save_body("plugin", PLUGIN, PLUGIN)), 1);
+    assert_eq!(minted(save_body("plugin", PLUGIN, "akismet/readme.txt")), 0);
+    assert_eq!(
+        setup.editor().edits.borrow().len(),
+        8,
+        "every save reached the editor"
+    );
+}

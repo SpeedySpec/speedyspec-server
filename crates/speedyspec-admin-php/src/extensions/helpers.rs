@@ -375,6 +375,17 @@ impl ExtensionHelpers for PhpExtensionHelpers {
         self.yes("file_exists", &[s(&format!("{dir}/{file}"))])
     }
 
+    fn plugin_is_file(&self, file: &str) -> bool {
+        let Some(dir) = crate::wp::constant("WP_PLUGIN_DIR") else {
+            return false;
+        };
+        self.yes("is_file", &[s(&format!("{dir}/{file}"))])
+    }
+
+    fn plugin_dir(&self) -> String {
+        crate::wp::constant("WP_PLUGIN_DIR").unwrap_or_default()
+    }
+
     fn admin_file_exists(&self, file: &str) -> bool {
         let Some(abspath) = crate::wp::constant("ABSPATH") else {
             return false;
