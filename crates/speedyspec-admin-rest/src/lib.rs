@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 mod runner;
 
-pub use runner::{AdminRouteRunner, OperationCall, Operations, path_for, with_admin_call};
+pub use runner::{AdminRouteRunner, RestRespond, path_for, with_admin_call};
 
 use speedyspec_admin::AdminRouter;
 use speedyspec_admin_contracts::{

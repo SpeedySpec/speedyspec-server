@@ -2,8 +2,9 @@
 //! table, `POST journal` replays entries through the registered admin routes as the signed-in user, inside one
 //! transaction per entry, and records each; `GET journal` lists the held ones and `discard` drops them. A resent entry
 //! is `duplicate` (the claim's primary key refuses it, MySQL error 1062), a site's table is created on first use when
-//! no migration made it (error 1146), and a route that fails after writing leaves nothing behind. The router's
-//! manifest names the feature; a worker without the admin role has none of it.
+//! no migration made it (error 1146), and a route that fails after writing leaves nothing behind. A replayed entry
+//! passes the REST server's whole pipeline, so a plugin's `rest_pre_dispatch` that blocks its route blocks it here
+//! too. A worker without a database, or without the admin role, has none of it, and its router lists no feature.
 
 mod support;
 
@@ -40,7 +41,9 @@ fn rest_classes() -> String {
 /// The release's front controller, over the worker's database:
 /// - `/seed`: the options, users and user meta tables, emptied; user 7 who may `read`; no journal table.
 /// - `/state`: the journal's rows (`null` without the table) and user 7's `meta-box-order_*` meta.
-/// - `/rest?method=&route=&query=&body=`: one REST request as user 7 (`user=0`: signed out), printed as JSON.
+/// - `/rest?method=&route=&query=&body=`: one REST request as user 7 (`user=0`: signed out), printed as JSON. A
+///   plugin's `rest_pre_dispatch` blocks the screen preferences route with `block=1`, and its `rest_post_dispatch`
+///   marks that route's answers `postDispatched`.
 ///
 /// WordPress's few functions the native areas and the screen preferences call are small stand-ins; a
 /// `wp_validate_redirect()` of a URL holding `boom` dies with 400, as a plugin's filter could.
@@ -113,6 +116,22 @@ if ( '/state' === $uri ) {{
 }}
 function journal_test_user( $user_id ) {{ return '0' === ( $_GET['user'] ?? '7' ) ? 0 : 7; }}
 add_filter( 'determine_current_user', 'journal_test_user' );
+function journal_test_pre_dispatch( $result, $server, $request ) {{
+    if ( isset( $_GET['block'] ) && false !== strpos( $request->get_route(), 'screen-preferences' ) ) {{
+        return new WP_Error( 'acme_blocked', 'Blocked by a plugin.', array( 'status' => 403 ) );
+    }}
+    return $result;
+}}
+add_filter( 'rest_pre_dispatch', 'journal_test_pre_dispatch', 10, 3 );
+function journal_test_post_dispatch( $response, $server, $request ) {{
+    if ( false !== strpos( $request->get_route(), 'screen-preferences' ) && $response->get_status() < 400 ) {{
+        $data                   = $response->get_data();
+        $data['postDispatched'] = true;
+        $response->set_data( $data );
+    }}
+    return $response;
+}}
+add_filter( 'rest_post_dispatch', 'journal_test_post_dispatch', 10, 3 );
 $GLOBALS['current_user'] = null;
 do_action( 'init' );
 $server  = new WP_REST_Server();
@@ -199,13 +218,20 @@ impl App {
 
     /// `POST journal` with `entries`: the results.
     async fn submit(&self, entries: serde_json::Value) -> Vec<serde_json::Value> {
-        let got = self
-            .rest(
-                "POST",
-                "/ss-admin-api/v1/journal",
-                Some(serde_json::json!({ "entries": entries })),
-            )
-            .await;
+        self.submit_with(entries, "").await
+    }
+
+    /// [`App::submit`] with `extra` added to the front controller's query (`&block=1`).
+    async fn submit_with(&self, entries: serde_json::Value, extra: &str) -> Vec<serde_json::Value> {
+        let body = serde_json::json!({ "entries": entries }).to_string();
+        let uri = format!(
+            "/rest?method=POST&route={}&body={}{extra}",
+            encode("/ss-admin-api/v1/journal"),
+            encode(&body)
+        );
+        let text = self.php(&uri).await;
+        let got: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or_else(|_| panic!("{text}"));
         assert_eq!(got["status"], 200, "{got}");
         got["data"]["results"]
             .as_array()
@@ -421,6 +447,36 @@ async fn failed_entry_rolls_back() {
     );
 }
 
+/// A replayed entry passes the REST server's whole pipeline: a plugin's `rest_pre_dispatch` that blocks the route
+/// fails the entry with its answer, nothing saved; unblocked, `rest_post_dispatch` sees (and marks) the reply.
+#[tokio::test(flavor = "current_thread")]
+async fn replay_runs_the_rest_pipeline() {
+    let Some(app) = App::start("journalhooks_").await else {
+        return skip();
+    };
+    app.migrate().await;
+    let blocked = "5f607182-93a4-4b52-9d4e-5f6071829304";
+    let results = app
+        .submit_with(
+            serde_json::json!([preferences(blocked, "submitdiv", None)]),
+            "&block=1",
+        )
+        .await;
+    assert_eq!(results[0]["status"], "failed", "{results:?}");
+    assert_eq!(results[0]["error"]["code"], "acme_blocked", "{results:?}");
+    assert_eq!(results[0]["error"]["data"]["status"], 403, "{results:?}");
+    assert_eq!(app.state().await["meta"], serde_json::json!([]));
+    let applied = "60718293-a4b5-4c63-8e5f-607182930415";
+    let results = app
+        .submit(serde_json::json!([preferences(applied, "submitdiv", None)]))
+        .await;
+    assert_eq!(results[0]["status"], "applied", "{results:?}");
+    assert_eq!(
+        results[0]["result"]["body"]["postDispatched"], true,
+        "{results:?}"
+    );
+}
+
 // ---- Without a database --------------------------------------------------------------------------------------------
 
 /// One `GET` of `route` through `WP_REST_Server` as user 7 who may `read`, with the helpers the router calls as small
@@ -469,15 +525,14 @@ async fn dispatch(env: &[(String, String)], route: &str) -> serde_json::Value {
         .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()))
 }
 
+/// The router names the journal only where it can work: the admin API's worker without a database does not register
+/// it, so `features` is empty. (With a database the route is registered, as the MySQL tests above show, and the
+/// router lists every registered journal route as `journal`: the shell's router test pins that.)
 #[tokio::test(flavor = "current_thread")]
-async fn router_features_include_journal() {
+async fn router_features_omit_journal_without_a_database() {
     let got = dispatch(&[admin_role()], "/ss-admin-api/v1/router").await;
     assert_eq!(got["status"], 200, "{got}");
-    assert_eq!(
-        got["data"]["features"],
-        serde_json::json!(["journal"]),
-        "{got}"
-    );
+    assert_eq!(got["data"]["features"], serde_json::json!([]), "{got}");
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -485,8 +540,8 @@ async fn journal_hidden_on_public_worker() {
     let got = dispatch(&[], "/ss-admin-api/v1/journal").await;
     assert_eq!(got["status"], 404, "{got}");
     assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
-    // The admin API's worker has it (signed in, no database: the journal is unavailable, the list empty).
+    // Nor does the admin API's worker without a database: with no store the journal is not registered.
     let got = dispatch(&[admin_role()], "/ss-admin-api/v1/journal").await;
-    assert_eq!(got["status"], 200, "{got}");
-    assert_eq!(got["data"], serde_json::json!([]), "{got}");
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
 }

@@ -9,17 +9,23 @@ use std::rc::Rc;
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, RouteRegistry};
 use speedyspec_admin_journal_contracts::{
     Claim, EntryBase, EntryId, EntryResult, EntryStatus, EntryTransaction, FieldDiff, FieldSources,
-    JournalEntry, JournalStore, PURGE_LIMIT, RETENTION_SECS, RouteRunner, StoredEntry,
+    JournalEntry, JournalError, JournalStore, PURGE_LIMIT, RETENTION_SECS, RouteRunner,
+    StoredEntry,
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_text_diff_contracts::SequenceDiffer;
 
 use crate::outcome::{
-    Outcome, answer, error, error_with, failed, in_progress, resolve_error, store_error,
+    Outcome, admin_error, answer, error, error_with, failed, in_progress, refused, resolve_error,
+    store_error,
 };
 use crate::review::{Review, review};
-use crate::{AsOfClock, as_of_ms, merge_field, merged_value};
+use crate::{AsOfClock, WallClock, as_of_ms, merge_field, merged_value};
+
+/// Where the journal logs its own failures (its store's and its transaction's): a client only sees the generic
+/// `ss_admin_journal_store` error, so the cause is kept here.
+pub type ErrorLog = Rc<dyn Fn(&str)>;
 
 /// The methods an entry may replay, in the order a route's default is picked from.
 const WRITE_METHODS: [RestMethod; 4] = [
@@ -43,11 +49,17 @@ pub struct ReplayPorts {
     pub sources: Rc<dyn FieldSources>,
     /// The clock routes read; scoped to the entry's as-of time while it replays.
     pub clock: Rc<AsOfClock>,
+    /// The wall clock: when a claim, a reclaim or a record happens, read at that moment (never the as-of clock, which
+    /// answers the entry's time while it replays, nor the batch's receipt time, which an entry late in a long batch
+    /// has long passed).
+    pub wall_clock: WallClock,
     /// The line differ the long-text merge uses.
     pub differ: Rc<dyn SequenceDiffer>,
     /// Runs after every rollback of a route that ran: flushes the runtime object cache (R4), so nothing the
     /// rolled-back writes cached survives them.
     pub after_rollback: Rc<dyn Fn()>,
+    /// Logs the journal's own failures, once where each is mapped to `ss_admin_journal_store`.
+    pub log: ErrorLog,
 }
 
 /// How the user settles an entry held for review.
@@ -107,7 +119,6 @@ struct Job<'a> {
     entry: &'a JournalEntry,
     method: RestMethod,
     as_of_ms: i64,
-    now_ms: i64,
     review: Review<'a>,
 }
 
@@ -135,6 +146,9 @@ impl Replay {
 
     /// Applies a batch for `user`, received at `received_ms`: purges expired rows (at most [`PURGE_LIMIT`]), then
     /// applies the entries in `(as_of_ms, id)` order. The results come back in the order the entries were given.
+    ///
+    /// `received_ms` corrects the entries' clock skew, and decides expiry and what the purge removes; claims and
+    /// records are stamped with the wall clock when they happen.
     pub fn apply(
         &self,
         user: u64,
@@ -142,10 +156,13 @@ impl Replay {
         received_ms: i64,
     ) -> Vec<EntryResult> {
         // A failed purge only leaves old rows for the next batch.
-        let _ = self
+        if let Err(failure) = self
             .ports
             .store
-            .purge(received_ms - RETENTION_SECS * 1000, PURGE_LIMIT);
+            .purge(received_ms - RETENTION_SECS * 1000, PURGE_LIMIT)
+        {
+            self.store_failure(&failure);
+        }
         let mut order: Vec<(i64, usize)> = entries
             .iter()
             .enumerate()
@@ -168,15 +185,15 @@ impl Replay {
     ///
     /// When a field's current value changed since the diff was stored, the diff is merged again and the entry stays
     /// held (answered `needs-review`). A resolve that stops (stale, [`ResolveError::Conflict`],
-    /// [`ResolveError::Unresolved`]) leaves the entry held. A replayed resolve is never held again.
+    /// [`ResolveError::Unresolved`]) leaves the entry held, and so does one the journal cannot finish (its route
+    /// refused, its store failing). A replayed resolve is never held again.
     pub fn resolve(
         &self,
         user: u64,
         id: &EntryId,
         resolution: Resolution,
-        now_ms: i64,
     ) -> Result<EntryResult, ResolveError> {
-        let row = self.held_row(user, id, &[EntryStatus::NeedsReview], now_ms)?;
+        let row = self.held_row(user, id, &[EntryStatus::NeedsReview])?;
         let held = row.result.clone().unwrap_or_else(|| answer(&row));
         let stored = held.diff.clone().unwrap_or_default();
         let method = self.method(&row.entry);
@@ -185,7 +202,6 @@ impl Replay {
             entry: &row.entry,
             method: *method.as_ref().unwrap_or(&RestMethod::Post),
             as_of_ms: row.as_of_ms,
-            now_ms,
             review: Review::Resolve {
                 resolution: &resolution,
                 stored: &stored,
@@ -200,23 +216,13 @@ impl Replay {
 
     /// Drops `user`'s held entry `id`: it is kept as `discarded` (with its held result) until retention purges it,
     /// so a resend answers `duplicate`. Answers `{id, status: "discarded"}`.
-    pub fn discard(
-        &self,
-        user: u64,
-        id: &EntryId,
-        now_ms: i64,
-    ) -> Result<EntryResult, ResolveError> {
-        let row = self.held_row(
-            user,
-            id,
-            &[EntryStatus::NeedsReview, EntryStatus::Refused],
-            now_ms,
-        )?;
+    pub fn discard(&self, user: u64, id: &EntryId) -> Result<EntryResult, ResolveError> {
+        let row = self.held_row(user, id, &[EntryStatus::NeedsReview, EntryStatus::Refused])?;
         let kept = row.result.clone().unwrap_or_else(|| answer(&row));
         self.ports
             .store
-            .record(id, EntryStatus::Discarded, &kept, now_ms)
-            .map_err(|_| store_error())?;
+            .record(id, EntryStatus::Discarded, &kept, self.now())
+            .map_err(|failure| self.store_failure(&failure))?;
         Ok(EntryResult {
             id: id.clone(),
             status: EntryStatus::Discarded,
@@ -239,7 +245,18 @@ impl Replay {
         self.ports
             .store
             .held(user, statuses, page, per_page)
-            .map_err(|_| ResolveError::Admin(store_error()))
+            .map_err(|failure| ResolveError::Admin(self.store_failure(&failure)))
+    }
+
+    /// The wall clock's time now.
+    fn now(&self) -> i64 {
+        (self.ports.wall_clock)()
+    }
+
+    /// Logs the journal's own `failure` and answers the generic store error a client sees.
+    fn store_failure(&self, failure: &JournalError) -> AdminError {
+        (self.ports.log)(&format!("speedyspec admin journal: {failure}"));
+        store_error()
     }
 
     /// The fixed steps for one entry of a batch.
@@ -251,7 +268,7 @@ impl Replay {
         received_ms: i64,
     ) -> EntryResult {
         let checked = self.validate(entry, as_of, received_ms);
-        let (entry, as_of, checked) = match self.claim(user, entry, as_of, received_ms) {
+        let (entry, as_of, checked) = match self.claim(user, entry, as_of) {
             Claimed::Answer(result) => return *result,
             Claimed::Fresh => (entry.clone(), as_of, checked),
             Claimed::Retry(row) => {
@@ -264,19 +281,19 @@ impl Replay {
             Err(failure) => {
                 let result = failed(&entry.id, as_of, failure);
                 return self
-                    .record(&entry.id, result, received_ms)
-                    .unwrap_or_else(|e| failed(&entry.id, as_of, resolve_error(&e)));
+                    .record(&entry.id, result)
+                    .unwrap_or_else(|e| refused(&entry.id, as_of, resolve_error(&e)));
             }
         };
+        // An error here is the journal's own (its store's): never final, the entry is answered held.
         self.replay(&Job {
             user,
             entry: &entry,
             method,
             as_of_ms: as_of,
-            now_ms: received_ms,
             review: Review::Apply(entry.review),
         })
-        .unwrap_or_else(|e| failed(&entry.id, as_of, resolve_error(&e)))
+        .unwrap_or_else(|e| refused(&entry.id, as_of, resolve_error(&e)))
     }
 
     /// Step 1: the method the entry replays with, or why it never replays.
@@ -333,15 +350,16 @@ impl Replay {
         }
     }
 
-    /// Step 2: claims the entry's id for `user`, or answers for the row already there.
-    fn claim(&self, user: u64, entry: &JournalEntry, as_of: i64, now_ms: i64) -> Claimed {
-        match self.ports.store.claim(entry, user, as_of, now_ms) {
+    /// Step 2: claims the entry's id for `user`, or answers for the row already there. A store failure answers the
+    /// entry held (`refused`): nothing about it is known yet, so nothing is final.
+    fn claim(&self, user: u64, entry: &JournalEntry, as_of: i64) -> Claimed {
+        match self.ports.store.claim(entry, user, as_of, self.now()) {
             Ok(Claim::Claimed) => Claimed::Fresh,
-            Ok(Claim::Existing(row)) => self.existing(user, &entry.id, as_of, row, now_ms, true),
-            Err(_) => Claimed::Answer(Box::new(failed(
+            Ok(Claim::Existing(row)) => self.existing(user, &entry.id, as_of, row, true),
+            Err(failure) => Claimed::Answer(Box::new(refused(
                 &entry.id,
                 as_of,
-                resolve_error(&ResolveError::Admin(store_error())),
+                admin_error(&self.store_failure(&failure)),
             ))),
         }
     }
@@ -355,7 +373,6 @@ impl Replay {
         id: &EntryId,
         as_of: i64,
         row: StoredEntry,
-        now_ms: i64,
         retry: bool,
     ) -> Claimed {
         if row.user != user {
@@ -375,17 +392,21 @@ impl Replay {
                 match self
                     .ports
                     .store
-                    .reclaim(id, user, &[EntryStatus::Refused], now_ms)
+                    .reclaim(id, user, &[EntryStatus::Refused], self.now())
                 {
                     Ok(true) => Claimed::Retry(Box::new(row)),
                     Ok(false) => match self.ports.store.find(id) {
-                        Ok(Some(now)) => self.existing(user, id, as_of, now, now_ms, false),
-                        _ => Claimed::Answer(Box::new(in_progress(id, row.as_of_ms))),
+                        Ok(Some(now)) => self.existing(user, id, as_of, now, false),
+                        Ok(None) => Claimed::Answer(Box::new(in_progress(id, row.as_of_ms))),
+                        Err(failure) => {
+                            self.store_failure(&failure);
+                            Claimed::Answer(Box::new(in_progress(id, row.as_of_ms)))
+                        }
                     },
-                    Err(_) => Claimed::Answer(Box::new(failed(
+                    Err(failure) => Claimed::Answer(Box::new(refused(
                         id,
                         as_of,
-                        resolve_error(&ResolveError::Admin(store_error())),
+                        admin_error(&self.store_failure(&failure)),
                     ))),
                 }
             }
@@ -403,13 +424,9 @@ impl Replay {
     /// Steps 3–7: as of the entry's time, inside one transaction, merge and run (a panic caught), then record.
     fn replay(&self, job: &Job<'_>) -> Result<EntryResult, ResolveError> {
         let _as_of = self.ports.clock.scope(job.as_of_ms);
-        if self.ports.transaction.begin().is_err() {
-            let result = failed(
-                &job.entry.id,
-                job.as_of_ms,
-                resolve_error(&ResolveError::Admin(store_error())),
-            );
-            return self.record(&job.entry.id, result, job.now_ms);
+        if let Err(failure) = self.ports.transaction.begin() {
+            let error = admin_error(&self.store_failure(&failure));
+            return self.not_settled(job, error);
         }
         let outcome =
             catch_unwind(AssertUnwindSafe(|| self.merge_and_run(job))).unwrap_or_else(|_| {
@@ -443,9 +460,13 @@ impl Replay {
         if let Some(base) = &job.entry.base {
             diff = match self.merge(base, &mut call) {
                 Ok(diff) => diff,
-                // A held entry stays held when its merge can no longer be made; the user sees why.
+                // A held entry stays held when its merge can no longer be made, or is refused for now (its route
+                // gone, a later release's): the user sees why, and the stored diff is kept.
                 Err(outcome) => match (*outcome, &job.review) {
-                    (Outcome::Failed { error, .. }, Review::Resolve { .. }) => {
+                    (
+                        Outcome::Failed { error, .. } | Outcome::Refused { error, .. },
+                        Review::Resolve { .. },
+                    ) => {
                         return Outcome::Keep(error);
                     }
                     (outcome, _) => return outcome,
@@ -575,8 +596,8 @@ impl Replay {
         Ok(diff)
     }
 
-    /// Step 7: ends the transaction as the outcome says and records the result; a failing record or commit rolls
-    /// back and answers the store's error.
+    /// Step 7: ends the transaction as the outcome says and records the result. A failing record or commit rolls
+    /// back and is never final ([`Replay::not_settled`]).
     fn settle(&self, job: &Job<'_>, outcome: Outcome) -> Result<EntryResult, ResolveError> {
         let id = &job.entry.id;
         let held = |diff: Vec<FieldDiff>| EntryResult {
@@ -612,6 +633,11 @@ impl Replay {
                 self.ports.transaction.rollback();
                 return self.keep_held(job, error);
             }
+            // A resolve the route refuses stays held for review, its stored diff kept.
+            Outcome::Refused { error, ran, .. } if matches!(job.review, Review::Resolve { .. }) => {
+                self.roll_back(ran);
+                return self.keep_held(job, error);
+            }
             Outcome::Refused { error, reply, ran } => {
                 return self.undo(job, EntryStatus::Refused, error, reply, ran);
             }
@@ -622,25 +648,39 @@ impl Replay {
         let saved = self
             .ports
             .store
-            .record(id, result.status, &result, job.now_ms)
+            .record(id, result.status, &result, self.now())
             .and_then(|()| self.ports.transaction.commit());
-        if saved.is_err() {
-            self.ports.transaction.rollback();
-            (self.ports.after_rollback)();
-            let failure = failed(
-                id,
-                job.as_of_ms,
-                resolve_error(&ResolveError::Admin(store_error())),
-            );
-            let _ = self
-                .ports
-                .store
-                .record(id, failure.status, &failure, job.now_ms);
-            return Err(ResolveError::Admin(store_error()));
+        if let Err(failure) = saved {
+            self.roll_back(true);
+            let error = admin_error(&self.store_failure(&failure));
+            return self.not_settled(job, error);
         }
         match stop {
             Some(stop) => Err(stop),
             None => Ok(result),
+        }
+    }
+
+    /// The journal's own failure (a transaction that would not begin or commit, a record that failed) is never final:
+    /// an applied entry is recorded `refused` with `error`, so a resend retries it (R8); a resolved one stays held for
+    /// review. When even that record fails, the row keeps its `Applying` claim until [`CLAIM_TTL_SECS`] lets a resend
+    /// take it over, and the store's error is answered.
+    ///
+    /// [`CLAIM_TTL_SECS`]: speedyspec_admin_journal_contracts::CLAIM_TTL_SECS
+    fn not_settled(&self, job: &Job<'_>, error: Value) -> Result<EntryResult, ResolveError> {
+        match job.review {
+            Review::Resolve { .. } => self.keep_held(job, error),
+            Review::Apply(_) => {
+                self.record(&job.entry.id, refused(&job.entry.id, job.as_of_ms, error))
+            }
+        }
+    }
+
+    /// Rolls the entry's transaction back, flushing the runtime cache when the route `ran`.
+    fn roll_back(&self, ran: bool) {
+        self.ports.transaction.rollback();
+        if ran {
+            (self.ports.after_rollback)();
         }
     }
 
@@ -659,7 +699,7 @@ impl Replay {
             diff: Some(stored),
             error: None,
         };
-        let held = self.record(&job.entry.id, held, job.now_ms)?;
+        let held = self.record(&job.entry.id, held)?;
         Ok(EntryResult {
             error: Some(error),
             ..held
@@ -676,10 +716,7 @@ impl Replay {
         reply: Option<AdminReply>,
         ran: bool,
     ) -> Result<EntryResult, ResolveError> {
-        self.ports.transaction.rollback();
-        if ran {
-            (self.ports.after_rollback)();
-        }
+        self.roll_back(ran);
         let result = EntryResult {
             id: job.entry.id.clone(),
             status,
@@ -688,20 +725,15 @@ impl Replay {
             diff: None,
             error: Some(error),
         };
-        self.record(&job.entry.id, result, job.now_ms)
+        self.record(&job.entry.id, result)
     }
 
-    /// Records `result` outside a transaction and answers it.
-    fn record(
-        &self,
-        id: &EntryId,
-        result: EntryResult,
-        now_ms: i64,
-    ) -> Result<EntryResult, ResolveError> {
+    /// Records `result` outside a transaction, stamped with the wall clock now, and answers it.
+    fn record(&self, id: &EntryId, result: EntryResult) -> Result<EntryResult, ResolveError> {
         self.ports
             .store
-            .record(id, result.status, &result, now_ms)
-            .map_err(|_| ResolveError::Admin(store_error()))?;
+            .record(id, result.status, &result, self.now())
+            .map_err(|failure| ResolveError::Admin(self.store_failure(&failure)))?;
         Ok(result)
     }
 
@@ -715,12 +747,11 @@ impl Replay {
         user: u64,
         id: &EntryId,
         statuses: &[EntryStatus],
-        now_ms: i64,
     ) -> Result<StoredEntry, ResolveError> {
         let store = &self.ports.store;
         let row = store
             .find(id)
-            .map_err(|_| store_error())?
+            .map_err(|failure| self.store_failure(&failure))?
             .filter(|row| row.user == user)
             .ok_or(ResolveError::NotFound)?;
         if row.status == EntryStatus::Applying {
@@ -730,8 +761,8 @@ impl Replay {
             return Err(ResolveError::NotFound);
         }
         let won = store
-            .reclaim(id, user, statuses, now_ms)
-            .map_err(|_| store_error())?;
+            .reclaim(id, user, statuses, self.now())
+            .map_err(|failure| self.store_failure(&failure))?;
         if won {
             Ok(row)
         } else {

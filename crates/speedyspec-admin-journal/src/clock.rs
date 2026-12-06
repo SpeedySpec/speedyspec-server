@@ -6,6 +6,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use speedyspec_admin_journal_contracts::AdminClock;
 
+/// The wall clock a replay stamps claims and records with: milliseconds since the Unix epoch, read at each call.
+pub type WallClock = Rc<dyn Fn() -> i64>;
+
+/// The operating system's time in milliseconds since the Unix epoch (negative before it).
+pub fn system_ms() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_millis()).unwrap_or(i64::MAX),
+        Err(before) => -i64::try_from(before.duration().as_millis()).unwrap_or(i64::MAX),
+    }
+}
+
 /// The server time an offline entry was made, corrected for the client's clock skew.
 ///
 /// The skew is `received_ms - client_now_ms`: how far the client's clock was from the server's when the batch
@@ -37,12 +48,7 @@ impl AsOfClock {
 
     /// A clock over the operating system's time.
     pub fn system() -> Self {
-        Self::new(Rc::new(|| {
-            match SystemTime::now().duration_since(UNIX_EPOCH) {
-                Ok(after) => i64::try_from(after.as_millis()).unwrap_or(i64::MAX),
-                Err(before) => -i64::try_from(before.duration().as_millis()).unwrap_or(i64::MAX),
-            }
-        }))
+        Self::new(Rc::new(system_ms))
     }
 
     /// Makes `as_of_ms` the time until the returned guard drops, when the previous value is restored.

@@ -57,7 +57,7 @@ use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
-pub use journal::flush_runtime_cache;
+pub use journal::{flush_runtime_cache, journal_error_log};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};

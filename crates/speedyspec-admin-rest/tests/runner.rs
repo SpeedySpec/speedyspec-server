@@ -1,5 +1,5 @@
 //! `AdminRouteRunner`: any registered admin route, run in-process by name, its capability checked as the call's user
-//! at run time.
+//! at run time, answered through the REST server's own pipeline (`RestServer::respond`), hooks and all.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -12,14 +12,19 @@ use speedyspec_admin_contracts::{
 };
 use speedyspec_admin_journal_contracts::RouteRunner;
 use speedyspec_admin_rest::{
-    AdminOperationRoute, AdminRouteRunner, OperationCall, Operations, PlainAsOperation, path_for,
-    with_admin_call,
+    AdminOperationRoute, AdminRestRoutes, AdminRouteRunner, PlainAsOperation, RestRespond,
+    bind_operation_routes, path_for, with_admin_call,
 };
+use speedyspec_container::Container;
+use speedyspec_http_message::HttpServerRequest;
 use speedyspec_operation::{Operation, Registries, S};
 use speedyspec_operation_contracts::{Caller, Category, Identity, OperationError, Value};
 use speedyspec_operation_contracts::{RawInput, RawOutput};
-use speedyspec_rest::current_request;
-use speedyspec_rest_contracts::RestMethod;
+use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
+use speedyspec_rest::{RestServer, RestTransport, current_request};
+use speedyspec_rest_contracts::{RestHooks, RestMethod, RestOutcome, RestResponse, SharedRequest};
+use speedyspec_transport::{MemoryBindingStore, TransportRegistry};
+use speedyspec_transport_contracts::Authenticator;
 
 const PLAIN: &str = "ss-admin-api/journal-test";
 const OPERATION: &str = "ss-admin-api/journal-test-op";
@@ -137,39 +142,216 @@ fn call(route: &str, method: RestMethod, params: &[(&str, &str)], user: Option<u
     }
 }
 
-fn runner(
-    handler: Rc<Recorder>,
-    allow: bool,
-    operations: Option<OperationCall>,
-) -> AdminRouteRunner {
-    let r = registries();
-    AdminRouteRunner::new(
-        registry(handler),
-        Rc::new(Fake { allow }),
-        operations.map(|call| Operations::new(call, r.clone(), r)),
-    )
+/// The REST hooks a plugin could add: `rest_pre_dispatch` blocks paths holding `blocked`; every hook is logged;
+/// `rest_post_dispatch` marks the response it sees.
+#[derive(Default)]
+struct Hooks {
+    log: RefCell<Vec<String>>,
+    blocked: RefCell<Option<String>>,
+}
+impl Hooks {
+    fn hit(&self, hook: &str, request: &SharedRequest) {
+        self.log
+            .borrow_mut()
+            .push(format!("{hook} {}", request.borrow().path));
+    }
+}
+impl RestHooks for Hooks {
+    fn authentication_errors(&self) -> Result<(), OperationError> {
+        Ok(())
+    }
+    fn endpoints(&self, routes: Vec<String>) -> Vec<String> {
+        routes
+    }
+    fn pre_dispatch(&self, request: &SharedRequest) -> Option<RestOutcome> {
+        self.hit("pre_dispatch", request);
+        let blocked = self.blocked.borrow().clone()?;
+        request.borrow().path.contains(&blocked).then(|| {
+            Err(OperationError::new(
+                "acme_blocked",
+                Category::PermissionDenied,
+                "Blocked by a plugin.",
+            ))
+        })
+    }
+    fn before_callbacks(&self, request: &SharedRequest) -> Result<(), OperationError> {
+        self.hit("before_callbacks", request);
+        Ok(())
+    }
+    fn dispatch_request(&self, request: &SharedRequest) -> Option<RestOutcome> {
+        self.hit("dispatch_request", request);
+        None
+    }
+    fn prepare_item(&self, _: &str, response: RestResponse, _: &SharedRequest) -> RestResponse {
+        response
+    }
+    fn after_callbacks(&self, outcome: RestOutcome, request: &SharedRequest) -> RestOutcome {
+        self.hit("after_callbacks", request);
+        outcome
+    }
+    fn post_dispatch(&self, mut response: RestResponse, request: &SharedRequest) -> RestResponse {
+        self.hit("post_dispatch", request);
+        response
+            .headers
+            .insert("X-Post-Dispatch".into(), response.status.to_string());
+        response
+    }
+    fn pre_serve(&self, _: &RestResponse, _: &SharedRequest) -> bool {
+        false
+    }
+}
+
+/// Never asked: an in-process request carries its caller.
+struct NoAuth;
+impl Authenticator<HttpServerRequest> for NoAuth {
+    fn authenticate(&self, _: &HttpServerRequest) -> Result<Caller, OperationError> {
+        unreachable!("respond never authenticates")
+    }
+}
+
+/// An operation route's answer as the composition root binds it: a neutral handler over [`AdminOperationRoute`].
+struct Dispatched(AdminOperationRoute);
+impl OperationHandler for Dispatched {
+    fn handle(
+        &self,
+        _: Box<dyn std::any::Any>,
+        _: &Caller,
+    ) -> Result<Box<dyn std::any::Any>, OperationError> {
+        unreachable!("neutral only")
+    }
+    fn neutral(&self) -> bool {
+        true
+    }
+    fn handle_neutral(&self, _: &Value, caller: &Caller) -> Result<Value, OperationError> {
+        self.0.answer(caller)
+    }
+}
+
+/// The request an operation saw: method, path, matched route and its `context` query value.
+type SeenRequest = Option<(RestMethod, String, Option<String>, Value)>;
+type SeenInputs = Rc<RefCell<Vec<(Value, SeenRequest)>>>;
+
+/// `ITEM`'s handler: records its input and the REST request being dispatched.
+struct Item(SeenInputs);
+impl OperationHandler for Item {
+    fn handle(
+        &self,
+        _: Box<dyn std::any::Any>,
+        _: &Caller,
+    ) -> Result<Box<dyn std::any::Any>, OperationError> {
+        unreachable!("neutral only")
+    }
+    fn neutral(&self) -> bool {
+        true
+    }
+    fn handle_neutral(&self, input: &Value, _: &Caller) -> Result<Value, OperationError> {
+        let request = current_request().map(|r| {
+            let r = r.borrow();
+            (
+                r.method,
+                r.path.clone(),
+                r.route.clone(),
+                r.query_params
+                    .get("context")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            )
+        });
+        self.0.borrow_mut().push((input.clone(), request));
+        Ok(Value::Null)
+    }
+}
+
+/// The admin routes, their REST server and a runner over both.
+struct World {
+    plain: Rc<Recorder>,
+    shell: Rc<dyn PlainRouteHandler>,
+    hooks: Rc<Hooks>,
+    items: SeenInputs,
+    runner: AdminRouteRunner,
+}
+
+impl World {
+    fn new(allow: bool) -> World {
+        World::with_shell(allow, Rc::new(Created::default()))
+    }
+
+    /// The operation route answered by `shell`.
+    fn with_shell(allow: bool, shell: Rc<dyn PlainRouteHandler>) -> World {
+        let plain = Rc::new(Recorder::default());
+        let routes = registry(plain.clone());
+        let r = registries();
+        let container = Rc::new(Container::new());
+        let operation: Rc<dyn OperationHandler> = Rc::new(Dispatched(AdminOperationRoute::new(
+            name(OPERATION),
+            Rc::new(PlainAsOperation(shell.clone())),
+        )));
+        bind_handler(&container, OPERATION, move |_, _| Ok(operation.clone()));
+        let items: SeenInputs = Rc::new(RefCell::new(Vec::new()));
+        let item: Rc<dyn OperationHandler> = Rc::new(Item(items.clone()));
+        bind_handler(&container, ITEM, move |_, _| Ok(item.clone()));
+        let bindings = Rc::new(MemoryBindingStore::new());
+        bind_operation_routes(routes.as_ref(), bindings.as_ref(), true);
+        let transports = TransportRegistry::new(bindings);
+        transports
+            .install(Rc::new(RestTransport::new(r.clone())))
+            .unwrap();
+        let exposure = Rc::new(transports.expose(&r).unwrap());
+        let hooks = Rc::new(Hooks::default());
+        let server = Rc::new(
+            RestServer::new(
+                container,
+                r,
+                exposure,
+                hooks.clone(),
+                Rc::new(NoAuth),
+                "http://x.test/wp-json",
+            )
+            .with_native_routes(Rc::new(AdminRestRoutes::new(routes.clone(), true))),
+        );
+        let respond: RestRespond = Rc::new(move |request: SharedRequest, caller: &Caller| {
+            Some(server.respond(request, caller))
+        });
+        World {
+            plain,
+            shell,
+            hooks,
+            items,
+            runner: AdminRouteRunner::new(routes, Rc::new(Fake { allow }), respond),
+        }
+    }
+
+    fn run(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        self.runner.run(call)
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.hooks.log.borrow().clone()
+    }
 }
 
 #[test]
 fn runs_plain_route() {
-    let handler = Rc::new(Recorder::default());
-    let reply = runner(handler.clone(), true, None)
+    let w = World::new(true);
+    let reply = w
         .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], Some(7)))
         .unwrap();
     assert_eq!(reply.status, 200);
-    let calls = handler.calls.borrow();
+    assert_eq!(reply.body, Value::map([("id", Value::from("7"))]));
+    let calls = w.plain.calls.borrow();
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].body,
         Value::map([("title", Value::from("Offline"))])
     );
     assert_eq!(calls[0].user, Some(7));
+    assert_eq!(calls[0].path_params.get("id"), Some(&Value::from("7")));
 }
 
 #[test]
 fn unknown_route_unavailable() {
-    let handler = Rc::new(Recorder::default());
-    let error = runner(handler, true, None)
+    let w = World::new(true);
+    let error = w
         .run(&call(
             "ss-admin-api/nowhere",
             RestMethod::Post,
@@ -183,43 +365,55 @@ fn unknown_route_unavailable() {
             area: "route".into()
         }
     );
+    assert!(w.log().is_empty(), "the server is never asked");
+}
+
+/// Where no REST server is available the route is unavailable for now (the journal holds the entry).
+#[test]
+fn no_server_unavailable() {
+    let plain = Rc::new(Recorder::default());
+    let runner = AdminRouteRunner::new(
+        registry(plain.clone()),
+        Rc::new(Fake { allow: true }),
+        Rc::new(|_: SharedRequest, _: &Caller| None),
+    );
+    let error = runner
+        .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], Some(7)))
+        .unwrap_err();
+    assert_eq!(
+        error,
+        AdminError::Unavailable {
+            area: "rest".into()
+        }
+    );
+    assert!(plain.calls.borrow().is_empty());
 }
 
 #[test]
 fn wrong_method_invalid() {
-    let handler = Rc::new(Recorder::default());
-    let error = runner(handler.clone(), true, None)
+    let w = World::new(true);
+    let error = w
         .run(&call(PLAIN, RestMethod::Delete, &[("id", "7")], Some(7)))
         .unwrap_err();
     assert!(matches!(error, AdminError::InvalidRoute(_)), "{error:?}");
-    assert!(handler.calls.borrow().is_empty());
+    assert!(w.plain.calls.borrow().is_empty());
 }
 
 #[test]
 fn path_params_validated() {
-    let handler = Rc::new(Recorder::default());
-    let runner = runner(handler.clone(), true, None);
-    let error = runner
+    let w = World::new(true);
+    let error = w
         .run(&call(PLAIN, RestMethod::Post, &[("id", "x")], Some(7)))
         .unwrap_err();
     assert!(matches!(error, AdminError::InvalidRoute(_)), "{error:?}");
-    let missing = runner
+    let missing = w
         .run(&call(PLAIN, RestMethod::Post, &[], Some(7)))
         .unwrap_err();
     assert!(
         matches!(missing, AdminError::InvalidRoute(_)),
         "{missing:?}"
     );
-    assert!(handler.calls.borrow().is_empty());
-
-    let reply = runner
-        .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], Some(7)))
-        .unwrap();
-    assert_eq!(reply.body, Value::map([("id", Value::from("7"))]));
-    assert_eq!(
-        handler.calls.borrow()[0].path_params.get("id"),
-        Some(&Value::from("7"))
-    );
+    assert!(w.plain.calls.borrow().is_empty());
 }
 
 #[test]
@@ -247,8 +441,8 @@ fn path_value_escaped() {
 
 #[test]
 fn capability_checked_now() {
-    let handler = Rc::new(Recorder::default());
-    let error = runner(handler.clone(), false, None)
+    let w = World::new(false);
+    let error = w
         .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], Some(7)))
         .unwrap_err();
     assert_eq!(
@@ -259,23 +453,24 @@ fn capability_checked_now() {
             status: 403,
         }
     );
-    assert!(handler.calls.borrow().is_empty());
+    assert!(w.plain.calls.borrow().is_empty());
 }
 
 #[test]
 fn no_user_401() {
-    let handler = Rc::new(Recorder::default());
-    let error = runner(handler.clone(), true, None)
+    let w = World::new(true);
+    let error = w
         .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], None))
         .unwrap_err();
     assert!(
         matches!(&error, AdminError::Handler { code, status: 401, .. } if code == "rest_not_logged_in"),
         "{error:?}"
     );
-    assert!(handler.calls.borrow().is_empty());
+    assert!(w.plain.calls.borrow().is_empty());
 }
 
 /// The shell's handler of the operation route: answers 201 with what it received.
+#[derive(Default)]
 struct Created {
     seen: RefCell<Vec<AdminCall>>,
 }
@@ -290,62 +485,29 @@ impl PlainRouteHandler for Created {
     }
 }
 
-/// What the dispatcher was called with: operation, input, user, transport.
-type Dispatched = Rc<RefCell<Vec<(String, Value, Option<u64>, String)>>>;
-
-/// The REST dispatcher as the composition root passes it: here it calls the operation route's `answer` directly.
-fn dispatcher(route: Rc<AdminOperationRoute>, seen: Dispatched) -> OperationCall {
-    Rc::new(move |operation: &str, input: Value, caller: &Caller| {
-        seen.borrow_mut().push((
-            operation.to_owned(),
-            input,
-            caller.user,
-            caller.transport.clone(),
-        ));
-        route.answer(caller)
-    })
-}
-
+/// An operation route runs through the server's dispatcher: the shell's handler gets the call the REST request
+/// makes, and its reply's status and headers come back.
 #[test]
-fn operation_route_through_dispatcher() {
-    let shell = Rc::new(Created {
-        seen: RefCell::new(Vec::new()),
-    });
-    let route = Rc::new(AdminOperationRoute::new(
-        name(OPERATION),
-        Rc::new(PlainAsOperation(shell.clone())),
-    ));
-    let seen = Rc::new(RefCell::new(Vec::new()));
-    let reply = runner(
-        Rc::new(Recorder::default()),
-        true,
-        Some(dispatcher(route, seen.clone())),
-    )
-    .run(&call(
-        OPERATION,
-        RestMethod::Post,
-        &[("page", "general")],
-        Some(7),
-    ))
-    .unwrap();
+fn operation_route_through_the_server() {
+    let shell = Rc::new(Created::default());
+    let w = World::with_shell(true, shell.clone());
+    let reply = w
+        .run(&call(
+            OPERATION,
+            RestMethod::Post,
+            &[("page", "general")],
+            Some(7),
+        ))
+        .unwrap();
     assert_eq!(reply.status, 201);
     assert_eq!(reply.body, Value::map([("created", Value::Bool(true))]));
-    assert_eq!(
-        reply.headers,
-        vec![("Location".to_owned(), "/x/1".to_owned())]
+    assert!(
+        reply
+            .headers
+            .contains(&("Location".to_owned(), "/x/1".to_owned())),
+        "{:?}",
+        reply.headers
     );
-    let seen = seen.borrow();
-    assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].0, OPERATION);
-    assert_eq!(
-        seen[0].1,
-        Value::map([
-            ("page", Value::from("general")),
-            ("title", Value::from("Offline"))
-        ])
-    );
-    assert_eq!(seen[0].2, Some(7));
-    assert_eq!(seen[0].3, "rest");
     let calls = shell.seen.borrow();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].route, name(OPERATION));
@@ -353,144 +515,98 @@ fn operation_route_through_dispatcher() {
         calls[0].path_params.get("page"),
         Some(&Value::from("general"))
     );
+    assert_eq!(
+        calls[0].body,
+        Value::map([("title", Value::from("Offline"))])
+    );
     assert_eq!(calls[0].user, Some(7));
 }
 
+/// Every hook a request over HTTP passes, in WordPress's order, for an operation route run in-process.
 #[test]
-fn operation_route_without_operations_unavailable() {
-    let error = runner(Rc::new(Recorder::default()), true, None)
-        .run(&call(
-            OPERATION,
-            RestMethod::Post,
-            &[("page", "general")],
-            Some(7),
-        ))
-        .unwrap_err();
-    assert_eq!(
-        error,
-        AdminError::Unavailable {
-            area: "operations".into()
-        }
-    );
-}
-
-#[test]
-fn operation_error_maps_back() {
-    let failing: OperationCall = Rc::new(|_: &str, _: Value, _: &Caller| {
-        Err(
-            OperationError::new("acme_teapot", Category::InvalidArgument, "No.")
-                .with_details(Value::map([("status", Value::Int(418))])),
-        )
-    });
-    let error = runner(Rc::new(Recorder::default()), true, Some(failing))
-        .run(&call(
-            OPERATION,
-            RestMethod::Post,
-            &[("page", "general")],
-            Some(7),
-        ))
-        .unwrap_err();
-    assert_eq!(
-        error,
-        AdminError::Handler {
-            code: "acme_teapot".into(),
-            message: "No.".into(),
-            status: 418,
-        }
-    );
-
-    let by_category: OperationCall = Rc::new(|_: &str, _: Value, _: &Caller| {
-        Err(OperationError::new(
-            "acme_denied",
-            Category::PermissionDenied,
-            "Denied.",
-        ))
-    });
-    let error = runner(Rc::new(Recorder::default()), true, Some(by_category))
-        .run(&call(
-            OPERATION,
-            RestMethod::Post,
-            &[("page", "general")],
-            Some(7),
-        ))
-        .unwrap_err();
-    assert!(
-        matches!(&error, AdminError::Handler { code, status: 403, .. } if code == "acme_denied"),
-        "{error:?}"
-    );
-
-    let unavailable: OperationCall = Rc::new(|_: &str, _: Value, _: &Caller| {
-        Err(
-            OperationError::new("ss_admin_unavailable", Category::Internal, "Not yet.")
-                .with_details(Value::map([
-                    ("status", Value::Int(501)),
-                    ("area", Value::from("options")),
-                ])),
-        )
-    });
-    let error = runner(Rc::new(Recorder::default()), true, Some(unavailable))
-        .run(&call(
-            OPERATION,
-            RestMethod::Post,
-            &[("page", "general")],
-            Some(7),
-        ))
-        .unwrap_err();
-    assert_eq!(
-        error,
-        AdminError::Unavailable {
-            area: "options".into()
-        }
-    );
-}
-
-#[test]
-fn shell_error_through_the_dispatcher_maps_back() {
-    struct Gone;
-    impl PlainRouteHandler for Gone {
-        fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
-            Err(AdminError::Unavailable {
-                area: "options".into(),
-            })
-        }
-    }
-    let route = Rc::new(AdminOperationRoute::new(
-        name(OPERATION),
-        Rc::new(PlainAsOperation(Rc::new(Gone))),
-    ));
-    let error = runner(
-        Rc::new(Recorder::default()),
-        true,
-        Some(dispatcher(route, Rc::new(RefCell::new(Vec::new())))),
-    )
-    .run(&call(
+fn the_server_pipeline_runs_for_a_replayed_route() {
+    let w = World::new(true);
+    w.run(&call(
         OPERATION,
         RestMethod::Post,
         &[("page", "general")],
         Some(7),
     ))
-    .unwrap_err();
+    .unwrap();
+    let path = format!("/{NAMESPACE}/journal-op/general");
     assert_eq!(
-        error,
-        AdminError::Unavailable {
-            area: "options".into()
-        }
+        w.log(),
+        [
+            "pre_dispatch",
+            "before_callbacks",
+            "dispatch_request",
+            "after_callbacks",
+            "post_dispatch"
+        ]
+        .map(|hook| format!("{hook} {path}"))
     );
 }
 
+/// A plugin's `rest_pre_dispatch` that blocks a route blocks it through the journal too; `rest_post_dispatch` sees
+/// the answer.
 #[test]
-fn scope_cleared_after_run() {
-    let shell = Rc::new(Created {
-        seen: RefCell::new(Vec::new()),
-    });
-    let route = Rc::new(AdminOperationRoute::new(
-        name(OPERATION),
-        Rc::new(PlainAsOperation(shell)),
-    ));
-    runner(
-        Rc::new(Recorder::default()),
+fn pre_dispatch_blocks_the_replayed_route() {
+    let w = World::new(true);
+    *w.hooks.blocked.borrow_mut() = Some("journal-test".into());
+    let reply = w
+        .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], Some(7)))
+        .unwrap();
+    assert_eq!(reply.status, 403);
+    assert_eq!(reply.body.get("code"), Some(&Value::from("acme_blocked")));
+    assert!(w.plain.calls.borrow().is_empty(), "the handler never ran");
+    let path = format!("/{NAMESPACE}/journal-test/7");
+    assert_eq!(
+        w.log(),
+        [
+            format!("pre_dispatch {path}"),
+            format!("post_dispatch {path}")
+        ]
+    );
+    assert!(
+        reply
+            .headers
+            .contains(&("X-Post-Dispatch".to_owned(), "403".to_owned())),
+        "{:?}",
+        reply.headers
+    );
+}
+
+/// `rest_post_dispatch` sees (and may change) a replayed route's response.
+#[test]
+fn post_dispatch_sees_the_replayed_response() {
+    let w = World::new(true);
+    let reply = w
+        .run(&call(PLAIN, RestMethod::Post, &[("id", "7")], Some(7)))
+        .unwrap();
+    assert_eq!(reply.status, 200);
+    assert!(
+        reply
+            .headers
+            .contains(&("X-Post-Dispatch".to_owned(), "200".to_owned())),
+        "{:?}",
+        reply.headers
+    );
+}
+
+/// The shell's errors answer as the server answers them over HTTP: a reply with `{code, message, data}`.
+#[test]
+fn shell_errors_answer_as_replies() {
+    struct Failing(AdminError);
+    impl PlainRouteHandler for Failing {
+        fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+            Err(self.0.clone())
+        }
+    }
+    let gone = World::with_shell(
         true,
-        Some(dispatcher(route.clone(), Rc::new(RefCell::new(Vec::new())))),
+        Rc::new(Failing(AdminError::Unavailable {
+            area: "options".into(),
+        })),
     )
     .run(&call(
         OPERATION,
@@ -499,16 +615,57 @@ fn scope_cleared_after_run() {
         Some(7),
     ))
     .unwrap();
+    assert_eq!(gone.status, 501);
+    assert_eq!(
+        gone.body.get("code"),
+        Some(&Value::from("ss_admin_unavailable"))
+    );
+    assert_eq!(
+        gone.body.get("data").and_then(|d| d.get("area")),
+        Some(&Value::from("options"))
+    );
+    let teapot = World::with_shell(
+        true,
+        Rc::new(Failing(AdminError::Handler {
+            code: "acme_teapot".into(),
+            message: "No.".into(),
+            status: 418,
+        })),
+    )
+    .run(&call(
+        OPERATION,
+        RestMethod::Post,
+        &[("page", "general")],
+        Some(7),
+    ))
+    .unwrap();
+    assert_eq!(teapot.status, 418);
+    assert_eq!(teapot.body.get("code"), Some(&Value::from("acme_teapot")));
+}
+
+#[test]
+fn scope_cleared_after_run() {
+    let w = World::new(true);
+    w.run(&call(
+        OPERATION,
+        RestMethod::Post,
+        &[("page", "general")],
+        Some(7),
+    ))
+    .unwrap();
+    let route =
+        AdminOperationRoute::new(name(OPERATION), Rc::new(PlainAsOperation(w.shell.clone())));
     let caller = Caller::new(Some(7), "rest", Rc::new(Fake { allow: true }));
-    let error = route.answer(&caller).unwrap_err();
-    assert_eq!(error.code, "ss_admin_no_request");
+    assert_eq!(
+        route.answer(&caller).unwrap_err().code,
+        "ss_admin_no_request"
+    );
+    assert!(current_request().is_none(), "the dispatching scope ends");
 }
 
 #[test]
 fn scope_returns_the_reply_and_ends_even_on_panic() {
-    let shell = Rc::new(Created {
-        seen: RefCell::new(Vec::new()),
-    });
+    let shell = Rc::new(Created::default());
     let route = AdminOperationRoute::new(name(OPERATION), Rc::new(PlainAsOperation(shell)));
     let caller = Caller::new(Some(7), "rest", Rc::new(Fake { allow: true }));
     let scoped = call(OPERATION, RestMethod::Post, &[("page", "general")], Some(7));
@@ -526,29 +683,9 @@ fn scope_returns_the_reply_and_ends_even_on_panic() {
     );
 }
 
-/// The request an operation saw: method, path, matched route and its `context` query value.
-type SeenRequest = Option<(RestMethod, String, Option<String>, Value)>;
-
 #[test]
 fn operation_input_and_request_as_rest_builds_them() {
-    let seen: Rc<RefCell<Vec<(Value, SeenRequest)>>> = Rc::new(RefCell::new(Vec::new()));
-    let record = seen.clone();
-    let operations: OperationCall = Rc::new(move |_: &str, input: Value, _: &Caller| {
-        let request = current_request().map(|r| {
-            let r = r.borrow();
-            (
-                r.method,
-                r.path.clone(),
-                r.route.clone(),
-                r.query_params
-                    .get("context")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            )
-        });
-        record.borrow_mut().push((input, request));
-        Ok(Value::Null)
-    });
+    let w = World::new(true);
     let mut item = call(ITEM, RestMethod::Post, &[("id", "7")], Some(7));
     item.query = BTreeMap::from([
         ("context".to_owned(), Value::from("edit")),
@@ -558,11 +695,10 @@ fn operation_input_and_request_as_rest_builds_them() {
         ("count", Value::from("3")),
         ("title", Value::from("Offline")),
     ]);
-    let reply = runner(Rc::new(Recorder::default()), true, Some(operations))
-        .run(&item)
-        .unwrap();
-    assert_eq!(reply, AdminReply::ok(Value::Null));
-    let seen = seen.borrow();
+    let reply = w.run(&item).unwrap();
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, Value::Null);
+    let seen = w.items.borrow();
     assert_eq!(seen.len(), 1);
     // `id` from the path, `context` from the query, `count` coerced to an integer, `_envelope` (reserved) dropped.
     assert_eq!(

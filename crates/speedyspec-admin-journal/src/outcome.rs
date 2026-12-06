@@ -159,6 +159,14 @@ pub(crate) fn failed(id: &EntryId, as_of_ms: i64, error: Value) -> EntryResult {
     }
 }
 
+/// A `refused` result carrying `error`: held, and retried when the entry is sent again.
+pub(crate) fn refused(id: &EntryId, as_of_ms: i64, error: Value) -> EntryResult {
+    EntryResult {
+        status: EntryStatus::Refused,
+        ..failed(id, as_of_ms, error)
+    }
+}
+
 /// `duplicate`, the entry being applied by another request (`ss_admin_journal_in_progress`, 409).
 pub(crate) fn in_progress(id: &EntryId, as_of_ms: i64) -> EntryResult {
     EntryResult {

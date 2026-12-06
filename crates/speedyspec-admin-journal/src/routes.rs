@@ -114,8 +114,8 @@ impl PlainRouteHandler for JournalRoute {
         Ok(match self.kind {
             Kind::Journal if reading => list(&replay, user, call),
             Kind::Journal => submit(&replay, user, call, now),
-            Kind::Resolve => resolve(&replay, user, call, now),
-            Kind::Discard => discard(&replay, user, call, now),
+            Kind::Resolve => resolve(&replay, user, call),
+            Kind::Discard => discard(&replay, user, call),
         })
     }
 }
@@ -313,10 +313,7 @@ fn list(replay: &Replay, user: u64, call: &AdminCall) -> AdminReply {
         (page, per_page)
     };
     let (rows, total) = match replay.held(user, &statuses, page, per_page_asked) {
-        Ok((rows, total)) if offset > u64::from(u32::MAX) => {
-            let _ = rows;
-            (Vec::new(), total)
-        }
+        Ok((_, total)) if offset > u64::from(u32::MAX) => (Vec::new(), total),
         Ok(held) => held,
         Err(failed) => return resolve_failure(&failed),
     };
@@ -403,7 +400,7 @@ fn path_id(call: &AdminCall) -> Result<EntryId, AdminReply> {
 }
 
 /// `POST journal/{id}/resolve`: body `{action: "accept-merge"}` or `{values: {…}}`, one of the two.
-fn resolve(replay: &Replay, user: u64, call: &AdminCall, now_ms: i64) -> AdminReply {
+fn resolve(replay: &Replay, user: u64, call: &AdminCall) -> AdminReply {
     let id = match path_id(call) {
         Ok(id) => id,
         Err(reply) => return reply,
@@ -412,7 +409,7 @@ fn resolve(replay: &Replay, user: u64, call: &AdminCall, now_ms: i64) -> AdminRe
         Ok(resolution) => resolution,
         Err(reply) => return reply,
     };
-    match replay.resolve(user, &id, resolution, now_ms) {
+    match replay.resolve(user, &id, resolution) {
         // An entry that stayed held (needs-review with its error) is still a 200.
         Ok(result) => AdminReply::ok(result.to_value()),
         Err(failed) => resolve_failure(&failed),
@@ -440,12 +437,12 @@ fn resolution(body: &Value) -> Result<Resolution, AdminReply> {
 }
 
 /// `POST journal/{id}/discard`: answers `{id, status: "discarded"}`.
-fn discard(replay: &Replay, user: u64, call: &AdminCall, now_ms: i64) -> AdminReply {
+fn discard(replay: &Replay, user: u64, call: &AdminCall) -> AdminReply {
     let id = match path_id(call) {
         Ok(id) => id,
         Err(reply) => return reply,
     };
-    match replay.discard(user, &id, now_ms) {
+    match replay.discard(user, &id) {
         Ok(result) => AdminReply::ok(Value::map([
             ("id", Value::from(result.id.as_str())),
             ("status", Value::from(EntryStatus::Discarded.as_str())),

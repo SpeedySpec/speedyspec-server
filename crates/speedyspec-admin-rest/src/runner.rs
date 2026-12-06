@@ -1,10 +1,15 @@
 //! Any registered admin route, run in-process by name: the journal's replay runs each offline entry through
 //! [`AdminRouteRunner`], as the entry's user, its capability checked at run time.
 //!
-//! Patterns: Command (an [`AdminCall`] is the serialized route call the runner executes); Context Object
-//! ([`with_admin_call`] scopes the in-process call so an operation route's [`crate::AdminOperationRoute`] takes it
-//! instead of the REST request, and hands its full reply back; the REST server's own dispatching scope makes
-//! `current_request()` the entry's request).
+//! The runner never calls a route's handler itself: it sends the REST request the call stands for through the REST
+//! server's own pipeline ([`RestRespond`], the server's `respond`), so a replayed entry passes `rest_pre_dispatch`,
+//! `rest_request_before_callbacks`, the permission check, `rest_dispatch_request`, the handler,
+//! `rest_request_after_callbacks` and `rest_post_dispatch` exactly as the same request over HTTP does. A plugin that
+//! blocks a route blocks it through the journal too.
+//!
+//! Patterns: Command (an [`AdminCall`] is the serialized route call the runner executes); Adapter (the call as a
+//! [`RestRequest`], the [`RestResponse`] as an [`AdminReply`]); Context Object ([`with_admin_call`] scopes an
+//! in-process call so an operation route's [`crate::AdminOperationRoute`] takes it instead of the REST request).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -12,71 +17,46 @@ use std::rc::Rc;
 
 use speedyspec_admin::{AdminRouter, MemoryRouteRegistry};
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, RouteHandler, RouteRegistry,
-    UNAVAILABLE_CODE,
+    AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, RouteRegistry,
 };
 use speedyspec_admin_journal_contracts::RouteRunner;
-use speedyspec_operation_contracts::{
-    Caller, Category, Identity, OperationCatalog, OperationError, TypeCatalog, Value,
-};
-use speedyspec_rest::errors::status_of;
-use speedyspec_rest::{dispatching, operation_input};
-use speedyspec_rest_contracts::{RestMethod, RestRequest, RestResponse};
+use speedyspec_operation_contracts::{Caller, Identity, Value};
+use speedyspec_rest_contracts::{RestMethod, RestRequest, RestResponse, SharedRequest};
 
-/// The operation dispatcher's call: runs operation `name` with `input` for `caller`. The composition root passes the
-/// same dispatcher call the REST transport uses, so PHP's `Handler::for` rebinding and the permission middleware
-/// apply to an in-process run as they do to a REST request.
-pub type OperationCall = Rc<dyn Fn(&str, Value, &Caller) -> Result<Value, OperationError>>;
-
-/// What an operation route needs to run in-process: the dispatcher's call, and the catalogs the REST server builds an
-/// operation's input with (the operation's input schema and the types it names), so the input is the one REST gives.
-#[derive(Clone)]
-pub struct Operations {
-    call: OperationCall,
-    operations: Rc<dyn OperationCatalog>,
-    types: Rc<dyn TypeCatalog>,
-}
-
-impl Operations {
-    /// Operations run through `call`, their input built against `operations`' schemas and `types` (the REST server's
-    /// registries serve as both).
-    pub fn new(
-        call: OperationCall,
-        operations: Rc<dyn OperationCatalog>,
-        types: Rc<dyn TypeCatalog>,
-    ) -> Self {
-        Operations {
-            call,
-            operations,
-            types,
-        }
-    }
-}
+/// The REST server's in-process pipeline (`RestServer::respond`): answers `request` for `caller` as the server answers
+/// the same request over HTTP once its caller is authenticated, `rest_pre_dispatch` through `rest_post_dispatch`;
+/// `None` where no REST server is available. The composition root passes the current server's; a test may pass its
+/// own.
+pub type RestRespond = Rc<dyn Fn(SharedRequest, &Caller) -> Option<RestResponse>>;
 
 /// Runs registered admin routes in-process by name (the [`RouteRunner`] port), as the call's user.
 pub struct AdminRouteRunner {
     routes: Rc<dyn RouteRegistry>,
     identity: Rc<dyn Identity>,
-    operations: Option<Operations>,
+    respond: RestRespond,
 }
 
 impl AdminRouteRunner {
-    /// A runner over `routes`, checking capabilities with `identity`; operation routes go through `operations`, and
-    /// are unavailable (`area: "operations"`) without it.
+    /// A runner over `routes`, checking capabilities with `identity`, answering each call through `respond`.
     pub fn new(
         routes: Rc<dyn RouteRegistry>,
         identity: Rc<dyn Identity>,
-        operations: Option<Operations>,
+        respond: RestRespond,
     ) -> Self {
         AdminRouteRunner {
             routes,
             identity,
-            operations,
+            respond,
         }
     }
 }
 
 impl RouteRunner for AdminRouteRunner {
+    /// The route's reply as the REST server answers it: its status, body and headers, an error answered as a reply
+    /// (`{code, message, data}` with its status), or [`AdminError::Unavailable`] (`area: "rest"`) with no REST server.
+    /// Before the server is asked: an unknown route is [`AdminError::Unavailable`] (`area: "route"`); a method the route does not take, or path params its pattern
+    /// refuses, [`AdminError::InvalidRoute`]; a capability the user lacks now, `rest_forbidden` (403) or
+    /// `rest_not_logged_in` (401).
     fn run(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let route = self
             .routes
@@ -98,79 +78,25 @@ impl RouteRunner for AdminRouteRunner {
                 call.method
             )));
         }
-        let (path, path_params) = matched(&route, &call.path_params)?;
+        let path = path_for(&route, &call.path_params)?;
         let caller = Caller::new(call.user, "rest", self.identity.clone());
         if let Some(refused) = crate::refused(&route, &caller) {
             return Err(refused);
         }
-        let call = AdminCall {
-            path_params,
-            ..call.clone()
-        };
-        match &route.handler {
-            RouteHandler::Plain(handler) => handler.handle(&call),
-            RouteHandler::Operation(operation) => {
-                let Some(operations) = &self.operations else {
-                    return Err(AdminError::Unavailable {
-                        area: "operations".into(),
-                    });
-                };
-                operations.run(operation, &route, path, call, &caller)
-            }
-        }
+        let request = Rc::new(RefCell::new(rest_request(path, call)));
+        (self.respond)(request, &caller)
+            .map(response_reply)
+            .ok_or_else(|| AdminError::Unavailable {
+                area: "rest".into(),
+            })
     }
 }
 
-impl Operations {
-    /// Runs `operation` for `call` as the REST server would: the input built from a REST request made of the call
-    /// ([`operation_input`]), dispatched inside that request's dispatching scope ([`dispatching`]) and the admin call's
-    /// scope ([`with_admin_call`]). The answer is the operation route's own reply, else a response answered for the
-    /// request, else the output with 200.
-    fn run(
-        &self,
-        operation: &str,
-        route: &AdminRoute,
-        path: String,
-        call: AdminCall,
-        caller: &Caller,
-    ) -> Result<AdminReply, AdminError> {
-        let Some(spec) = self.operations.get_operation(operation) else {
-            return Err(admin_error(OperationError::new(
-                "operation_not_found",
-                Category::NotFound,
-                "no route",
-            )));
-        };
-        let request = rest_request(route, path, operation, &call);
-        let input = operation_input(&request, &spec.input.schema, self.types.as_ref());
-        let request = Rc::new(RefCell::new(request));
-        let ((output, reply), answered) = dispatching(request, || {
-            with_admin_call(call, || (self.call)(operation, input, caller))
-        });
-        let output = output.map_err(admin_error)?;
-        Ok(reply
-            .or_else(|| answered.map(response_reply))
-            .unwrap_or_else(|| AdminReply::ok(output)))
-    }
-}
-
-/// The REST request `call` stands for: its route's path and pattern, method, path params as URL params, query, the
-/// body as a JSON object, headers and raw body.
-fn rest_request(
-    route: &AdminRoute,
-    path: String,
-    operation: &str,
-    call: &AdminCall,
-) -> RestRequest {
+/// The REST request `call` stands for, before matching (the server matches its route, as for a request over HTTP):
+/// its path, method, query, the body as a JSON object, headers and raw body.
+fn rest_request(path: String, call: &AdminCall) -> RestRequest {
     let mut request = RestRequest::new(call.method, &path);
     request.head = call.method == RestMethod::Head;
-    request.route = Some(format!("/{NAMESPACE}{}", route.route));
-    request.operation = Some(operation.to_owned());
-    request.url_params = call
-        .path_params
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
     request.query_params = call
         .query
         .iter()
@@ -189,7 +115,7 @@ fn rest_request(
     request
 }
 
-/// A response answered for the request as the route's reply.
+/// The server's response as the route's reply.
 fn response_reply(response: RestResponse) -> AdminReply {
     AdminReply {
         status: response.status,
@@ -208,7 +134,7 @@ fn response_reply(response: RestResponse) -> AdminReply {
 /// pattern inside a group. Other groups (non-capturing `(?:…)`, unnamed `(…)`) and quantified groups (an optional
 /// `(?P<name>…)?`, or `*`, `+`, `{n}` after one) are refused with [`AdminError::InvalidRoute`].
 ///
-/// Meant for every in-process transport (the journal's replay; the live transports may reuse it).
+/// Meant for every in-process transport (the journal's replay builds its REST request's path with it).
 pub fn path_for(
     route: &AdminRoute,
     params: &BTreeMap<String, Value>,
@@ -309,25 +235,6 @@ fn group_end(pattern: &[u8], open: usize) -> Option<usize> {
     None
 }
 
-/// An operation's error as the admin error it began as: `ss_admin_unavailable` is
-/// [`AdminError::Unavailable`] with its `data.area`; any other is [`AdminError::Handler`] with its code, message and
-/// HTTP status (a numeric `details.status`, else its category's).
-fn admin_error(error: OperationError) -> AdminError {
-    if error.code == UNAVAILABLE_CODE {
-        let area = match error.details.get("area") {
-            Some(Value::String(area)) => area.clone(),
-            _ => "operations".to_owned(),
-        };
-        return AdminError::Unavailable { area };
-    }
-    let status = status_of(&error);
-    AdminError::Handler {
-        code: error.code,
-        message: error.message,
-        status,
-    }
-}
-
 struct Scope {
     call: AdminCall,
     reply: Option<AdminReply>,
@@ -351,7 +258,8 @@ impl Drop for ScopeGuard {
 /// of serving it. Returns `run`'s result and that reply (`None` when the route never answered). Scopes nest; each
 /// ends when `run` returns or panics.
 ///
-/// Meant for every in-process transport (the journal's replay; the live transports may reuse it).
+/// For an in-process transport that calls an operation route's handler without a REST request. The journal's replay
+/// does not: [`AdminRouteRunner`] sends a REST request through the REST server's pipeline instead.
 pub fn with_admin_call<R>(call: AdminCall, run: impl FnOnce() -> R) -> (R, Option<AdminReply>) {
     SCOPES.with(|scopes| scopes.borrow_mut().push(Scope { call, reply: None }));
     let guard = ScopeGuard;

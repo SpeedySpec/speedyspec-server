@@ -186,18 +186,6 @@ impl RestServer {
         &self.registries
     }
 
-    /// Runs operation `name` with `input` for `caller` through this server's own dispatcher (its middleware, the
-    /// `rest_dispatch_request` hook included), as a route served over REST runs it: for in-process callers that stand
-    /// for a REST request (the admin journal's replay).
-    pub fn call_operation(
-        &self,
-        name: &str,
-        input: Value,
-        caller: &Caller,
-    ) -> Result<Value, OperationError> {
-        self.dispatcher.call(name, input, caller)
-    }
-
     /// Routes that could not be added, and why.
     pub fn problems(&self) -> &[String] {
         &self.problems
@@ -223,23 +211,33 @@ impl RestServer {
                 .post_dispatch(errors::error_response(&error), &shared),
             Ok(mut caller) => {
                 caller.transport = REST.to_owned();
-                let response = self.dispatch(shared.clone(), &caller);
-                let mut response = self.hooks.post_dispatch(response, &shared);
-                if let Some(Value::String(wanted)) = shared.borrow().query_params.get("_fields")
-                    && response.status < 400
-                {
-                    let wanted: Vec<String> = wanted
-                        .split(',')
-                        .map(|f| f.trim().to_owned())
-                        .filter(|f| !f.is_empty())
-                        .collect();
-                    response.data = fields::filter(&response.data, &wanted);
-                }
-                response
+                self.respond(shared.clone(), &caller)
             }
         };
         let served = self.hooks.pre_serve(&response, &shared);
         Some(encode::http_response(&response, head || served))
+    }
+
+    /// Steps 2–12 for `request` from `caller`, already authenticated: what [`RestServer::serve`] answers before
+    /// `rest_pre_serve_request` and encoding, and the one pipeline it uses. `rest_pre_dispatch`, the route,
+    /// `rest_request_before_callbacks`, the permission check, `rest_dispatch_request`, the handler,
+    /// `rest_request_after_callbacks`, `rest_post_dispatch`, then `_fields`. For in-process callers that stand for a
+    /// REST request (WordPress's `rest_do_request()`, plus `rest_post_dispatch`, as the admin journal's replay needs):
+    /// a plugin's hooks see such a request exactly as they see one over HTTP.
+    pub fn respond(&self, request: SharedRequest, caller: &Caller) -> RestResponse {
+        let response = self.dispatch(request.clone(), caller);
+        let mut response = self.hooks.post_dispatch(response, &request);
+        if let Some(Value::String(wanted)) = request.borrow().query_params.get("_fields")
+            && response.status < 400
+        {
+            let wanted: Vec<String> = wanted
+                .split(',')
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty())
+                .collect();
+            response.data = fields::filter(&response.data, &wanted);
+        }
+        response
     }
 
     /// Steps 2–11 for one request, links rendered and embedded as served over HTTP. `_embed` is read from the

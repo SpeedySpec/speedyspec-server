@@ -14,7 +14,9 @@ use speedyspec_operation_contracts::{
 };
 use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
 use speedyspec_rest::{RestMiddleware, RestServer, RestTransport};
-use speedyspec_rest_contracts::{RestHooks, RestOutcome, RestResponse, SharedRequest};
+use speedyspec_rest_contracts::{
+    RestHooks, RestMethod, RestOutcome, RestRequest, RestResponse, SharedRequest,
+};
 use speedyspec_transport::{MemoryBindingStore, TransportRegistry};
 use speedyspec_transport_contracts::Authenticator;
 
@@ -612,4 +614,47 @@ fn a_neutral_handler_can_answer_with_a_full_response() {
     assert_eq!(status(&r), 207);
     assert_eq!(r.headers().get("X-A").as_deref(), Some("1"));
     assert!(speedyspec_rest::current_request().is_none());
+}
+
+/// `respond`: an in-process request (the admin journal's replay) runs the same pipeline `serve` runs once the caller
+/// is authenticated: `rest_pre_dispatch` through `rest_post_dispatch`, then `_fields`.
+#[test]
+fn respond_runs_the_serve_pipeline_in_process() {
+    let w = world(None);
+    let identity: Rc<dyn Identity> = Rc::new(RecordingIdentity(w.log.clone()));
+    let caller = Caller::new(Some(7), "rest", identity);
+    let mut request = RestRequest::new(RestMethod::Get, "/acme/v1/reports/3");
+    request
+        .query_params
+        .insert("_fields".into(), Value::from("id"));
+    let response = w.server.respond(Rc::new(RefCell::new(request)), &caller);
+    assert_eq!(response.status, 200);
+    assert_eq!(response.data, Value::map([("id", Value::Int(3))]));
+    assert_eq!(
+        *w.log.borrow(),
+        [
+            "pre_dispatch",
+            "before_callbacks",
+            "permission",
+            "dispatch_request",
+            "handler",
+            "prepare_item:report",
+            "after_callbacks",
+            "post_dispatch",
+        ]
+    );
+}
+
+/// A `rest_pre_dispatch` answer stops an in-process request before its handler, and `rest_post_dispatch` still sees it.
+#[test]
+fn respond_pre_dispatch_answers_and_post_dispatch_sees_it() {
+    let w = world(None);
+    w.hooks
+        .script("pre_dispatch", Script::Answer(Value::from("blocked")));
+    let identity: Rc<dyn Identity> = Rc::new(RecordingIdentity(w.log.clone()));
+    let caller = Caller::new(Some(7), "rest", identity);
+    let request = RestRequest::new(RestMethod::Post, "/acme/v1/reports");
+    let response = w.server.respond(Rc::new(RefCell::new(request)), &caller);
+    assert_eq!(response.data, Value::from("blocked"));
+    assert_eq!(*w.log.borrow(), ["pre_dispatch", "post_dispatch"]);
 }

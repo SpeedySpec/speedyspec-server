@@ -17,8 +17,6 @@ use speedyspec_rest_contracts::RestMethod;
 
 use support::*;
 
-const LATER: i64 = RECEIVED + 10_000;
-
 /// A note entry whose `title` conflicts: Alice saw "Hello", someone saved "Other", Alice wrote "Mine".
 fn held_conflict(w: &World, n: u32) -> speedyspec_admin_journal_contracts::EntryResult {
     w.set_note(7, "Other", "one\ntwo\nthree\n");
@@ -579,7 +577,7 @@ fn resolve_accept_merge() {
     assert_eq!(w.apply_one(ALICE, sent).status, EntryStatus::NeedsReview);
     let result = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::AcceptMerge, LATER)
+        .resolve(ALICE, &id(1), Resolution::AcceptMerge)
         .unwrap();
     assert_eq!(result.status, EntryStatus::Merged);
     assert_eq!(result.as_of_ms, RECEIVED - 60_000);
@@ -594,7 +592,7 @@ fn resolve_conflict_409() {
     held_conflict(&w, 1);
     let err = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::AcceptMerge, LATER)
+        .resolve(ALICE, &id(1), Resolution::AcceptMerge)
         .unwrap_err();
     assert_eq!(err, ResolveError::Conflict);
     assert_eq!(status_of(&w, 1), Some(EntryStatus::NeedsReview));
@@ -609,7 +607,7 @@ fn resolve_values_override() {
     let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
     let result = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap();
     assert_eq!(result.status, EntryStatus::Merged);
     assert_eq!(w.note(7).title, "Chosen");
@@ -623,7 +621,7 @@ fn resolve_unresolved_400() {
     let values = BTreeMap::from([("content".to_string(), s("x\n"))]);
     let err = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap_err();
     assert_eq!(err, ResolveError::Unresolved(vec!["title".to_string()]));
     assert_eq!(status_of(&w, 1), Some(EntryStatus::NeedsReview));
@@ -638,7 +636,7 @@ fn resolve_stale_current_rediffs() {
     let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
     let result = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap();
     assert_eq!(result.status, EntryStatus::NeedsReview);
     let diff = result.diff.clone().unwrap();
@@ -656,24 +654,24 @@ fn resolve_other_user_404() {
     held_conflict(&w, 1);
     assert_eq!(
         w.replay
-            .resolve(BOB, &id(1), Resolution::AcceptMerge, LATER)
+            .resolve(BOB, &id(1), Resolution::AcceptMerge)
             .unwrap_err(),
         ResolveError::NotFound
     );
     assert_eq!(
-        w.replay.discard(BOB, &id(1), LATER).unwrap_err(),
+        w.replay.discard(BOB, &id(1)).unwrap_err(),
         ResolveError::NotFound
     );
     assert_eq!(
         w.replay
-            .resolve(ALICE, &id(9), Resolution::AcceptMerge, LATER)
+            .resolve(ALICE, &id(9), Resolution::AcceptMerge)
             .unwrap_err(),
         ResolveError::NotFound
     );
     w.apply_one(ALICE, note_entry(2, 7, body("Hi", "x\n"), None));
     assert_eq!(
         w.replay
-            .resolve(ALICE, &id(2), Resolution::AcceptMerge, LATER)
+            .resolve(ALICE, &id(2), Resolution::AcceptMerge)
             .unwrap_err(),
         ResolveError::NotFound,
         "an applied entry is not held"
@@ -689,7 +687,7 @@ fn resolve_rechecks_permission() {
     let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
     let result = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap();
     assert_eq!(result.status, EntryStatus::Failed);
     assert_eq!(code(&result).as_deref(), Some("rest_forbidden"));
@@ -707,14 +705,13 @@ fn resolve_twice_applies_once() {
         let (replay, inner) = (w.replay.clone(), inner.clone());
         *w.note_route.during.borrow_mut() = Some(Box::new(move || {
             let values = BTreeMap::from([("title".to_string(), s("Second"))]);
-            *inner.borrow_mut() =
-                Some(replay.resolve(ALICE, &id(1), Resolution::Values(values), LATER));
+            *inner.borrow_mut() = Some(replay.resolve(ALICE, &id(1), Resolution::Values(values)));
         }));
     }
     let values = BTreeMap::from([("title".to_string(), s("First"))]);
     let outer = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap();
     assert_eq!(outer.status, EntryStatus::Merged);
     assert_eq!(
@@ -729,7 +726,7 @@ fn resolve_twice_applies_once() {
 fn discard_then_resend_duplicate() {
     let w = World::new();
     let held = held_conflict(&w, 1);
-    let discarded = w.replay.discard(ALICE, &id(1), LATER).unwrap();
+    let discarded = w.replay.discard(ALICE, &id(1)).unwrap();
     assert_eq!(discarded.id, id(1));
     assert_eq!(discarded.status, EntryStatus::Discarded);
     assert_eq!(discarded.diff, None);
@@ -747,7 +744,7 @@ fn discard_then_resend_duplicate() {
     assert_eq!(again.diff, held.diff);
     assert_eq!(w.note(7).title, "Other");
     assert_eq!(
-        w.replay.discard(ALICE, &id(1), LATER).unwrap_err(),
+        w.replay.discard(ALICE, &id(1)).unwrap_err(),
         ResolveError::NotFound
     );
 }
@@ -814,7 +811,7 @@ fn resolve_source_missing_keeps_held() {
     let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
     let result = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap();
     assert_eq!(result.status, EntryStatus::NeedsReview);
     assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_resource"));
@@ -869,10 +866,279 @@ fn resolve_method_gone_keeps_held() {
     let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
     let result = w
         .replay
-        .resolve(ALICE, &id(1), Resolution::Values(values), LATER)
+        .resolve(ALICE, &id(1), Resolution::Values(values))
         .unwrap();
     assert_eq!(result.status, EntryStatus::NeedsReview);
     assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_read_only"));
     assert!(w.runner.calls.borrow().is_empty());
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::NeedsReview));
+}
+
+// ---- The wall clock -------------------------------------------------------------------------------------------------
+
+/// An entry late in a long batch is claimed when its turn comes, not when the batch arrived: entry 1 runs for 301 s
+/// (past the claim TTL), and a resend arriving while entry 2 runs finds entry 2's claim fresh.
+#[test]
+fn late_entry_of_long_batch_claimed_at_wall_time() {
+    let w = World::new();
+    let second = note_entry(2, 7, body("Two", "two\n"), None);
+    let inner = Rc::new(RefCell::new(None));
+    {
+        let (wall, route, replay) = (w.wall.clone(), w.note_route.clone(), w.replay.clone());
+        let (resend, inner) = (second.clone(), inner.clone());
+        *w.note_route.during.borrow_mut() = Some(Box::new(move || {
+            wall.set(RECEIVED + (CLAIM_TTL_SECS + 1) * 1000);
+            *route.during.borrow_mut() = Some(Box::new(move || {
+                let received = RECEIVED + (CLAIM_TTL_SECS + 2) * 1000;
+                *inner.borrow_mut() = Some(replay.apply(ALICE, vec![resend], received));
+            }));
+        }));
+    }
+    let results = w.apply(
+        ALICE,
+        vec![note_entry(1, 7, body("One", "one\n"), None), second],
+    );
+    assert_eq!(results[0].status, EntryStatus::Applied);
+    assert_eq!(results[1].status, EntryStatus::Applied);
+    let inner = inner.borrow_mut().take().unwrap().remove(0);
+    assert_eq!(inner.status, EntryStatus::Duplicate);
+    assert_eq!(
+        code(&inner).as_deref(),
+        Some("ss_admin_journal_in_progress")
+    );
+    assert_eq!(w.note_route.runs.borrow().len(), 2, "entry 2 ran once");
+    // Records are stamped with the wall clock too.
+    let row = w.store.row(&id(2)).unwrap();
+    assert_eq!(row.updated_ms, RECEIVED + (CLAIM_TTL_SECS + 1) * 1000);
+}
+
+// ---- The journal's own failures -------------------------------------------------------------------------------------
+
+/// A transaction that will not begin: nothing ran, and the entry is held `refused` (retried on resend), not failed.
+#[test]
+fn begin_failure_holds_entry_refused() {
+    let w = World::new();
+    w.transaction.fail_begin.set(true);
+    let entry = note_entry(1, 7, body("Hi", "x\n"), None);
+    let result = w.apply_one(ALICE, entry.clone());
+    assert_eq!(result.status, EntryStatus::Refused);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_store"));
+    assert_eq!(error_status(&result), Some(500));
+    assert!(w.runner.calls.borrow().is_empty());
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::Refused));
+    // The cause is logged once, where it became the generic store error.
+    let logs = w.logs.borrow().clone();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    assert!(logs[0].contains("begin was refused"), "{logs:?}");
+    // Retried on resend.
+    w.transaction.fail_begin.set(false);
+    assert_eq!(w.apply_one(ALICE, entry).status, EntryStatus::Applied);
+    assert_eq!(w.note(7).title, "Hi");
+}
+
+/// A commit that fails: the route's writes roll back, the cache is flushed, and the entry is held `refused`.
+#[test]
+fn commit_failure_holds_entry_refused() {
+    let w = World::new();
+    w.transaction.fail_commit.set(true);
+    let result = w.apply_one(ALICE, note_entry(1, 7, body("Hi", "x\n"), None));
+    assert_eq!(result.status, EntryStatus::Refused);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_store"));
+    assert_eq!(w.note(7).title, "Hello");
+    assert_eq!(w.flushes.get(), 1);
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::Refused));
+    assert_eq!(w.transaction.events(), vec!["begin", "commit", "rollback"]);
+    assert!(w.logs.borrow()[0].contains("commit was refused"));
+}
+
+/// When even the `refused` record fails, the claim stays `Applying` (a resend takes it over after the TTL) and the
+/// store's error is answered, held.
+#[test]
+fn failed_refused_record_leaves_the_claim() {
+    let w = World::new();
+    w.transaction.fail_begin.set(true);
+    w.store.failing_records.set(1);
+    let result = w.apply_one(ALICE, note_entry(1, 7, body("Hi", "x\n"), None));
+    assert_eq!(result.status, EntryStatus::Refused);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_store"));
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::Applying));
+    assert_eq!(w.logs.borrow().len(), 2);
+}
+
+/// A store that cannot claim: nothing about the entry is known, and nothing is final.
+#[test]
+fn claim_failure_answers_held() {
+    struct Broken;
+    impl speedyspec_admin_journal_contracts::JournalStore for Broken {
+        fn claim(
+            &self,
+            _: &speedyspec_admin_journal_contracts::JournalEntry,
+            _: u64,
+            _: i64,
+            _: i64,
+        ) -> Result<
+            speedyspec_admin_journal_contracts::Claim,
+            speedyspec_admin_journal_contracts::JournalError,
+        > {
+            Err(speedyspec_admin_journal_contracts::JournalError::Store(
+                "gone".into(),
+            ))
+        }
+        fn record(
+            &self,
+            _: &speedyspec_admin_journal_contracts::EntryId,
+            _: EntryStatus,
+            _: &speedyspec_admin_journal_contracts::EntryResult,
+            _: i64,
+        ) -> Result<(), speedyspec_admin_journal_contracts::JournalError> {
+            unreachable!()
+        }
+        fn find(
+            &self,
+            _: &speedyspec_admin_journal_contracts::EntryId,
+        ) -> Result<Option<StoredEntry>, speedyspec_admin_journal_contracts::JournalError> {
+            unreachable!()
+        }
+        fn reclaim(
+            &self,
+            _: &speedyspec_admin_journal_contracts::EntryId,
+            _: u64,
+            _: &[EntryStatus],
+            _: i64,
+        ) -> Result<bool, speedyspec_admin_journal_contracts::JournalError> {
+            unreachable!()
+        }
+        fn held(
+            &self,
+            _: u64,
+            _: &[EntryStatus],
+            _: u32,
+            _: u32,
+        ) -> Result<(Vec<StoredEntry>, u64), speedyspec_admin_journal_contracts::JournalError>
+        {
+            unreachable!()
+        }
+        fn purge(
+            &self,
+            _: i64,
+            _: u32,
+        ) -> Result<u64, speedyspec_admin_journal_contracts::JournalError> {
+            Err(speedyspec_admin_journal_contracts::JournalError::Store(
+                "purge gone".into(),
+            ))
+        }
+    }
+    let w = World::new();
+    let logs = Rc::new(RefCell::new(Vec::new()));
+    let kept = logs.clone();
+    let replay = speedyspec_admin_journal::Replay::new(speedyspec_admin_journal::ReplayPorts {
+        store: Rc::new(Broken),
+        transaction: w.transaction.clone(),
+        runner: w.runner.clone(),
+        routes: w.routes.clone(),
+        sources: w.sources.clone(),
+        clock: w.clock.clone(),
+        wall_clock: Rc::new(|| RECEIVED),
+        differ: Rc::new(speedyspec_wp_text_diff::HordeSequenceDiffer),
+        after_rollback: Rc::new(|| {}),
+        log: Rc::new(move |line: &str| kept.borrow_mut().push(line.to_owned())),
+    });
+    let result = replay
+        .apply(
+            ALICE,
+            vec![note_entry(1, 7, body("Hi", "x\n"), None)],
+            RECEIVED,
+        )
+        .remove(0);
+    assert_eq!(result.status, EntryStatus::Refused);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_store"));
+    assert!(w.runner.calls.borrow().is_empty());
+    let logs = logs.borrow();
+    assert_eq!(
+        logs.len(),
+        2,
+        "the purge's failure and the claim's: {logs:?}"
+    );
+    assert!(
+        logs[0].contains("purge gone") && logs[1].contains("gone"),
+        "{logs:?}"
+    );
+}
+
+/// A resolve whose transaction will not begin stays held for review, its diff kept.
+#[test]
+fn resolve_begin_failure_keeps_held() {
+    let w = World::new();
+    let held = held_conflict(&w, 1);
+    w.transaction.fail_begin.set(true);
+    let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
+    let result = w
+        .replay
+        .resolve(ALICE, &id(1), Resolution::Values(values))
+        .unwrap();
+    assert_eq!(result.status, EntryStatus::NeedsReview);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_store"));
+    assert_eq!(result.diff, held.diff);
+    assert!(w.runner.calls.borrow().is_empty());
+    let row = w.store.row(&id(1)).unwrap();
+    assert_eq!(row.status, EntryStatus::NeedsReview);
+    assert_eq!(row.result.unwrap().diff, held.diff);
+}
+
+/// A resolve whose commit fails: its writes roll back, and it stays held for review.
+#[test]
+fn resolve_commit_failure_keeps_held() {
+    let w = World::new();
+    let held = held_conflict(&w, 1);
+    w.transaction.fail_commit.set(true);
+    let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
+    let result = w
+        .replay
+        .resolve(ALICE, &id(1), Resolution::Values(values))
+        .unwrap();
+    assert_eq!(result.status, EntryStatus::NeedsReview);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_journal_store"));
+    assert_eq!(result.diff, held.diff);
+    assert_eq!(w.note(7).title, "Other");
+    assert_eq!(status_of(&w, 1), Some(EntryStatus::NeedsReview));
+}
+
+// ---- A resolve refused ----------------------------------------------------------------------------------------------
+
+/// The route went away (a later release): the resolve is refused for now and the entry stays held, diff kept.
+#[test]
+fn resolve_route_gone_keeps_held() {
+    let w = World::new();
+    let held = held_conflict(&w, 1);
+    assert!(w.routes.unregister(&route(NOTE)));
+    let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
+    let result = w
+        .replay
+        .resolve(ALICE, &id(1), Resolution::Values(values))
+        .unwrap();
+    assert_eq!(result.status, EntryStatus::NeedsReview);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_unavailable"));
+    assert_eq!(result.diff, held.diff);
+    let row = w.store.row(&id(1)).unwrap();
+    assert_eq!(row.status, EntryStatus::NeedsReview);
+    assert_eq!(row.result.unwrap().diff, held.diff);
+}
+
+/// The route answers unavailable while resolving: rolled back, flushed, and still held for review.
+#[test]
+fn resolve_route_unavailable_keeps_held() {
+    let w = World::new();
+    let held = held_conflict(&w, 1);
+    w.note_route.mode.set(Mode::Unavailable);
+    let values = BTreeMap::from([("title".to_string(), s("Chosen"))]);
+    let result = w
+        .replay
+        .resolve(ALICE, &id(1), Resolution::Values(values))
+        .unwrap();
+    assert_eq!(result.status, EntryStatus::NeedsReview);
+    assert_eq!(code(&result).as_deref(), Some("ss_admin_unavailable"));
+    assert_eq!(result.diff, held.diff);
+    assert_eq!(w.flushes.get(), 1);
+    assert_eq!(w.note(7).title, "Other");
     assert_eq!(status_of(&w, 1), Some(EntryStatus::NeedsReview));
 }

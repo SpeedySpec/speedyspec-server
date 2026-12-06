@@ -55,6 +55,8 @@ pub fn route(name: &str) -> RouteName {
 pub struct MemoryJournalStore {
     pub rows: RefCell<BTreeMap<EntryId, StoredEntry>>,
     pub purges: RefCell<Vec<(i64, u32)>>,
+    /// How many of the next records fail (a database that went away).
+    pub failing_records: Cell<u32>,
 }
 
 impl MemoryJournalStore {
@@ -109,6 +111,10 @@ impl JournalStore for MemoryJournalStore {
         result: &EntryResult,
         now_ms: i64,
     ) -> Result<(), JournalError> {
+        if self.failing_records.get() > 0 {
+            self.failing_records.set(self.failing_records.get() - 1);
+            return Err(JournalError::Store("the record was refused".into()));
+        }
         let mut rows = self.rows.borrow_mut();
         let row = rows
             .get_mut(id)
@@ -189,6 +195,10 @@ pub struct FakeTransaction {
     pub notes: Rc<Notes>,
     pub store: Rc<MemoryJournalStore>,
     pub events: RefCell<Vec<&'static str>>,
+    /// `begin` fails (and opens nothing).
+    pub fail_begin: Cell<bool>,
+    /// `commit` fails (and leaves the transaction open, for a rollback).
+    pub fail_commit: Cell<bool>,
     snapshot: RefCell<Option<Snapshot>>,
 }
 
@@ -205,6 +215,9 @@ impl EntryTransaction for FakeTransaction {
             "a transaction is already open"
         );
         self.events.borrow_mut().push("begin");
+        if self.fail_begin.get() {
+            return Err(JournalError::Store("begin was refused".into()));
+        }
         *self.snapshot.borrow_mut() = Some((
             self.notes.borrow().clone(),
             self.store.rows.borrow().clone(),
@@ -214,6 +227,9 @@ impl EntryTransaction for FakeTransaction {
 
     fn commit(&self) -> Result<(), JournalError> {
         self.events.borrow_mut().push("commit");
+        if self.fail_commit.get() {
+            return Err(JournalError::Store("commit was refused".into()));
+        }
         self.snapshot
             .borrow_mut()
             .take()
@@ -467,6 +483,10 @@ pub struct World {
     pub notes: Rc<Notes>,
     pub note_route: Rc<NoteRoute>,
     pub flushes: Rc<Cell<u32>>,
+    /// The wall clock claims and records are stamped with.
+    pub wall: Rc<Cell<i64>>,
+    /// What the replay logged.
+    pub logs: Rc<RefCell<Vec<String>>>,
     pub replay: Rc<Replay>,
 }
 
@@ -485,6 +505,8 @@ impl World {
             notes: notes.clone(),
             store: store.clone(),
             events: RefCell::new(Vec::new()),
+            fail_begin: Cell::new(false),
+            fail_commit: Cell::new(false),
             snapshot: RefCell::new(None),
         });
         let clock = Rc::new(AsOfClock::new(Rc::new(|| RECEIVED + 5_000)));
@@ -542,17 +564,19 @@ impl World {
             }),
         );
         let flushes = Rc::new(Cell::new(0));
-        let counter = flushes.clone();
-        let replay = Rc::new(Replay::new(ReplayPorts {
-            store: store.clone(),
-            transaction: transaction.clone(),
-            runner: runner.clone(),
-            routes: routes.clone(),
-            sources: sources.clone(),
-            clock: clock.clone(),
-            differ: Rc::new(HordeSequenceDiffer),
-            after_rollback: Rc::new(move || counter.set(counter.get() + 1)),
-        }));
+        let wall = Rc::new(Cell::new(RECEIVED));
+        let logs = Rc::new(RefCell::new(Vec::new()));
+        let replay = Rc::new(replay_over(
+            &store,
+            &transaction,
+            &runner,
+            &routes,
+            &sources,
+            &clock,
+            &flushes,
+            &wall,
+            &logs,
+        ));
         World {
             store,
             transaction,
@@ -564,23 +588,25 @@ impl World {
             notes,
             note_route,
             flushes,
+            wall,
+            logs,
             replay,
         }
     }
 
     /// A new replay over this world's ports (the routes' replay factory builds one per request).
     pub fn new_replay(&self) -> Replay {
-        let counter = self.flushes.clone();
-        Replay::new(ReplayPorts {
-            store: self.store.clone(),
-            transaction: self.transaction.clone(),
-            runner: self.runner.clone(),
-            routes: self.routes.clone(),
-            sources: self.sources.clone(),
-            clock: self.clock.clone(),
-            differ: Rc::new(HordeSequenceDiffer),
-            after_rollback: Rc::new(move || counter.set(counter.get() + 1)),
-        })
+        replay_over(
+            &self.store,
+            &self.transaction,
+            &self.runner,
+            &self.routes,
+            &self.sources,
+            &self.clock,
+            &self.flushes,
+            &self.wall,
+            &self.logs,
+        )
     }
 
     pub fn note(&self, id: u64) -> Note {
@@ -608,6 +634,34 @@ impl World {
         assert_eq!(results.len(), 1);
         results.remove(0)
     }
+}
+
+/// A replay over these ports: the rollback counted in `flushes`, the wall clock read from `wall`, logs kept in `logs`.
+#[allow(clippy::too_many_arguments)]
+fn replay_over(
+    store: &Rc<MemoryJournalStore>,
+    transaction: &Rc<FakeTransaction>,
+    runner: &Rc<FakeRunner>,
+    routes: &Rc<MemoryRoutes>,
+    sources: &Rc<MemoryFieldSources>,
+    clock: &Rc<AsOfClock>,
+    flushes: &Rc<Cell<u32>>,
+    wall: &Rc<Cell<i64>>,
+    logs: &Rc<RefCell<Vec<String>>>,
+) -> Replay {
+    let (counter, wall, logs) = (flushes.clone(), wall.clone(), logs.clone());
+    Replay::new(ReplayPorts {
+        store: store.clone(),
+        transaction: transaction.clone(),
+        runner: runner.clone(),
+        routes: routes.clone(),
+        sources: sources.clone(),
+        clock: clock.clone(),
+        wall_clock: Rc::new(move || wall.get()),
+        differ: Rc::new(HordeSequenceDiffer),
+        after_rollback: Rc::new(move || counter.set(counter.get() + 1)),
+        log: Rc::new(move |line: &str| logs.borrow_mut().push(line.to_owned())),
+    })
 }
 
 /// An entry calling `route` with `body`, made `ago_ms` before receipt (the client clock right).
