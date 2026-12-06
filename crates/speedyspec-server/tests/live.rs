@@ -659,11 +659,8 @@ async fn wt_logout_closes_4401() {
     let mut session = support::h3::wt_connect(quic, &ca, "/", &[SUBPROTOCOL]).await;
     let mut stream = session.send(b"logout").await;
     assert_eq!(session.closed().await, Some(u32::from(close::UNAUTHORIZED)));
-    // The message that closed the session gets no answer.
-    assert_ne!(
-        support::h3::WtSession::read(&mut stream).await,
-        Some(b"logout".to_vec())
-    );
+    // The message that closed the session gets no answer: its stream is reset, not finished.
+    assert_eq!(support::h3::WtSession::read(&mut stream).await, None);
     session.end();
 }
 

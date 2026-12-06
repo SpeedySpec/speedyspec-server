@@ -533,11 +533,7 @@ pub(crate) async fn webtransport(
 ) {
     // A draining generation would close the session with `1012` at once: refuse it before the app's handshake.
     if drain.is_closing() {
-        let mut answer = text(StatusCode::SERVICE_UNAVAILABLE, "try again shortly");
-        answer
-            .headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
-        return crate::service::write(res, answer);
+        return crate::service::write(res, try_again());
     }
     if req.extensions().get::<StreamExtension>().is_none() {
         tracing::warn!(
@@ -574,6 +570,11 @@ pub(crate) async fn webtransport(
     let Some(protocol) = sf_string(&protocol) else {
         return crate::service::write(res, text(StatusCode::BAD_GATEWAY, "bad gateway"));
     };
+    // The drain may have begun while the app answered the handshake. Its grace wait has then already counted the
+    // sessions, so a session opened now would be cut when UDP is released: refuse it as before the handshake.
+    if drain.is_closing() {
+        return crate::service::write(res, try_again());
+    }
     let mut answer = http::Response::new(());
     for (name, value) in &headers {
         answer.headers_mut().append(name.clone(), value.clone());
@@ -617,6 +618,15 @@ pub(crate) async fn webtransport(
         relay(session, endpoint, call, request, settings, drain).await;
     }
     req.extensions_mut().insert(conn);
+}
+
+/// The `503` a draining server answers to a new session, asking the client to retry in a second.
+fn try_again() -> http::Response<Bytes> {
+    let mut answer = text(StatusCode::SERVICE_UNAVAILABLE, "try again shortly");
+    answer
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    answer
 }
 
 #[cfg(test)]
