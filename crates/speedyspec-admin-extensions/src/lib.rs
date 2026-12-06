@@ -25,7 +25,11 @@
 //!   `plugins/delete`, `themes/update` and `themes/delete` (`POST`, [`PLUGINS_UPDATE`], [`PLUGINS_DELETE`],
 //!   [`THEMES_UPDATE`], [`THEMES_DELETE`], operations: they fire their family's answer builders filter,
 //!   `request_filesystem_credentials` and `fs_ftp_connection_types`, and a plugin's delete `wp_plugin_dependencies_slug`),
-//!   each run by [`PackageWrite`] with the request's filesystem credentials. Those that run extension code run it under the write
+//!   each run by [`PackageWrite`] with the request's filesystem credentials; `plugins/install` (`POST`,
+//!   [`PLUGINS_INSTALL`], an operation, with the same hooks and `wp_plugin_dependencies_slug`) installs from
+//!   WordPress.org the same way; `plugins/information` (`GET`, [`PLUGINS_INFORMATION`], plain) reads the plugin
+//!   information dialog; `plugins/favorites-user` (`POST`, [`PLUGINS_FAVORITES_USER`], plain) saves the Favorites
+//!   tab's username. Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
 //! - It also registers the data of the core pages `themes.php` and `theme-install.php` ([`ThemesPage`],
 //!   [`ThemeInstallPage`]) as `PageData::Source`s (R12): PHP still registers the pages themselves, without a
@@ -34,8 +38,9 @@
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
 //! - The answer builders ([`builder_for`]: the Rust defaults, then the `wp_admin_{plugin,theme}_answer_builders`
-//!   filter through [`AnswerBuilders`]), the `plugins`, `import`, `themes` and `theme-install` parts, the lists behind
-//!   the first and third ([`plugins_list`], [`themes_read`]), and the theme directory's card ([`theme_card`]).
+//!   filter through [`AnswerBuilders`]), the `plugins`, `plugin-install`, `import`, `themes` and `theme-install`
+//!   parts, the lists behind the first and fourth ([`plugins_list`], [`themes_read`]), and the directories' cards
+//!   ([`plugin_install_card`], [`theme_card`]).
 //! - The upgrader's skin ([`RestUpgraderSkin`]) and the error of an upgrader run ([`package_error`]).
 
 mod builders;
@@ -59,8 +64,8 @@ use speedyspec_rest_contracts::RestMethod;
 
 pub use builders::{
     AnswerBuilders, BuilderEntry, BuilderFamily, PluginsList, ScreenPartBuilder, ThemesRead,
-    builder_for, import_part, plugins_list, plugins_part, theme_card, theme_install_part,
-    themes_broken, themes_cards, themes_part, themes_read,
+    builder_for, import_part, plugin_install_card, plugin_install_part, plugins_list, plugins_part,
+    theme_card, theme_install_part, themes_broken, themes_cards, themes_part, themes_read,
 };
 pub use credentials::{
     Answer, CREDENTIAL_FIELDS, CredentialsForm, FormError, FormLabels, Submitted,
@@ -75,7 +80,7 @@ pub use errors::{
 pub use locations::plugin_list_location;
 pub use operations::{
     FILESYSTEM_CREDENTIALS, PLUGINS_ACTIVATE, PLUGINS_AUTO_UPDATES, PLUGINS_BULK, PLUGINS_DELETE,
-    PLUGINS_UPDATE, THEMES_DELETE, THEMES_UPDATE, extensions_operations,
+    PLUGINS_INSTALL, PLUGINS_UPDATE, THEMES_DELETE, THEMES_UPDATE, extensions_operations,
 };
 pub use package_write::{PackageWrite, PackageWriteFn};
 pub use pages::{
@@ -92,6 +97,12 @@ pub use value::php_value;
 
 /// Deactivate a plugin (`POST plugins/deactivate`), a plain route.
 pub const PLUGINS_DEACTIVATE: &str = "ss-admin-api/plugins-deactivate";
+
+/// Save the Favorites tab's WordPress.org username (`POST plugins/favorites-user`), a plain route.
+pub const PLUGINS_FAVORITES_USER: &str = "ss-admin-api/plugins-favorites-user";
+
+/// Read the plugin information dialog (`GET plugins/information`), a plain route.
+pub const PLUGINS_INFORMATION: &str = "ss-admin-api/plugins-information";
 
 /// Empty the recently active plugins (`DELETE plugins/recent`), a plain route.
 pub const PLUGINS_RECENT: &str = "ss-admin-api/plugins-recent";
@@ -243,6 +254,38 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
                 "fs_ftp_connection_types",
             ],
         );
+        let plugins_install = package_route(
+            PLUGINS_INSTALL,
+            "/plugins/install",
+            &[
+                "wp_admin_plugin_answer_builders",
+                "wp_plugin_dependencies_slug",
+                "request_filesystem_credentials",
+                "fs_ftp_connection_types",
+            ],
+        );
+        let plugins_information = AdminRoute {
+            name: route_name(PLUGINS_INFORMATION),
+            route: "/plugins/information".into(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Plain(Rc::new(
+                crate::routes::plugin_install::InformationRoute {
+                    ports: ports.clone(),
+                },
+            )),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let plugins_favorites_user = AdminRoute {
+            name: route_name(PLUGINS_FAVORITES_USER),
+            route: "/plugins/favorites-user".into(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Plain(Rc::new(crate::routes::plugin_install::FavoritesRoute {
+                ports: ports.clone(),
+            })),
+            capability: None,
+            hooks: Vec::new(),
+        };
         let themes_resume = AdminRoute {
             name: route_name(THEMES_RESUME),
             route: "/themes/resume".into(),
@@ -263,6 +306,9 @@ pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
             plugins_recent,
             plugins_update,
             plugins_delete,
+            plugins_install,
+            plugins_information,
+            plugins_favorites_user,
             themes_activate,
             themes_resume,
             themes_auto_updates,

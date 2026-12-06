@@ -87,7 +87,11 @@ fn the_filter_sees_every_default_name() {
         vec![
             (
                 BuilderFamily::Plugin,
-                vec!["plugins".to_owned(), "import".to_owned()]
+                vec![
+                    "plugins".to_owned(),
+                    "plugin-install".to_owned(),
+                    "import".to_owned()
+                ]
             ),
             (
                 BuilderFamily::Theme,

@@ -116,6 +116,13 @@ pub trait ExtensionHelpers: RedirectHelpers {
     fn esc_url_raw(&self, url: &str, protocols: &[&str]) -> String;
     /// `wp_strip_all_tags( $html )`.
     fn strip_all_tags(&self, html: &str) -> String;
+    /// PHP's `strip_tags( $html )`.
+    fn strip_tags(&self, html: &str) -> String;
+    /// `(int) strtotime( $time )`: 0 when PHP cannot read it.
+    fn strtotime(&self, time: &str) -> i64;
+    /// `WP_Plugin_Dependencies::get_dependency_data( $slug )`: the `name`, `slug` and `version` of the WordPress.org
+    /// data it holds for a required plugin (each empty when missing), or `None` when it answers `false`.
+    fn plugin_dependency(&self, slug: &str) -> Option<(String, String, String)>;
     /// `html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' )`.
     fn html_entity_decode(&self, text: &str) -> String;
     /// `links_add_base_url( $html, $base )`.

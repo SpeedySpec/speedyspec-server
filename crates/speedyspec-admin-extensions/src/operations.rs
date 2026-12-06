@@ -27,6 +27,7 @@ use crate::routes::packages::{
     PluginDeleteRoute, PluginUpdateRoute, ThemeDeleteRoute, ThemeUpdateRoute,
 };
 use crate::routes::plugin_bulk::BulkRoute;
+use crate::routes::plugin_install::InstallRoute;
 use crate::routes::plugins::ActivateRoute;
 
 /// The Connection Information form of the package pages (`GET filesystem-credentials`).
@@ -40,6 +41,9 @@ pub const PLUGINS_AUTO_UPDATES: &str = "ss-admin-api/plugins-auto-updates";
 
 /// Run a bulk action of the Plugins list (`POST plugins/bulk`).
 pub const PLUGINS_BULK: &str = "ss-admin-api/plugins-bulk";
+
+/// Install a plugin from WordPress.org (`POST plugins/install`).
+pub const PLUGINS_INSTALL: &str = "ss-admin-api/plugins-install";
 
 /// Update a plugin (`POST plugins/update`).
 pub const PLUGINS_UPDATE: &str = "ss-admin-api/plugins-update";
@@ -92,6 +96,15 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
             "Toggle a plugin's automatic updates",
             "Enables or disables a plugin's automatic updates as the Plugins screen's toggle does, and answers the toggle's new state and when the next automatic update runs.",
             Rc::new(PluginsAutoUpdatesRoute {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            PLUGINS_INSTALL,
+            Kind::Command,
+            "Install a plugin",
+            "Installs a plugin from WordPress.org by its slug with the request's filesystem credentials, as Add Plugins' Install Now does, and answers the installed file and whether it may be activated, with the screen's part.",
+            Rc::new(InstallRoute {
                 ports: ports.clone(),
             }),
         ),

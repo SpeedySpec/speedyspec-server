@@ -19,7 +19,7 @@ use indexmap::IndexMap;
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_filesystem_contracts::{Filesystem, FsContext, FsError, Resolved};
-use speedyspec_wp_plugins_contracts::{DeleteOutcome, PluginFile, Plugins};
+use speedyspec_wp_plugins_contracts::{DeleteOutcome, PluginData, PluginFile, Plugins};
 use speedyspec_wp_themes_contracts::ThemeDeleteOutcome;
 use speedyspec_wp_upgrader_contracts::{ExtensionKind, ItemOutcome};
 
@@ -247,7 +247,7 @@ fn check_plugin_write(
 }
 
 /// `_wp_admin_plugin_slug( $plugin )`: the plugin's folder, or its file name without `.php` for a single-file plugin.
-fn plugin_slug(file: &str) -> &str {
+pub(crate) fn plugin_slug(file: &str) -> &str {
     match file.rsplit_once('/') {
         Some((folder, _)) => folder,
         None => file.strip_suffix(".php").unwrap_or(file),
@@ -407,16 +407,7 @@ fn has_active_dependents(
     file: &PluginFile,
 ) -> Result<bool, ExtError> {
     let installed = plugins.all();
-    // `_wp_admin_installed_plugin_slugs()`: a later plugin with the same slug wins it.
-    let mut slugs: IndexMap<&str, &str> = IndexMap::new();
-    for data in &installed {
-        let slug = if data.file == "hello.php" {
-            "hello-dolly"
-        } else {
-            plugin_slug(&data.file)
-        };
-        slugs.insert(slug, &data.file);
-    }
+    let slugs = installed_plugin_slugs(&installed);
     let Some(slug) = slugs
         .iter()
         .find(|(_, installed)| **installed == file.as_str())
@@ -442,9 +433,27 @@ fn has_active_dependents(
     Ok(false)
 }
 
+/// `_wp_admin_installed_plugin_slugs()`: each installed plugin's file by its slug (by the Plugins list's rule,
+/// `hello.php` being `hello-dolly`); a later plugin with the same slug wins it.
+pub(crate) fn installed_plugin_slugs(installed: &[PluginData]) -> IndexMap<&str, &str> {
+    let mut slugs: IndexMap<&str, &str> = IndexMap::new();
+    for data in installed {
+        let slug = if data.file == "hello.php" {
+            "hello-dolly"
+        } else {
+            plugin_slug(&data.file)
+        };
+        slugs.insert(slug, &data.file);
+    }
+    slugs
+}
+
 /// `_wp_admin_plugin_required_slugs()`: each slug trimmed and filtered through `wp_plugin_dependencies_slug`, kept
-/// when it is a string in WordPress.org's slug format.
-fn required_slugs(p: &ExtensionPorts, requires: &[String]) -> Result<Vec<String>, ExtError> {
+/// when it is a string in WordPress.org's slug format; without duplicates, sorted.
+pub(crate) fn required_slugs(
+    p: &ExtensionPorts,
+    requires: &[String],
+) -> Result<Vec<String>, ExtError> {
     let mut slugs = Vec::new();
     for slug in requires {
         let filtered = p
@@ -458,6 +467,7 @@ fn required_slugs(p: &ExtensionPorts, requires: &[String]) -> Result<Vec<String>
             slugs.push(slug);
         }
     }
+    slugs.sort();
     Ok(slugs)
 }
 

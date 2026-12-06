@@ -159,6 +159,30 @@ impl ExtensionHelpers for PhpExtensionHelpers {
         self.text("wp_strip_all_tags", &[s(html)])
     }
 
+    fn strip_tags(&self, html: &str) -> String {
+        self.text("strip_tags", &[s(html)])
+    }
+
+    fn strtotime(&self, time: &str) -> i64 {
+        match self.run("strtotime", &[s(time)]) {
+            Some(Php::Int(at)) => at,
+            _ => 0,
+        }
+    }
+
+    fn plugin_dependency(&self, slug: &str) -> Option<(String, String, String)> {
+        let data = self.run("WP_Plugin_Dependencies::get_dependency_data", &[s(slug)])?;
+        let Php::Array(data) = data else {
+            return None;
+        };
+        let field = |name: &str| {
+            crate::php_array::get(&data, &key_of_str(name))
+                .map(text_of)
+                .unwrap_or_default()
+        };
+        Some((field("name"), field("slug"), field("version")))
+    }
+
     fn html_entity_decode(&self, text: &str) -> String {
         self.text(
             "html_entity_decode",

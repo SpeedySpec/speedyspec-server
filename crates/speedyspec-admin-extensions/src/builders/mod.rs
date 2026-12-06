@@ -10,6 +10,7 @@
 //! its own callable called with `(item, query)` as the reference calls it (R5).
 
 mod importer;
+mod plugin_install;
 mod plugins_list;
 mod theme_card;
 mod theme_install;
@@ -25,8 +26,13 @@ use speedyspec_operation_contracts::Value;
 use crate::{ExtError, ExtensionPorts, failed};
 
 pub use importer::import_part;
+pub(crate) use plugin_install::{
+    action_button, card_unavailable, http_url, inline_markup, install_button, install_status,
+    php_fields, php_string, star_rating, tested, text as api_text,
+};
+pub use plugin_install::{plugin_install_card, plugin_install_part};
 pub use plugins_list::{PluginsList, plugins_list, plugins_part};
-pub(crate) use plugins_list::{as_map, header};
+pub(crate) use plugins_list::{as_map, header, incompatible as plugin_incompatible};
 pub use theme_card::theme_card;
 pub(crate) use theme_card::{INLINE_MARKUP, add_query_arg, list_table_text};
 pub use theme_install::theme_install_part;
@@ -54,8 +60,8 @@ pub enum BuilderFamily {
     Theme,
 }
 
-/// The `plugin` defaults that exist, in the reference's order (`plugin-install` comes with its builder).
-const PLUGIN_DEFAULTS: &[&str] = &["plugins", "import"];
+/// The `plugin` defaults, in the reference's order.
+const PLUGIN_DEFAULTS: &[&str] = &["plugins", "plugin-install", "import"];
 
 /// The `theme` defaults, in the reference's order.
 const THEME_DEFAULTS: &[&str] = &["themes", "theme-install"];
@@ -155,6 +161,7 @@ fn default_builder(
 ) -> Option<Rc<dyn ScreenPartBuilder>> {
     let part: PartFn = match (family, name) {
         (BuilderFamily::Plugin, "plugins") => plugins_part,
+        (BuilderFamily::Plugin, "plugin-install") => plugin_install_part,
         (BuilderFamily::Plugin, "import") => import_part,
         (BuilderFamily::Theme, "themes") => themes_part,
         (BuilderFamily::Theme, "theme-install") => theme_install_part,

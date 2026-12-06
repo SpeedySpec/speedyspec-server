@@ -18,7 +18,8 @@ use speedyspec_admin_extensions::{
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_extension_directory_contracts::{DirectoryError, ExtensionDirectory};
 use speedyspec_wp_filesystem_contracts::{
     Filesystem, FsConstants, FsContext, FsError, FsMethod, Resolved, Transports,
 };
@@ -452,7 +453,12 @@ pub struct FakeHelpers {
     pub admin_files: RefCell<Vec<String>>,
     /// What `get_user_option()` answers (after its filter), by option.
     pub user_options: RefCell<HashMap<String, String>>,
+    /// What `WP_Plugin_Dependencies::get_dependency_data()` holds, by slug: `(name, slug, version)`.
+    pub dependencies: RefCell<Vec<(String, Dependency)>>,
 }
+
+/// A dependency's `(name, slug, version)`.
+pub type Dependency = (String, String, String);
 
 impl RedirectHelpers for FakeHelpers {
     fn admin_url(&self) -> String {
@@ -493,7 +499,8 @@ impl ExtensionHelpers for FakeHelpers {
         self.kses_calls
             .borrow_mut()
             .push((html.to_owned(), format!("{allowed:?}")));
-        html.to_owned()
+        // As every allowed list does: a `<script>` element's tags go.
+        html.replace("<script>", "").replace("</script>", "")
     }
     fn esc_html(&self, text: &str) -> String {
         esc_html(text)
@@ -514,6 +521,29 @@ impl ExtensionHelpers for FakeHelpers {
         }
         text.trim().to_owned()
     }
+    fn strip_tags(&self, html: &str) -> String {
+        let mut text = String::new();
+        let mut in_tag = false;
+        for c in html.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        text
+    }
+    fn strtotime(&self, time: &str) -> i64 {
+        time.parse().unwrap_or(0)
+    }
+    fn plugin_dependency(&self, slug: &str) -> Option<(String, String, String)> {
+        self.dependencies
+            .borrow()
+            .iter()
+            .find(|(s, _)| s == slug)
+            .map(|(_, data)| data.clone())
+    }
     fn html_entity_decode(&self, text: &str) -> String {
         text.replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -521,11 +551,23 @@ impl ExtensionHelpers for FakeHelpers {
             .replace("&#039;", "'")
             .replace("&amp;", "&")
     }
-    fn links_add_base_url(&self, html: &str, _: &str) -> String {
-        html.to_owned()
+    /// A relative `href="…"` gets the base.
+    fn links_add_base_url(&self, html: &str, base: &str) -> String {
+        let mut out = String::new();
+        let mut rest = html;
+        while let Some(at) = rest.find("href=\"") {
+            out.push_str(&rest[..at + 6]);
+            rest = &rest[at + 6..];
+            if !rest.contains("://") || rest.find("://") > rest.find('"') {
+                out.push_str(base);
+            }
+        }
+        out.push_str(rest);
+        out
     }
-    fn links_add_target(&self, html: &str, _: &str) -> String {
-        html.to_owned()
+    /// Every `<a ` gets the target.
+    fn links_add_target(&self, html: &str, target: &str) -> String {
+        html.replace("<a ", &format!("<a target=\"{target}\" "))
     }
     fn star_rating(&self, rating: f64, kind: &str, number: u64) -> String {
         format!("<stars {rating} {kind} {number}>")
@@ -1300,6 +1342,8 @@ pub struct FakeUpgrader {
     pub on_upgrade: RefCell<Option<Box<dyn Fn()>>>,
     pub calls: RefCell<Vec<String>>,
     pub asks_credentials: Cell<bool>,
+    /// What `install()` answers (installed, nothing else, when unset); `on_upgrade` runs before it answers.
+    pub installed: RefCell<Option<InstallOutcome>>,
 }
 
 impl Default for FakeUpgrader {
@@ -1314,6 +1358,7 @@ impl Default for FakeUpgrader {
             on_upgrade: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
             asks_credentials: Cell::new(true),
+            installed: RefCell::new(None),
         }
     }
 }
@@ -1352,8 +1397,36 @@ impl Upgrader for FakeUpgrader {
     fn upgrade_themes(&self, stylesheets: &[String], skin: &dyn UpgraderSkin) -> UpgradeOutcome {
         self.bulk_upgrade("upgrade_themes", stylesheets, skin)
     }
-    fn install_plugin(&self, _: &PackageSource, _: &str, _: &dyn UpgraderSkin) -> InstallOutcome {
-        unimplemented!()
+    fn install_plugin(
+        &self,
+        source: &PackageSource,
+        overwrite: &str,
+        skin: &dyn UpgraderSkin,
+    ) -> InstallOutcome {
+        self.calls
+            .borrow_mut()
+            .push(format!("install_plugin {source:?} {overwrite:?}"));
+        let not_installed = InstallOutcome {
+            installed: false,
+            skin_result: None,
+            source_selection_error: None,
+            item: None,
+            destination_name: None,
+            new_data: None,
+        };
+        if self.asks_credentials.get() && skin.request_credentials(None, "", false).is_none() {
+            return not_installed;
+        }
+        for error in self.skin_errors.borrow().iter() {
+            skin.error(error);
+        }
+        if let Some(on_upgrade) = self.on_upgrade.borrow().as_ref() {
+            on_upgrade();
+        }
+        self.installed.borrow().clone().unwrap_or(InstallOutcome {
+            installed: true,
+            ..not_installed
+        })
     }
     fn install_theme(&self, _: &PackageSource, _: &str, _: &dyn UpgraderSkin) -> InstallOutcome {
         unimplemented!()
@@ -1366,11 +1439,178 @@ impl Upgrader for FakeUpgrader {
     }
 }
 
+// ---- User meta and the directory -------------------------------------------------------------------------------
+
+/// One recorded `(meta type, object, key, value)` update.
+pub type MetaUpdate = (String, u64, Vec<u8>, PhpValue);
+
+/// `update_metadata()`: each update recorded as `(meta type, object, key, value)`; it answers `outcome` (a new row,
+/// meta ID 42, when unset).
+#[derive(Default)]
+pub struct FakeMeta {
+    pub updates: RefCell<Vec<MetaUpdate>>,
+    pub outcome: RefCell<Option<Result<UpdateOutcome, MetadataError>>>,
+}
+
+impl Metadata for FakeMeta {
+    fn add(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: PhpValue,
+        _: bool,
+    ) -> Result<Option<MetaId>, MetadataError> {
+        unimplemented!()
+    }
+    fn update(
+        &self,
+        meta_type: &MetaType,
+        object: ObjectId,
+        key: &MetaKey,
+        value: PhpValue,
+        _: Option<PhpValue>,
+    ) -> Result<UpdateOutcome, MetadataError> {
+        self.updates.borrow_mut().push((
+            meta_type.name().to_owned(),
+            object.0,
+            key.as_bytes().to_vec(),
+            value,
+        ));
+        self.outcome
+            .borrow_mut()
+            .take()
+            .unwrap_or(Ok(UpdateOutcome::Added(MetaId(42))))
+    }
+    fn delete(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: Option<PhpValue>,
+        _: bool,
+    ) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn get(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: Option<&MetaKey>,
+        _: bool,
+    ) -> Result<PhpValue, MetadataError> {
+        unimplemented!()
+    }
+    fn get_raw(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: Option<&MetaKey>,
+        _: bool,
+    ) -> Result<Option<PhpValue>, MetadataError> {
+        unimplemented!()
+    }
+    fn get_default(
+        &self,
+        _: &MetaType,
+        _: ObjectId,
+        _: &MetaKey,
+        _: bool,
+    ) -> Result<PhpValue, MetadataError> {
+        unimplemented!()
+    }
+    fn exists(&self, _: &MetaType, _: ObjectId, _: &MetaKey) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn get_by_mid(&self, _: &MetaType, _: MetaId) -> Result<Option<Meta>, MetadataError> {
+        unimplemented!()
+    }
+    fn update_by_mid(
+        &self,
+        _: &MetaType,
+        _: MetaId,
+        _: PhpValue,
+        _: Option<&MetaKey>,
+    ) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn delete_by_mid(&self, _: &MetaType, _: MetaId) -> Result<bool, MetadataError> {
+        unimplemented!()
+    }
+    fn update_cache(
+        &self,
+        _: &MetaType,
+        _: &[ObjectId],
+    ) -> Result<Option<PhpValue>, MetadataError> {
+        unimplemented!()
+    }
+}
+
+/// `plugins_api( 'plugin_information' )`: the answer a test set for a slug (`plugins_api_failed` for any other);
+/// each call recorded as `(slug, fields)`.
+#[derive(Default)]
+pub struct FakeDirectory {
+    pub plugins: RefCell<HashMap<String, Result<PhpValue, DirectoryError>>>,
+    pub calls: RefCell<Vec<(String, PhpValue)>>,
+}
+
+impl ExtensionDirectory for FakeDirectory {
+    fn plugin_information(
+        &self,
+        slug: &str,
+        fields: &PhpValue,
+    ) -> Result<PhpValue, DirectoryError> {
+        self.calls
+            .borrow_mut()
+            .push((slug.to_owned(), fields.clone()));
+        self.plugins.borrow().get(slug).cloned().unwrap_or_else(|| {
+            Err(DirectoryError {
+                code: "plugins_api_failed".into(),
+                message: "Plugin not found.".into(),
+                data: PhpValue::Null,
+            })
+        })
+    }
+    fn query_themes(&self, _: &PhpValue) -> Result<PhpValue, DirectoryError> {
+        unimplemented!()
+    }
+    fn theme_information(&self, _: &str, _: &PhpValue) -> Result<PhpValue, DirectoryError> {
+        unimplemented!()
+    }
+}
+
+/// A PHP object (`stdClass`) with these properties.
+pub fn php_object(properties: Vec<(&str, PhpValue)>) -> PhpValue {
+    PhpValue::Object {
+        class: "stdClass".into(),
+        properties: properties
+            .into_iter()
+            .map(|(k, v)| (PhpKey::Str(k.as_bytes().to_vec()), v))
+            .collect(),
+    }
+}
+
+/// A PHP array with string keys.
+pub fn php_array(entries: Vec<(&str, PhpValue)>) -> PhpValue {
+    PhpValue::Array(
+        entries
+            .into_iter()
+            .map(|(k, v)| (PhpKey::Str(k.as_bytes().to_vec()), v))
+            .collect(),
+    )
+}
+
+/// A PHP string.
+pub fn php_str(text: &str) -> PhpValue {
+    PhpValue::Str(text.as_bytes().to_vec())
+}
+
 // ---- The world --------------------------------------------------------------------------------------------------
 
 /// Every area unbound; the always-bound ports are the fakes above.
 pub struct World {
     pub identity: Rc<FakeIdentity>,
+    pub meta: Rc<FakeMeta>,
     pub options: Rc<FakeOptions>,
     pub hooks: Rc<FakeHooks>,
     pub builders: Rc<FakeAnswerBuilders>,
@@ -1389,6 +1629,7 @@ impl World {
         let hooks = Rc::new(FakeHooks::default());
         World {
             identity: Rc::new(FakeIdentity::default()),
+            meta: Rc::new(FakeMeta::default()),
             options: Rc::new(FakeOptions::default()),
             bulk: Rc::new(FakeBulk {
                 hooks: hooks.clone(),
@@ -1410,7 +1651,7 @@ impl World {
             identity: self.identity.clone(),
             options: self.options.clone(),
             network_options: self.options.clone(),
-            meta: Rc::new(UnusedMeta),
+            meta: self.meta.clone(),
             hooks: self.hooks.clone(),
             builders: self.builders.clone(),
             helpers: self.helpers.clone(),

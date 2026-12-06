@@ -237,9 +237,175 @@ pub(crate) fn urlencode(s: &str) -> String {
     out
 }
 
+/// PHP's `version_compare( $a, $b )` (`ext/standard/versioning.c`): both canonicalized (`-`, `_`, `+` and other
+/// non-alphanumerics as `.`, a `.` between a digit and a non-digit), then compared part by part: numbers as numbers,
+/// the special forms in the order `dev` < `alpha`/`a` < `beta`/`b` < `RC`/`rc` < a number < `pl`/`p`; an empty
+/// version is the smallest.
+pub(crate) fn version_compare(a: &str, b: &str) -> std::cmp::Ordering {
+    version_sign(a.as_bytes(), b.as_bytes()).cmp(&0)
+}
+
+/// `php_version_compare()`: -1, 0 or 1.
+fn version_sign(a: &[u8], b: &[u8]) -> i32 {
+    if a.is_empty() || b.is_empty() {
+        return match (a.is_empty(), b.is_empty()) {
+            (true, true) => 0,
+            (false, _) => 1,
+            _ => -1,
+        };
+    }
+    let (a, b) = (canonical_version(a), canonical_version(b));
+    let (mut p1, mut p2): (&[u8], &[u8]) = (&a, &b);
+    let (mut more1, mut more2) = (true, true);
+    let mut compare = 0;
+    while !p1.is_empty() && !p2.is_empty() && more1 && more2 {
+        let (part1, rest1) = split_dot(p1);
+        let (part2, rest2) = split_dot(p2);
+        more1 = rest1.is_some();
+        more2 = rest2.is_some();
+        let digit = |part: &[u8]| part.first().is_some_and(u8::is_ascii_digit);
+        compare = match (digit(part1), digit(part2)) {
+            (true, true) => leading_number(part1).cmp(&leading_number(part2)) as i32,
+            (false, false) => special_form_sign(part1, part2),
+            (true, false) => special_form_sign(b"#N#", part2),
+            (false, true) => special_form_sign(part1, b"#N#"),
+        };
+        if compare != 0 {
+            break;
+        }
+        if let Some(rest) = rest1 {
+            p1 = rest;
+        }
+        if let Some(rest) = rest2 {
+            p2 = rest;
+        }
+    }
+    if compare == 0 {
+        if more1 {
+            compare = if p1.first().is_some_and(u8::is_ascii_digit) {
+                1
+            } else {
+                version_sign(p1, b"#N#")
+            };
+        } else if more2 {
+            compare = if p2.first().is_some_and(u8::is_ascii_digit) {
+                -1
+            } else {
+                version_sign(b"#N#", p2)
+            };
+        }
+    }
+    compare
+}
+
+/// `php_canonicalize_version()`.
+fn canonical_version(version: &[u8]) -> Vec<u8> {
+    let is_digit = |c: u8| c.is_ascii_digit();
+    let is_non_digit = |c: u8| !c.is_ascii_digit() && c != b'.';
+    let dot = |out: &mut Vec<u8>| {
+        if out.last() != Some(&b'.') {
+            out.push(b'.');
+        }
+    };
+    let mut out = vec![version[0]];
+    let mut last = version[0];
+    for &c in &version[1..] {
+        if matches!(c, b'-' | b'_' | b'+') {
+            dot(&mut out);
+        } else if (is_non_digit(last) && is_digit(c)) || (is_digit(last) && is_non_digit(c)) {
+            dot(&mut out);
+            out.push(c);
+        } else if !c.is_ascii_alphanumeric() {
+            dot(&mut out);
+        } else {
+            out.push(c);
+        }
+        last = c;
+    }
+    out
+}
+
+/// The part up to the first `.`, and what follows that `.` (`None` without one).
+fn split_dot(version: &[u8]) -> (&[u8], Option<&[u8]>) {
+    match version.iter().position(|c| *c == b'.') {
+        Some(at) => (&version[..at], Some(&version[at + 1..])),
+        None => (version, None),
+    }
+}
+
+/// `strtol( $part, NULL, 10 )` of a part that starts with a digit (saturating).
+fn leading_number(part: &[u8]) -> i64 {
+    part.iter()
+        .take_while(|c| c.is_ascii_digit())
+        .fold(0i64, |n, c| {
+            n.saturating_mul(10).saturating_add(i64::from(c - b'0'))
+        })
+}
+
+/// `compare_special_version_forms()`: each form's order by the first special form it starts with, -1 for none.
+fn special_form_sign(a: &[u8], b: &[u8]) -> i32 {
+    const FORMS: [(&[u8], i32); 10] = [
+        (b"dev", 0),
+        (b"alpha", 1),
+        (b"a", 1),
+        (b"beta", 2),
+        (b"b", 2),
+        (b"RC", 3),
+        (b"rc", 3),
+        (b"#", 4),
+        (b"pl", 5),
+        (b"p", 5),
+    ];
+    let order = |form: &[u8]| {
+        FORMS
+            .iter()
+            .find(|(name, _)| form.starts_with(name))
+            .map_or(-1, |(_, order)| *order)
+    };
+    (order(a) - order(b)).signum()
+}
+
+/// PHP's `ucwords()`: the first letter of every word (after a space, tab, newline, carriage return, form feed or
+/// vertical tab) in upper case, ASCII only.
+pub(crate) fn ucwords(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut start = true;
+    for c in text.chars() {
+        out.push(if start { c.to_ascii_uppercase() } else { c });
+        start = matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0c' | '\x0b');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_compare_as_php_does() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        for (a, b, expected) in [
+            ("1.0", "1.0", Equal),
+            ("1.0", "1.0.0", Less),
+            ("1.10", "1.9", Greater),
+            ("1.0-beta", "1.0", Less),
+            ("1.0RC1", "1.0rc1", Equal),
+            ("1.0-dev", "1.0-alpha", Less),
+            ("1.0pl1", "1.0", Greater),
+            ("6.5", "6.4.3", Greater),
+            ("", "1.0", Less),
+            ("1.0", "", Greater),
+            ("1.0", "1.0a", Greater),
+        ] {
+            assert_eq!(version_compare(a, b), expected, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn ucwords_as_php() {
+        assert_eq!(ucwords("other notes"), "Other Notes");
+        assert_eq!(ucwords("a\tb"), "A\tB");
+    }
 
     #[test]
     fn floats_cast_as_php_does() {

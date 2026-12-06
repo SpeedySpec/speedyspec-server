@@ -46,18 +46,41 @@ impl PackageWrite<'_> {
         item: &str,
         write: &PackageWriteFn<'_>,
     ) -> Result<AdminReply, AdminError> {
-        let answer = checked(self.ports, self.answer(call, item, write));
+        let answer = checked(
+            self.ports,
+            self.answer(call, self.default_screen(), &|_| item.to_owned(), write),
+        );
+        Ok(answer.unwrap_or_else(ExtError::into_reply))
+    }
+
+    /// [`PackageWrite::run`] for a write whose item is in its answer (an install: `$result['plugin']`), the screen
+    /// `default_screen` when the request names none: the part is built for `(string) $answer[ item_key ]`.
+    pub fn run_for_answer(
+        &self,
+        call: &AdminCall,
+        default_screen: &str,
+        item_key: &str,
+        write: &PackageWriteFn<'_>,
+    ) -> Result<AdminReply, AdminError> {
+        let item = |answer: &IndexMap<String, Value>| {
+            answer
+                .get(item_key)
+                .and_then(crate::value::scalar_string)
+                .unwrap_or_default()
+        };
+        let answer = checked(self.ports, self.answer(call, default_screen, &item, write));
         Ok(answer.unwrap_or_else(ExtError::into_reply))
     }
 
     fn answer(
         &self,
         call: &AdminCall,
-        item: &str,
+        default_screen: &str,
+        item: &dyn Fn(&IndexMap<String, Value>) -> String,
         write: &PackageWriteFn<'_>,
     ) -> Result<AdminReply, ExtError> {
         let p = self.ports;
-        let screen = string_param(call, "screen", self.default_screen());
+        let screen = string_param(call, "screen", default_screen);
         let builder = builder_for(p, self.family, &screen)?;
         let submitted = Submitted::from_body(param(call, "credentials"));
         let written = p
@@ -69,7 +92,7 @@ impl PackageWrite<'_> {
             Err(error) => return Err(self.error(error)),
         };
         let query: BTreeMap<String, String> = scalar_query(param(call, "query"));
-        match builder.build(item, &query) {
+        match builder.build(&item(&answer), &query) {
             Ok(part) => answer.extend(part),
             Err(error) if error.is_thrown() => {
                 return Err(failed(

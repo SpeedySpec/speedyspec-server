@@ -288,6 +288,77 @@ pub fn plugins_list(
     Ok(list)
 }
 
+/// `_wp_admin_plugins_row_incompatible()`: the notice of a plugin that does not work with this WordPress or PHP,
+/// for the current user (`update_core`, `update_php`), inline markup; `None` for a compatible plugin.
+pub(crate) fn incompatible(
+    p: &ExtensionPorts,
+    compatible_php: bool,
+    compatible_wp: bool,
+) -> Option<String> {
+    if compatible_php && compatible_wp {
+        return None;
+    }
+    let h = p.helpers.as_ref();
+    let update_core = || h.admin_url_to("update-core.php");
+    let update_php = || h.esc_url(&h.update_php_url());
+    let annotation = || h.update_php_annotation(" ", "");
+    let mut message;
+    if !compatible_php && !compatible_wp {
+        message = h.translate(
+            "This plugin does not work with your versions of WordPress and PHP.",
+            None,
+        );
+        if can(p, "update_core", &[]) && can(p, "update_php", &[]) {
+            message.push(' ');
+            message.push_str(
+                &h.translate(
+                    r#"<a href="%1$s">Please update WordPress</a>, and then <a href="%2$s">learn more about updating PHP</a>."#,
+                    None,
+                )
+                .replacen("%1$s", &update_core(), 1)
+                .replacen("%2$s", &update_php(), 1),
+            );
+            message.push_str(&annotation());
+        } else if can(p, "update_core", &[]) {
+            message.push(' ');
+            message.push_str(
+                &h.translate(r#"<a href="%s">Please update WordPress</a>."#, None)
+                    .replacen("%s", &update_core(), 1),
+            );
+        } else if can(p, "update_php", &[]) {
+            message.push(' ');
+            message.push_str(
+                &h.translate(r#"<a href="%s">Learn more about updating PHP</a>."#, None)
+                    .replacen("%s", &update_php(), 1),
+            );
+            message.push_str(&annotation());
+        }
+    } else if !compatible_wp {
+        message = h.translate(
+            "This plugin does not work with your version of WordPress.",
+            None,
+        );
+        if can(p, "update_core", &[]) {
+            message.push(' ');
+            message.push_str(
+                &h.translate(r#"<a href="%s">Please update WordPress</a>."#, None)
+                    .replacen("%s", &update_core(), 1),
+            );
+        }
+    } else {
+        message = h.translate("This plugin does not work with your version of PHP.", None);
+        if can(p, "update_php", &[]) {
+            message.push(' ');
+            message.push_str(
+                &h.translate(r#"<a href="%s">Learn more about updating PHP</a>."#, None)
+                    .replacen("%s", &update_php(), 1),
+            );
+            message.push_str(&annotation());
+        }
+    }
+    Some(inline_markup(h, &message))
+}
+
 /// The capability check for the current user.
 fn can(p: &ExtensionPorts, cap: &str, args: &[Value]) -> bool {
     let user = Some(p.helpers.current_user()).filter(|user| *user > 0);
@@ -1121,7 +1192,7 @@ impl Row<'_> {
             ("update", self.update()),
             (
                 "incompatible",
-                self.incompatible(compatible_php, compatible_wp)
+                incompatible(self.p, compatible_php, compatible_wp)
                     .map_or(Value::Null, Value::from),
             ),
             // No paused plugin: the contracts do not report them.
@@ -1678,72 +1749,6 @@ impl Row<'_> {
                 extra.map_or(Value::Null, |(html, _)| Value::from(html)),
             ),
         ])
-    }
-
-    /// `_wp_admin_plugins_row_incompatible()`.
-    fn incompatible(&self, compatible_php: bool, compatible_wp: bool) -> Option<String> {
-        if compatible_php && compatible_wp {
-            return None;
-        }
-        let h = self.h();
-        let update_core = || h.admin_url_to("update-core.php");
-        let update_php = || h.esc_url(&h.update_php_url());
-        let annotation = || h.update_php_annotation(" ", "");
-        let mut message;
-        if !compatible_php && !compatible_wp {
-            message = h.translate(
-                "This plugin does not work with your versions of WordPress and PHP.",
-                None,
-            );
-            if can(self.p, "update_core", &[]) && can(self.p, "update_php", &[]) {
-                message.push(' ');
-                message.push_str(
-                    &h.translate(
-                        r#"<a href="%1$s">Please update WordPress</a>, and then <a href="%2$s">learn more about updating PHP</a>."#,
-                        None,
-                    )
-                    .replacen("%1$s", &update_core(), 1)
-                    .replacen("%2$s", &update_php(), 1),
-                );
-                message.push_str(&annotation());
-            } else if can(self.p, "update_core", &[]) {
-                message.push(' ');
-                message.push_str(
-                    &h.translate(r#"<a href="%s">Please update WordPress</a>."#, None)
-                        .replacen("%s", &update_core(), 1),
-                );
-            } else if can(self.p, "update_php", &[]) {
-                message.push(' ');
-                message.push_str(
-                    &h.translate(r#"<a href="%s">Learn more about updating PHP</a>."#, None)
-                        .replacen("%s", &update_php(), 1),
-                );
-                message.push_str(&annotation());
-            }
-        } else if !compatible_wp {
-            message = h.translate(
-                "This plugin does not work with your version of WordPress.",
-                None,
-            );
-            if can(self.p, "update_core", &[]) {
-                message.push(' ');
-                message.push_str(
-                    &h.translate(r#"<a href="%s">Please update WordPress</a>."#, None)
-                        .replacen("%s", &update_core(), 1),
-                );
-            }
-        } else {
-            message = h.translate("This plugin does not work with your version of PHP.", None);
-            if can(self.p, "update_php", &[]) {
-                message.push(' ');
-                message.push_str(
-                    &h.translate(r#"<a href="%s">Learn more about updating PHP</a>."#, None)
-                        .replacen("%s", &update_php(), 1),
-                );
-                message.push_str(&annotation());
-            }
-        }
-        Some(inline_markup(h, &message))
     }
 
     /// `_wp_admin_plugins_row_after_html()`: what `after_plugin_row` and `after_plugin_row_{file}` print beyond core's

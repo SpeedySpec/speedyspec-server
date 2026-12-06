@@ -5,5 +5,6 @@ pub(crate) mod fs_credentials;
 pub(crate) mod guarded;
 pub(crate) mod packages;
 pub(crate) mod plugin_bulk;
+pub(crate) mod plugin_install;
 pub(crate) mod plugins;
 pub(crate) mod themes;
