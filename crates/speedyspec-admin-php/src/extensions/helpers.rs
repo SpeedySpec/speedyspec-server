@@ -249,6 +249,10 @@ impl ExtensionHelpers for PhpExtensionHelpers {
         self.text("get_bloginfo", &[s("version")])
     }
 
+    fn php_version(&self) -> String {
+        self.text("phpversion", &[])
+    }
+
     fn php_version_compatible(&self, required: &str) -> bool {
         self.yes("is_php_version_compatible", &[s(required)])
     }

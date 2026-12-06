@@ -461,6 +461,9 @@ pub struct FakeHelpers {
     pub user_options: RefCell<HashMap<String, String>>,
     /// What `WP_Plugin_Dependencies::get_dependency_data()` holds, by slug: `(name, slug, version)`.
     pub dependencies: RefCell<Vec<(String, Dependency)>>,
+    /// The named callbacks of a hook, `(callback, priority)`; a hook listed here answers `has_callbacks_except()` by
+    /// them, any other by [`FakeHelpers::filters`].
+    pub callbacks: RefCell<HashMap<String, Vec<(String, i64)>>>,
 }
 
 /// A dependency's `(name, slug, version)`.
@@ -603,6 +606,9 @@ impl ExtensionHelpers for FakeHelpers {
     fn wp_version(&self) -> String {
         "7.3".into()
     }
+    fn php_version(&self) -> String {
+        "8.3.0".into()
+    }
     fn php_version_compatible(&self, required: &str) -> bool {
         !self.incompatible.borrow().iter().any(|r| r == required)
     }
@@ -612,8 +618,13 @@ impl ExtensionHelpers for FakeHelpers {
     fn has_filter(&self, hook: &str) -> bool {
         self.filters.borrow().iter().any(|f| f == hook)
     }
-    fn has_callbacks_except(&self, hook: &str, _: &[(&str, i64)]) -> bool {
-        self.has_filter(hook)
+    fn has_callbacks_except(&self, hook: &str, except: &[(&str, i64)]) -> bool {
+        match self.callbacks.borrow().get(hook) {
+            Some(callbacks) => callbacks
+                .iter()
+                .any(|(name, at)| !except.iter().any(|(known, p)| known == name && p == at)),
+            None => self.has_filter(hook),
+        }
     }
     fn current_user(&self) -> u64 {
         self.user

@@ -46,6 +46,9 @@
 //!   parts, the lists behind the first and fourth ([`plugins_list`], [`themes_read`]), and the directories' cards
 //!   ([`plugin_install_card`], [`theme_card`]).
 //! - The upgrader's skin ([`RestUpgraderSkin`]) and the error of an upgrader run ([`package_error`]).
+//! - What the package uploads build on: the overwrite comparison of an installed package and an uploaded one
+//!   ([`plugin_comparison`], [`theme_comparison`], [`OverwriteComparison`]) and the actions after an install
+//!   ([`plugin_install_actions`], [`theme_install_actions`]).
 
 mod builders;
 mod credentials;
@@ -59,6 +62,7 @@ mod paths;
 mod ports;
 mod routes;
 mod skin;
+mod uploads;
 mod value;
 
 use std::rc::Rc;
@@ -98,6 +102,10 @@ pub use ports::{
     RequestFiles, SubmenuItem, WriteRunner,
 };
 pub use skin::{PackageResult, RestUpgraderSkin, package_error};
+pub use uploads::{
+    ComparisonRow, OverwriteComparison, plugin_comparison, plugin_install_actions,
+    theme_comparison, theme_install_actions,
+};
 pub use value::php_value;
 
 /// Deactivate a plugin (`POST plugins/deactivate`), a plain route.

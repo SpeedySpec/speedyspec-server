@@ -148,6 +148,8 @@ pub trait ExtensionHelpers: RedirectHelpers {
     fn user_option(&self, option: &str) -> String;
     /// `get_bloginfo( 'version' )`.
     fn wp_version(&self) -> String;
+    /// `PHP_VERSION`.
+    fn php_version(&self) -> String;
     /// `is_php_version_compatible( $required )`.
     fn php_version_compatible(&self, required: &str) -> bool;
     /// `is_wp_version_compatible( $required )`.

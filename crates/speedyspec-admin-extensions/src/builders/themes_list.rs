@@ -496,7 +496,7 @@ fn values(value: Value) -> Vec<Value> {
 }
 
 /// `$theme->display( 'Name' )`: the name, or the stylesheet escaped when it has none.
-fn display_name(h: &dyn ExtensionHelpers, theme: &ThemeData) -> String {
+pub(crate) fn display_name(h: &dyn ExtensionHelpers, theme: &ThemeData) -> String {
     if theme.name.is_empty() {
         h.esc_html(&theme.stylesheet)
     } else {
