@@ -16,7 +16,7 @@ use speedyspec_wp_posts_contracts::{PostReturn, PostWrites};
 use speedyspec_wp_privacy_contracts::{RequestId, RequestType, UserRequests};
 
 use crate::answer::answer;
-use crate::errors::{AREA, checked, internal, run_write, unavailable, write_failed};
+use crate::errors::{AREA, checked, halt, internal, run_write, unavailable, write_failed};
 use crate::ids::request_ids;
 use crate::permissions::permissions_check;
 use crate::{PrivacyNotice, PrivacyPorts, PrivacyPortsFactory, REQUEST_TYPES};
@@ -138,6 +138,7 @@ pub(crate) fn bulk_requests(
     match action {
         BulkPorts::Resend(requests) => {
             for id in ids {
+                halt(p)?;
                 match requests
                     .resend(RequestId(*id))
                     .map_err(|_| write_failed(p))?
@@ -169,6 +170,7 @@ pub(crate) fn bulk_requests(
         }
         BulkPorts::Complete(requests) => {
             for id in ids {
+                halt(p)?;
                 if requests
                     .complete(RequestId(*id))
                     .map_err(|_| write_failed(p))?
@@ -188,6 +190,7 @@ pub(crate) fn bulk_requests(
         }
         BulkPorts::Delete(posts) => {
             for id in ids {
+                halt(p)?;
                 let deleted = posts
                     .delete(*id as i64, true)
                     .map_err(|_| write_failed(p))?;

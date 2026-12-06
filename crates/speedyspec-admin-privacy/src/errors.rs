@@ -81,3 +81,10 @@ pub(crate) fn run_write(
         write,
     )
 }
+
+/// Inside a privacy write, before each port write: a helper that failed since the write began stops it
+/// (`privacy_write_died` / `privacy_write_failed`, as the scope answers it), as PHP stops when the failure unwinds
+/// ([`area::halt`]).
+pub(crate) fn halt(p: &PrivacyPorts) -> Result<(), AdminError> {
+    area::halt(p.helpers.as_ref(), WRITE_PREFIX)
+}

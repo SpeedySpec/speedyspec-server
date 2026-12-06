@@ -11,9 +11,9 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_privacy_contracts::{RequestId, UserRequests};
 
 use crate::answer::answer;
-use crate::errors::{AREA, checked, invalid_request, run_write, unavailable, write_failed};
+use crate::errors::{AREA, checked, halt, invalid_request, run_write, unavailable, write_failed};
 use crate::ids::{request_ids, request_type};
-use crate::permissions::{check_logged_in, permissions_check};
+use crate::permissions::permissions_check;
 use crate::{PrivacyNotice, PrivacyPorts, PrivacyPortsFactory, REQUEST_TYPES, route_id};
 
 /// The setting (and code) of Retry's notice.
@@ -33,11 +33,13 @@ impl PlainRouteHandler for RetryRequest {
         if let Err(refused) = args.finish() {
             return Ok(refused);
         }
-        // A post that cannot be read: signed out is still 401 first, then the read's 500.
+        // A type that cannot be worked out (posts unbound, or a post that cannot be read): the check that needs no
+        // type answers first, as `permissions_check()` with no type (signed out 401; neither screen allowed 403),
+        // then the read's 501 or 500.
         let kind = match request_type(&p, call) {
             Ok(kind) => kind,
             Err(failed) => {
-                check_logged_in(&p, call.user)?;
+                permissions_check(&p, call.user, None)?;
                 return Err(failed);
             }
         };
@@ -66,6 +68,7 @@ pub(crate) fn retry_request(
     requests: &dyn UserRequests,
     id: u64,
 ) -> Result<Vec<PrivacyNotice>, AdminError> {
+    halt(p)?;
     let notice = match requests
         .resend(RequestId(id))
         .map_err(|_| write_failed(p))?

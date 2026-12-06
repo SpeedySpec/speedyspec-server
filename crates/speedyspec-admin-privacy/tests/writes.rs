@@ -243,6 +243,35 @@ fn add_failures_belong_to_the_scope() {
     );
 }
 
+/// A sanitizer that dies inside Add stops it before the request is made: PHP never reaches
+/// `wp_create_user_request()` with the fallback `''` (I1).
+#[test]
+fn add_sanitizer_die_creates_nothing() {
+    for (failure, code) in [
+        (
+            ShellFailure::Died {
+                message: "Stopped.".into(),
+                status: 500,
+            },
+            "privacy_write_died",
+        ),
+        (
+            ShellFailure::Thrown {
+                detail: "TypeError".into(),
+            },
+            "privacy_write_failed",
+        ),
+    ] {
+        let world = Rc::new(World::new());
+        world.export_screen();
+        *world.helpers.text_field_fails.borrow_mut() = Some(failure);
+        let reply = add(&world, EXPORT, "someone@example.test", true);
+        assert_eq!((refusal(&reply).0, refusal(&reply).1.as_str()), (500, code));
+        assert!(world.requests().created.borrow().is_empty());
+        assert!(world.requests().sent.borrow().is_empty());
+    }
+}
+
 // ---- Bulk -------------------------------------------------------------------------------------------------------
 
 /// An action outside resend, complete and delete is 400, before any id is read.
@@ -653,4 +682,32 @@ fn posts_unbound_501_after_the_permission() {
     assert!(world.posts.deletes.borrow().is_empty());
     // No ids: nothing is read, the list answers.
     assert_eq!(world.call(BULK, ME, &[], &bulk("resend", &[])).status, 200);
+}
+
+/// Untyped Retry with the type unreadable (posts unbound, or the read fails): the check that needs no type answers
+/// first, as `permissions_check()` with no type: signed out 401, a user of neither screen 403 (I2).
+#[test]
+fn retry_untyped_unreadable_type_refused_before_501_or_500() {
+    let retry = [("id", Value::Int(5))];
+    let world = Rc::new(World::new());
+    world.posts_bound.set(false);
+    assert_eq!(refusal(&world.call(RETRY, None, &retry, &[])).0, 401);
+    assert_eq!(
+        refusal(&world.call(RETRY, ME, &retry, &[])),
+        (
+            403,
+            "privacy_requests_forbidden".into(),
+            "Sorry, you are not allowed to perform this action.".into()
+        )
+    );
+    world.export_screen();
+    assert_eq!(area(&world.call(RETRY, ME, &retry, &[])), "posts");
+
+    let world = Rc::new(World::new());
+    world.posts.add(5, "user_request", EXPORT);
+    world.posts.fail.set(true);
+    assert_eq!(refusal(&world.call(RETRY, ME, &retry, &[])).0, 403);
+    world.erase_screen();
+    assert_eq!(refusal(&world.call(RETRY, ME, &retry, &[])).0, 500);
+    assert!(world.scope.runs.borrow().is_empty());
 }

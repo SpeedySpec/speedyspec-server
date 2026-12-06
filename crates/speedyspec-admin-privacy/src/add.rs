@@ -8,7 +8,7 @@ use speedyspec_wp_privacy_contracts::{RequestId, RequestType, UserRequests};
 use speedyspec_wp_users_contracts::UserField;
 
 use crate::answer::answer;
-use crate::errors::{AREA, checked, internal, run_write, unavailable, write_failed};
+use crate::errors::{AREA, checked, halt, internal, run_write, unavailable, write_failed};
 use crate::permissions::permissions_check;
 use crate::{PrivacyNotice, PrivacyPorts, PrivacyPortsFactory, REQUEST_TYPES};
 
@@ -105,6 +105,7 @@ pub(crate) fn add_request(
         return Ok(notices);
     }
 
+    halt(p)?;
     let created = requests
         .create(&email, &action_type, status)
         .map_err(|_| write_failed(p))?;
@@ -126,6 +127,7 @@ pub(crate) fn add_request(
 
     let message = if send_confirmation {
         // As classic, the mail's result is not checked.
+        halt(p)?;
         let _sent = requests.send(request).map_err(|_| write_failed(p))?;
         "Confirmation request initiated successfully."
     } else {

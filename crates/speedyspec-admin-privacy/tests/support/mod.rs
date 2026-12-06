@@ -68,6 +68,19 @@ pub struct FakeHelpers {
     /// A failure the `sanitize_text_field` filter meets (kept, and `''` answered).
     pub text_field_fails: RefCell<Option<ShellFailure>>,
     pub sanitized: RefCell<Vec<String>>,
+    /// What the write scope's watch saw: every failure a helper met is reported to it too, as admin-php's guarded
+    /// calls report to the innermost `Watch`. Taking the helpers' copy (`take_failure`) leaves this one.
+    pub reported: RefCell<Option<ShellFailure>>,
+}
+
+impl FakeHelpers {
+    /// A helper's filters failed: the helpers keep it, and the write running it is told.
+    pub fn fail(&self, failure: ShellFailure) {
+        self.reported
+            .borrow_mut()
+            .get_or_insert_with(|| failure.clone());
+        self.failure.borrow_mut().get_or_insert(failure);
+    }
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -253,7 +266,7 @@ impl ShellHelpers for FakeHelpers {
     fn sanitize_text_field(&self, text: &str) -> String {
         self.sanitized.borrow_mut().push(text.to_owned());
         if let Some(failure) = self.text_field_fails.borrow_mut().take() {
-            self.failure.borrow_mut().get_or_insert(failure);
+            self.fail(failure);
             return String::new();
         }
         text.trim().to_owned()
@@ -474,12 +487,13 @@ impl WriteScope for FakeWriteScope {
         write: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError> {
         self.runs.borrow_mut().push(prefix.to_owned());
+        let watch = self.watch.borrow().clone();
+        // A watch of this write's own: what was reported before it began is not its.
+        if let Some(helpers) = &watch {
+            helpers.reported.borrow_mut().take();
+        }
         let answer = write();
-        let failure = self
-            .watch
-            .borrow()
-            .as_ref()
-            .and_then(|helpers| helpers.failure.borrow().clone());
+        let failure = watch.and_then(|helpers| helpers.reported.borrow_mut().take());
         match failure {
             Some(ShellFailure::Died { message, status }) => Err(AdminError::Handler {
                 code: format!("{prefix}_write_died"),
