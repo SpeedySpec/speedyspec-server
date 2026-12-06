@@ -1,5 +1,6 @@
-//! WordPress's keys (pluggable.php, WordPress 7.2-RC2): `wp_salt()`'s key chain ([`salt`]) and `wp_hash()`
-//! ([`hash`]), as rules over [`KeyPorts`].
+//! WordPress's keys (pluggable.php, WordPress 7.2-RC2): `wp_salt()`'s key chain ([`salt`]), `wp_hash()`
+//! ([`hash`]), the nonces ([`nonce_tick`], [`create_nonce`], [`verify_nonce`]) and the referer checks
+//! ([`check_admin_referer`], [`check_ajax_referer`]), as rules over [`KeyPorts`].
 //!
 //! The keys come from a Chain of Responsibility: the `wp-config.php` constants WordPress accepts, then the Secrets
 //! API's `speedyspec.salt.*` secret, which imports WordPress's option row once or generates a key
@@ -9,27 +10,56 @@
 //!
 //! The rules hold no state. RC2's `static $cached_salts` and `$duplicated_keys` are a [`SaltCache`] the caller
 //! keeps for one request.
+//!
+//! The nonces and the referer checks call the other pluggables through their ports, as RC2 calls the PHP functions
+//! (`wp_get_current_user()`, `wp_get_session_token()`, `wp_nonce_tick()`, `wp_hash()` and `wp_verify_nonce()`), so
+//! a PHP rebinding of one is honoured by the others.
 
 mod alphabet;
 mod hash;
+mod nonce;
+mod referer;
 mod salt;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
 
-use speedyspec_php_serialize::PhpKey;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_secrets_contracts::SecretsStore;
-use speedyspec_wp_hooks_contracts::HookApi;
+use speedyspec_wp_hooks_contracts::{HookApi, HookValue};
 use speedyspec_wp_options_contracts::NetworkOptions;
 use speedyspec_wp_users_contracts::{
     Constants, CurrentUserGetter, Die, HashHmac, KeyedHasher, Microtime, NonceTick, NonceVerifier,
     Notices, Redacted, Redirects, RequestValues, SaltSource, SessionTokenSource, Sites, Translator,
+    UserError,
 };
 
 pub use alphabet::{PASSWORD_CHARS, generate_key};
 pub use hash::{hash, hmac_hex};
+pub use nonce::{create_nonce, nonce_tick, php_concat, verify_nonce};
+pub use referer::{check_admin_referer, check_ajax_referer};
 pub use salt::{KEYS_UNAVAILABLE, salt};
+
+/// `$object->$name`, as PHP reads a property (through `__get()` when the class has one), for the `WP_User` that
+/// `wp_get_current_user()` answers (`(int) $user->ID`, pluggable.php L2482 and L2548).
+pub trait PropertyReader {
+    /// The property's value; `null` when the object lacks it.
+    fn prop(&self, object: &HookValue, name: &str) -> Result<PhpValue, UserError>;
+}
+
+/// A [`PropertyReader`] over objects Rust holds as plain values. Anything else (a value that isn't an object, a
+/// missing property, or a live object only PHP can read) reads as `null`, where PHP would also warn.
+pub struct PlainProperties;
+
+impl PropertyReader for PlainProperties {
+    fn prop(&self, object: &HookValue, name: &str) -> Result<PhpValue, UserError> {
+        Ok(crate::php::pv(object)
+            .as_ref()
+            .and_then(|object| crate::php::prop(object, name).cloned())
+            .unwrap_or(PhpValue::Null))
+    }
+}
 
 /// Everything the key and nonce rules reach, for one call.
 pub struct KeyPorts<'a> {
@@ -69,6 +99,8 @@ pub struct KeyPorts<'a> {
     pub request: &'a dyn RequestValues,
     /// The clock.
     pub clock: &'a dyn Microtime,
+    /// `$user->ID`, on the user `wp_get_current_user()` answers.
+    pub props: &'a dyn PropertyReader,
     /// The area's log: an event name and a detail that never carries a value
     /// ([`KEYS_UNAVAILABLE`] with the Secrets API error's `Display`).
     pub log: &'a dyn Fn(&str, &str),

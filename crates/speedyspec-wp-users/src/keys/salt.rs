@@ -71,8 +71,9 @@ pub fn salt(
     Ok((value, answer.stand_in))
 }
 
-/// `$cached_salts[ $scheme ]`'s key, as bytes; an array or object is PHP's `TypeError`.
-fn cache_slot(scheme: &PhpValue) -> Result<Vec<u8>, UserError> {
+/// `$cached_salts[ $scheme ]`'s key, as bytes; an array or object is PHP's `TypeError`. The referer checks read
+/// `isset( $_REQUEST[ $query_arg ] )` with the same rule.
+pub(super) fn cache_slot(scheme: &PhpValue) -> Result<Vec<u8>, UserError> {
     let illegal = |kind: &str| {
         Err(UserError::Type(format!(
             "Cannot access offset of type {kind} in isset or empty"

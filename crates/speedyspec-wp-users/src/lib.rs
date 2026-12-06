@@ -33,7 +33,9 @@
 //!   the Rust surfaces of the query and user.php's counting functions.
 //!
 //! - The keys (pluggable.php): [`salt`] (`wp_salt()`'s key chain over [`KeyPorts`], with a [`SaltCache`] per
-//!   request), [`hash`] (`wp_hash()`), [`hmac_hex`] and [`generate_key`].
+//!   request), [`hash`] (`wp_hash()`), [`hmac_hex`] and [`generate_key`]; the nonces ([`nonce_tick`],
+//!   [`create_nonce`], [`verify_nonce`], with PHP 8's arithmetic and [`php_concat`]) and the referer checks
+//!   ([`check_admin_referer`], [`check_ajax_referer`]), each reaching the other pluggables through their ports.
 //!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
@@ -79,8 +81,9 @@ pub use grants::{
 };
 pub use has_cap::{HasCapStart, has_cap_finish, has_cap_start};
 pub use keys::{
-    KEYS_UNAVAILABLE, KeyPorts, PASSWORD_CHARS, SaltAnswer, SaltCache, generate_key, hash,
-    hmac_hex, salt,
+    KEYS_UNAVAILABLE, KeyPorts, PASSWORD_CHARS, PlainProperties, PropertyReader, SaltAnswer,
+    SaltCache, check_admin_referer, check_ajax_referer, create_nonce, generate_key, hash, hmac_hex,
+    nonce_tick, php_concat, salt, verify_nonce,
 };
 pub use map_meta_cap::{MapMetaCap, Reenter};
 pub use membership::{
