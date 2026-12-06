@@ -251,6 +251,37 @@ fn hello_headers(version: &str) -> PhpValue {
     ])
 }
 
+/// Every operation route's parameters (`(?P<name>…)`) are inputs of its operation, so the REST transport binds the
+/// route: an undeclared one is refused and the route is never served.
+#[test]
+fn operation_routes_declare_their_parameters() {
+    let setup = Setup::new();
+    let routes = MemoryRouteRegistry::new();
+    extensions_registrar(setup.factory())(&MemoryPageRegistry::new(), &routes);
+    let operations = extensions_operations(setup.factory());
+    for route in routes.routes() {
+        let RouteHandler::Operation(name) = &route.handler else {
+            continue;
+        };
+        let operation = operations
+            .iter()
+            .find(|o| o.spec.name.as_str() == name)
+            .expect("the operation");
+        let speedyspec_operation_contracts::SchemaKind::Object { properties, .. } =
+            &operation.spec.input.schema.kind
+        else {
+            panic!("{name}: the input is not an object");
+        };
+        for parameter in route.route.split("(?P<").skip(1) {
+            let parameter = parameter.split('>').next().unwrap_or_default();
+            assert!(
+                properties.contains_key(parameter),
+                "{name}: the route parameter {parameter} is not an input"
+            );
+        }
+    }
+}
+
 #[test]
 fn upload_needs_upload_and_install_caps() {
     let setup = Setup::new();

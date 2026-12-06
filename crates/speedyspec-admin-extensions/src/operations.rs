@@ -17,7 +17,7 @@ use speedyspec_admin_contracts::{PlainRouteHandler, RouteName};
 use speedyspec_admin_shell::ShellOperation;
 use speedyspec_operation_contracts::{
     Caller, Category, ContractMapper, ContractSpec, Kind, Labels, OperationError, OperationName,
-    OperationSpec, PermissionCheck, Schema, SchemaKind, Value,
+    OperationSpec, PermissionCheck, Property, Schema, SchemaKind, Value,
 };
 
 use crate::ExtensionPortsFactory;
@@ -196,7 +196,7 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
                 routes: &PLUGIN_UPLOADS,
             }),
         ),
-        operation(
+        package_arg(operation(
             PLUGINS_UPLOAD_PACKAGE,
             Kind::Command,
             "Install an uploaded plugin",
@@ -205,7 +205,7 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
                 ports: ports.clone(),
                 routes: &PLUGIN_UPLOADS,
             }),
-        ),
+        )),
         operation(
             THEMES_UPLOAD,
             Kind::Command,
@@ -216,7 +216,7 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
                 routes: &THEME_UPLOADS,
             }),
         ),
-        operation(
+        package_arg(operation(
             THEMES_UPLOAD_PACKAGE,
             Kind::Command,
             "Install an uploaded theme",
@@ -225,7 +225,7 @@ pub fn extensions_operations(ports: ExtensionPortsFactory) -> Vec<ShellOperation
                 ports,
                 routes: &THEME_UPLOADS,
             }),
-        ),
+        )),
     ]
 }
 
@@ -280,6 +280,26 @@ fn operation(
         route: RouteName::new(name).expect("the extension route names are valid"),
         handler,
     }
+}
+
+/// Declares the stored-package installs' route parameter, `package` (the uploaded package's attachment ID; the route
+/// always has it), on their input, so the REST transport accepts the `(?P<package>\d+)` route. Declared, not
+/// constrained (`Any`, not required): the handler reads and checks it.
+fn package_arg(mut operation: ShellOperation) -> ShellOperation {
+    operation.spec.input.schema = Schema::of(SchemaKind::Object {
+        properties: IndexMap::from([(
+            "package".to_owned(),
+            Property {
+                schema: Schema {
+                    description: Some("The uploaded package's ID.".to_owned()),
+                    ..Schema::of(SchemaKind::Any)
+                },
+                required: false,
+            },
+        )]),
+        additional_properties: true,
+    });
+    operation
 }
 
 /// The neutral value as its own value object: the handler reads the request, not a typed input.
