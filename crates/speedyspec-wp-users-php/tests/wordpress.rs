@@ -3,8 +3,9 @@
 //! salts, hashes, nonces and referer checks (auth.php, functions/wpHash.php, pluggable/signatures.php), beside the
 //! native post, meta, options and taxonomy functions, single site and multisite, each run in a process of its own. The
 //! Secrets area runs on memory storage with a fixed test master key (support's `boot_with`), so `wp_salt()` seals the
-//! keys it generates: WordPress's test configuration's `put your unique phrase here` constants are ignored, as RC2
-//! ignores them. A test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
+//! keys it generates. The harness defines no salt constants at all (WordPress's test configuration's `put your unique
+//! phrase here` ones are never loaded); compat/users-keys' `keys_default_phrase` scenario covers the default phrase.
+//! A test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
 //! compat/users-read/breaks.json, compat/users-current/breaks.json, compat/users-query/breaks.json or
 //! compat/users-keys/breaks.json.
 //!
@@ -122,6 +123,7 @@ const AREAS: &[&str] = &[
     "users-read",
     "users-current",
     "users-query",
+    "users-write",
     "users-keys",
 ];
 
