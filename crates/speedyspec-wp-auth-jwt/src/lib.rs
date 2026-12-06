@@ -1,18 +1,17 @@
 #![doc = include_str!("../README.md")]
 
 mod claims;
-mod jws;
 
 use std::rc::Rc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
+use speedyspec_jws::{Hs256, JwsRejected, SESSION_CONTEXT};
 use speedyspec_wp_users_contracts::{
     Authentication, SessionClaims, SessionMethod, SessionTokens, SignedIn, TokenIssueError,
     TokenRejected,
 };
-use zeroize::Zeroizing;
 
 use claims::Claims;
 
@@ -27,7 +26,7 @@ pub const MAX_TOKEN_LEN: usize = 4096;
 /// Patterns: Adapter (the [`SessionTokens`] port over JWS), with [`Authentication`] and the clock injected
 /// (Dependency Injection) so the same tokens verify against any users implementation.
 pub struct JwtSessionTokens {
-    key: Zeroizing<[u8; 32]>,
+    jws: Hs256,
     issuer: String,
     auth: Rc<dyn Authentication>,
     clock: Rc<dyn Fn() -> i64>,
@@ -46,11 +45,20 @@ impl JwtSessionTokens {
         clock: Rc<dyn Fn() -> i64>,
     ) -> Self {
         JwtSessionTokens {
-            key: jws::derive_key(secret),
+            jws: Hs256::derive(secret, SESSION_CONTEXT),
             issuer,
             auth,
             clock,
         }
+    }
+}
+
+/// What a refused token is reported as.
+fn rejected(reason: JwsRejected) -> TokenRejected {
+    match reason {
+        JwsRejected::Malformed => TokenRejected::Malformed,
+        JwsRejected::Algorithm => TokenRejected::Algorithm,
+        JwsRejected::Signature => TokenRejected::Signature,
     }
 }
 
@@ -80,15 +88,12 @@ impl SessionTokens for JwtSessionTokens {
             expires: signed_in.session.expiration,
             id: token_id()?,
         };
-        Ok(jws::sign(&self.key, &claims.to_json()))
+        Ok(self.jws.sign(&claims.to_value()))
     }
 
     fn verify(&self, token: &str) -> Result<SessionClaims, TokenRejected> {
-        if token.len() > MAX_TOKEN_LEN {
-            return Err(TokenRejected::Malformed);
-        }
         // Nothing in the payload is read before its signature is verified.
-        let payload = jws::verify(&self.key, token)?;
+        let payload: Value = self.jws.verify(token, MAX_TOKEN_LEN).map_err(rejected)?;
         let claims = Claims::parse(&payload)?;
         if claims.issuer != self.issuer {
             return Err(TokenRejected::Issuer);

@@ -489,6 +489,21 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin-shell": {
+      "component": "speedyspec-admin-shell",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-parity": {
+      "component": "speedyspec-admin-parity",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-auth-jwt": {
+      "component": "speedyspec-wp-auth-jwt",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-http-message": {
       "component": "speedyspec-http-message",
       "skip-github-release": true,
