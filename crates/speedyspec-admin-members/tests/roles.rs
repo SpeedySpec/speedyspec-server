@@ -1,6 +1,7 @@
 //! The member side of a connected installation: the hub user's local user found by its link mark, else linked to a
 //! named login or created (never by matching e-mail, never taking over a local user of the same login), and the
-//! grant's role applied once per grant revision.
+//! role the hub grants now applied once per (grant revision, role), never from an older assertion (P37); super admin
+//! on a network revoked only where the hub granted it (P39).
 
 mod common;
 
@@ -9,8 +10,8 @@ use std::rc::Rc;
 
 use common::*;
 use speedyspec_admin_members::{
-    GRANT_REVISION_META, LINK_META, LocalUsers, MemberSignIn, NewLocalUser, WordPressMemberRoles,
-    link_mark, sign_in,
+    AppliedGrant, GRANT_APPLIED_META, GRANTED_SUPER_ADMIN_META, LINK_META, LocalUsers,
+    MemberSignIn, NewLocalUser, WordPressMemberRoles, link_mark, sign_in,
 };
 use speedyspec_admin_members_contracts::*;
 
@@ -35,6 +36,8 @@ struct FakeUsers {
     role_writes: RefCell<Vec<(i64, String)>>,
     /// Every write, for the read-only checks.
     writes: RefCell<u32>,
+    /// Users the network refuses to revoke (its admin e-mail, `$super_admins` in code).
+    fixed_super_admins: Vec<i64>,
 }
 
 impl FakeUsers {
@@ -110,6 +113,14 @@ impl LocalUsers for FakeUsers {
         Ok(())
     }
 
+    fn delete_meta(&self, user: i64, key: &str) -> Result<(), MembersError> {
+        self.write();
+        let mut users = self.users.borrow_mut();
+        let local = users.iter_mut().find(|u| u.id == user).unwrap();
+        local.meta.retain(|(k, _)| k != key);
+        Ok(())
+    }
+
     fn create(&self, user: &NewLocalUser) -> Result<i64, MembersError> {
         self.write();
         let id = self.users.borrow().iter().map(|u| u.id).max().unwrap_or(0) + 1;
@@ -149,10 +160,13 @@ impl LocalUsers for FakeUsers {
         Ok(())
     }
 
-    fn revoke_super_admin(&self, user: i64) -> Result<(), MembersError> {
+    fn revoke_super_admin(&self, user: i64) -> Result<bool, MembersError> {
+        if self.fixed_super_admins.contains(&user) {
+            return Ok(false);
+        }
         self.write();
         self.super_admins.borrow_mut().retain(|u| *u != user);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -187,8 +201,8 @@ fn claims(
         access: AssertedAccess::ReadWrite,
         grant_revision: 1,
         admin_base: None,
-        issued: 0,
-        expires: 30,
+        issued: 100,
+        expires: 130,
         id: "j".into(),
     }
 }
@@ -208,7 +222,11 @@ fn local_user_error(e: MembersError) -> (String, String) {
 fn the_link_mark_names_the_hub_and_its_user() {
     assert_eq!(link_mark(&hub(), 7), format!("{HUB}:7"));
     assert_eq!(LINK_META, "speedyspec_hub_link");
-    assert_eq!(GRANT_REVISION_META, "speedyspec_hub_grant_revision");
+    assert_eq!(GRANT_APPLIED_META, "speedyspec_hub_grant_applied");
+    assert_eq!(
+        GRANTED_SUPER_ADMIN_META,
+        "speedyspec_hub_granted_super_admin"
+    );
 }
 
 #[test]
@@ -236,10 +254,15 @@ fn a_first_sign_in_creates_the_local_user_with_the_granted_role() {
             .meta
             .contains(&(LINK_META.into(), link_mark(&hub(), 7)))
     );
-    assert!(
-        alice
-            .meta
-            .contains(&(GRANT_REVISION_META.into(), "1".into()))
+    let applied = users.meta(alice.id, GRANT_APPLIED_META).unwrap().unwrap();
+    assert_eq!(
+        AppliedGrant::from_json(&applied),
+        Some(AppliedGrant {
+            grant_revision: 1,
+            role: "administrator".into(),
+            issued: 100,
+        }),
+        "{applied}"
     );
     // The link is found again by its mark: the next request creates nothing and reports nothing.
     let again = claims(
@@ -408,8 +431,12 @@ fn a_super_admin_on_a_network_is_granted_super_admin_and_a_role_revokes_it() {
     let mut demoted = claims(Some(user), None, EffectiveRole::Role("editor".into()));
     demoted.grant_revision = 2;
     sign_in(&roles, &demoted, false).unwrap();
-    assert!(users.super_admins.borrow().is_empty(), "\"that role only\"");
+    assert!(
+        users.super_admins.borrow().is_empty(),
+        "the hub granted it, so the role revokes it"
+    );
     assert_eq!(users.user(user).role.as_deref(), Some("editor"));
+    assert_eq!(users.meta(user, GRANTED_SUPER_ADMIN_META).unwrap(), None);
 }
 
 #[test]
@@ -424,9 +451,9 @@ fn a_role_the_member_does_not_define_is_403_naming_it() {
     let (code, message) = local_user_error(sign_in(&roles, &c, false).unwrap_err());
     assert_eq!(code, "ss_admin_no_local_user");
     assert!(message.contains("shop_manager"), "{message}");
-    // The revision was not recorded, so the next request tries again.
+    // Nothing was recorded as applied, so the next request tries again.
     let user = users.by("alice").unwrap();
-    assert!(!user.meta.iter().any(|(k, _)| k == GRANT_REVISION_META));
+    assert!(!user.meta.iter().any(|(k, _)| k == GRANT_APPLIED_META));
 }
 
 #[test]
@@ -481,4 +508,171 @@ fn new_local_user_debug_shows_only_the_login() {
         debug.contains("alice") && !debug.contains("hub.example") && !debug.contains("Secret"),
         "{debug}"
     );
+}
+
+/// The role `user` has after `role` at `revision`, issued at `issued`.
+fn assert_at(
+    roles: &WordPressMemberRoles,
+    user: i64,
+    role: EffectiveRole,
+    revision: u64,
+    issued: i64,
+) {
+    let mut c = claims(Some(user), None, role);
+    c.grant_revision = revision;
+    c.issued = issued;
+    c.expires = issued + 30;
+    sign_in(roles, &c, false).unwrap();
+}
+
+#[test]
+fn a_hub_super_admin_demoted_at_the_same_revision_is_demoted_once() {
+    // A single site: administrator, then editor, though the grant revision never moved.
+    let users = Rc::new(FakeUsers::new());
+    let roles = roles(&users, false);
+    let c = claims(
+        None,
+        Some(request("alice", None)),
+        EffectiveRole::SuperAdmin,
+    );
+    let user = sign_in(&roles, &c, false).unwrap().user;
+    assert_eq!(users.user(user).role.as_deref(), Some("administrator"));
+    for issued in [101, 102] {
+        assert_at(
+            &roles,
+            user,
+            EffectiveRole::Role("editor".into()),
+            1,
+            issued,
+        );
+    }
+    assert_eq!(users.user(user).role.as_deref(), Some("editor"));
+    assert_eq!(
+        *users.role_writes.borrow(),
+        vec![
+            (user, "administrator".to_string()),
+            (user, "editor".to_string())
+        ],
+        "re-applied once"
+    );
+
+    // A network: super admin, then editor at the same revision.
+    let users = Rc::new(FakeUsers {
+        network: true,
+        ..FakeUsers::new()
+    });
+    let network = WordPressMemberRoles::new(users.clone(), false);
+    let user = sign_in(&network, &c, false).unwrap().user;
+    assert_eq!(*users.super_admins.borrow(), vec![user]);
+    assert_at(&network, user, EffectiveRole::Role("editor".into()), 1, 101);
+    assert!(users.super_admins.borrow().is_empty());
+    assert_eq!(users.user(user).role.as_deref(), Some("editor"));
+}
+
+#[test]
+fn a_grant_given_again_at_revision_1_with_another_role_is_applied() {
+    let users = Rc::new(FakeUsers::new());
+    let roles = roles(&users, false);
+    let c = claims(
+        None,
+        Some(request("alice", None)),
+        EffectiveRole::Role("administrator".into()),
+    );
+    let user = sign_in(&roles, &c, false).unwrap().user;
+    // The grant was deleted and given again: its revision starts at 1 again.
+    assert_at(
+        &roles,
+        user,
+        EffectiveRole::Role("subscriber".into()),
+        1,
+        200,
+    );
+    assert_eq!(users.user(user).role.as_deref(), Some("subscriber"));
+}
+
+#[test]
+fn an_older_assertion_in_flight_never_puts_back_the_role_a_newer_one_replaced() {
+    let users = Rc::new(FakeUsers::new());
+    let roles = roles(&users, false);
+    let c = claims(
+        None,
+        Some(request("alice", None)),
+        EffectiveRole::Role("editor".into()),
+    );
+    let user = sign_in(&roles, &c, false).unwrap().user;
+    // Revision 2 (author), issued at 110, lands first; revision 1's editor assertion, issued at 105, after it.
+    assert_at(&roles, user, EffectiveRole::Role("author".into()), 2, 110);
+    assert_at(&roles, user, EffectiveRole::Role("editor".into()), 1, 105);
+    assert_eq!(users.user(user).role.as_deref(), Some("author"));
+    assert_eq!(
+        users.role_writes.borrow().len(),
+        2,
+        "{:?}",
+        users.role_writes.borrow()
+    );
+}
+
+#[test]
+fn a_local_super_admin_the_hub_never_granted_keeps_it_under_a_role() {
+    let users = Rc::new(
+        FakeUsers {
+            network: true,
+            ..FakeUsers::new()
+        }
+        .with(4, "bob", "bob@m.example"),
+    );
+    users.super_admins.borrow_mut().push(4);
+    let roles = roles(&users, false);
+    let c = claims(
+        None,
+        Some(request("alice", Some("bob"))),
+        EffectiveRole::Role("editor".into()),
+    );
+    assert_eq!(sign_in(&roles, &c, false).unwrap().user, 4);
+    assert_eq!(users.user(4).role.as_deref(), Some("editor"));
+    assert_eq!(*users.super_admins.borrow(), vec![4], "never revoked");
+    // Granted super admin by the hub while already one: still not the hub's to revoke.
+    assert_at(&roles, 4, EffectiveRole::SuperAdmin, 2, 101);
+    assert_at(&roles, 4, EffectiveRole::Role("author".into()), 3, 102);
+    assert_eq!(*users.super_admins.borrow(), vec![4]);
+    assert_eq!(users.meta(4, GRANTED_SUPER_ADMIN_META).unwrap(), None);
+}
+
+#[test]
+fn a_super_admin_the_network_will_not_revoke_still_gets_the_role() {
+    let users = Rc::new(FakeUsers {
+        network: true,
+        fixed_super_admins: vec![1],
+        ..FakeUsers::new()
+    });
+    let roles = roles(&users, false);
+    let c = claims(
+        None,
+        Some(request("alice", None)),
+        EffectiveRole::SuperAdmin,
+    );
+    let user = sign_in(&roles, &c, false).unwrap().user;
+    assert_eq!(user, 1);
+    // The network's admin e-mail user: revoke_super_admin refuses. The role applies, and no 403.
+    assert_at(&roles, user, EffectiveRole::Role("editor".into()), 2, 101);
+    assert_eq!(users.user(user).role.as_deref(), Some("editor"));
+    // Applied: the next request writes nothing more.
+    let before = *users.writes.borrow();
+    assert_at(&roles, user, EffectiveRole::Role("editor".into()), 2, 102);
+    assert_eq!(*users.writes.borrow(), before);
+}
+
+#[test]
+fn the_applied_grant_marker_round_trips_and_refuses_anything_else() {
+    let applied = AppliedGrant::new(&EffectiveRole::SuperAdmin, 3, 1_700_000_000);
+    assert_eq!(applied.role, "super_admin");
+    assert_eq!(AppliedGrant::from_json(&applied.to_json()), Some(applied));
+    for bad in [
+        "",
+        "3",
+        "{\"grv\":-1,\"role\":\"x\",\"iat\":1}",
+        "{\"grv\":1,\"iat\":1}",
+    ] {
+        assert_eq!(AppliedGrant::from_json(bad), None, "{bad}");
+    }
 }

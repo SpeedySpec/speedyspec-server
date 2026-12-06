@@ -138,6 +138,8 @@ impl AdminArea {
         "_ss_admin_bearer_authentication_errors",
         "_ss_admin_member_determine_current_user",
         "_ss_admin_member_authentication_errors",
+        "_ss_admin_member_route_guard",
+        "_ss_admin_member_request_guard",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
@@ -224,8 +226,9 @@ impl AdminArea {
     ///
     /// In a connected installation's worker (`admin-api-member`) none of that: the worker reads how it verifies the
     /// front's assertion (`SPEEDYSPEC_INSTALLATION_ID`, `SPEEDYSPEC_HUB_INSTALLATION_ID`,
-    /// `SPEEDYSPEC_MEMBER_ASSERTION_KEY`, `SPEEDYSPEC_MEMBER_ACCESS`), binds the member's `MemberRoles`, and from then
-    /// on signs in only the user an assertion names; the bearer authenticator is not installed.
+    /// `SPEEDYSPEC_MEMBER_ASSERTION_KEY`, `SPEEDYSPEC_MEMBER_ACCESS`), binds the member's `MemberRoles` (and the
+    /// members crate's `MemberGrantRoles`, the same object), and from then on signs in only the user an assertion
+    /// names and serves only the admin API; the bearer authenticator is not installed.
     ///
     /// # Errors
     ///
@@ -460,6 +463,20 @@ impl AdminArea {
                 let auth = s.member.borrow().clone();
                 match auth {
                     Some(auth) => member::authentication_errors(&s.container, &auth, a),
+                    None => Ok(a.first().cloned().unwrap_or(Value::Null)),
+                }
+            }),
+            (member::ROUTE_GUARD, |s, a| {
+                if s.member.borrow().is_some() {
+                    member::route_guard(a)
+                } else {
+                    Ok(Value::Null)
+                }
+            }),
+            (member::REQUEST_GUARD, |s, a| {
+                let auth = s.member.borrow().clone();
+                match auth {
+                    Some(auth) => member::request_guard(&s.container, &auth, a),
                     None => Ok(a.first().cloned().unwrap_or(Value::Null)),
                 }
             }),

@@ -194,6 +194,22 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "In a connected installation's worker, true once the front's assertion signed someone in; else its WP_Error (401 ss_admin_invalid_assertion, 403 ss_admin_no_local_user, 501 ss_admin_unavailable), whatever came before (a rest_authentication_errors filter, at 90).",
         ),
         f(
+            "_ss_admin_member_route_guard",
+            vec![p("wp", "", None)],
+            "void",
+            "In a connected installation's worker, ends the request with WordPress's 404 rest_no_route when the parsed rest_route is missing, empty or outside ss-admin-api/v1 (a parse_request action, first, before rest_api_loaded).",
+        ),
+        f(
+            "_ss_admin_member_request_guard",
+            vec![
+                p("response", "", None),
+                p("handler", "", None),
+                p("request", "", None),
+            ],
+            "mixed",
+            "In a connected installation's worker, a 404 rest_no_route WP_Error for a matched route outside ss-admin-api/v1, a 403 ss_admin_read_only WP_Error for a read-only user's write (any method but GET, HEAD, OPTIONS), else the response as it came (a rest_request_before_callbacks filter, last).",
+        ),
+        f(
             "_ss_admin_no_batch",
             vec![p("endpoints", "array", None)],
             "array",

@@ -136,6 +136,12 @@ impl ConnectionStrategy for TokenMember {
     }
 }
 
+/// The error code of a write refused because the member is read-only for the viewer (403). The member's own worker
+/// answers it too, for a write a read-only assertion carries.
+pub const READ_ONLY_CODE: &str = "ss_admin_read_only";
+/// The message of [`READ_ONLY_CODE`].
+pub const READ_ONLY_MESSAGE: &str = "This site is read-only for you.";
+
 /// Refuses a write before the wrapped strategy runs.
 pub struct ReadOnly<S: ConnectionStrategy>(pub S);
 
@@ -148,11 +154,7 @@ impl<S: ConnectionStrategy> ConnectionStrategy for ReadOnly<S> {
         now: i64,
     ) -> Result<Admission, AdminError> {
         if write {
-            return Err(handler(
-                "ss_admin_read_only",
-                "This site is read-only for you.",
-                403,
-            ));
+            return Err(handler(READ_ONLY_CODE, READ_ONLY_MESSAGE, 403));
         }
         self.0.admit(viewer, write, blog, now)
     }

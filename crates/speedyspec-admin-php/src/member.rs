@@ -13,27 +13,46 @@
 //! local user, 501 `ss_admin_unavailable` area `users` when the users area is not bound, and `true` once signed in
 //! (an assertion is not an ambient credential, so no cookie nonce is asked for).
 //!
+//! While the assertion is being decided, a user write that asks for the current user (`wp_update_user()` and user
+//! hooks call `wp_get_current_user()`) re-enters `determine_current_user`: it is answered `false` and nothing is
+//! remembered, so only the outer decision counts.
+//!
 //! A new link (a local user the hub does not know yet) is named in [`MEMBER_LINK_HEADER`]; the front removes it from
 //! the answer and records it at the hub.
 //!
+//! The worker serves the admin API and nothing else (P38), whatever the runtime's path check let through (a form
+//! body's `rest_route` is WordPress's to read, and the front never reads bodies):
+//! - `_ss_admin_member_route_guard` (`parse_request`, first, before `rest_api_loaded` at 10) ends the request with
+//!   WordPress's 404 `rest_no_route` when the `rest_route` WordPress parsed is missing, empty or outside
+//!   `ss-admin-api/v1` (letter case ignored, as WordPress's routes match), so no other route and no front end runs;
+//! - `_ss_admin_member_request_guard` (`rest_request_before_callbacks`, last) answers 404 `rest_no_route` for a
+//!   matched route outside `ss-admin-api/v1` (a batch's sub-request too), and the hub's 403 `ss_admin_read_only` for
+//!   a write (any method but `GET`, `HEAD`, `OPTIONS`, after WordPress's method override) when the assertion's access
+//!   or the member's connection is read-only.
+//!
 //! The local users are reached through [`PhpLocalUsers`] (Adapter): the users area's `UserWrites` port for logins,
-//! creation and roles (unbound: area `users` unavailable), WordPress's own functions for user meta, roles and super
-//! admins. A new local user gets a random password nobody is told, and no notification is sent.
+//! creation and roles, WordPress's own functions for user meta, roles and super admins. A linked user signs in with
+//! `UserWrites` unbound (finding the link and reading what was applied need only user meta); only creating a user and
+//! changing a role answer 501 area `users` then. A new local user gets a random password nobody is told, and no
+//! notification is sent. A network that will not revoke a super admin the hub granted (its admin e-mail,
+//! `$super_admins` in code) is logged with a fixed description, and the role still applies.
 //!
 //! Patterns: Adapter ([`PhpLocalUsers`] behind the members crate's `LocalUsers` port), Application Service (the
-//! members crate's `sign_in`, called once per request and remembered).
+//! members crate's `sign_in`, called once per request and remembered), Guard Clause ([`route_guard`],
+//! [`request_guard`]).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::{UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
 use speedyspec_admin_members::{
-    HmacAssertionSigner, LocalUsers, NewLocalUser, WordPressMemberRoles, sign_in,
+    HmacAssertionSigner, LocalUsers, MEMBER_GRANT_ROLES, MemberGrantRoles, NewLocalUser,
+    READ_ONLY_CODE, READ_ONLY_MESSAGE, WordPressMemberRoles, sign_in,
 };
 use speedyspec_admin_members_contracts::{
-    AssertionSigner, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
+    AssertedAccess, AssertionSigner, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
 };
 use speedyspec_container::Container;
 use speedyspec_front_wire::{
@@ -47,13 +66,25 @@ use speedyspec_wp_users_contracts::{USER_WRITES, UserWrites};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::admit::hex_key_from_env;
+use crate::exit_answer::in_admin_namespace;
 use crate::members::{INSTALLATION_ID_ENV, installation_from_env};
-use crate::wp::{call, text_of, truthy};
+use crate::wp::{call, error_log, object_vars, prop, text_of, truthy};
 
 /// The `determine_current_user` callback.
 pub(crate) const DETERMINE_CURRENT_USER: &str = "_ss_admin_member_determine_current_user";
 /// The `rest_authentication_errors` callback.
 pub(crate) const AUTHENTICATION_ERRORS: &str = "_ss_admin_member_authentication_errors";
+/// The `parse_request` callback.
+pub(crate) const ROUTE_GUARD: &str = "_ss_admin_member_route_guard";
+/// The `rest_request_before_callbacks` callback.
+pub(crate) const REQUEST_GUARD: &str = "_ss_admin_member_request_guard";
+
+/// WordPress's answer for a route it does not have.
+const NO_ROUTE_CODE: &str = "rest_no_route";
+/// WordPress's message for [`NO_ROUTE_CODE`].
+const NO_ROUTE_MESSAGE: &str = "No route was found matching the URL and request method.";
+/// The methods a read-only grant may use.
+const SAFE_METHODS: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
 
 /// The priority the brief gives the assertion on `determine_current_user`: ahead of WordPress's application passwords
 /// and logged-in cookie (20).
@@ -125,8 +156,12 @@ pub(crate) fn bind_roles(container: &Rc<Container>, read_only: bool) {
     let users: Rc<dyn LocalUsers> = Rc::new(PhpLocalUsers {
         container: Rc::downgrade(container),
     });
-    let roles: Rc<dyn MemberRoles> = Rc::new(WordPressMemberRoles::new(users, read_only));
-    container.singleton_port::<dyn MemberRoles>(MEMBER_ROLES, move |_, _| Ok(roles.clone()));
+    let roles = Rc::new(WordPressMemberRoles::new(users, read_only));
+    let grants: Rc<dyn MemberGrantRoles> = roles.clone();
+    let contract: Rc<dyn MemberRoles> = roles;
+    container
+        .singleton_port::<dyn MemberGrantRoles>(MEMBER_GRANT_ROLES, move |_, _| Ok(grants.clone()));
+    container.singleton_port::<dyn MemberRoles>(MEMBER_ROLES, move |_, _| Ok(contract.clone()));
 }
 
 /// Why the request has no current user.
@@ -141,7 +176,11 @@ struct Refusal {
 /// What the assertion decided for this request.
 #[derive(Clone)]
 enum Outcome {
-    SignedIn(i64),
+    /// The local user, and whether it may only read (the assertion's access or the member's connection).
+    SignedIn {
+        user: i64,
+        read_only: bool,
+    },
     Refused(Refusal),
 }
 
@@ -150,6 +189,8 @@ thread_local! {
     static ASSERTION: RefCell<Option<Zeroizing<String>>> = const { RefCell::new(None) };
     /// What the assertion decided, once it is.
     static OUTCOME: RefCell<Option<Outcome>> = const { RefCell::new(None) };
+    /// Whether the assertion is being decided now (a user write may ask for the current user meanwhile).
+    static DECIDING: Cell<bool> = const { Cell::new(false) };
 }
 
 fn add_filter(hook: &str, callback: &str, priority: i64) {
@@ -188,12 +229,31 @@ pub(crate) fn request_start() {
     );
     add_filter("determine_current_user", DETERMINE_CURRENT_USER, i64::MAX);
     add_filter("rest_authentication_errors", AUTHENTICATION_ERRORS, 90);
+    let _ = call(
+        "add_action",
+        &[
+            Value::Str("parse_request".into()),
+            Value::Str(ROUTE_GUARD.into()),
+            Value::Int(i64::MIN),
+            Value::Int(1),
+        ],
+    );
+    let _ = call(
+        "add_filter",
+        &[
+            Value::Str("rest_request_before_callbacks".into()),
+            Value::Str(REQUEST_GUARD.into()),
+            Value::Int(i64::MAX),
+            Value::Int(3),
+        ],
+    );
 }
 
 /// The request ended: its assertion and what it decided are forgotten.
 pub(crate) fn request_end() {
     ASSERTION.with(|a| *a.borrow_mut() = None);
     OUTCOME.with(|o| *o.borrow_mut() = None);
+    DECIDING.with(|d| d.set(false));
 }
 
 /// Unix seconds now.
@@ -238,14 +298,20 @@ fn refused(error: MembersError) -> Outcome {
     })
 }
 
-/// What the request's assertion decides, decided once.
-fn outcome(container: &Container, auth: &MemberAuth) -> Outcome {
-    if let Some(decided) = OUTCOME.with(|o| o.borrow().clone()) {
-        return decided;
+/// What the request's assertion decides, decided once; `None` while it is being decided (a re-entrant call from a
+/// user write, answered without remembering anything).
+fn outcome(container: &Container, auth: &MemberAuth) -> Option<Outcome> {
+    if DECIDING.with(Cell::get) {
+        return None;
     }
+    if let Some(decided) = OUTCOME.with(|o| o.borrow().clone()) {
+        return Some(decided);
+    }
+    DECIDING.with(|d| d.set(true));
     let decided = decide(container, auth);
+    DECIDING.with(|d| d.set(false));
     OUTCOME.with(|o| *o.borrow_mut() = Some(decided.clone()));
-    decided
+    Some(decided)
 }
 
 fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
@@ -256,7 +322,7 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
         return invalid_assertion();
     };
     drop(token);
-    let roles = match optional_port::<dyn MemberRoles>(container, MEMBER_ROLES) {
+    let roles = match optional_port::<dyn MemberGrantRoles>(container, MEMBER_GRANT_ROLES) {
         Ok(Some(roles)) => roles,
         _ => return refused(MembersError::Unavailable { area: "users" }),
     };
@@ -268,7 +334,10 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
                     &[Value::Str(format!("{MEMBER_LINK_HEADER}: {}", signed.user))],
                 );
             }
-            Outcome::SignedIn(signed.user)
+            Outcome::SignedIn {
+                user: signed.user,
+                read_only: auth.read_only || claims.access == AssertedAccess::ReadOnly,
+            }
         }
         Ok(_) => refused(MembersError::Storage("no local user id")),
         Err(error) => refused(error),
@@ -281,8 +350,8 @@ pub(crate) fn determine_current_user(
     auth: &MemberAuth,
 ) -> Result<Value, NativeError> {
     Ok(match outcome(container, auth) {
-        Outcome::SignedIn(user) => Value::Int(user),
-        Outcome::Refused(_) => Value::Bool(false),
+        Some(Outcome::SignedIn { user, .. }) => Value::Int(user),
+        Some(Outcome::Refused(_)) | None => Value::Bool(false),
     })
 }
 
@@ -300,26 +369,130 @@ pub(crate) fn authentication_errors(
 ) -> Result<Value, NativeError> {
     let result = args.first().cloned().unwrap_or(Value::Null);
     match outcome(container, auth) {
-        Outcome::SignedIn(_) if truthy(&result) => Ok(result),
-        Outcome::SignedIn(_) => Ok(Value::Bool(true)),
-        Outcome::Refused(refusal) => {
-            let data = match refusal.area {
-                Some(area) => format!(
-                    "array( 'status' => {}, 'area' => {} )",
-                    refusal.status,
-                    quote(area)
-                ),
-                None => format!("array( 'status' => {} )", refusal.status),
-            };
-            let code = format!(
-                "return new WP_Error( {}, {}, {data} );",
-                quote(&refusal.code),
-                quote(&refusal.message)
-            );
-            speedyspec_php::eval("speedyspec://admin/member", &code)
-                .map_err(|e| NativeError::throw("Error", e.to_string()))
-        }
+        None => Ok(result),
+        Some(Outcome::SignedIn { .. }) if truthy(&result) => Ok(result),
+        Some(Outcome::SignedIn { .. }) => Ok(Value::Bool(true)),
+        Some(Outcome::Refused(refusal)) => wp_error(&refusal),
     }
+}
+
+/// `new WP_Error( code, message, array( 'status' => …[, 'area' => …] ) )`.
+fn wp_error(refusal: &Refusal) -> Result<Value, NativeError> {
+    let data = match refusal.area {
+        Some(area) => format!(
+            "array( 'status' => {}, 'area' => {} )",
+            refusal.status,
+            quote(area)
+        ),
+        None => format!("array( 'status' => {} )", refusal.status),
+    };
+    let code = format!(
+        "return new WP_Error( {}, {}, {data} );",
+        quote(&refusal.code),
+        quote(&refusal.message)
+    );
+    speedyspec_php::eval("speedyspec://admin/member", &code)
+        .map_err(|e| NativeError::throw("Error", e.to_string()))
+}
+
+/// WordPress's 404 for a route it does not have.
+fn no_route() -> Refusal {
+    Refusal {
+        status: 404,
+        code: NO_ROUTE_CODE.into(),
+        message: NO_ROUTE_MESSAGE.into(),
+        area: None,
+    }
+}
+
+/// Whether `route` (a `rest_route` WordPress parsed, or a matched route) is the admin API's: a path from `/`, in
+/// `ss-admin-api/v1` whatever its letter case (WordPress's routes match case-insensitively), with no `.` or `..`
+/// segment and no backslash (WordPress resolves neither; refused anyway, as the runtime's path check refuses them).
+fn admin_route(route: &Value) -> bool {
+    match &*route.read() {
+        Value::Str(route) => {
+            route.starts_with('/')
+                && !route.contains('\\')
+                && !route.split('/').any(|s| s == "." || s == "..")
+                && in_admin_namespace(route)
+        }
+        _ => false,
+    }
+}
+
+/// `_ss_admin_member_route_guard( $wp )` (`parse_request`, first): a `rest_route` outside the admin API, or none,
+/// ends the request with WordPress's 404 `rest_no_route` (no body for `HEAD`) before any route or the front end runs.
+pub(crate) fn route_guard(args: &[Value]) -> Result<Value, NativeError> {
+    let wp = args.first().cloned().unwrap_or(Value::Null);
+    let query_vars = prop(&object_vars(&wp)?, "query_vars");
+    let route = prop(&object_vars(&query_vars)?, "rest_route");
+    if admin_route(&route) {
+        return Ok(Value::Null);
+    }
+    // Fixed text: no JSON escaping is needed.
+    let body = format!(
+        r#"{{"code":"{NO_ROUTE_CODE}","message":"{NO_ROUTE_MESSAGE}","data":{{"status":404}}}}"#
+    );
+    let _ = call("http_response_code", &[Value::Int(404)]);
+    let _ = call(
+        "header",
+        &[
+            Value::Str("Content-Type: application/json; charset=UTF-8".into()),
+            Value::Bool(true),
+        ],
+    );
+    let _ = speedyspec_php::eval(
+        "speedyspec://admin/member",
+        &format!(
+            "if ( 'HEAD' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {{ echo {}; }}",
+            quote(&body)
+        ),
+    );
+    // The request ends here, as `rest_api_loaded()` ends a REST request.
+    let _ = speedyspec_php::eval("speedyspec://admin/member", "exit;");
+    Err(NativeError::Silent)
+}
+
+/// `$object->$method()`.
+fn method(object: &Value, name: &str) -> Result<Value, NativeError> {
+    call(
+        "call_user_func",
+        &[Value::Array(vec![
+            (Key::Int(0), object.clone()),
+            (Key::Int(1), Value::Str(name.to_owned())),
+        ])],
+    )
+}
+
+/// `_ss_admin_member_request_guard( $response, $handler, $request )` (`rest_request_before_callbacks`, last): 404
+/// `rest_no_route` for a matched route outside the admin API; 403 `ss_admin_read_only` for a read-only user's write;
+/// else `$response` as it came.
+pub(crate) fn request_guard(
+    container: &Container,
+    auth: &MemberAuth,
+    args: &[Value],
+) -> Result<Value, NativeError> {
+    let response = args.first().cloned().unwrap_or(Value::Null);
+    let Some(request) = args.get(2) else {
+        return Ok(response);
+    };
+    if !admin_route(&method(request, "get_route")?) {
+        return wp_error(&no_route());
+    }
+    let read_only = match outcome(container, auth) {
+        Some(Outcome::SignedIn { read_only, .. }) => read_only,
+        _ => true,
+    };
+    let verb = text_of(&method(request, "get_method")?).to_ascii_uppercase();
+    if read_only && !SAFE_METHODS.contains(&verb.as_str()) {
+        return wp_error(&Refusal {
+            status: 403,
+            code: READ_ONLY_CODE.into(),
+            message: READ_ONLY_MESSAGE.into(),
+            area: None,
+        });
+    }
+    Ok(response)
 }
 
 /// The fixed description of a failure to read or write the member's users.
@@ -437,6 +610,18 @@ impl LocalUsers for PhpLocalUsers {
         }
     }
 
+    fn delete_meta(&self, user: i64, meta_key: &str) -> Result<(), MembersError> {
+        php(
+            "delete_user_meta",
+            &[Value::Int(user), Value::Str(meta_key.to_owned())],
+        )?;
+        if self.meta(user, meta_key)?.is_none() {
+            Ok(())
+        } else {
+            Err(MembersError::Storage(USERS_FAILED))
+        }
+    }
+
     fn create(&self, user: &NewLocalUser) -> Result<i64, MembersError> {
         let writes = self.writes()?;
         let password = random_password()?;
@@ -507,12 +692,13 @@ impl LocalUsers for PhpLocalUsers {
         }
     }
 
-    fn revoke_super_admin(&self, user: i64) -> Result<(), MembersError> {
+    fn revoke_super_admin(&self, user: i64) -> Result<bool, MembersError> {
         php("revoke_super_admin", &[Value::Int(user)])?;
         if self.is_super_admin(user)? {
-            Err(fixed_super_admins())
+            error_log(SUPER_ADMIN_KEPT);
+            Ok(false)
         } else {
-            Ok(())
+            Ok(true)
         }
     }
 }
@@ -526,14 +712,26 @@ fn fixed_super_admins() -> MembersError {
     }
 }
 
+/// What the log says when the network will not revoke a super admin the hub granted (a fixed description: no user,
+/// no e-mail).
+const SUPER_ADMIN_KEPT: &str = "speedyspec member: the network kept a super admin the hub no longer grants (its admin e-mail, or $super_admins in code); the role was applied";
+
 /// Test only: see `auth::soil`.
 #[cfg(test)]
 pub(crate) fn soil(dirty: bool) -> bool {
     if dirty {
         ASSERTION.with(|a| *a.borrow_mut() = Some(Zeroizing::new("left.over.token".into())));
-        OUTCOME.with(|o| *o.borrow_mut() = Some(Outcome::SignedIn(1)));
+        OUTCOME.with(|o| {
+            *o.borrow_mut() = Some(Outcome::SignedIn {
+                user: 1,
+                read_only: false,
+            });
+        });
+        DECIDING.with(|d| d.set(true));
     }
-    ASSERTION.with(|a| a.borrow().is_none()) && OUTCOME.with(|o| o.borrow().is_none())
+    ASSERTION.with(|a| a.borrow().is_none())
+        && OUTCOME.with(|o| o.borrow().is_none())
+        && !DECIDING.with(Cell::get)
 }
 
 #[cfg(test)]

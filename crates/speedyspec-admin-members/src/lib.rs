@@ -5,7 +5,8 @@
 //! [`Viewer::super_admin`].
 //!
 //! On the member: [`sign_in`] makes the hub user's linked (or new) local user the current user and applies the grant's
-//! role, through [`WordPressMemberRoles`] over the member's [`LocalUsers`].
+//! role the hub grants now, through [`WordPressMemberRoles`] (a [`MemberGrantRoles`]) over the member's
+//! [`LocalUsers`].
 //!
 //! Patterns: Strategy ([`ConnectionStrategy`], one per way to reach a member), Decorator ([`ReadOnly`]), Policy
 //! ([`effective`]), Application Service ([`AdmitService`], [`sign_in`]), Adapter ([`WordPressMemberRoles`]
@@ -24,7 +25,8 @@ pub use admit::AdmitService;
 pub use assertion::{ASSERTION_TTL_SECS, HmacAssertionSigner};
 pub use policy::{Admission, Viewer, effective, is_read_only, member_kind};
 pub use roles::{
-    GRANT_REVISION_META, LINK_META, LocalUsers, MemberSignIn, NewLocalUser, WordPressMemberRoles,
+    AppliedGrant, GRANT_APPLIED_META, GRANTED_SUPER_ADMIN_META, LINK_META, LocalUsers,
+    MEMBER_GRANT_ROLES, MemberGrantRoles, MemberSignIn, NewLocalUser, WordPressMemberRoles,
     link_mark, sign_in,
 };
 pub use routes::{
@@ -32,5 +34,6 @@ pub use routes::{
     front_registrar, registrar,
 };
 pub use strategy::{
-    AssertionContext, ConnectionStrategy, DatabaseMember, ReadOnly, TokenMember, strategy_for,
+    AssertionContext, ConnectionStrategy, DatabaseMember, READ_ONLY_CODE, READ_ONLY_MESSAGE,
+    ReadOnly, TokenMember, strategy_for,
 };

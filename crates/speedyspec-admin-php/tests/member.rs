@@ -1,8 +1,11 @@
 //! A member worker (`SPEEDYSPEC_APP_ROLE=admin-api-member`) trusts only the front's assertion: no assertion, a bad
 //! one, a cookie or a bearer the hub would accept are 401 `ss_admin_invalid_assertion`; a verified one makes the hub
 //! user's linked local user current, linking a named one or creating one (never taking over a local user of the same
-//! login), applies the grant's role once per revision, and names a new link in `X-SS-Member-Link`. The admin base is
-//! the front's `SPEEDYSPEC_ADMIN_BASE`, never the client's `X-SS-Admin-Base`.
+//! login), mirrors the hub's current grant (once per grant revision and role, never from an older assertion; super
+//! admin revoked only where the hub granted it), and names a new link in `X-SS-Member-Link`. Only the admin API is
+//! served: a `rest_route` outside `ss-admin-api/v1` (a form body's too) or none is 404 before the front end runs, a
+//! matched route outside it is 404, and a read-only grant's write is 403. The admin base is the front's
+//! `SPEEDYSPEC_ADMIN_BASE`, never the client's `X-SS-Admin-Base`.
 //!
 //! WordPress's users, meta, roles and super admins are small PHP stand-ins over `$GLOBALS`; the users area's
 //! `UserWrites` is a fake that calls them. Each case runs in one PHP request, and each of its member requests is the
@@ -79,6 +82,7 @@ function test_update_user($d) {
     $id = (int) $d['ID'];
     if (!isset($GLOBALS['test_users'][$id])) { return 'invalid_user_id'; }
     if (isset($d['role'])) { $GLOBALS['test_users'][$id]['role'] = $d['role']; $GLOBALS['role_writes'][] = [$id, $d['role']]; }
+    if ($GLOBALS['reenter']) { $GLOBALS['inner_users'][] = wp_get_current_user(); }
     return $id;
 }
 function get_user_meta($id, $key = '', $single = false) {
@@ -102,9 +106,48 @@ function get_users($args) {
 function get_role($role) {
     return in_array($role, ['administrator', 'editor', 'author', 'subscriber'], true) ? (object) ['name' => $role] : null;
 }
+function delete_user_meta($id, $key, $value = '') {
+    if (!isset($GLOBALS['test_users'][(int) $id]['meta'][$key])) { return false; }
+    unset($GLOBALS['test_users'][(int) $id]['meta'][$key]);
+    return true;
+}
 function is_super_admin($id = false) { return in_array((int) $id, $GLOBALS['super_admins'], true); }
 function grant_super_admin($id) { $GLOBALS['super_admins'][] = (int) $id; return true; }
-function revoke_super_admin($id) { $GLOBALS['super_admins'] = array_values(array_diff($GLOBALS['super_admins'], [(int) $id])); return true; }
+// The network's admin e-mail user (or `$super_admins` in code): revoke_super_admin() refuses.
+$GLOBALS['fixed_super_admins'] = [];
+function revoke_super_admin($id) {
+    if (in_array((int) $id, $GLOBALS['fixed_super_admins'], true)) { return false; }
+    $GLOBALS['super_admins'] = array_values(array_diff($GLOBALS['super_admins'], [(int) $id]));
+    return true;
+}
+// A user write that reaches wp_get_current_user(), as wp_update_user() and user hooks do.
+$GLOBALS['reenter'] = false;
+$GLOBALS['inner_users'] = [];
+function wp_get_current_user() { return apply_filters('determine_current_user', false); }
+function test_other_user($user) { return 99; }
+class Test_REST_Request {
+    public function __construct(public $method, public $route) {}
+    public function get_method() { return $this->method; }
+    public function get_route() { return $this->route; }
+}
+/// The REST server's last check before a route's callbacks: null, or the WP_Error's code and status.
+function member_dispatch($method, $route) {
+    $user = apply_filters('determine_current_user', false);
+    $errors = apply_filters('rest_authentication_errors', null);
+    $before = apply_filters('rest_request_before_callbacks', null, [], new Test_REST_Request($method, $route));
+    if ($before instanceof WP_Error) { $before = ['code' => $before->code, 'status' => $before->data['status'] ?? null]; }
+    return json_encode(['user' => $user, 'errors' => $errors === true, 'before' => $before]);
+}
+/// WP::parse_request() firing parse_request with `rest_route` (none when null), then the front end.
+function member_parse($rest_route) {
+    $wp = new stdClass();
+    $wp->query_vars = null === $rest_route ? [] : ['rest_route' => $rest_route];
+    $GLOBALS['front_end'] = false;
+    ob_start();
+    do_action('parse_request', $wp);
+    $GLOBALS['front_end'] = true;
+    return ob_get_clean();
+}
 function admin_url($path = '') { return apply_filters('admin_url', 'http://member.test/wp-admin/' . $path, $path, null); }
 function member_probe($cookie_user) {
     $user   = apply_filters('determine_current_user', $cookie_user);
@@ -165,6 +208,7 @@ struct Assertion {
     role: EffectiveRole,
     revision: u64,
     issued: i64,
+    access: AssertedAccess,
 }
 
 impl Assertion {
@@ -183,6 +227,7 @@ impl Assertion {
             role,
             revision: 1,
             issued: now(),
+            access: AssertedAccess::ReadWrite,
         }
     }
 
@@ -208,7 +253,7 @@ impl Assertion {
                 local_user: self.local_user,
                 link: self.link.clone(),
                 role: self.role.clone(),
-                access: AssertedAccess::ReadWrite,
+                access: self.access,
                 grant_revision: self.revision,
                 admin_base: None,
                 issued: self.issued,
@@ -387,6 +432,16 @@ impl Member {
 
     /// `request` through the area's request start, the member probe, and the request end.
     fn send(&self, request: Request<'_>) -> Result<serde_json::Value, String> {
+        let probe = format!("return member_probe({});", request.cookie_user);
+        match self.send_to(request, &probe)? {
+            Value::Str(json) => serde_json::from_str(&json).map_err(|e| format!("{e}: {json}")),
+            other => Err(format!("the probe answered {other:?}")),
+        }
+    }
+
+    /// `request` through the area's request start, `probe`, and the request end: what `probe` returned, or how it
+    /// failed (an `exit` is an error).
+    fn send_to(&self, request: Request<'_>, probe: &str) -> Result<Value, String> {
         run(
             &self.php,
             "header_remove(); foreach (['SPEEDYSPEC_ASSERTION', 'SPEEDYSPEC_ADMIN_BASE', 'HTTP_X_SS_ADMIN_BASE', 'HTTP_AUTHORIZATION'] as $k) { unset($_SERVER[$k]); }",
@@ -412,15 +467,27 @@ impl Member {
             .bind_port::<dyn SessionTokens>(SESSION_TOKENS, |_, _| Ok(Rc::new(HubTokens)));
         drop(_scope);
         self.area.request_start();
-        let out = run(
-            &self.php,
-            &format!("return member_probe({});", request.cookie_user),
-        );
+        let out = run(&self.php, probe);
         self.area.request_end();
         self.container.end_request();
-        match out? {
+        out
+    }
+
+    /// `request` to the REST server's last check before `method route`'s callbacks.
+    fn dispatch(
+        &self,
+        request: Request<'_>,
+        method: &str,
+        route: &str,
+    ) -> Result<serde_json::Value, String> {
+        let probe = format!(
+            "return member_dispatch({}, {});",
+            quote(method),
+            quote(route)
+        );
+        match self.send_to(request, &probe)? {
             Value::Str(json) => serde_json::from_str(&json).map_err(|e| format!("{e}: {json}")),
-            other => Err(format!("the probe answered {other:?}")),
+            other => Err(format!("the dispatch answered {other:?}")),
         }
     }
 
@@ -518,6 +585,54 @@ const CASES: &[(&str, Case)] = &[
     (
         "nothing_carries_over_to_the_next_request",
         case_no_carry_over,
+    ),
+    (
+        "a_network_super_admin_demoted_at_the_same_revision_loses_it_once",
+        case_demoted_same_revision,
+    ),
+    (
+        "a_grant_given_again_at_revision_1_with_another_role_is_applied",
+        case_regranted_revision_1,
+    ),
+    (
+        "an_older_assertion_in_flight_never_puts_back_the_old_role",
+        case_older_assertion,
+    ),
+    (
+        "a_local_super_admin_linked_by_name_keeps_it_under_a_role",
+        case_existing_super_admin_kept,
+    ),
+    (
+        "the_network_admin_email_user_is_not_stuck_on_403",
+        case_network_admin_email,
+    ),
+    (
+        "a_user_write_that_asks_for_the_current_user_changes_nothing",
+        case_reentrant_user_write,
+    ),
+    (
+        "a_determine_current_user_filter_at_20_is_overridden",
+        case_filter_at_20,
+    ),
+    (
+        "a_read_only_grant_may_read_but_not_write",
+        case_read_only_grant,
+    ),
+    (
+        "a_form_body_rest_route_outside_the_admin_api_is_404",
+        case_body_route_outside,
+    ),
+    (
+        "no_rest_route_is_404_and_the_front_end_never_runs",
+        case_no_rest_route,
+    ),
+    (
+        "a_rest_route_in_other_letter_case_is_still_the_admin_api",
+        case_route_letter_case,
+    ),
+    (
+        "a_matched_route_outside_the_admin_api_is_404",
+        case_matched_route_outside,
     ),
 ];
 
@@ -796,6 +911,347 @@ fn case_no_carry_over(member: &Member) -> Result<(), String> {
     };
     let next: serde_json::Value = serde_json::from_str(&next).map_err(|e| e.to_string())?;
     invalid_assertion(&next)
+}
+
+/// The grant last applied to `user`, as the member recorded it.
+fn applied_of(member: &Member, user: i64) -> Result<serde_json::Value, String> {
+    match meta_of(member, user, "speedyspec_hub_grant_applied")? {
+        Value::Str(json) => serde_json::from_str(&json).map_err(|e| format!("{e}: {json}")),
+        other => Err(format!("no applied grant: {other:?}")),
+    }
+}
+
+fn super_admins(member: &Member) -> Result<Value, String> {
+    member.eval("return json_encode($GLOBALS['super_admins']);")
+}
+
+/// A request signed for `alice` (already linked) with `role` at `revision`, issued at `issued`.
+fn linked_at(alice: i64, role: EffectiveRole, revision: u64, issued: i64) -> Request<'static> {
+    let mut assertion = Assertion::linked(alice, role, revision);
+    assertion.issued = issued;
+    Request::with(Some(assertion.sign()))
+}
+
+fn case_demoted_same_revision(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    member.eval("$GLOBALS['multisite'] = true;")?;
+    let got = member.send(Request::with(Some(
+        Assertion::first(EffectiveRole::SuperAdmin).sign(),
+    )))?;
+    let alice = user_id(member, "alice")?;
+    signed_in(&got, alice)?;
+    check(
+        super_admins(member)? == Value::Str(format!("[{alice}]")),
+        || "the hub's super admin is a network super admin".into(),
+    )?;
+    check(
+        meta_of(member, alice, "speedyspec_hub_granted_super_admin")? == Value::Str("1".into()),
+        || "granted by the hub".into(),
+    )?;
+    // Demoted on the hub: the grant's revision did not change.
+    for _ in 0..2 {
+        signed_in(
+            &member.send(linked_at(
+                alice,
+                EffectiveRole::Role("editor".into()),
+                1,
+                now(),
+            ))?,
+            alice,
+        )?;
+    }
+    check(super_admins(member)? == Value::Str("[]".into()), || {
+        "still a super admin".into()
+    })?;
+    check(role_of(member, alice)? == "editor", || "editor".into())?;
+    let applied = applied_of(member, alice)?;
+    check(
+        applied["grv"] == 1 && applied["role"] == "editor" && applied["iat"].is_i64(),
+        || format!("{applied}"),
+    )?;
+    let writes = member.eval("return json_encode($GLOBALS['role_writes']);")?;
+    check(
+        writes == Value::Str(format!("[[{alice},\"editor\"]]")),
+        || format!("demoted more than once: {writes:?}"),
+    )
+}
+
+fn case_regranted_revision_1(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let got = member.send(Request::with(Some(
+        Assertion::first(EffectiveRole::Role("administrator".into())).sign(),
+    )))?;
+    let alice = user_id(member, "alice")?;
+    signed_in(&got, alice)?;
+    // Deleted and given again: revision 1 again, another role.
+    signed_in(
+        &member.send(linked_at(
+            alice,
+            EffectiveRole::Role("subscriber".into()),
+            1,
+            now(),
+        ))?,
+        alice,
+    )?;
+    check(role_of(member, alice)? == "subscriber", || {
+        format!("kept {}", role_of(member, alice).unwrap_or_default())
+    })
+}
+
+fn case_older_assertion(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let mut first = Assertion::first(EffectiveRole::Role("editor".into()));
+    first.issued = now() - 5;
+    signed_in(&member.send(Request::with(Some(first.sign())))?, 1)?;
+    let alice = user_id(member, "alice")?;
+    signed_in(
+        &member.send(linked_at(
+            alice,
+            EffectiveRole::Role("author".into()),
+            2,
+            now(),
+        ))?,
+        alice,
+    )?;
+    // Revision 1's editor assertion, issued before, lands last.
+    signed_in(
+        &member.send(linked_at(
+            alice,
+            EffectiveRole::Role("editor".into()),
+            1,
+            now() - 5,
+        ))?,
+        alice,
+    )?;
+    check(role_of(member, alice)? == "author", || {
+        format!("{} put back", role_of(member, alice).unwrap_or_default())
+    })
+}
+
+fn case_existing_super_admin_kept(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    member.eval(
+        "$GLOBALS['multisite'] = true; test_seed(4, 'bob', 'bob@member.test'); $GLOBALS['super_admins'] = [4];",
+    )?;
+    let mut first = Assertion::first(EffectiveRole::Role("editor".into()));
+    if let Some(link) = &mut first.link {
+        link.existing = Some("bob".into());
+    }
+    signed_in(&member.send(Request::with(Some(first.sign())))?, 4)?;
+    check(role_of(member, 4)? == "editor", || "editor".into())?;
+    check(super_admins(member)? == Value::Str("[4]".into()), || {
+        "a local super admin the hub never granted was revoked".into()
+    })
+}
+
+fn case_network_admin_email(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    member.eval("$GLOBALS['multisite'] = true;")?;
+    signed_in(
+        &member.send(Request::with(Some(
+            Assertion::first(EffectiveRole::SuperAdmin).sign(),
+        )))?,
+        1,
+    )?;
+    // Now the network's admin e-mail user: revoke_super_admin() refuses.
+    member.eval("$GLOBALS['fixed_super_admins'] = [1];")?;
+    for _ in 0..2 {
+        signed_in(
+            &member.send(linked_at(1, EffectiveRole::Role("editor".into()), 2, now()))?,
+            1,
+        )?;
+    }
+    check(role_of(member, 1)? == "editor", || "editor".into())
+}
+
+fn case_reentrant_user_write(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    member.eval("$GLOBALS['reenter'] = true;")?;
+    let got = member.send(Request::with(Some(
+        Assertion::first(EffectiveRole::Role("editor".into())).sign(),
+    )))?;
+    let alice = user_id(member, "alice")?;
+    signed_in(&got, alice)?;
+    let inner = member.eval("return json_encode($GLOBALS['inner_users']);")?;
+    check(inner == Value::Str("[false]".into()), || {
+        format!("the write's own wp_get_current_user(): {inner:?}")
+    })?;
+    // The next request decides afresh, and the role write asks again.
+    signed_in(
+        &member.send(linked_at(
+            alice,
+            EffectiveRole::Role("author".into()),
+            2,
+            now(),
+        ))?,
+        alice,
+    )?;
+    check(role_of(member, alice)? == "author", || "author".into())
+}
+
+fn case_filter_at_20(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    signed_in(
+        &member.send(Request::with(Some(
+            Assertion::first(EffectiveRole::Role("editor".into())).sign(),
+        )))?,
+        1,
+    )?;
+    member.eval("add_filter('determine_current_user', 'test_other_user', 20);")?;
+    let got = member.send(linked_at(1, EffectiveRole::Role("editor".into()), 1, now()));
+    member.eval("remove_filter('determine_current_user', 'test_other_user', 20);")?;
+    signed_in(&got?, 1)
+}
+
+fn case_read_only_grant(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let mut first = Assertion::first(EffectiveRole::Role("editor".into()));
+    first.access = AssertedAccess::ReadOnly;
+    let token = first.sign();
+    for method in ["GET", "HEAD", "OPTIONS"] {
+        let got = member.dispatch(
+            Request::with(Some(token.clone())),
+            method,
+            "/ss-admin-api/v1/router",
+        )?;
+        check(
+            got["user"] == 1 && got["errors"] == true && got["before"].is_null(),
+            || format!("{method}: {got}"),
+        )?;
+    }
+    // A write, however it was spelled (WordPress applied any method override already).
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let got = member.dispatch(
+            Request::with(Some(token.clone())),
+            method,
+            "/ss-admin-api/v1/settings/general",
+        )?;
+        check(
+            got["before"]["code"] == "ss_admin_read_only" && got["before"]["status"] == 403,
+            || format!("{method}: {got}"),
+        )?;
+    }
+    // A read-write grant may write.
+    let got = member.dispatch(
+        linked_at(1, EffectiveRole::Role("editor".into()), 1, now()),
+        "POST",
+        "/ss-admin-api/v1/settings/general",
+    )?;
+    check(got["before"].is_null(), || format!("{got}"))
+}
+
+/// `rest_route` through `parse_request`: the status and body when the member ended the request, else `None`.
+fn parse(member: &Member, rest_route: Option<&str>) -> Result<Option<(Value, Value)>, String> {
+    let token = Assertion::first(EffectiveRole::Role("editor".into())).sign();
+    let mut request = Request::with(Some(token));
+    request.params.push(("REQUEST_METHOD", "POST".into()));
+    let route = rest_route.map_or("null".to_owned(), quote);
+    match member.send_to(request, &format!("return member_parse({route});")) {
+        Ok(_) => Ok(None),
+        Err(why) if why.contains("exit") => {
+            let status = member.eval("return http_response_code();")?;
+            let body = member.eval("return ob_get_clean();")?;
+            Ok(Some((status, body)))
+        }
+        Err(why) => Err(why),
+    }
+}
+
+/// The member ended the request with WordPress's 404 `rest_no_route`, before the front end.
+fn no_route(member: &Member, ended: Option<(Value, Value)>, what: &str) -> Result<(), String> {
+    let Some((status, body)) = ended else {
+        return Err(format!("{what}: the request went on"));
+    };
+    let Value::Str(body) = body else {
+        return Err(format!("{what}: no body"));
+    };
+    let body: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("{what}: {e}: {body}"))?;
+    check(
+        status == Value::Int(404)
+            && body["code"] == "rest_no_route"
+            && body["data"]["status"] == 404,
+        || format!("{what}: {status:?} {body}"),
+    )?;
+    check(
+        member.eval("return $GLOBALS['front_end'];")? == Value::Bool(false),
+        || format!("{what}: the front end ran"),
+    )
+}
+
+fn case_body_route_outside(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    // WP::parse_request() took `rest_route` from the form body, ahead of the path.
+    member.eval("$_POST['rest_route'] = '/wp/v2/users';")?;
+    let ended = parse(member, Some("/wp/v2/users"))?;
+    member.eval("unset($_POST['rest_route']);")?;
+    no_route(member, ended, "/wp/v2/users")?;
+    for outside in [
+        "/ss-admin-api/v10/router",
+        "/ss-admin-api/v1x",
+        "ss-admin-api/v1/router/../../../wp/v2/users",
+        "/ss-admin-api/v1/../../wp/v2/users",
+        "/ss-admin-api/v1\\..\\wp",
+        "/batch/v1",
+    ] {
+        member.reset()?;
+        let ended = parse(member, Some(outside))?;
+        no_route(member, ended, outside)?;
+    }
+    Ok(())
+}
+
+fn case_no_rest_route(member: &Member) -> Result<(), String> {
+    for (route, what) in [(None, "none"), (Some(""), "empty"), (Some("0"), "0")] {
+        member.reset()?;
+        let ended = parse(member, route)?;
+        no_route(member, ended, what)?;
+    }
+    Ok(())
+}
+
+fn case_route_letter_case(member: &Member) -> Result<(), String> {
+    for route in [
+        "/SS-ADMIN-API/v1/router",
+        "/ss-admin-api/V1/sites/",
+        "/ss-admin-api/v1",
+    ] {
+        member.reset()?;
+        check(parse(member, Some(route))?.is_none(), || {
+            format!("{route} was refused")
+        })?;
+        check(
+            member.eval("return $GLOBALS['front_end'];")? == Value::Bool(true),
+            || format!("{route}: parse_request did not go on"),
+        )?;
+        let got = member.dispatch(
+            Request::with(Some(
+                Assertion::first(EffectiveRole::Role("editor".into())).sign(),
+            )),
+            "POST",
+            route,
+        )?;
+        check(got["before"].is_null(), || format!("{route}: {got}"))?;
+    }
+    Ok(())
+}
+
+fn case_matched_route_outside(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let token = Assertion::first(EffectiveRole::Role("editor".into())).sign();
+    signed_in(&member.send(Request::with(Some(token)))?, 1)?;
+    for route in ["/wp/v2/users", "/batch/v1", "/"] {
+        let got = member.dispatch(
+            linked_at(1, EffectiveRole::Role("editor".into()), 1, now()),
+            "GET",
+            route,
+        )?;
+        check(
+            got["before"]["code"] == "rest_no_route" && got["before"]["status"] == 404,
+            || format!("{route}: {got}"),
+        )?;
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
