@@ -189,7 +189,8 @@ pub fn member_spec(
             .map_err(|_| FrontError::Member("the member's network does not serialize".into()))?;
         set(MEMBER_NETWORK_ENV, &json);
     }
-    // R7: a member's secrets are its own; a key the hub generated would make them unreadable to it.
+    // R7: a member's secrets are its own; a key the hub generated would make them unreadable to it. The worker's
+    // `SecretsConfig` reads it (`KeyGeneration::Never`): the env key or an existing key file, else no Secrets API.
     set("SPEEDYSPEC_SECRETS_KEY_GENERATE", "never");
 
     let mut ini = hub.ini.clone();

@@ -11,6 +11,8 @@ use speedyspec_secrets_contracts::SecretsError;
 pub const STORAGE_ENV: &str = "SPEEDYSPEC_SECRETS_STORAGE";
 /// Which keyring wraps the data keys.
 pub const KEYRING_ENV: &str = "SPEEDYSPEC_SECRETS_KEYRING";
+/// Whether the local keyring may generate its key file: `if-missing` (the default) or `never`.
+pub const KEY_GENERATE_ENV: &str = "SPEEDYSPEC_SECRETS_KEY_GENERATE";
 
 /// Where sealed records live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -36,13 +38,27 @@ pub enum KeyringKind {
     VaultTransit,
 }
 
-/// The backend choices, from [`STORAGE_ENV`] and [`KEYRING_ENV`]. The master key is read by
-/// [`MasterKeySource`](crate::MasterKeySource).
+/// Whether the local keyring's master key may be generated when none exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum KeyGeneration {
+    /// A key file is written when neither the environment nor the key file holds a key, the default.
+    #[default]
+    IfMissing,
+    /// Never: the key comes from the environment or an existing key file, else the keyring is unavailable. A
+    /// connected installation's workers run so (`member_spec`): a key generated on one front's file system would
+    /// seal the member's secrets where no other replica, and not the member's own runtime, could open them.
+    Never,
+}
+
+/// The backend choices, from [`STORAGE_ENV`] and [`KEYRING_ENV`], and whether a key may be generated, from
+/// [`KEY_GENERATE_ENV`]. The master key is read by [`MasterKeySource`](crate::MasterKeySource).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct SecretsConfig {
     pub storage: StorageKind,
     pub keyring: KeyringKind,
+    pub generate: KeyGeneration,
 }
 
 impl SecretsConfig {
@@ -72,7 +88,20 @@ impl SecretsConfig {
                 )));
             }
         };
-        Ok(SecretsConfig { storage, keyring })
+        let generate = match var(env, KEY_GENERATE_ENV).as_deref() {
+            None | Some("if-missing") => KeyGeneration::IfMissing,
+            Some("never") => KeyGeneration::Never,
+            Some(_) => {
+                return Err(SecretsError::Invalid(format!(
+                    "{KEY_GENERATE_ENV} must be if-missing or never"
+                )));
+            }
+        };
+        Ok(SecretsConfig {
+            storage,
+            keyring,
+            generate,
+        })
     }
 }
 
