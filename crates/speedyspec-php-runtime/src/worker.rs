@@ -381,6 +381,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     for why in &secrets.unavailable {
         log("php_worker_secrets_unavailable", &spec, why);
     }
+    let secrets_api = secrets.api.clone();
     let (app, socket) = (spec.app.clone(), spec.socket.clone());
     areas.push(Rc::new(secrets.area.with_log(move |event, message| {
         log_line(event, &app, &socket, message);
@@ -459,6 +460,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         })
     };
     admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
+    // Connected installations: the members routes and ports, in the admin API app only.
+    if let Err(err) = crate::ports::serve_members(&admin, &spec.env, database.as_ref(), secrets_api)
+    {
+        log("php_worker_boot_failed", &spec, &err);
+        return 1;
+    }
     let mut admin_operations = Vec::new();
     for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone()) {
         crate::admin_operations::bind_admin_operation(
