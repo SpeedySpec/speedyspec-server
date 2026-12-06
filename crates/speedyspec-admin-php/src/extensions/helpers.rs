@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use speedyspec_admin::RedirectHelpers;
-use speedyspec_admin_extensions::{ExtensionHelpers, KsesList};
+use speedyspec_admin_extensions::{ExtensionHelpers, KsesList, SubmenuItem};
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_hooks::{Key, Value as Php};
 
@@ -291,6 +291,97 @@ impl ExtensionHelpers for PhpExtensionHelpers {
             "wp_update_php_annotation",
             &[s(before), s(after), Php::Bool(false)],
         )
+    }
+
+    fn validate_current_theme(&self) -> bool {
+        self.yes("validate_current_theme", &[])
+    }
+
+    fn classic_submenu(&self, parent: &str) -> Option<Vec<SubmenuItem>> {
+        if exiting() {
+            return None;
+        }
+        let submenu = crate::php_array::global_items("submenu");
+        let items = crate::php_array::get(&submenu, &key_of_str(parent))?;
+        let Php::Array(items) = items else {
+            return Some(Vec::new());
+        };
+        let field = |item: &[(Key, Php)], i: i64| {
+            crate::php_array::get(item, &Key::Int(i))
+                .map(text_of)
+                .unwrap_or_default()
+        };
+        Some(
+            items
+                .iter()
+                .filter_map(|(_, item)| match item {
+                    Php::Array(item) => Some(SubmenuItem {
+                        label: field(item, 0),
+                        capability: field(item, 1),
+                        file: field(item, 2),
+                    }),
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
+    fn menu_label(&self, label: &str) -> String {
+        crate::classic_menu::parse_label(label).0
+    }
+
+    fn plugin_page_hook(&self, page: &str, parent: &str) -> Option<String> {
+        self.run("get_plugin_page_hook", &[s(page), s(parent)])
+            .filter(|hook| !crate::wp::empty(hook))
+            .map(|hook| text_of(&hook))
+    }
+
+    fn plugin_file_exists(&self, file: &str) -> bool {
+        let Some(dir) = crate::wp::constant("WP_PLUGIN_DIR") else {
+            return false;
+        };
+        self.yes("file_exists", &[s(&format!("{dir}/{file}"))])
+    }
+
+    fn admin_file_exists(&self, file: &str) -> bool {
+        let Some(abspath) = crate::wp::constant("ABSPATH") else {
+            return false;
+        };
+        self.yes("file_exists", &[s(&format!("{abspath}wp-admin/{file}"))])
+    }
+
+    fn network_admin_url_to(&self, path: &str) -> String {
+        self.text("network_admin_url", &[s(path)])
+    }
+
+    fn theme_feature_list(&self) -> Vec<(String, Vec<(String, String)>)> {
+        if exiting() {
+            return Vec::new();
+        }
+        if !self.yes("function_exists", &[s("get_theme_feature_list")]) {
+            const LOAD: &str = "require_once ABSPATH . 'wp-admin/includes/theme.php'; return null;";
+            if let Err(err) = speedyspec_php::eval("speedyspec://admin/theme-features", LOAD) {
+                self.keep_failure(format!("loading the theme features failed: {err}"));
+                return Vec::new();
+            }
+        }
+        let Some(Php::Array(groups)) = self.run("get_theme_feature_list", &[Php::Bool(false)])
+        else {
+            return Vec::new();
+        };
+        groups
+            .iter()
+            .map(|(group, features)| {
+                let features = match features {
+                    Php::Array(features) => features
+                        .iter()
+                        .map(|(value, label)| (crate::php_array::key_text(value), text_of(label)))
+                        .collect(),
+                    other => vec![(String::from("0"), text_of(other))],
+                };
+                (crate::php_array::key_text(group), features)
+            })
+            .collect()
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

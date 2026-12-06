@@ -27,6 +27,9 @@
 //!   `request_filesystem_credentials` and `fs_ftp_connection_types`, and a plugin's delete `wp_plugin_dependencies_slug`),
 //!   each run by [`PackageWrite`] with the request's filesystem credentials. Those that run extension code run it under the write
 //!   runner and the extension guard; what the guard answers if the code ends the request is decided before it runs.
+//! - It also registers the data of the core pages `themes.php` and `theme-install.php` ([`ThemesPage`],
+//!   [`ThemeInstallPage`]) as `PageData::Source`s (R12): PHP still registers the pages themselves, without a
+//!   `data_callback`, and keeps this data.
 //! - [`extensions_operations`] gives those operations' contracts and handlers, for the runtime to register and bind.
 //! - The filesystem credentials ([`resolve`], [`form`], [`credentials_required`], [`redact`]), which every package
 //!   write shares.
@@ -42,6 +45,7 @@ mod errors;
 mod locations;
 mod operations;
 mod package_write;
+mod pages;
 mod paths;
 mod ports;
 mod routes;
@@ -74,11 +78,14 @@ pub use operations::{
     PLUGINS_UPDATE, THEMES_DELETE, THEMES_UPDATE, extensions_operations,
 };
 pub use package_write::{PackageWrite, PackageWriteFn};
+pub use pages::{
+    PageAnswer, ThemeInstallPage, ThemesPage, page_query, theme_install_page, themes_page,
+};
 pub use paths::{list_query, scalar_query, validate_file};
 pub use ports::{
     BulkActions, BulkOutcome, ExtensionGuard, ExtensionHelpers, ExtensionPorts,
     ExtensionPortsFactory, GuardContext, GuardEnding, GuardExitAnswer, Guarded, KsesList,
-    RequestFiles, WriteRunner,
+    RequestFiles, SubmenuItem, WriteRunner,
 };
 pub use skin::{PackageResult, RestUpgraderSkin, package_error};
 pub use value::php_value;
@@ -104,7 +111,8 @@ pub const THEMES_RESUME: &str = "ss-admin-api/themes-resume";
 /// The extension routes, registered at the start of every request. The operation routes are answered by
 /// [`extensions_operations`]' handlers, which the runtime binds; `ports` serves the plain routes' handlers.
 pub fn extensions_registrar(ports: ExtensionPortsFactory) -> Registrar {
-    Rc::new(move |_pages, routes| {
+    Rc::new(move |pages, routes| {
+        pages::register_page_data(pages, &ports);
         let filesystem_credentials = AdminRoute {
             name: route_name(FILESYSTEM_CREDENTIALS),
             route: "/filesystem-credentials".into(),

@@ -30,6 +30,7 @@ pub(crate) use plugins_list::{as_map, header};
 pub use theme_card::theme_card;
 pub(crate) use theme_card::{INLINE_MARKUP, add_query_arg, list_table_text};
 pub use theme_install::theme_install_part;
+pub(crate) use themes_list::{InScreen, can, confirm_delete, in_themes_screen};
 pub use themes_list::{ThemesRead, themes_broken, themes_cards, themes_part, themes_read};
 
 /// Builds a screen's part of a write's answer from the item the route wrote (a plugin file, a stylesheet) and the

@@ -116,6 +116,34 @@ pub fn themes_read(
     let Some(themes) = p.themes.clone() else {
         return Ok(ThemesRead::Unavailable("themes"));
     };
+    let read = in_themes_screen(p, query, || {
+        let cards = themes_cards(p, themes.as_ref())?;
+        let broken = themes_broken(p, themes.as_ref(), lookup);
+        Ok((cards, broken))
+    })?;
+    Ok(match read {
+        InScreen::Built((cards, broken)) => ThemesRead::Read { cards, broken },
+        InScreen::Unavailable => ThemesRead::Unavailable("screen"),
+        InScreen::Failed => ThemesRead::Failed,
+    })
+}
+
+/// What a build in the entered `themes` screen gave.
+pub(crate) enum InScreen<T> {
+    Built(T),
+    /// The `screen` area is not bound.
+    Unavailable,
+    /// The screen could not be entered (`admin_themes_failed`).
+    Failed,
+}
+
+/// `_wp_admin_in_themes_screen( $query, $build, … )` without the update check: `build` run in the entered `themes`
+/// screen (the query, without `rest_route`, as its GET), which is left again after it.
+pub(crate) fn in_themes_screen<T>(
+    p: &ExtensionPorts,
+    query: &BTreeMap<String, String>,
+    build: impl FnOnce() -> Result<T, ExtError>,
+) -> Result<InScreen<T>, ExtError> {
     let mut query = query.clone();
     query.remove("rest_route");
     let entry = ScreenEntry {
@@ -132,17 +160,16 @@ pub fn themes_read(
     };
     let scope = match p.classic.enter_screen(&entry, None) {
         Ok(scope) => scope,
-        Err(AdminError::Unavailable { .. }) => return Ok(ThemesRead::Unavailable("screen")),
-        Err(_) => return Ok(ThemesRead::Failed),
+        Err(AdminError::Unavailable { .. }) => return Ok(InScreen::Unavailable),
+        Err(_) => return Ok(InScreen::Failed),
     };
-    let cards = themes_cards(p, themes.as_ref())?;
-    let broken = themes_broken(p, themes.as_ref(), lookup);
+    let built = build()?;
     drop(scope);
-    Ok(ThemesRead::Read { cards, broken })
+    Ok(InScreen::Built(built))
 }
 
 /// The capability check for the current user.
-fn can(p: &ExtensionPorts, cap: &str) -> bool {
+pub(crate) fn can(p: &ExtensionPorts, cap: &str) -> bool {
     let user = Some(p.helpers.current_user()).filter(|user| *user > 0);
     p.identity.can(user, cap, &[])
 }
@@ -752,7 +779,7 @@ fn card_delete(h: &dyn ExtensionHelpers, id: &str, actions: &Value, active: bool
 }
 
 /// `_wp_admin_themes_confirm_delete()`.
-fn confirm_delete(h: &dyn ExtensionHelpers) -> String {
+pub(crate) fn confirm_delete(h: &dyn ExtensionHelpers) -> String {
     h.translate(
         "Are you sure you want to delete this theme?\n\nClick 'Cancel' to go back, 'OK' to confirm the delete.",
         None,

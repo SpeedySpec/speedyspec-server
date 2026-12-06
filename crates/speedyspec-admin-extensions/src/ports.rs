@@ -76,6 +76,15 @@ pub enum KsesList<'a> {
     Tags(&'a [(&'a str, &'a [&'a str])]),
 }
 
+/// An item of the classic admin submenu (`$submenu[ $parent ][]`): its label (`[0]`, markup with a bubble), the
+/// capability it needs (`[1]`) and its file or plugin page (`[2]`).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct SubmenuItem {
+    pub label: String,
+    pub capability: String,
+    pub file: String,
+}
+
 /// The WordPress helpers with no Rust port yet, called in PHP: one method per function, each with its filters.
 /// `admin_url()` and `wp_validate_redirect()` come from [`RedirectHelpers`], so `speedyspec_admin::redirect_target`
 /// (`wp_admin_redirect_target()`, Rust) runs over the same helpers.
@@ -154,6 +163,26 @@ pub trait ExtensionHelpers: RedirectHelpers {
     fn update_php_url(&self) -> String;
     /// `wp_update_php_annotation( $before, $after, false )`: empty when there is no annotation.
     fn update_php_annotation(&self, before: &str, after: &str) -> String;
+    /// `validate_current_theme()`: whether the active theme is usable (when it is not, WordPress switches to the
+    /// default theme; its `validate_current_theme` filter can skip the check).
+    fn validate_current_theme(&self) -> bool;
+    /// `$submenu[ $parent ]` of the classic menu the router loaded (`wp_admin_load_classic_menu()`), its items in
+    /// order; `None` when the submenu has no such entry.
+    fn classic_submenu(&self, parent: &str) -> Option<Vec<SubmenuItem>>;
+    /// `_wp_admin_parse_menu_label( $label )['label']`: a menu label as plain text, without its bubble (the classic
+    /// menu's own Rust parser, which lives beside the menu in the adapter).
+    fn menu_label(&self, label: &str) -> String;
+    /// `get_plugin_page_hook( $page, $parent )`; `None` when it is empty.
+    fn plugin_page_hook(&self, page: &str, parent: &str) -> Option<String>;
+    /// `file_exists( WP_PLUGIN_DIR . "/$file" )`.
+    fn plugin_file_exists(&self, file: &str) -> bool;
+    /// `file_exists( ABSPATH . "wp-admin/$file" )`.
+    fn admin_file_exists(&self, file: &str) -> bool;
+    /// `network_admin_url( $path )`.
+    fn network_admin_url_to(&self, path: &str) -> String;
+    /// `get_theme_feature_list( false )`: the core theme features, translated, without asking WordPress.org; each
+    /// group with its `(value, label)` features, in order.
+    fn theme_feature_list(&self) -> Vec<(String, Vec<(String, String)>)>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

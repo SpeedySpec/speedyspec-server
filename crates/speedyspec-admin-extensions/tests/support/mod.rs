@@ -14,7 +14,7 @@ use speedyspec_admin_contracts::{
 use speedyspec_admin_extensions::{
     AnswerBuilders, BuilderEntry, BuilderFamily, BulkActions, BulkOutcome, ExtError,
     ExtensionGuard, ExtensionHelpers, ExtensionPorts, GuardContext, GuardExitAnswer, Guarded,
-    KsesList, RequestFiles, WriteRunner,
+    KsesList, RequestFiles, SubmenuItem, WriteRunner,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
@@ -444,6 +444,12 @@ pub struct FakeHelpers {
     pub incompatible: RefCell<Vec<String>>,
     /// Each `wp_kses()` call: the markup and its allowed list (`Debug`).
     pub kses_calls: RefCell<Vec<(String, String)>>,
+    /// `validate_current_theme()` answers false.
+    pub broken_theme: Cell<bool>,
+    /// The classic `$submenu`, by parent.
+    pub submenu: RefCell<HashMap<String, Vec<SubmenuItem>>>,
+    /// The files under `wp-admin/` that exist.
+    pub admin_files: RefCell<Vec<String>>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -578,6 +584,43 @@ impl ExtensionHelpers for FakeHelpers {
     }
     fn update_php_annotation(&self, before: &str, after: &str) -> String {
         format!("{before}annotation{after}")
+    }
+    fn validate_current_theme(&self) -> bool {
+        !self.broken_theme.get()
+    }
+    fn classic_submenu(&self, parent: &str) -> Option<Vec<SubmenuItem>> {
+        self.submenu.borrow().get(parent).cloned()
+    }
+    fn menu_label(&self, label: &str) -> String {
+        let label = label.split("<span").next().unwrap_or_default();
+        self.strip_all_tags(label)
+    }
+    fn plugin_page_hook(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+    fn plugin_file_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn admin_file_exists(&self, file: &str) -> bool {
+        self.admin_files.borrow().iter().any(|f| f == file)
+    }
+    fn network_admin_url_to(&self, path: &str) -> String {
+        format!("{ADMIN}network/{path}")
+    }
+    fn theme_feature_list(&self) -> Vec<(String, Vec<(String, String)>)> {
+        vec![
+            (
+                "Subject".into(),
+                vec![
+                    ("blog".into(), "Blog".into()),
+                    ("news".into(), "News".into()),
+                ],
+            ),
+            (
+                "Layout".into(),
+                vec![("grid-layout".into(), "Grid Layout".into())],
+            ),
+        ]
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
