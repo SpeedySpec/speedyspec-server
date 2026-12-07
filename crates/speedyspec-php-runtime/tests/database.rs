@@ -512,10 +512,18 @@ async fn users_keys_fail_closed() {
     let (status, first) = keys_step(&worker, &app, "step=first").await;
     assert_eq!(status, 200, "{first}");
     let nonce = first["n"].as_str().unwrap_or_default();
+    assert_eq!(
+        nonce.len(),
+        10,
+        "the first request printed no usable nonce (length {})",
+        nonce.len()
+    );
     let mut fingerprints = halves(&first);
     let query = format!("step=second&n={nonce}&s=");
     let (status, second) = keys_step(&worker, &app, &query).await;
     assert_eq!(status, 200, "{second}");
+    assert_eq!(second["native"], serde_json::json!(true), "{second}");
+    assert_eq!(second["no_option"], serde_json::json!(true), "{second}");
     assert_eq!(second["nonce"], serde_json::json!(false), "{second}");
     let stand_ins = halves(&second);
     assert!(

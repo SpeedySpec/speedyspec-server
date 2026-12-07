@@ -6,8 +6,8 @@
 //! keys it generates. The harness defines no salt constants at all (WordPress's test configuration's `put your unique
 //! phrase here` ones are never loaded); compat/users-keys' `keys_default_phrase` scenario covers the default phrase.
 //! A test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
-//! compat/users-read/breaks.json, compat/users-current/breaks.json, compat/users-query/breaks.json or
-//! compat/users-keys/breaks.json.
+//! compat/users-read/breaks.json, compat/users-current/breaks.json, compat/users-query/breaks.json,
+//! compat/users-keys/breaks.json or compat/users-write/breaks.json.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
 //! that it was skipped.
