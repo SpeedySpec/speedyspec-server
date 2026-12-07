@@ -1504,6 +1504,9 @@ if ( ! function_exists( 'date_i18n' ) ) {{ function date_i18n( $format, $timesta
 if ( ! function_exists( 'wp_date' ) ) {{ function wp_date( $format, $timestamp = null ) {{ return gmdate( $format, $timestamp ?? time() ); }} }}
 if ( ! function_exists( 'wp_get_timezone_choices' ) ) {{ function wp_get_timezone_choices( $locale = null ) {{ return [ [ 'group' => 'UTC', 'options' => [ [ 'value' => 'UTC', 'label' => 'UTC' ] ] ] ]; }} }}
 if ( ! function_exists( 'get_editable_roles' ) ) {{ function get_editable_roles() {{ return [ 'subscriber' => [ 'name' => 'Subscriber' ] ]; }} }}
+// The worker's native `_x()` reads the domain's translations from WordPress's `get_translations_for_domain()`.
+class Probe_Translations {{ public function translate( $text, $context = null ) {{ return $text; }} public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 == $number ? $single : $plural; }} }}
+if ( ! function_exists( 'get_translations_for_domain' ) ) {{ function get_translations_for_domain( $domain ) {{ return new Probe_Translations(); }} }}
 class Probe_Locale {{ public function get_weekday( $day ) {{ return [ 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' ][ $day ] ?? ''; }} }}
 $GLOBALS['wp_locale'] = new Probe_Locale();
 "#
