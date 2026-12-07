@@ -494,6 +494,16 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin-journal": {
+      "component": "speedyspec-admin-journal",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-journal-sql": {
+      "component": "speedyspec-admin-journal-sql",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-admin-members": {
       "component": "speedyspec-admin-members",
       "skip-github-release": true,
