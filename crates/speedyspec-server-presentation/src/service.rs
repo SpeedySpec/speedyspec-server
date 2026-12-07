@@ -19,8 +19,9 @@ use std::collections::HashMap;
 use speedyspec_server_gate::{MaintenanceSet, is_internal};
 
 use crate::forwarded::{ForwardedHeaders, origin};
-use crate::handlers::{AppHandle, PhpCall, PhpEndpoint, text};
+use crate::handlers::{AppHandle, LiveEndpoint, LiveKind, PhpCall, PhpEndpoint, text};
 use crate::live::LiveApps;
+use crate::live_session::{LiveDrain, LiveSettings, Upgrade, upgrade_of};
 use crate::path::normalize;
 use speedyspec_server_static::encode_path;
 
@@ -40,6 +41,8 @@ pub struct ServeState {
     /// The gate app: while it fails its health checks, every gated mount is in maintenance (nothing behind the gate
     /// works without it).
     pub gate_app: Option<AppId>,
+    /// The limits of live connections.
+    pub live: LiveSettings,
 }
 
 impl ServeState {
@@ -67,28 +70,52 @@ impl Handler for Gate {
     async fn handle(
         &self,
         req: &mut Request,
-        _depot: &mut Depot,
+        depot: &mut Depot,
         res: &mut Response,
         ctrl: &mut FlowCtrl,
     ) {
-        match self.answer(req).await {
-            Answer::Done(answer) => write(res, answer),
+        let gated = match self.answer(req).await {
+            Answer::Done(answer) => {
+                write(res, answer);
+                false
+            }
             Answer::Php(endpoint, call, gated) => {
                 endpoint.serve(call, req, res).await;
-                if gated {
-                    res.headers_mut()
-                        .insert(CACHE_CONTROL, HeaderValue::from_static(PRIVATE));
-                }
+                gated
             }
+            Answer::Live(endpoint, call, gated, kind) => {
+                // A server without a draining signal (a test service) never closes its live connections itself.
+                let drain = depot.get_typed::<LiveDrain>().cloned().unwrap_or_default();
+                let settings = self.state.live;
+                match kind {
+                    LiveKind::WebSocket => {
+                        crate::live_session::websocket(endpoint, call, req, res, settings, drain)
+                            .await;
+                    }
+                    LiveKind::WebTransport => {
+                        crate::live_webtransport::webtransport(
+                            endpoint, call, req, res, settings, drain,
+                        )
+                        .await;
+                    }
+                }
+                gated
+            }
+        };
+        if gated {
+            res.headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static(PRIVATE));
         }
         ctrl.skip_rest();
     }
 }
 
-/// What the gate decided. A PHP answer says whether its mount is gated (its response is then private).
+/// What the gate decided. A PHP or live answer says whether its mount is gated (its response is then private).
 enum Answer {
     Done(http::Response<Bytes>),
     Php(Arc<dyn PhpEndpoint>, PhpCall, bool),
+    /// A WebSocket upgrade or a WebTransport CONNECT to a live app.
+    Live(Arc<dyn LiveEndpoint>, PhpCall, bool, LiveKind),
 }
 
 /// `Cache-Control` of every gated response: no shared cache may keep it.
@@ -229,7 +256,40 @@ impl Gate {
             return text(StatusCode::SERVICE_UNAVAILABLE, "service unavailable").into();
         };
 
-        if let AppHandle::Php(endpoint) = &*handle {
+        // Upgrades are recognized only now, so a live connection passes every check a request on its mount does.
+        let upgrade = upgrade_of(req);
+        let live = match &*handle {
+            AppHandle::Php { live, .. } => live.clone(),
+            _ => None,
+        };
+        match (upgrade, live) {
+            (Upgrade::WebSocketH1 | Upgrade::WebSocketH2 | Upgrade::WebTransport, Some(live)) => {
+                let call = PhpCall {
+                    mount_prefix: mount.path.clone(),
+                    rel_path: rel_path.to_string(),
+                    origin: seen,
+                };
+                let kind = if upgrade == Upgrade::WebTransport {
+                    LiveKind::WebTransport
+                } else {
+                    LiveKind::WebSocket
+                };
+                return Answer::Live(live, call, gated, kind);
+            }
+            // An extended CONNECT (or any CONNECT) the app cannot take. An HTTP/1.1 upgrade to an app without
+            // `live` is the plain GET it also is.
+            (Upgrade::Connect, _) | (Upgrade::WebSocketH2 | Upgrade::WebTransport, None) => {
+                let mut response = text(StatusCode::NOT_IMPLEMENTED, "not implemented");
+                if gated {
+                    response
+                        .headers_mut()
+                        .insert(CACHE_CONTROL, HeaderValue::from_static(PRIVATE));
+                }
+                return response.into();
+            }
+            (Upgrade::None | Upgrade::WebSocketH1, None) | (Upgrade::None, Some(_)) => {}
+        }
+        if let AppHandle::Php { endpoint, .. } = &*handle {
             let call = PhpCall {
                 mount_prefix: mount.path.clone(),
                 rel_path: rel_path.to_string(),
@@ -290,11 +350,12 @@ fn unhealthy_answer() -> http::Response<Bytes> {
     response
 }
 
-fn write(res: &mut Response, answer: http::Response<Bytes>) {
+pub(crate) fn write(res: &mut Response, answer: http::Response<Bytes>) {
     let (parts, body) = answer.into_parts();
     res.status_code(parts.status);
+    // Appended, so a repeated header (an app's refused handshake with two `Set-Cookie`s) keeps every value.
     for (name, value) in &parts.headers {
-        res.headers_mut().insert(name.clone(), value.clone());
+        res.headers_mut().append(name.clone(), value.clone());
     }
     res.body(ResBody::Once(body));
 }

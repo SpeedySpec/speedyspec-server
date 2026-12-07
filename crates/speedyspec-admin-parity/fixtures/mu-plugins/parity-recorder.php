@@ -184,8 +184,11 @@ function parity_recorder_nonce() {
 	if ( ! isset( $_GET['parity_nonce'] ) || ! is_user_logged_in() ) {
 		return;
 	}
+	// A scenario's action holds only letters, digits, `_` and `-`: `-DOT-` and `-SLASH-` stand for `.` and `/`, as
+	// in the file editor's `edit-theme_<theme>_style-DOT-css`.
+	$action = str_replace( array( '-DOT-', '-SLASH-' ), array( '.', '/' ), sanitize_text_field( wp_unslash( $_GET['parity_nonce'] ) ) );
 	header( 'Content-Type: text/plain' );
-	echo wp_create_nonce( sanitize_text_field( wp_unslash( $_GET['parity_nonce'] ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a nonce.
+	echo wp_create_nonce( $action ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a nonce.
 	exit;
 }
 add_action( 'init', 'parity_recorder_nonce' );

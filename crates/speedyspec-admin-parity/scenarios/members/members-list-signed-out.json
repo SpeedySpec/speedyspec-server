@@ -1,0 +1,21 @@
+{
+  "name": "members-list-signed-out",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/members",
+  "method": "GET",
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

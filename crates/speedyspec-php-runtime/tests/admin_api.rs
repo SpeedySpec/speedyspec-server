@@ -1405,6 +1405,71 @@ exit;
     }
 }
 
+/// A theme that redirects to its welcome page and exits on `after_switch_theme` (which runs on `init`, before the
+/// request is parsed), for an admin API request in path form: the pretty `/wp-json/…` and the PATHINFO
+/// `/index.php/wp-json/…`, with no `rest_route` query. The theme-switch guard catches it, and the 409
+/// `admin_init_redirect` answer carries the admin API's CORS answer, as the route is read from the path.
+/// The stand-in release has no translations: the guard's text is translated through an empty domain.
+#[tokio::test(flavor = "current_thread")]
+async fn after_switch_theme_exit_on_a_path_answers_with_the_admin_cors() {
+    let script = format!(
+        r#"<?php
+{SERVED_ANYWAY}
+class Probe_Noop_Translations {{
+    public function translate( $text, $context = null ) {{ return $text; }}
+    public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 === $number ? $single : $plural; }}
+}}
+function get_translations_for_domain( $domain ) {{ return new Probe_Noop_Translations(); }}
+function wp_redirect( $location, $status = 302 ) {{
+    $location = apply_filters( 'wp_redirect', $location, $status );
+    header( "Location: $location", true, $status );
+    return true;
+}}
+function probe_welcome() {{
+    echo 'welcome page';
+    wp_redirect( 'https://site.test/wp-admin/themes.php?welcome' );
+    exit;
+}}
+add_action( 'after_switch_theme', 'probe_welcome' );
+do_action( 'after_switch_theme', 'Old', null );
+echo 'not reached';
+"#
+    );
+    for uri in [
+        "/wp-json/ss-admin-api/v1/router",
+        "/index.php/wp-json/ss-admin-api/v1/router",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = support::release(dir.path(), "app", &script);
+        let env = [admin_role().remove(0), allow_list()];
+        let mut worker = support::spawn(dir.path(), &app, None, &env);
+        worker.ready().await;
+        for origin in [Some(ADMIN_ORIGIN), Some("https://evil.example"), None] {
+            let extra: Vec<(&str, &str)> = origin.map(|o| ("HTTP_ORIGIN", o)).into_iter().collect();
+            let answer = worker.get_with(&app.join("index.php"), uri, &extra).await;
+            let stderr: Vec<String> = answer
+                .stderr
+                .iter()
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                .collect();
+            assert_eq!(answer.status(), 409, "{uri}: {}\n{stderr:?}", answer.stdout);
+            let got: serde_json::Value = serde_json::from_str(answer.body())
+                .unwrap_or_else(|_| panic!("{uri}: {}", answer.stdout));
+            assert_eq!(got["code"], "admin_init_redirect", "{uri}: {got}");
+            assert_eq!(
+                got["data"]["location"], "https://site.test/wp-admin/themes.php?welcome",
+                "{uri}: {got}"
+            );
+            assert!(
+                header_value(&answer, "Location").is_none(),
+                "{uri}: {}",
+                answer.stdout
+            );
+            check_exit_cors(&answer, origin);
+        }
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn plugin_screens_through_worker() {
     let got = dispatch(&admin_role(), "/ss-admin-api/v1/screens/acme").await;

@@ -45,7 +45,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<(String, String)>,
     /// A JSON body, or (with `form`) an object of form fields. A string `"{nonce:<action>}"` is replaced with a nonce
-    /// for `<action>` of the signed-in user when recording.
+    /// for `<action>` of the signed-in user when recording. `<action>` holds only letters, digits, `_` and `-`; an
+    /// action with `.` or `/` (the file editor's `edit-plugin_<file>`) writes them `-DOT-` and `-SLASH-`, which the
+    /// recorder (`fixtures/mu-plugins/parity-recorder.php`) turns back: `{nonce:edit-theme_x_style-DOT-css}`. Any
+    /// other nonce source must map them the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Value>,
     /// Send `body` form-encoded instead of as JSON.
@@ -67,6 +70,11 @@ pub struct Scenario {
     /// matches any key or index. Pointers are into the answer: `/status`, `/body/...`, `/headers/<Name>`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore: Vec<String>,
+    /// Keys the answer may carry beyond the expectation: in every object of the actual body, these keys are dropped
+    /// when the expected object lacks them (a route that adds fields to a reference answer). Nothing else is relaxed:
+    /// a key the expectation has is compared, and one missing from the answer still fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_fields: Vec<String>,
     /// Parts of string values that change between runs (a timestamp inside a value), replaced in both answers before
     /// they are compared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -258,18 +266,46 @@ pub fn compare(expected: &Recorded, actual: &Recorded, ignore: &[String]) -> Vec
     compare_documents(expected.to_document(), actual.to_document(), ignore)
 }
 
-/// [`compare`] after `masks` are applied to both answers.
+/// [`compare`] after `masks` are applied to both answers, and `extra_fields` are dropped from the actual body where
+/// the expected body lacks them.
 pub fn compare_masked(
     expected: &Recorded,
     actual: &Recorded,
     ignore: &[String],
     masks: &[Mask],
+    extra_fields: &[String],
 ) -> Result<Vec<Mismatch>, String> {
     let mut expected = expected.to_document();
     let mut actual = actual.to_document();
     apply_masks(&mut expected, masks)?;
     apply_masks(&mut actual, masks)?;
+    if let (Some(e), Some(a)) = (expected.get("body"), actual.get_mut("body")) {
+        drop_extra_fields(e, a, extra_fields);
+    }
     Ok(compare_documents(expected, actual, ignore))
+}
+
+/// Removes from `actual` the `extra` keys of every object whose counterpart in `expected` lacks them.
+fn drop_extra_fields(expected: &Value, actual: &mut Value, extra: &[String]) {
+    if extra.is_empty() {
+        return;
+    }
+    match (expected, actual) {
+        (Value::Object(e), Value::Object(a)) => {
+            a.retain(|key, _| e.contains_key(key) || !extra.contains(key));
+            for (key, value) in a.iter_mut() {
+                if let Some(counterpart) = e.get(key) {
+                    drop_extra_fields(counterpart, value, extra);
+                }
+            }
+        }
+        (Value::Array(e), Value::Array(a)) => {
+            for (counterpart, value) in e.iter().zip(a.iter_mut()) {
+                drop_extra_fields(counterpart, value, extra);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn compare_documents(expected: Value, actual: Value, ignore: &[String]) -> Vec<Mismatch> {

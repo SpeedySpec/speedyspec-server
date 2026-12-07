@@ -46,13 +46,13 @@ fn masks_apply_to_both_answers() {
         replace: "option admin_email_lifespan = {time}".into(),
     }];
     assert!(
-        compare_masked(&expected, &actual, &[], &mask)
+        compare_masked(&expected, &actual, &[], &mask, &[])
             .unwrap()
             .is_empty()
     );
     // The option's name is still compared.
     actual.db_changes = vec!["option admin_email = 200".into()];
-    let mismatches = compare_masked(&expected, &actual, &[], &mask).unwrap();
+    let mismatches = compare_masked(&expected, &actual, &[], &mask, &[]).unwrap();
     assert_eq!(mismatches[0].pointer, "/db_changes/0");
 }
 
@@ -120,4 +120,64 @@ fn signed_in_scenarios_are_not_replayed_signed_out() {
         &report.outcomes[0].outcome,
         Outcome::Skipped(why) if why.contains("no session source for administrator")
     ));
+}
+
+fn extra() -> Vec<String> {
+    ["kind", "access", "adminRoot"].map(String::from).to_vec()
+}
+
+#[test]
+fn extra_fields_are_ignored_where_expected_lacks_them() {
+    let expected = answer(json!([{"id": 1, "name": "Site"}]));
+    let actual = answer(
+        json!([{"id": 1, "name": "Site", "kind": "hub", "access": "read-write", "adminRoot": "/"}]),
+    );
+    assert!(
+        compare_masked(&expected, &actual, &[], &[], &extra())
+            .unwrap()
+            .is_empty()
+    );
+    // Without the flag the added keys are differences.
+    assert_eq!(compare(&expected, &actual, &[]).len(), 3);
+}
+
+#[test]
+fn extra_fields_relax_nothing_else() {
+    let expected = answer(json!([{"id": 1, "name": "Site"}]));
+    let actual = answer(json!([{"id": 2, "name": "Site", "kind": "hub", "other": true}]));
+    let pointers: Vec<String> = compare_masked(&expected, &actual, &[], &[], &extra())
+        .unwrap()
+        .into_iter()
+        .map(|m| m.pointer)
+        .collect();
+    assert_eq!(pointers, ["/body/0/id", "/body/0/other"]);
+}
+
+#[test]
+fn extra_fields_do_not_forgive_a_missing_or_changed_expected_key() {
+    // A key the expected body has is compared, even when it is named in extra_fields.
+    let expected = answer(json!([{"id": 1, "kind": "x"}]));
+    let changed = answer(json!([{"id": 1, "kind": "hub"}]));
+    let missing = answer(json!([{"id": 1}]));
+    assert_eq!(
+        compare_masked(&expected, &changed, &[], &[], &extra())
+            .unwrap()
+            .len(),
+        1
+    );
+    let pointers: Vec<String> = compare_masked(&expected, &missing, &[], &[], &extra())
+        .unwrap()
+        .into_iter()
+        .map(|m| m.pointer)
+        .collect();
+    assert_eq!(pointers, ["/body/0/kind"]);
+    // A key expected but absent from actual elsewhere still fails.
+    let expected = answer(json!({"id": 1, "name": "Site"}));
+    let actual = answer(json!({"id": 1, "kind": "hub"}));
+    let pointers: Vec<String> = compare_masked(&expected, &actual, &[], &[], &extra())
+        .unwrap()
+        .into_iter()
+        .map(|m| m.pointer)
+        .collect();
+    assert_eq!(pointers, ["/body/name"]);
 }

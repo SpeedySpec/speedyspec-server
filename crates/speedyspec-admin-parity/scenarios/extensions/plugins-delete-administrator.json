@@ -1,0 +1,135 @@
+{
+  "name": "plugins-delete-administrator",
+  "enabled": false,
+  "note": "needs upgrader",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/delete",
+  "method": "POST",
+  "body": {
+    "plugin": "parity-doomed/parity-doomed.php"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "active_plugins",
+      []
+    ],
+    [
+      "recently_activated",
+      []
+    ],
+    [
+      "auto_update_plugins",
+      []
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "activate_plugin",
+      "activated_plugin",
+      "deactivate_plugin",
+      "deactivated_plugin",
+      "resume_plugin",
+      "handle_bulk_actions-plugins",
+      "delete_plugin",
+      "deleted_plugin",
+      "upgrader_process_complete",
+      "wp_redirect",
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "options": [
+      "active_plugins",
+      "recently_activated",
+      "auto_update_plugins"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "counts": {
+        "all": 7,
+        "auto-update-disabled": 7,
+        "inactive": 7,
+        "mustuse": 2
+      },
+      "menuCounts": {
+        "plugins.php": 0
+      },
+      "plugin": "parity-doomed/parity-doomed.php",
+      "pluginName": "Parity Doomed (parity fixture)",
+      "row": null,
+      "slug": "parity-doomed",
+      "title": "Plugins",
+      "views": [
+        {
+          "count": 7,
+          "current": true,
+          "key": "all",
+          "label": "All (7)",
+          "labelHtml": "All <span class=\"count\">(7)</span>",
+          "url": "plugins.php?plugin_status=all"
+        },
+        {
+          "count": 7,
+          "current": false,
+          "key": "inactive",
+          "label": "Inactive (7)",
+          "labelHtml": "Inactive <span class=\"count\">(7)</span>",
+          "url": "plugins.php?plugin_status=inactive"
+        },
+        {
+          "count": 2,
+          "current": false,
+          "key": "mustuse",
+          "label": "Must-Use (2)",
+          "labelHtml": "Must-Use <span class=\"count\">(2)</span>",
+          "url": "plugins.php?plugin_status=mustuse"
+        },
+        {
+          "count": 7,
+          "current": false,
+          "key": "auto-update-disabled",
+          "label": "Auto-updates Disabled (7)",
+          "labelHtml": "Auto-updates Disabled <span class=\"count\">(7)</span>",
+          "url": "plugins.php?plugin_status=auto-update-disabled"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [
+      "delete_plugin",
+      "deleted_plugin",
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "db_changes": []
+  }
+}

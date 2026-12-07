@@ -225,6 +225,23 @@ pub struct Config {
     pub migrate_timeout: Duration,
     /// `[runtime] trial_period`: how long a new runtime release is on trial (default 2 minutes).
     pub runtime_trial_period: Duration,
+    /// `[live]`: live connections to apps whose release declares `php.live`.
+    pub live: LiveConfig,
+}
+
+/// `[live]`: the limits of live (WebSocket and WebTransport) connections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveConfig {
+    /// How many messages of one connection may be relayed or waiting for a worker at once (default 4).
+    pub max_in_flight: usize,
+}
+
+impl Default for LiveConfig {
+    fn default() -> Self {
+        LiveConfig {
+            max_in_flight: speedyspec_runtime_contract::live::DEFAULT_MAX_IN_FLIGHT,
+        }
+    }
 }
 
 /// Who decides which pod leads.
@@ -312,6 +329,28 @@ struct RawConfig {
     switch_: RawSwitch,
     #[serde(default)]
     runtime: RawRuntime,
+    #[serde(default)]
+    live: RawLive,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawLive {
+    max_in_flight: Option<usize>,
+}
+
+fn live_config(raw: &RawLive) -> Result<LiveConfig, ConfigError> {
+    let mut live = LiveConfig::default();
+    if let Some(max) = raw.max_in_flight {
+        if max == 0 {
+            return Err(ConfigError::Invalid(
+                "live.max_in_flight must be at least 1".to_string(),
+            ));
+        }
+        live.max_in_flight = max;
+    }
+
+    Ok(live)
 }
 
 #[derive(Deserialize, Default)]
@@ -1003,6 +1042,7 @@ impl Config {
                 raw.runtime.trial_period.as_deref(),
                 Duration::from_secs(120),
             )?,
+            live: live_config(&raw.live)?,
             cluster: raw
                 .cluster
                 .map(|c| cluster_config(raw.mode, c))
@@ -1276,6 +1316,16 @@ app = "blog"
                 .iter()
                 .all(|m| m.app.as_str() != "server")
         );
+    }
+
+    #[test]
+    fn live_defaults_and_overrides() {
+        assert_eq!(Config::parse(IMMUTABLE).unwrap().live.max_in_flight, 4);
+        let config = Config::parse(&format!("{IMMUTABLE}\n[live]\nmax_in_flight = 2\n")).unwrap();
+        assert_eq!(config.live.max_in_flight, 2);
+        let err = Config::parse(&format!("{IMMUTABLE}\n[live]\nmax_in_flight = 0\n")).unwrap_err();
+        assert!(err.to_string().contains("live.max_in_flight"), "{err}");
+        assert!(Config::parse(&format!("{IMMUTABLE}\n[live]\nidle = 3\n")).is_err());
     }
 
     fn speedyspec_server_static_limit() -> u64 {
