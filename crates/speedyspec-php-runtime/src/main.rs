@@ -7,6 +7,7 @@ mod admin_operations;
 mod database;
 mod journal;
 mod migrations;
+mod members_secrets;
 mod ports;
 mod preflight;
 mod probes;

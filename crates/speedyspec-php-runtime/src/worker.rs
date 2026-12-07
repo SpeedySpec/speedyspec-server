@@ -337,7 +337,16 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // With database credentials: the database, object cache and options areas, for the worker's life.
     let database = match database_config {
         Some(config) => {
-            match crate::database::boot_database(config, &container, &hook_api, next_wake.clone()) {
+            let (app, socket) = (spec.app.clone(), spec.socket.clone());
+            let users_log =
+                move |event: &str, message: &str| log_line(event, &app, &socket, message);
+            match crate::database::boot_database(
+                config,
+                &container,
+                &hook_api,
+                next_wake.clone(),
+                users_log,
+            ) {
                 Ok((database, database_areas)) => {
                     areas.extend(database_areas);
                     Some(database)

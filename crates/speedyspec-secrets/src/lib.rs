@@ -37,6 +37,7 @@ mod config;
 mod current;
 mod key_source;
 mod keyring_local;
+mod store;
 
 pub use api::{Clock, SecretsApi, SystemClock, WRITE_ATTEMPTS};
 pub use config::{KEYRING_ENV, KeyringKind, STORAGE_ENV, SecretsConfig, StorageKind};

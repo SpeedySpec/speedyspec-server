@@ -19,6 +19,13 @@ speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
+speedyspec-secrets-contracts = "0.2.0"
+getrandom = "0.3"
+hmac = "0.13"
+md-5 = "0.11.0"
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = "2.6"
 
 [dev-dependencies]
 speedyspec-wp-users-memory = { path = "../speedyspec-wp-users-memory" }
