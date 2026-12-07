@@ -65,8 +65,8 @@ pub use extensions::{
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use members::{
-    BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, SecretsApiSource,
-    SecretsConnectionSecrets, installation_from_env,
+    BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, MultisiteSource,
+    installation_from_env,
 };
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
@@ -257,7 +257,7 @@ impl AdminArea {
                     &self.state.container,
                     Rc::new(database),
                     services.secrets,
-                    services.scope,
+                    services.multisite,
                 );
             }
         }

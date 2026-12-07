@@ -15,12 +15,12 @@ use speedyspec_admin_contracts::{AdminCall, RouteHandler, unavailable_reply};
 use speedyspec_admin_members_contracts::{
     Access, CONNECTION_SECRETS, Connection, ConnectionSecrets, DatabaseConnection, Grant,
     InstallationId, Link, MEMBER_GRANTS, MEMBER_LINKS, MEMBER_REGISTRY, MemberGrants, MemberId,
-    MemberLinks, MemberRegistry, NewMember, SecretRef,
+    MemberLinks, MemberRegistry, MembersError, NewMember, SecretRef,
 };
 use speedyspec_admin_members_sql::{
     BlogSequence, MembersSchema, SqlMemberGrants, SqlMemberLinks, SqlMemberRegistry,
 };
-use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices, SecretsApiSource};
+use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices};
 use speedyspec_container::Container;
 use speedyspec_data::EngineConfig;
 use speedyspec_data_query::EngineRegistry;
@@ -31,7 +31,7 @@ use speedyspec_php::{BootOptions, NativeArea, Php};
 use speedyspec_secrets::{
     CurrentScope, LocalKeyring, MasterKeySource, MemorySecretStorage, SecretsApi, SystemClock,
 };
-use speedyspec_secrets_contracts::{Scope, SecretStorage, SecretsError};
+use speedyspec_secrets_contracts::{Scope, Secret, SecretStorage, SecretVersion, SecretsError};
 use speedyspec_secrets_sodium::SodiumCipher;
 use speedyspec_wp_db::{MemoryWpdbHost, MemoryWpdbState, NativeWpdb, WpDbConfig, WpDbParts};
 use speedyspec_wp_db_contracts::WpValue;
@@ -63,6 +63,63 @@ fn admin_api_env() -> Vec<(String, String)> {
         ("SPEEDYSPEC_APP_ROLE", "admin-api"),
         ("SPEEDYSPEC_INSTALLATION_ID", HUB),
     ])
+}
+
+/// The Secrets API's Service Layer.
+type SecretsApiSource = Rc<dyn Fn() -> Result<SecretsApi, SecretsError>>;
+
+/// A test double of the composition root's adapter over a real Secrets API.
+/// The fixed description of a secret store failure.
+const SECRETS_FAILED: &str = "the connection secret store failed";
+
+/// [`ConnectionSecrets`] over the Secrets API, in the current network's scope (Adapter). A secret is named by its
+/// [`SecretRef`] (`member.{uuid}.db-password`, `member.{uuid}.token`). No error carries a value or a backend message.
+pub struct SecretsConnectionSecrets {
+    api: SecretsApiSource,
+    scope: Rc<dyn CurrentScope>,
+}
+
+impl SecretsConnectionSecrets {
+    /// The adapter over the Secrets API `api` builds, in the network `scope` names.
+    pub fn new(api: SecretsApiSource, scope: Rc<dyn CurrentScope>) -> Self {
+        Self { api, scope }
+    }
+
+    /// The Service Layer and the network scope; an unbound Secrets API is the `members` area unavailable.
+    fn open(&self) -> Result<(SecretsApi, Scope), MembersError> {
+        let api = (self.api)().map_err(secrets_error)?;
+        let (network, _) = self.scope.current().map_err(secrets_error)?;
+        Ok((api, Scope::Network { network }))
+    }
+}
+
+/// The members error for a Secrets API error: unavailable is the `members` area unavailable, anything else a fixed
+/// description.
+fn secrets_error(e: SecretsError) -> MembersError {
+    match e {
+        SecretsError::Unavailable(_) => MembersError::Unavailable { area: "members" },
+        _ => MembersError::Secrets(SECRETS_FAILED),
+    }
+}
+
+impl ConnectionSecrets for SecretsConnectionSecrets {
+    fn put(&self, secret: &SecretRef, value: &[u8], actor: u64) -> Result<(), MembersError> {
+        let (api, scope) = self.open()?;
+        api.set(&scope, secret.name(), value, actor)
+            .map_err(secrets_error)
+    }
+
+    fn reveal(&self, secret: &SecretRef) -> Result<Option<Secret>, MembersError> {
+        let (api, scope) = self.open()?;
+        api.get(&scope, secret.name(), SecretVersion::Current)
+            .map_err(secrets_error)
+    }
+
+    fn delete(&self, secret: &SecretRef, actor: u64) -> Result<bool, MembersError> {
+        let (api, scope) = self.open()?;
+        api.delete(&scope, secret.name(), actor)
+            .map_err(secrets_error)
+    }
 }
 
 /// Network 1, blog 1, a single site.
@@ -198,8 +255,11 @@ fn services_over(
             network_options: options,
             engine: BlogSequence::Sqlite,
         }),
-        secrets: secrets(storage),
-        scope: Rc::new(SingleSite),
+        secrets: Rc::new(SecretsConnectionSecrets::new(
+            secrets(storage),
+            Rc::new(SingleSite),
+        )),
+        multisite: Rc::new(|| SingleSite.is_multisite()),
     }
 }
 
@@ -334,10 +394,6 @@ const CASES: &[(&str, Case)] = &[
     (
         "secret_round_trips_under_the_network_scope",
         case_secret_round_trip,
-    ),
-    (
-        "secrets_unbound_is_members_unavailable",
-        case_secrets_unbound,
     ),
     ("cleanup_callbacks_are_named_actions", case_has_action),
     (
@@ -511,27 +567,6 @@ fn case_secret_round_trip(_: &Php, hub: &Hub) -> Result<(), String> {
             .is_none(),
         || "still there".into(),
     )
-}
-
-fn case_secrets_unbound(_: &Php, _: &Hub) -> Result<(), String> {
-    let unbound: SecretsApiSource = Rc::new(|| {
-        Err(SecretsError::Unavailable(
-            "no secrets backend is bound".into(),
-        ))
-    });
-    let secrets = speedyspec_admin_php::SecretsConnectionSecrets::new(unbound, Rc::new(SingleSite));
-    let secret = SecretRef::token(&InstallationId::parse(MEMBER).unwrap());
-    let want = speedyspec_admin_members_contracts::MembersError::Unavailable { area: "members" };
-    check(secrets.reveal(&secret).err() == Some(want.clone()), || {
-        "reveal".into()
-    })?;
-    check(
-        secrets.put(&secret, b"x", 1).err() == Some(want.clone()),
-        || "put".into(),
-    )?;
-    check(secrets.delete(&secret, 1).err() == Some(want), || {
-        "delete".into()
-    })
 }
 
 fn case_has_action(php: &Php, _: &Hub) -> Result<(), String> {
