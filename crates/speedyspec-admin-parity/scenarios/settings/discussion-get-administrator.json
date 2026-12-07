@@ -1,0 +1,184 @@
+{
+  "name": "discussion-get-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs users (the current user's email), avatars (Avatars) and screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/discussion",
+  "method": "GET",
+  "user": "administrator",
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "avatarHtml": null,
+      "avatar_default": "mystery",
+      "avatar_rating": "G",
+      "choices": {
+        "avatarDefault": [
+          {
+            "label": "Mystery Person",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=mm&f=y&r=g",
+            "value": "mystery"
+          },
+          {
+            "label": "Blank",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=blank&f=y&r=g",
+            "value": "blank"
+          },
+          {
+            "label": "Gravatar Logo",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&f=y&r=g",
+            "value": "gravatar_default"
+          },
+          {
+            "label": "Identicon (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=identicon&f=y&r=g",
+            "value": "identicon"
+          },
+          {
+            "label": "Wavatar (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=wavatar&f=y&r=g",
+            "value": "wavatar"
+          },
+          {
+            "label": "MonsterID (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=monsterid&f=y&r=g",
+            "value": "monsterid"
+          },
+          {
+            "label": "Retro (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=retro&f=y&r=g",
+            "value": "retro"
+          },
+          {
+            "label": "RoboHash (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=robohash&f=y&r=g",
+            "value": "robohash"
+          },
+          {
+            "label": "Initials (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=initials&f=y&r=g&initials=ad",
+            "value": "initials"
+          },
+          {
+            "label": "Color (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=color&f=y&r=g",
+            "value": "color"
+          }
+        ],
+        "avatarRating": [
+          {
+            "label": "G — Suitable for all audiences",
+            "value": "G"
+          },
+          {
+            "label": "PG — Possibly offensive, usually for audiences 13 and above",
+            "value": "PG"
+          },
+          {
+            "label": "R — Intended for adult audiences above 17",
+            "value": "R"
+          },
+          {
+            "label": "X — Even more mature than above",
+            "value": "X"
+          }
+        ],
+        "threadCommentsDepth": [
+          {
+            "label": "2",
+            "value": 2
+          },
+          {
+            "label": "3",
+            "value": 3
+          },
+          {
+            "label": "4",
+            "value": 4
+          },
+          {
+            "label": "5",
+            "value": 5
+          },
+          {
+            "label": "6",
+            "value": 6
+          },
+          {
+            "label": "7",
+            "value": 7
+          },
+          {
+            "label": "8",
+            "value": 8
+          },
+          {
+            "label": "9",
+            "value": 9
+          },
+          {
+            "label": "10",
+            "value": 10
+          }
+        ]
+      },
+      "close_comments_days_old": 14,
+      "close_comments_for_old_posts": false,
+      "comment_max_links": 2,
+      "comment_moderation": false,
+      "comment_order": "asc",
+      "comment_previously_approved": true,
+      "comment_registration": false,
+      "comments_notify": true,
+      "comments_per_page": 50,
+      "default_comment_status": true,
+      "default_comments_page": "newest",
+      "default_ping_status": true,
+      "default_pingback_flag": true,
+      "disallowed_keys": "",
+      "flags": {
+        "signupDisabled": false
+      },
+      "legacySections": {
+        "actions": {
+          "_wp_admin_discussion_avatar_list": {
+            "error": false,
+            "hooked": false,
+            "html": ""
+          }
+        },
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [],
+      "moderation_keys": "",
+      "moderation_notify": true,
+      "multisite": false,
+      "page_comments": false,
+      "require_name_email": true,
+      "show_avatars": true,
+      "show_comments_cookies_opt_in": true,
+      "thread_comments": true,
+      "thread_comments_depth": 5,
+      "unshown": [
+        "comment_registration",
+        "close_comments_for_old_posts",
+        "page_comments",
+        "comment_moderation"
+      ],
+      "wp_notes_notify": true
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

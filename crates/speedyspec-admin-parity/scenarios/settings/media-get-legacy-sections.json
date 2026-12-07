@@ -1,0 +1,77 @@
+{
+  "name": "media-get-legacy-sections",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/media",
+  "method": "GET",
+  "user": "administrator",
+  "setup": [
+    [
+      "acme_media_note",
+      "Shown"
+    ]
+  ],
+  "plugins": [
+    "acme-settings"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "flags": {
+        "uploadPaths": false,
+        "uploadsTable": true
+      },
+      "large_size_h": 1024,
+      "large_size_w": 1024,
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [
+          {
+            "after": "",
+            "before": "",
+            "error": false,
+            "fields": [
+              {
+                "class": "acme-row",
+                "error": false,
+                "html": "<input type=\"text\" id=\"acme_media_note\" name=\"acme_media_note\" value=\"Shown\" />",
+                "id": "acme_media_note",
+                "labelFor": "acme_media_note",
+                "title": "Acme note"
+              }
+            ],
+            "html": "<p class=\"acme-intro\">acme_media</p>",
+            "id": "acme_media",
+            "position": "section",
+            "title": "Acme"
+          }
+        ],
+        "styles": []
+      },
+      "locked": [
+        "upload_path",
+        "upload_url_path"
+      ],
+      "medium_size_h": 300,
+      "medium_size_w": 300,
+      "multisite": false,
+      "thumbnail_crop": true,
+      "thumbnail_size_h": 150,
+      "thumbnail_size_w": 150,
+      "unshown": [],
+      "uploads_use_yearmonth_folders": true
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -10,7 +10,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/all"
     },
     {
       "controller": "comments",
@@ -97,7 +98,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/discussion"
     },
     {
       "controller": "file-editor",
@@ -132,7 +134,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/general"
     },
     {
       "controller": "general-settings",
@@ -140,7 +143,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/general/preview"
     },
     {
       "controller": "general-settings",
@@ -148,7 +152,8 @@
       "methods": [
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/general/pending-admin-email"
     },
     {
       "controller": "links",
@@ -208,7 +213,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/media"
     },
     {
       "controller": "notices",
@@ -411,7 +417,8 @@
         "GET",
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/privacy"
     },
     {
       "controller": "privacy-settings",
@@ -419,7 +426,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/privacy/page"
     },
     {
       "controller": "reading-settings",
@@ -430,7 +438,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/reading"
     },
     {
       "controller": "router",
@@ -740,7 +749,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/writing"
     }
   ]
 }

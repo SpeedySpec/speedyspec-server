@@ -1,0 +1,96 @@
+{
+  "name": "media-update-uploads",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/media",
+  "method": "POST",
+  "body": {
+    "uploads_use_yearmonth_folders": false
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "uploads_use_yearmonth_folders",
+      "1"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "option_page_capability_media",
+      "allowed_options"
+    ],
+    "options": [
+      "thumbnail_size_w",
+      "thumbnail_size_h",
+      "thumbnail_crop",
+      "medium_size_w",
+      "medium_size_h",
+      "large_size_w",
+      "large_size_h",
+      "upload_path",
+      "upload_url_path",
+      "uploads_use_yearmonth_folders",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy",
+      "show_on_front"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "flags": {
+        "uploadPaths": false,
+        "uploadsTable": true
+      },
+      "large_size_h": 1200,
+      "large_size_w": 1200,
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [
+        "upload_path",
+        "upload_url_path"
+      ],
+      "medium_size_h": 400,
+      "medium_size_w": 400,
+      "multisite": false,
+      "notices": [
+        {
+          "message": "Settings saved.",
+          "type": "success"
+        }
+      ],
+      "thumbnail_crop": false,
+      "thumbnail_size_h": 200,
+      "thumbnail_size_w": 200,
+      "unshown": [],
+      "uploads_use_yearmonth_folders": false
+    },
+    "headers": [],
+    "hooks": [
+      "option_page_capability_media",
+      "admin_init",
+      "allowed_options"
+    ],
+    "db_changes": [
+      "option uploads_use_yearmonth_folders = \"\""
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "general-get-editor",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/general",
+  "method": "GET",
+  "user": "editor",
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{2}[/.][0-9]{2}[/.][0-9]{4}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?( ?[apAP][mM])?",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "\\b[0-9a-f]{32}\\b",
+      "replace": "{hash}"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to manage options for this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

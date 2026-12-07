@@ -1,0 +1,137 @@
+{
+  "name": "reading-update-visibility",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs posts (PageChoices) and screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/reading",
+  "method": "POST",
+  "body": {
+    "blog_public": true
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "blog_public",
+      "1"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "option_page_capability_reading",
+      "allowed_options"
+    ],
+    "options": [
+      "show_on_front",
+      "page_on_front",
+      "page_for_posts",
+      "posts_per_page",
+      "posts_per_rss",
+      "rss_use_excerpt",
+      "blog_public",
+      "blog_charset",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "blog_public": true,
+      "choices": {
+        "pageForPosts": [
+          {
+            "depth": 0,
+            "label": "Home",
+            "value": 5
+          },
+          {
+            "depth": 0,
+            "label": "News",
+            "value": 6
+          },
+          {
+            "depth": 0,
+            "label": "Sample Page",
+            "value": 2
+          }
+        ],
+        "pageOnFront": [
+          {
+            "depth": 0,
+            "label": "Home",
+            "value": 5
+          },
+          {
+            "depth": 0,
+            "label": "News",
+            "value": 6
+          },
+          {
+            "depth": 0,
+            "label": "Sample Page",
+            "value": 2
+          }
+        ]
+      },
+      "flags": {
+        "blogCharset": false,
+        "pages": true,
+        "privacySelector": false
+      },
+      "legacySections": {
+        "actions": {
+          "blog_privacy_selector": {
+            "error": false,
+            "hooked": false,
+            "html": ""
+          }
+        },
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [],
+      "multisite": false,
+      "notices": [
+        {
+          "message": "Settings saved.",
+          "type": "success"
+        }
+      ],
+      "page_for_posts": 6,
+      "page_on_front": 5,
+      "posts_per_page": 5,
+      "posts_per_rss": 7,
+      "rss_use_excerpt": "1",
+      "show_on_front": "page",
+      "unshown": [],
+      "warnings": {
+        "frontPage": false,
+        "privacyPolicy": false
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "option_page_capability_reading",
+      "admin_init",
+      "allowed_options"
+    ],
+    "db_changes": [
+      "option blog_public = 0"
+    ]
+  }
+}

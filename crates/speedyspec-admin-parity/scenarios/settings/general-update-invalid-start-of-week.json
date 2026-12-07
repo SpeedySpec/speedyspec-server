@@ -1,0 +1,61 @@
+{
+  "name": "general-update-invalid-start-of-week",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/general",
+  "method": "POST",
+  "body": {
+    "start_of_week": 9
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{2}[/.][0-9]{2}[/.][0-9]{4}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?( ?[apAP][mM])?",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "\\b[0-9a-f]{32}\\b",
+      "replace": "{hash}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "start_of_week": {
+            "code": "rest_out_of_bounds",
+            "data": null,
+            "message": "start_of_week must be between 0 (inclusive) and 6 (inclusive)"
+          }
+        },
+        "params": {
+          "start_of_week": "start_of_week must be between 0 (inclusive) and 6 (inclusive)"
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): start_of_week"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "privacy-page-unavailable",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). Twin of privacy-zz-page-create-administrator: with PrivacyPolicy unbound the creation answers 501 `privacy` after the permission check, before anything is written.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/settings/privacy/page",
+  "method": "POST",
+  "body": {},
+  "user": "administrator",
+  "watch": {
+    "options": [
+      "wp_page_for_privacy_policy"
+    ]
+  },
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "privacy",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

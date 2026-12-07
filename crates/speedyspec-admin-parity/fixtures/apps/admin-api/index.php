@@ -74,6 +74,115 @@ $wpdb = new class() {
 	}
 };
 
+// No translations are loaded: every domain answers as WordPress's NOOP_Translations does, for the runtime's native
+// gettext functions (`_n()`, `_x()`) to read.
+if ( ! function_exists( 'get_translations_for_domain' ) ) {
+	final class Parity_Noop_Translations {
+		public function translate( $singular, $context = null ) {
+			return $singular;
+		}
+		public function translate_plural( $singular, $plural, $count, $context = null ) {
+			return 1 === (int) $count ? $singular : $plural;
+		}
+	}
+	function get_translations_for_domain( $domain ) {
+		static $noop = null;
+		$noop ??= new Parity_Noop_Translations();
+		return $noop;
+	}
+}
+// wp_sprintf() and its list directive, copied from wp-includes/formatting.php at the reference pin, for the settings
+// routes' enum refusals ("x is not one of a, b, and c.").
+if ( ! function_exists( 'wp_sprintf' ) ) {
+	function wp_sprintf( $pattern, ...$args ) {
+		$len       = strlen( $pattern );
+		$start     = 0;
+		$result    = '';
+		$arg_index = 0;
+
+		while ( $len > $start ) {
+			if ( strlen( $pattern ) - 1 === $start ) {
+				$result .= substr( $pattern, -1 );
+				break;
+			}
+
+			if ( '%%' === substr( $pattern, $start, 2 ) ) {
+				$start  += 2;
+				$result .= '%';
+				continue;
+			}
+
+			$end = strpos( $pattern, '%', $start + 1 );
+			if ( false === $end ) {
+				$end = $len;
+			}
+			$fragment = substr( $pattern, $start, $end - $start );
+
+			if ( '%' === $pattern[ $start ] ) {
+				if ( preg_match( '/^%(\d+)\$/', $fragment, $matches ) ) {
+					$index    = $matches[1] - 1;
+					$arg      = $args[ $index ] ?? '';
+					$fragment = str_replace( "%{$matches[1]}$", '%', $fragment );
+				} else {
+					$arg = $args[ $arg_index ] ?? '';
+					++$arg_index;
+				}
+
+				$_fragment = apply_filters( 'wp_sprintf', $fragment, $arg );
+
+				if ( $_fragment !== $fragment ) {
+					$fragment = $_fragment;
+				} else {
+					$fragment = sprintf( $fragment, (string) $arg );
+				}
+			}
+
+			$result .= $fragment;
+			$start   = $end;
+		}
+
+		return $result;
+	}
+	function wp_sprintf_l( $pattern, $args ) {
+		if ( ! str_starts_with( $pattern, '%l' ) ) {
+			return $pattern;
+		}
+
+		if ( empty( $args ) ) {
+			return '';
+		}
+
+		$l = apply_filters(
+			'wp_sprintf_l',
+			array(
+				'between'          => sprintf( __( '%1$s, %2$s' ), '', '' ),
+				'between_last_two' => sprintf( __( '%1$s, and %2$s' ), '', '' ),
+				'between_only_two' => sprintf( __( '%1$s and %2$s' ), '', '' ),
+			)
+		);
+
+		$args   = (array) $args;
+		$result = array_shift( $args );
+		if ( 1 === count( $args ) ) {
+			$result .= $l['between_only_two'] . array_shift( $args );
+		}
+
+		$i = count( $args );
+		while ( $i ) {
+			$arg = array_shift( $args );
+			--$i;
+			if ( 0 === $i ) {
+				$result .= $l['between_last_two'] . $arg;
+			} else {
+				$result .= $l['between'] . $arg;
+			}
+		}
+
+		return $result . substr( $pattern, 2 );
+	}
+	add_filter( 'wp_sprintf', 'wp_sprintf_l', 10, 2 );
+}
+
 do_action( 'init' );
 $wp = new stdClass();
 do_action( 'parse_request', $wp );

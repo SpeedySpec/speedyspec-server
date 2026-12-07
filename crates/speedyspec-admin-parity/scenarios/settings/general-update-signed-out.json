@@ -1,0 +1,49 @@
+{
+  "name": "general-update-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/general",
+  "method": "POST",
+  "body": {},
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{2}[/.][0-9]{2}[/.][0-9]{4}",
+      "replace": "{date}"
+    },
+    {
+      "pattern": "[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?( ?[apAP][mM])?",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "\\b[0-9a-f]{32}\\b",
+      "replace": "{hash}"
+    }
+  ],
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 401
+      },
+      "message": "Sorry, you are not allowed to manage options for this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

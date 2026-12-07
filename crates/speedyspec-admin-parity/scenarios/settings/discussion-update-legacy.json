@@ -1,0 +1,276 @@
+{
+  "name": "discussion-update-legacy",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs users (the current user's email), avatars (Avatars) and screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/discussion",
+  "method": "POST",
+  "body": {
+    "legacy": [
+      {
+        "name": "acme_discussion_note",
+        "value": "Noted"
+      }
+    ],
+    "legacyNames": [
+      "acme_discussion_note"
+    ]
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "acme_discussion_note",
+      null
+    ]
+  ],
+  "plugins": [
+    "acme-settings"
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "option_page_capability_discussion",
+      "allowed_options"
+    ],
+    "options": [
+      "default_pingback_flag",
+      "default_ping_status",
+      "default_comment_status",
+      "require_name_email",
+      "comment_registration",
+      "close_comments_for_old_posts",
+      "close_comments_days_old",
+      "show_comments_cookies_opt_in",
+      "thread_comments",
+      "thread_comments_depth",
+      "page_comments",
+      "comments_per_page",
+      "default_comments_page",
+      "comment_order",
+      "comments_notify",
+      "moderation_notify",
+      "wp_notes_notify",
+      "comment_moderation",
+      "comment_previously_approved",
+      "comment_max_links",
+      "moderation_keys",
+      "disallowed_keys",
+      "show_avatars",
+      "avatar_rating",
+      "avatar_default",
+      "acme_discussion_note",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy",
+      "show_on_front"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "avatarHtml": null,
+      "avatar_default": "identicon",
+      "avatar_rating": "PG",
+      "choices": {
+        "avatarDefault": [
+          {
+            "label": "Mystery Person",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=mm&f=y&r=pg",
+            "value": "mystery"
+          },
+          {
+            "label": "Blank",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=blank&f=y&r=pg",
+            "value": "blank"
+          },
+          {
+            "label": "Gravatar Logo",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&f=y&r=pg",
+            "value": "gravatar_default"
+          },
+          {
+            "label": "Identicon (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=identicon&f=y&r=pg",
+            "value": "identicon"
+          },
+          {
+            "label": "Wavatar (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=wavatar&f=y&r=pg",
+            "value": "wavatar"
+          },
+          {
+            "label": "MonsterID (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=monsterid&f=y&r=pg",
+            "value": "monsterid"
+          },
+          {
+            "label": "Retro (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=retro&f=y&r=pg",
+            "value": "retro"
+          },
+          {
+            "label": "RoboHash (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=robohash&f=y&r=pg",
+            "value": "robohash"
+          },
+          {
+            "label": "Initials (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=initials&f=y&r=pg&initials=ad",
+            "value": "initials"
+          },
+          {
+            "label": "Color (Generated)",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=color&f=y&r=pg",
+            "value": "color"
+          }
+        ],
+        "avatarRating": [
+          {
+            "label": "G — Suitable for all audiences",
+            "value": "G"
+          },
+          {
+            "label": "PG — Possibly offensive, usually for audiences 13 and above",
+            "value": "PG"
+          },
+          {
+            "label": "R — Intended for adult audiences above 17",
+            "value": "R"
+          },
+          {
+            "label": "X — Even more mature than above",
+            "value": "X"
+          }
+        ],
+        "threadCommentsDepth": [
+          {
+            "label": "2",
+            "value": 2
+          },
+          {
+            "label": "3",
+            "value": 3
+          },
+          {
+            "label": "4",
+            "value": 4
+          },
+          {
+            "label": "5",
+            "value": 5
+          },
+          {
+            "label": "6",
+            "value": 6
+          },
+          {
+            "label": "7",
+            "value": 7
+          },
+          {
+            "label": "8",
+            "value": 8
+          },
+          {
+            "label": "9",
+            "value": 9
+          },
+          {
+            "label": "10",
+            "value": 10
+          }
+        ]
+      },
+      "close_comments_days_old": 30,
+      "close_comments_for_old_posts": true,
+      "comment_max_links": 2,
+      "comment_moderation": false,
+      "comment_order": "desc",
+      "comment_previously_approved": true,
+      "comment_registration": true,
+      "comments_notify": true,
+      "comments_per_page": 20,
+      "default_comment_status": false,
+      "default_comments_page": "oldest",
+      "default_ping_status": true,
+      "default_pingback_flag": true,
+      "disallowed_keys": "",
+      "flags": {
+        "signupDisabled": false
+      },
+      "legacySections": {
+        "actions": {
+          "_wp_admin_discussion_avatar_list": {
+            "error": false,
+            "hooked": false,
+            "html": ""
+          }
+        },
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [
+          {
+            "after": "",
+            "before": "",
+            "error": false,
+            "fields": [
+              {
+                "class": "acme-row",
+                "error": false,
+                "html": "<input type=\"text\" id=\"acme_discussion_note\" name=\"acme_discussion_note\" value=\"Noted\" />",
+                "id": "acme_discussion_note",
+                "labelFor": "acme_discussion_note",
+                "title": "Acme note"
+              }
+            ],
+            "html": "<p class=\"acme-intro\">acme_discussion</p>",
+            "id": "acme_discussion",
+            "position": "section",
+            "title": "Acme"
+          }
+        ],
+        "styles": []
+      },
+      "locked": [],
+      "moderation_keys": "",
+      "moderation_notify": true,
+      "multisite": false,
+      "notices": [
+        {
+          "message": "Settings saved.",
+          "type": "success"
+        }
+      ],
+      "page_comments": true,
+      "require_name_email": false,
+      "show_avatars": false,
+      "show_comments_cookies_opt_in": true,
+      "thread_comments": true,
+      "thread_comments_depth": 3,
+      "unshown": [
+        "comment_moderation"
+      ],
+      "wp_notes_notify": true
+    },
+    "headers": [],
+    "hooks": [
+      "option_page_capability_discussion",
+      "admin_init",
+      "allowed_options"
+    ],
+    "db_changes": [
+      "option acme_discussion_note = \"Noted\""
+    ]
+  }
+}

@@ -1,0 +1,964 @@
+{
+  "name": "all-get-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs settings (OptionRows, bound only with the worker's database): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/all",
+  "method": "GET",
+  "user": "administrator",
+  "setup": [
+    [
+      "blogname",
+      "Settings Parity"
+    ],
+    [
+      "blogdescription",
+      ""
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "^1[0-9]{9}(\\.[0-9]+)?$",
+      "replace": "{timestamp}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "rows": [
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "_site_transient_theme_roots",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "_site_transient_timeout_theme_roots",
+          "reason": null,
+          "value": "1796688648"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "_site_transient_timeout_wp_theme_files_patterns-c857f614b39374b8d6f81d823cdadeec",
+          "reason": null,
+          "value": "1796688096"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "_site_transient_update_core",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "_site_transient_update_plugins",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "_site_transient_update_themes",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "_site_transient_wp_theme_files_patterns-c857f614b39374b8d6f81d823cdadeec",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "_transient_doing_cron",
+          "reason": null,
+          "value": "1796686296.9006650447845458984375"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "_transient_wp_core_block_css_files",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "active_plugins",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "admin_email",
+          "reason": null,
+          "value": "admin@example.com"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "admin_email_lifespan",
+          "reason": null,
+          "value": "1812238295"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "auto_plugin_theme_update_emails",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "auto_update_core_dev",
+          "reason": null,
+          "value": "enabled"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "auto_update_core_major",
+          "reason": null,
+          "value": "enabled"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "auto_update_core_minor",
+          "reason": null,
+          "value": "enabled"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "avatar_default",
+          "reason": null,
+          "value": "mystery"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "avatar_rating",
+          "reason": null,
+          "value": "G"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "blog_charset",
+          "reason": null,
+          "value": "UTF-8"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "blog_public",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "blogdescription",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "blogname",
+          "reason": null,
+          "value": "Settings Parity"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "category_base",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "close_comments_days_old",
+          "reason": null,
+          "value": "14"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "close_comments_for_old_posts",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comment_max_links",
+          "reason": null,
+          "value": "2"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comment_moderation",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comment_order",
+          "reason": null,
+          "value": "asc"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comment_previously_approved",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comment_registration",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comments_notify",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "comments_per_page",
+          "reason": null,
+          "value": "50"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "cron",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "date_format",
+          "reason": null,
+          "value": "F j, Y"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "db_version",
+          "reason": null,
+          "value": "64486"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_category",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_comment_status",
+          "reason": null,
+          "value": "open"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_comments_page",
+          "reason": null,
+          "value": "newest"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_email_category",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_link_category",
+          "reason": null,
+          "value": "2"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_ping_status",
+          "reason": null,
+          "value": "open"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_pingback_flag",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_post_format",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "default_role",
+          "reason": null,
+          "value": "subscriber"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "disallowed_keys",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "finished_splitting_shared_terms",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "fresh_site",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "gmt_offset",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "hack_file",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "home",
+          "reason": null,
+          "value": "http://localhost:8996"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "html_type",
+          "reason": null,
+          "value": "text/html"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "image_default_align",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "image_default_link_type",
+          "reason": null,
+          "value": "none"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "image_default_size",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "initial_db_version",
+          "reason": null,
+          "value": "64486"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "large_size_h",
+          "reason": null,
+          "value": "1024"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "large_size_w",
+          "reason": null,
+          "value": "1024"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "link_manager_enabled",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "links_updated_date_format",
+          "reason": null,
+          "value": "F j, Y g:i a"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "mailserver_login",
+          "reason": null,
+          "value": "login@example.com"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "mailserver_pass",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "mailserver_port",
+          "reason": null,
+          "value": "110"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "mailserver_url",
+          "reason": null,
+          "value": "mail.example.com"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "medium_large_size_h",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "medium_large_size_w",
+          "reason": null,
+          "value": "768"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "medium_size_h",
+          "reason": null,
+          "value": "300"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "medium_size_w",
+          "reason": null,
+          "value": "300"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "moderation_keys",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "moderation_notify",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "page_comments",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "page_for_posts",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "page_on_front",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "permalink_structure",
+          "reason": null,
+          "value": "/index.php/%year%/%monthnum%/%day%/%postname%/"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "ping_sites",
+          "reason": null,
+          "value": "https://rpc.pingomatic.com/"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "posts_per_page",
+          "reason": null,
+          "value": "10"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "posts_per_rss",
+          "reason": null,
+          "value": "10"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "recently_edited",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "require_name_email",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "rewrite_rules",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "rss_use_excerpt",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "show_avatars",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "show_comments_cookies_opt_in",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "show_on_front",
+          "reason": null,
+          "value": "posts"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "sidebars_widgets",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "site_icon",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "siteurl",
+          "reason": null,
+          "value": "http://localhost:8996"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "start_of_week",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "sticky_posts",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "stylesheet",
+          "reason": null,
+          "value": "ipsum"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "tag_base",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "template",
+          "reason": null,
+          "value": "ipsum"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "thread_comments",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "thread_comments_depth",
+          "reason": null,
+          "value": "5"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "thumbnail_crop",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "thumbnail_size_h",
+          "reason": null,
+          "value": "150"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "thumbnail_size_w",
+          "reason": null,
+          "value": "150"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "time_format",
+          "reason": null,
+          "value": "g:i a"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "timezone_string",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "uninstall_plugins",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "upload_path",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "upload_url_path",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "uploads_use_yearmonth_folders",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "use_balanceTags",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "use_smilies",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "use_trackback",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "user_count",
+          "reason": null,
+          "value": "2"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "users_can_register",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_archives",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_block",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_calendar",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_categories",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_custom_html",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_media_audio",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_media_gallery",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_media_image",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_media_video",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_meta",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_nav_menu",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_pages",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_recent-comments",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_recent-posts",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_rss",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_search",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_tag_cloud",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "widget_text",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "wp_admin_router_version",
+          "reason": null,
+          "value": "2881a6"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "wp_attachment_pages_enabled",
+          "reason": null,
+          "value": "0"
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "wp_force_deactivated_plugins",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "wp_notes_notify",
+          "reason": null,
+          "value": "1"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "wp_page_for_privacy_policy",
+          "reason": null,
+          "value": "3"
+        },
+        {
+          "editable": true,
+          "multiline": false,
+          "name": "wp_random_base",
+          "reason": null,
+          "value": ""
+        },
+        {
+          "editable": false,
+          "multiline": false,
+          "name": "wp_user_roles",
+          "reason": "serialized",
+          "value": "SERIALIZED DATA"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

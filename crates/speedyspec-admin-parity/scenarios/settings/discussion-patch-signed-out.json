@@ -1,0 +1,31 @@
+{
+  "name": "discussion-patch-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/discussion",
+  "method": "PATCH",
+  "body": {
+    "comment_order": "asc"
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 401
+      },
+      "message": "Sorry, you are not allowed to manage options for this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

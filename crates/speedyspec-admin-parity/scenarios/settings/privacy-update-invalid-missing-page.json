@@ -1,0 +1,32 @@
+{
+  "name": "privacy-update-invalid-missing-page",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/privacy",
+  "method": "POST",
+  "body": {},
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_missing_callback_param",
+      "data": {
+        "params": [
+          "page"
+        ],
+        "status": 400
+      },
+      "message": "Missing parameter(s): page"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
