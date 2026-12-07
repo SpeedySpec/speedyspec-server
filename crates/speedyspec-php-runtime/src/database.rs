@@ -84,11 +84,14 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 /// query and identity users keys, its request start adds the `user_has_cap` defaults and the users `last_changed`
 /// actions, and its natives call the others' functions). The engine must answer
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
+/// `log` is the worker's JSON log, `(event, message)`: the users area writes `users_keys_unavailable`,
+/// `users_nonce_failed` and `users_keys_install_failed` there, never with key material.
 pub fn boot_database(
     config: WpDbConfig,
     container: &Rc<Container>,
     hook_api: &Rc<WpHookApi>,
     wake: Rc<crate::wake::NextWake>,
+    log: impl Fn(&str, &str) + 'static,
 ) -> Result<(WorkerDatabase, Vec<Rc<dyn NativeArea>>), BootFailure> {
     let registry = Rc::new(EngineRegistry::new());
     registry.register_factory(Rc::new(MySqlEngineFactory));
@@ -147,7 +150,8 @@ pub fn boot_database(
         cache.api(),
         wpdb.api(),
         meta.api(),
-    );
+    )
+    .with_log(log);
     // The rewrite API reads its options through the options contracts.
     let rewrite = crate::ports::rewrite_area(container, hook_api, Some(options.api()));
     let database = WorkerDatabase {

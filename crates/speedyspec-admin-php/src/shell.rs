@@ -1,7 +1,8 @@
 //! The admin shell's PHP edge: [`PhpShellHelpers`] (the WordPress helpers with no Rust port yet), [`PhpShellHooks`]
 //! (WordPress's hooks), [`PhpResponseCookies`] (`Set-Cookie` through PHP's `header()`, one line each, never replacing
-//! another), [`PhpOptions`] (the options through `get_option()` and friends, for a worker without a database) and
-//! the `rest_endpoints` callback that keeps every `ss-admin-api/v1` route out of `/batch/v1`.
+//! another), [`PhpOptions`] and [`PhpNetworkOptions`] (the options and network options through `get_option()`,
+//! `get_network_option()` and friends, for a worker without a database) and the `rest_endpoints` callback that keeps
+//! every `ss-admin-api/v1` route out of `/batch/v1`.
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::NAMESPACE;
@@ -16,7 +17,7 @@ use speedyspec_admin_shell::{
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php::native::NativeError;
-use speedyspec_wp_options_contracts::{Options, OptionsError};
+use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind};
 use speedyspec_wp_users_contracts::UserId;
 
@@ -862,6 +863,64 @@ impl Options for PhpOptions {
 
     fn delete_option(&self, name: &str) -> Result<bool, OptionsError> {
         call("delete_option", &[s(name)])
+            .map(|v| truthy(&v))
+            .map_err(options_error)
+    }
+}
+
+/// The network options through WordPress's own functions (`get_network_option()` and friends, which
+/// `get_site_option()` calls with no network), for a worker without a database, as [`PhpOptions`] is for the options.
+pub struct PhpNetworkOptions;
+
+fn network(network_id: Option<u64>) -> Php {
+    network_id.map_or(Php::Null, |id| {
+        Php::Int(i64::try_from(id).unwrap_or(i64::MAX))
+    })
+}
+
+impl NetworkOptions for PhpNetworkOptions {
+    fn get_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        default: Option<Php>,
+    ) -> Result<Php, OptionsError> {
+        let mut args = vec![network(network_id), s(name)];
+        args.extend(default);
+        call("get_network_option", &args).map_err(options_error)
+    }
+
+    fn add_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: Php,
+    ) -> Result<bool, OptionsError> {
+        call("add_network_option", &[network(network_id), s(name), value])
+            .map(|v| truthy(&v))
+            .map_err(options_error)
+    }
+
+    fn update_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: Php,
+    ) -> Result<bool, OptionsError> {
+        call(
+            "update_network_option",
+            &[network(network_id), s(name), value],
+        )
+        .map(|v| truthy(&v))
+        .map_err(options_error)
+    }
+
+    fn delete_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+    ) -> Result<bool, OptionsError> {
+        call("delete_network_option", &[network(network_id), s(name)])
             .map(|v| truthy(&v))
             .map_err(options_error)
     }

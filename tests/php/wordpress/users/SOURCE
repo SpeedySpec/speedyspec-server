@@ -11,11 +11,12 @@ user/dateQuery.php (Tests_User_DateQuery), user/countUsers.php (Tests_User_Count
 (Tests_User_GetUserCount), user/countUserPosts.php (Tests_User_CountUserPosts), user/wpGetUsersWithNoRole.php
 (Tests_User_wpGetUsersWithNoRole), user/wpDeleteUser.php (Tests_User_wpDeleteUser), user/slashes.php (Tests_User_Slashes),
 user/newUserEmailAdminNotice.php (Tests_User_NewUserEmailAdminNotice),
-user/wpRegisterPersistedPreferencesMeta.php (Tests_User_WpRegisterPersistedPreferencesMeta) and tests/user.php (Tests_User)
-unchanged, under the class names as file names (PHPUnit 11 finds a test class by its file
+user/wpRegisterPersistedPreferencesMeta.php (Tests_User_WpRegisterPersistedPreferencesMeta), tests/user.php (Tests_User),
+tests/auth.php (Tests_Auth), functions/wpHash.php (Tests_Functions_wpHash) and pluggable/signatures.php
+(Tests_Pluggable_Signatures) unchanged, under the class names as file names (PHPUnit 11 finds a test class by its file
 name), except where a test is marked `@group documented-break`: each is listed in
 compat/users-capabilities/breaks.json, compat/users-read/breaks.json, compat/users-current/breaks.json or
-compat/users-query/breaks.json or compat/users-write/breaks.json with the reason.
+compat/users-query/breaks.json, compat/users-write/breaks.json or compat/users-keys/breaks.json with the reason.
 
 Tests_User_MapMetaCapDisallowUnfilteredHtml's one test is @runInSeparateProcess, which PHPUnit cannot start in the
 embedded PHP (it would spawn another PHP binary), so it is `@group documented-break`; the recorded scenarios
@@ -43,3 +44,22 @@ where RC2 has 'fields'; and data_compat_fields() hands its data sets over by pos
 since two of its three tests take one parameter. WordPress's PHPUnit (9) passes a data set's values in order and ignores
 its keys; PHPUnit 11 passes string keys as named arguments, so RC2's fail with "Unknown named parameter".
 queryCache.php's class is Tests_User_Query_Cache, so the file has that name.
+
+The keys, nonces and referer checks are native too: wp_salt(), wp_hash(), wp_nonce_tick(), wp_create_nonce(),
+wp_verify_nonce(), check_admin_referer() and check_ajax_referer() (pluggable.php's guarded copies are skipped). The
+harness boots the Secrets area on memory storage with a fixed test master key, so wp_salt() seals its generated keys
+as secrets. The harness defines no salt constants at all (WordPress's test configuration's `put your unique phrase
+here` ones are never loaded); compat/users-keys' `keys_default_phrase` scenario covers the default phrase.
+auth.php's cookie, password reset, login and application password tests run on WordPress's own PHP until the users
+port's phases 7 and 8; users-bootstrap.php loads what they reach (default-filters.php's `authenticate` and
+`determine_current_user` callbacks, the user request and application password classes, the fake hasher).
+Tests_Auth's test_auth_cookie_generated_with_phpass_hash_remains_valid, test_wp_check_password_supports_phpass_hash,
+test_wp_check_password_supports_md5_hash, test_valid_password_at_phpass_length_limit_is_accepted,
+test_phpass_user_activation_key_is_allowed, test_phpass_user_request_key_is_allowed,
+test_phpass_application_password_is_accepted, test_phpass_password_is_rehashed_after_successful_user_password_authentication,
+test_md5_password_is_rehashed_after_successful_user_password_authentication, test_set_user_password_with_phpass and
+test_set_application_password_with_phpass pass only because the harness still uses WordPress's own
+wp_check_password() and wp_hash_password() (and its phpass hasher); they become `@group documented-break` entries
+when the harness binds the native password port, which rejects phpass and MD5 hashes.
+pluggable/signatures.php's data provider loads wp-admin/includes/upgrade.php, and with it wp-admin/includes/admin.php,
+for every test after discovery, as it does in WordPress's own run.

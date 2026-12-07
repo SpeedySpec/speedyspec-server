@@ -148,6 +148,13 @@ const DISABLED_BECAUSE: &[&str] = &[
     "stand-in",
 ];
 
+/// The scenario folders held to an enabled scenario per method and area-named notes (phase 2's shell, phase 8's people).
+const STRICT_AREAS: &[&str] = &[
+    "scenarios/shell",
+    "scenarios/people",
+    "scenarios/people/network",
+];
+
 /// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).
 fn names_an_area(note: Option<&str>) -> bool {
     let first = note
@@ -158,32 +165,50 @@ fn names_an_area(note: Option<&str>) -> bool {
     DISABLED_BECAUSE.contains(&first)
 }
 
-/// Every route the inventory marks ported has its scenarios (shell, people), and every scenario file holds an
-/// expectation. For each ported route and each of its methods:
-/// - an enabled scenario, so the replay checks it;
-/// - a signed-out and a signed-in scenario, each enabled or disabled with a note naming what it waits for.
-///
-/// No scenario is disabled without such a note.
+/// Every scenario under `scenarios/<area>/`, for every area.
+fn every_area_scenario(root: &Path) -> Vec<speedyspec_admin_parity::scenario::ScenarioFile> {
+    let mut areas: Vec<_> = std::fs::read_dir(root.join("scenarios"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .collect();
+    areas.sort();
+    assert!(!areas.is_empty());
+    areas
+        .iter()
+        .flat_map(|dir| load_dir(dir).unwrap())
+        .collect()
+}
+
+/// Every route the inventory marks ported has its scenarios, in whichever area's folder: for each of its methods, one
+/// signed out and one as an administrator. Every scenario file holds an expectation, and a disabled one says
+/// why. The shell and people scenarios hold to more: each of their routes' methods has an enabled scenario, and a
+/// disabled one's note starts with what it waits for ([`names_an_area`]). Their signed-in scenario may be any user.
 #[test]
 fn scenarios_cover_the_ported_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    for dir in [
-        "scenarios/shell",
-        "scenarios/people",
-        "scenarios/people/network",
-    ] {
-        files.extend(load_dir(&root.join(dir)).unwrap());
-    }
+    let files = every_area_scenario(root);
+    let strict = |file: &speedyspec_admin_parity::scenario::ScenarioFile| {
+        STRICT_AREAS
+            .iter()
+            .any(|area| file.path.parent().is_some_and(|dir| dir.ends_with(area)))
+    };
     for file in &files {
         let s = &file.scenario;
         assert_ne!(s.expect.status, 0, "{}: nothing recorded", s.name);
         assert!(
-            s.enabled || names_an_area(s.note.as_deref()),
+            !strict(file) || s.enabled || names_an_area(s.note.as_deref()),
             "{}: disabled without a note naming an area: {:?}",
             s.name,
             s.note
         );
+        if !file.scenario.enabled {
+            assert!(
+                file.scenario.note.as_deref().is_some_and(|n| !n.is_empty()),
+                "{}: disabled with no note",
+                file.scenario.name
+            );
+        }
     }
     let inventory: speedyspec_admin_parity::Inventory =
         serde_json::from_str(&std::fs::read_to_string(root.join("inventory.json")).unwrap())
@@ -198,29 +223,31 @@ fn scenarios_cover_the_ported_routes() {
         let of = |method: &str| -> Vec<&Scenario> {
             files
                 .iter()
+                .filter(|f| strict(f))
                 .map(|f| &f.scenario)
                 .filter(|s| s.route == route.path && s.method == method)
                 .collect()
         };
+        let held = route.methods.iter().any(|m| !of(m).is_empty());
         for method in &route.methods {
             assert!(
-                of(method).iter().any(|s| s.enabled),
+                !held || of(method).iter().any(|s| s.enabled),
                 "{method} {} has no enabled scenario",
                 route.path
             );
-        }
-        // Signed in and out across the route's methods: a sign-in route (`POST /session`) has no signed-in POST.
-        for signed_in in [false, true] {
-            assert!(
-                route
-                    .methods
-                    .iter()
-                    .flat_map(|m| of(m))
-                    .any(|s| s.user.is_some() == signed_in),
-                "{} has no scenario {}",
-                route.path,
-                if signed_in { "signed in" } else { "signed out" }
-            );
+            // A people route any signed-in user may use is recorded as its least role (a subscriber), not as an
+            // administrator.
+            for user in [None, Some("administrator")] {
+                let signed_in_will_do = held && user.is_some();
+                assert!(
+                    files.iter().any(|f| f.scenario.route == route.path
+                        && &f.scenario.method == method
+                        && (f.scenario.user.as_deref() == user
+                            || signed_in_will_do && f.scenario.user.is_some())),
+                    "{} has no {method} scenario for {user:?}",
+                    route.path
+                );
+            }
         }
     }
 }

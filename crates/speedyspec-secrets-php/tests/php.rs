@@ -2,6 +2,8 @@
 //! change action and a storage twin. PHP boots once per process (`harness = false`); each check runs in a fresh
 //! request, as user 1 (an administrator) unless it says otherwise.
 
+use speedyspec_secrets_contracts::{SECRETS_STORE, Scope, SecretName, SecretsStore, Zeroizing};
+
 mod support;
 
 fn main() {
@@ -196,5 +198,73 @@ fn main() {
         "return null === get_secret('twin.key');",
     );
 
+    ok &= store_is_bound(&site);
+    ok &= store_unbound_is_unavailable();
+
     support::finish(ok);
+}
+
+/// The `SecretsStore` is bound at its key: it creates a secret, then reads it back, over the bound storage.
+fn store_is_bound(site: &support::Site) -> bool {
+    site.php.restart_request().expect("a new request");
+    let store = match site.container.make_port::<dyn SecretsStore>(SECRETS_STORE) {
+        Ok(store) => store,
+        Err(err) => {
+            eprintln!("FAIL: store_is_bound: {err}");
+            return false;
+        }
+    };
+    let scope = Scope::Site {
+        network: 1,
+        blog: 1,
+    };
+    let name = SecretName::new("store.bound").unwrap();
+    let created = store.get_or_create(&scope, &name, &|| {
+        Ok(Zeroizing::new(b"made-in-rust".to_vec()))
+    });
+    let read = store.get(&scope, &name);
+    let ok = matches!((&created, &read), (Ok(c), Ok(Some(r)))
+        if c.reveal() == b"made-in-rust" && r.reveal() == b"made-in-rust" && c.fingerprint() == r.fingerprint());
+    if ok {
+        println!("ok: store_is_bound");
+    } else {
+        eprintln!("FAIL: store_is_bound: {created:?} {read:?}");
+    }
+    ok
+}
+
+/// With no storage or keyring bound, the store answers `Unavailable`, for a read and for a create (`generate`
+/// never runs).
+fn store_unbound_is_unavailable() -> bool {
+    let container = std::rc::Rc::new(speedyspec_container::Container::new());
+    let hooks = speedyspec_wp_hooks_php::WpHooksArea::new(
+        container.clone(),
+        std::rc::Rc::new(speedyspec_wp_hooks_memory::MemoryHookStore::new()),
+    );
+    let area = speedyspec_secrets_php::SecretsArea::new(
+        hooks.api(),
+        container,
+        std::rc::Rc::new(speedyspec_secrets_sodium::SodiumCipher::new()),
+    );
+    let store = area.store();
+    let scope = Scope::Site {
+        network: 1,
+        blog: 1,
+    };
+    let name = SecretName::new("store.unbound").unwrap();
+    let read = store.get(&scope, &name);
+    let created = store.get_or_create(&scope, &name, &|| panic!("generate must not run"));
+    let ok = matches!(
+        read,
+        Err(speedyspec_secrets_contracts::SecretsError::Unavailable(_))
+    ) && matches!(
+        created,
+        Err(speedyspec_secrets_contracts::SecretsError::Unavailable(_))
+    );
+    if ok {
+        println!("ok: store_unbound_is_unavailable");
+    } else {
+        eprintln!("FAIL: store_unbound_is_unavailable: {read:?} {created:?}");
+    }
+    ok
 }

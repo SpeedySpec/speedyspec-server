@@ -45,7 +45,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<(String, String)>,
     /// A JSON body, or (with `form`) an object of form fields. A string `"{nonce:<action>}"` is replaced with a nonce
-    /// for `<action>` of the signed-in user when recording.
+    /// for `<action>` of the signed-in user when recording. `<action>` holds only letters, digits, `_` and `-`; an
+    /// action with `.` or `/` (the file editor's `edit-plugin_<file>`) writes them `-DOT-` and `-SLASH-`, which the
+    /// recorder (`fixtures/mu-plugins/parity-recorder.php`) turns back: `{nonce:edit-theme_x_style-DOT-css}`. Any
+    /// other nonce source must map them the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Value>,
     /// Send `body` form-encoded instead of as JSON.
