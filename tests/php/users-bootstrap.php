@@ -95,6 +95,10 @@ if (is_multisite())
         $GLOBALS['wpdb']->insert($GLOBALS['wpdb']->site, array('id' => 1, 'domain' => 'example.org', 'path' => '/'));
     }
     update_site_option('siteurl', get_option('siteurl'));
+    // The install's super admins (populate_network(): the `admin` user alone). The database outlives a run, and a
+    // test class's grant_super_admin() of a factory login ("User 6") would otherwise make a later run's user of that
+    // login a super admin.
+    update_site_option('site_admins', array('admin'));
     // add_user_to_blog() and the rest of ms-functions.php, and ms-default-filters.php's switch of the roles and the
     // current user's capabilities when the blog switches, WordPress's own.
     require_once ABSPATH . WPINC . '/ms-functions.php';
@@ -181,7 +185,7 @@ speedyspec_users_load_functions('wp-includes/l10n.php', ['switch_to_locale', 'sw
     'get_user_locale', 'get_locale', 'determine_locale']);
 speedyspec_users_load_functions('wp-includes/http.php', ['wp_parse_url', '_wp_translate_php_url_constant_to_key',
     '_get_component_from_parsed_url_array']);
-speedyspec_users_load_functions('wp-admin/includes/misc.php', ['update_option_new_admin_email']);
+require_once ABSPATH . 'wp-admin/includes/misc.php';
 // deprecated.php's is_blog_user() and author-template.php's get_author_posts_url(), which multisite.php's tests call.
 speedyspec_users_load_functions('wp-includes/deprecated.php', ['is_blog_user']);
 speedyspec_users_load_functions('wp-includes/author-template.php', ['get_author_posts_url']);
@@ -221,3 +225,31 @@ $GLOBALS['wp_locale_switcher']->init();
 
 // wp-admin/includes/admin-filters.php L128: the profile update sends the email change confirmation.
 add_action('personal_options_update', 'send_confirmation_on_profile_email');
+
+// What auth.php's tests reach that stays WordPress's own until the users port's phases 7 and 8 (cookies, password
+// resets, logins and application passwords): default-filters.php L345-L346's application password status and
+// L530-L536's `authenticate` and `determine_current_user` callbacks, rest-api.php's application password status
+// functions, the user request and application password classes wp-settings.php loads, WordPress's test bootstrap's
+// fake hasher (bootstrap.php L401), and theme.php's is_customize_preview(), which wp-admin/includes/upgrade.php
+// (pluggable/signatures.php's data provider) reaches.
+speedyspec_users_load_functions('wp-includes/rest-api.php', ['rest_application_password_collect_status',
+    'rest_get_authenticated_app_password']);
+add_action('application_password_failed_authentication', 'rest_application_password_collect_status');
+add_action('application_password_did_authenticate', 'rest_application_password_collect_status', 10, 2);
+add_filter('authenticate', 'wp_authenticate_username_password', 20, 3);
+add_filter('authenticate', 'wp_authenticate_email_password', 20, 3);
+add_filter('authenticate', 'wp_authenticate_application_password', 20, 3);
+add_filter('authenticate', 'wp_authenticate_spam_check', 99);
+add_filter('determine_current_user', 'wp_validate_auth_cookie');
+add_filter('determine_current_user', 'wp_validate_logged_in_cookie', 20);
+add_filter('determine_current_user', 'wp_validate_application_password', 20);
+require_once ABSPATH . WPINC . '/class-wp-user-request.php';
+require_once ABSPATH . WPINC . '/class-wp-application-passwords.php';
+require_once __DIR__ . '/includes/class-wp-fake-hasher.php';
+speedyspec_users_load_functions('wp-includes/theme.php', ['is_customize_preview']);
+// On multisite, ms-load.php's is_subdomain_install(): admin.php's ms-admin-filters.php (L27) hooks
+// avoid_blog_page_permalink_collision() to wp_insert_post_data, and it asks.
+if (is_multisite())
+{
+    speedyspec_users_load_functions('wp-includes/ms-load.php', ['is_subdomain_install']);
+}
