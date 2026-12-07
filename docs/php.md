@@ -337,10 +337,11 @@ request. A Rust caller of a port with no PHP binding never enters PHP.
 Each pool keeps workers beyond `workers.max` for the server's own calls: one for health probes, one for the gate's
 questions and migrations, and one for scheduled cron calls, started the first time the scheduler calls. A pool full of
 visitors never starves them, gate calls never delay a probe, and a long cron run holds only its own worker. These calls
-are internal requests to the app's first mount, with no client address; their paths (the release's probes, the gate's
-revocation feed, the migration) answer 404 to visitors and never reach PHP, nor does any path below them or after a
+are internal requests to the app's first mount, with no client address; their paths (the gate's revocation feed, the
+migration, the cron path and `internal`) answer 404 to visitors and never reach PHP, nor does any path below them or after a
 `.php` segment (`/migrate.php/x`, `/index.php/migrate.php`). Internal paths come from the live release: a release that
-still ships its migration script must keep declaring it.
+still ships its migration script must keep declaring it. The release's health probes are public (a load balancer or a
+monitor may call them too); a release that wants one private lists it in `internal`.
 
 ## Scheduled cron calls
 

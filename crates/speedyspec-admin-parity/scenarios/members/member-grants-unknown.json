@@ -1,0 +1,26 @@
+{
+  "name": "member-grants-unknown",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/members/(?P<member>[1-9][0-9]*)/grants",
+  "method": "GET",
+  "path_params": {
+    "member": "999999"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 404,
+    "body": {
+      "code": "ss_admin_member_not_found",
+      "data": {
+        "status": 404
+      },
+      "message": "No such member."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

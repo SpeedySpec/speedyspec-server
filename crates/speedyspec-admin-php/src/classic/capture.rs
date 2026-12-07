@@ -178,7 +178,7 @@ pub(crate) struct ActionCapture {
 }
 
 /// `_wp_admin_callback_name()`: `function`, `Class::method` or `closure`, for the log.
-fn callback_name(callback: &Value) -> Vec<u8> {
+pub(crate) fn callback_name(callback: &Value) -> Vec<u8> {
     match &*callback.read() {
         Value::Str(_) | Value::Bytes(_) => php_bytes(callback),
         Value::Array(parts) if parts.len() == 2 => {
@@ -197,7 +197,7 @@ fn callback_name(callback: &Value) -> Vec<u8> {
 }
 
 /// The hook global `$GLOBALS[$global][$name]` (an array entry, or an `ArrayAccess` proxy's), if set.
-fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
+pub(crate) fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
     let key = Value::Str(name.to_owned());
     match speedyspec_php::global(global)? {
         Value::Array(entries) => get(&entries, &Key::Str(name.to_owned())).cloned(),
@@ -234,7 +234,7 @@ fn count_action(name: &str) {
 }
 
 /// A hook's callbacks by priority, as `WP_Hook::$callbacks` holds them now.
-fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
+pub(crate) fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
     let Some(hook) = hook_global_entry("wp_filter", name) else {
         return Vec::new();
     };
@@ -253,7 +253,7 @@ fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
     }
 }
 
-fn priority_number(key: &Key) -> f64 {
+pub(crate) fn priority_number(key: &Key) -> f64 {
     match key {
         Key::Int(i) => *i as f64,
         Key::Str(s) => crate::wp::numeric(&Value::Str(s.clone())).unwrap_or(0.0),

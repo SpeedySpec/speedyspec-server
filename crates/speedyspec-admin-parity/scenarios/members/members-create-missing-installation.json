@@ -1,0 +1,24 @@
+{
+  "name": "members-create-missing-installation",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/members",
+  "method": "POST",
+  "body": {},
+  "user": "administrator",
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "status": 400
+      },
+      "message": "Invalid parameter(s): installation: a non-empty string is required"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -122,6 +122,55 @@ pub struct PhpSection {
     /// More paths only the server may call: visitors get 404 for them (paths of the app, starting with `/`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub internal: Vec<String>,
+    /// The app accepts live connections (WebSocket and WebTransport) on its mount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveSection>,
+}
+
+/// A live app: the application protocols it speaks on WebSocket and WebTransport connections. The server relays each
+/// message to the app as an ordinary request and never reads it (see `docs/live-mounts.md`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveSection {
+    /// Non-empty; each an HTTP token, none starting with [`LiveSection::CREDENTIAL_PREFIX`].
+    pub protocols: Vec<String>,
+}
+
+impl LiveSection {
+    /// The prefix of an offered protocol that carries a credential, never one an app speaks. The same value as
+    /// `speedyspec_runtime_contract::live::BEARER_PREFIX`; the domain depends on no contract crate.
+    pub const CREDENTIAL_PREFIX: &'static str = "bearer.";
+
+    fn check(&self) -> Result<(), DomainError> {
+        if self.protocols.is_empty() {
+            return Err(DomainError::BadManifest(
+                "php.live.protocols must name at least one protocol".to_string(),
+            ));
+        }
+        for protocol in &self.protocols {
+            if !is_token(protocol) {
+                return Err(DomainError::BadManifest(format!(
+                    "php.live.protocols {protocol:?} must be an HTTP token"
+                )));
+            }
+            if protocol.starts_with(Self::CREDENTIAL_PREFIX) {
+                return Err(DomainError::BadManifest(format!(
+                    "php.live.protocols {protocol:?} must not start with `{}`, which carries credentials",
+                    Self::CREDENTIAL_PREFIX
+                )));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// An RFC 9110 token: one or more `tchar`.
+fn is_token(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
 /// A php app's scheduled call: the server calls `path` internally when the app's workers report it is next due, and
@@ -183,6 +232,7 @@ impl Default for PhpSection {
             switch_: None,
             cron: None,
             internal: Vec::new(),
+            live: None,
         }
     }
 }
@@ -325,6 +375,9 @@ impl ReleaseManifest {
                 return Err(DomainError::BadManifest(format!(
                     "php.internal {path:?} must be a path starting with `/`"
                 )));
+            }
+            if let Some(live) = &php.live {
+                live.check()?;
             }
         }
         if let Some(page) = self
@@ -619,5 +672,45 @@ mod tests {
         let out = serde_json::to_value(&manifest).unwrap();
         assert!(out["php"].get("cron").is_none(), "{out}");
         assert!(out["php"].get("internal").is_none(), "{out}");
+    }
+
+    #[test]
+    fn live_section_parses() {
+        let manifest = ReleaseManifest::parse(
+            br#"{"app":"a","version":"1.0.0","kind":"php","php":{"live":{"protocols":["ss-jsonrpc.v1"]}}}"#,
+        )
+        .unwrap();
+        let live = manifest.php_section().unwrap().live.unwrap();
+        assert_eq!(live.protocols, vec!["ss-jsonrpc.v1".to_string()]);
+    }
+
+    #[test]
+    fn live_section_is_absent_by_default() {
+        let json = r#"{"app":"a","version":"1.0.0","kind":"php","php":{}}"#;
+        let manifest = ReleaseManifest::parse(json.as_bytes()).unwrap();
+        assert!(manifest.php_section().unwrap().live.is_none());
+        let out = serde_json::to_value(&manifest).unwrap();
+        assert!(out["php"].get("live").is_none(), "{out}");
+    }
+
+    #[test]
+    fn live_protocols_are_checked() {
+        for (protocols, needle) in [
+            ("[]", "at least one"),
+            (r#"["bearer.x"]"#, "credentials"),
+            (r#"["ss-jsonrpc.v1","bearer.abc"]"#, "credentials"),
+            (r#"[""]"#, "HTTP token"),
+            (r#"["two words"]"#, "HTTP token"),
+            (r#"["a,b"]"#, "HTTP token"),
+        ] {
+            let json = format!(
+                r#"{{"app":"a","version":"1.0.0","kind":"php","php":{{"live":{{"protocols":{protocols}}}}}}}"#
+            );
+            let err = ReleaseManifest::parse(json.as_bytes()).unwrap_err();
+            assert!(err.to_string().contains(needle), "{protocols}: {err}");
+        }
+        rejects(
+            r#"{"app":"a","version":"1.0.0","kind":"php","php":{"live":{"protocols":["p"],"push":true}}}"#,
+        );
     }
 }

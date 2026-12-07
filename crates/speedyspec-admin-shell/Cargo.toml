@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-shell"
-version = "0.1.0"
+version = "0.1.1"
 publish = false
 description = "The admin shell's routes over ss-admin-api/v1 (the router, session, sign-in, the admin email verification, translations and sites), as plain Rust over the admin, users, screen, scripts, sites and i18n contracts."
 edition.workspace = true

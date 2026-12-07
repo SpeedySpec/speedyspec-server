@@ -6,7 +6,12 @@
 //! enter every site of the network. The list is the whole body, so an unavailable area is named in the
 //! `X-SS-Admin-Unavailable` header (R8): the sites area unbound on a network answers `[]` with `sites`.
 //!
-//! Patterns: Ports and Adapters (the sites, users and options are ports).
+//! Connected installations follow the hub's blogs (`MemberSites`, ascending by id: all of them for a super admin, else
+//! those the user holds a grant for). Every entry carries `kind`, `access` and `adminRoot`. With the members area
+//! unbound the answer is the reference list and the header names `members`.
+//!
+//! Patterns: Ports and Adapters (the sites, users, options and the member listing are ports; the member listing's
+//! adapter is composed in `speedyspec-admin-php`).
 
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_operation_contracts::Value;
@@ -16,7 +21,7 @@ use speedyspec_wp_users_contracts::UserId;
 use crate::errors::{InvalidParam, checked, internal, invalid_param_details, not_logged_in};
 use crate::session::{caller, param};
 use crate::value::{hook_value, rest_integer};
-use crate::{PortsFactory, ShellPorts};
+use crate::{MemberSitesError, PortsFactory, ShellPorts};
 
 /// The header naming the areas a list answer could not read.
 pub(crate) const UNAVAILABLE_HEADER: &str = "X-SS-Admin-Unavailable";
@@ -34,11 +39,19 @@ impl PlainRouteHandler for SitesRoute {
     }
 }
 
-/// One listed site: its id and name.
+/// One listed site: a hub blog or a connected installation.
 struct Listed {
     id: u64,
     name: Value,
+    kind: &'static str,
+    access: &'static str,
+    home: String,
+    rest_root: String,
+    admin_root: String,
 }
+
+/// The path of the admin API under a REST root.
+const ADMIN_API: &str = "ss-admin-api/v1/";
 
 /// `get_items()`, after the argument checks and `get_items_permissions_check()`.
 fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminError> {
@@ -50,57 +63,80 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
         return Err(not_logged_in(ports));
     };
     let mut unavailable: Vec<&str> = Vec::new();
-    let mut sites: Vec<Listed> = Vec::new();
+    // Asked at most once per request, and only when the answer is needed.
+    let mut super_admin: Option<bool> = None;
+    let mut hub: Vec<(u64, Value)> = Vec::new();
     if ports.multisite {
         match &ports.sites {
             Some(my_sites) => {
-                sites.extend(my_sites.blogs_of_user(user).into_iter().map(|site| Listed {
-                    id: site.id,
-                    name: Value::from(site.name),
-                }));
+                hub.extend(
+                    my_sites
+                        .blogs_of_user(user)
+                        .into_iter()
+                        .map(|site| (site.id, Value::from(site.name))),
+                );
                 if include > 0
-                    && !sites.iter().any(|s| s.id == include)
-                    && is_super_admin(ports, user, &mut unavailable)?
+                    && !hub.iter().any(|s| s.0 == include)
+                    && is_super_admin(ports, user, &mut super_admin, &mut unavailable)?
                     && let Some(site) = my_sites.site(include)
                 {
-                    sites.push(Listed {
-                        id: site.id,
-                        name: Value::from(site.name),
-                    });
+                    hub.push((site.id, Value::from(site.name)));
                 }
             }
             None => unavailable.push("sites"),
         }
     } else {
         // A user without capabilities meta has no sites according to core, but still uses this one.
-        let id = match &ports.user_sites {
-            Some(user_sites) => user_sites.current_blog_id().map_err(|_| internal(ports))?,
-            // A single site's blog is always the first.
-            None => 1,
-        };
+        let id = current_blog(ports)?.unwrap_or(1);
         let name = ports
             .options
             .get_option("blogname", None)
             .map_err(|_| internal(ports))?;
-        sites.push(Listed {
-            id,
-            name: hook_value(&name),
-        });
+        hub.push((id, hook_value(&name)));
+    }
+
+    let current = if ports.multisite {
+        current_blog(ports)?
+    } else {
+        None
+    };
+    let mut sites: Vec<Listed> = hub
+        .into_iter()
+        .map(|(id, name)| hub_site(ports, current, id, name))
+        .collect();
+    match &ports.members {
+        Some(members) => {
+            let all = is_super_admin(ports, user, &mut super_admin, &mut unavailable)?;
+            let hub_user = u64::try_from(user.0).map_err(|_| internal(ports))?;
+            let admin_base = format!("{}{ADMIN_API}", ports.helpers.rest_url());
+            match members.visible_to(hub_user, all, &admin_base) {
+                Ok(listed) => sites.extend(listed.into_iter().map(|m| Listed {
+                    id: m.id,
+                    name: Value::from(m.name),
+                    kind: m.kind,
+                    access: m.access,
+                    home: m.home,
+                    rest_root: m.rest_root,
+                    admin_root: m.admin_root,
+                })),
+                Err(MemberSitesError::Unavailable { area }) => unavailable.push(area),
+                Err(MemberSitesError::Failed) => return Err(internal(ports)),
+            }
+        }
+        None => unavailable.push("members"),
     }
 
     let body = sites
         .into_iter()
         .map(|site| {
-            let (home, rest_root) = match &ports.sites {
-                Some(my_sites) => (my_sites.home_url(site.id), my_sites.rest_url(site.id)),
-                // On a single site, get_home_url() and get_rest_url() are the current site's.
-                None => (ports.helpers.home_url(""), ports.helpers.rest_url()),
-            };
             Value::map([
                 ("id", Value::Int(site.id as i64)),
                 ("name", site.name),
-                ("home", Value::from(home)),
-                ("restRoot", Value::from(rest_root)),
+                ("home", Value::from(site.home)),
+                ("restRoot", Value::from(site.rest_root)),
+                ("kind", Value::from(site.kind)),
+                ("access", Value::from(site.access)),
+                ("adminRoot", Value::from(site.admin_root)),
             ])
         })
         .collect();
@@ -111,6 +147,40 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
             .push((UNAVAILABLE_HEADER.into(), unavailable.join(", ")));
     }
     Ok(reply)
+}
+
+/// The hub's current blog; `None` when the users contracts' `Sites` is unbound.
+fn current_blog(ports: &ShellPorts) -> Result<Option<u64>, AdminError> {
+    match &ports.user_sites {
+        Some(user_sites) => user_sites
+            .current_blog_id()
+            .map(Some)
+            .map_err(|_| internal(ports)),
+        None => Ok(None),
+    }
+}
+
+/// One of the hub's own blogs: always read-write; its admin API is under its own REST root.
+fn hub_site(ports: &ShellPorts, current: Option<u64>, id: u64, name: Value) -> Listed {
+    let (home, rest_root) = match &ports.sites {
+        Some(my_sites) => (my_sites.home_url(id), my_sites.rest_url(id)),
+        // On a single site, get_home_url() and get_rest_url() are the current site's.
+        None => (ports.helpers.home_url(""), ports.helpers.rest_url()),
+    };
+    let admin_root = match (ports.multisite, current) {
+        // Another blog of the network answers under its own REST root.
+        (true, current) if current != Some(id) => format!("{rest_root}{ADMIN_API}"),
+        _ => format!("{}{ADMIN_API}", ports.helpers.rest_url()),
+    };
+    Listed {
+        id,
+        name,
+        kind: "site",
+        access: "read-write",
+        home,
+        rest_root,
+        admin_root,
+    }
 }
 
 /// `include` (`integer`, `minimum` 1) as `rest_validate_request_arg()` checks it, as `(int)`; 0 when absent.
@@ -145,17 +215,24 @@ fn include(ports: &ShellPorts, call: &AdminCall) -> Result<u64, AdminReply> {
     Err(invalid_param_details(ports, &[refusal]))
 }
 
-/// `is_super_admin()` for `user`. Unbound capabilities say no, and `users` is unavailable.
+/// `is_super_admin()` for `user`, asked once. Unbound capabilities say no, and `users` is unavailable.
 fn is_super_admin(
     ports: &ShellPorts,
     user: UserId,
+    known: &mut Option<bool>,
     unavailable: &mut Vec<&str>,
 ) -> Result<bool, AdminError> {
+    if let Some(answer) = *known {
+        return Ok(answer);
+    }
     let Some(capabilities) = &ports.capabilities else {
         unavailable.push("users");
+        *known = Some(false);
         return Ok(false);
     };
-    capabilities
+    let answer = capabilities
         .is_super_admin(&PhpValue::Int(user.0))
-        .map_err(|_| internal(ports))
+        .map_err(|_| internal(ports))?;
+    *known = Some(answer);
+    Ok(answer)
 }
