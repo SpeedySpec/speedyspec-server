@@ -15,7 +15,7 @@ use http_body_util::BodyExt;
 use salvo::http::{HeaderName, HeaderValue, StatusCode};
 use salvo::{Request, Response};
 use speedyspec_fastcgi::{Client, Event};
-use speedyspec_server_presentation::{PhpCall, PhpEndpoint};
+use speedyspec_server_presentation::{LiveRequest, PhpCall, PhpEndpoint};
 
 use super::pool::{EmbeddedPhpPool, Fate};
 use speedyspec_runtime_contract::WorkerReport;
@@ -205,6 +205,78 @@ impl PhpRequestHandler {
             Ok(Err(why)) => return Err(InternalError::Unavailable(why)),
             Err(_) => return Err(InternalError::Timeout),
         };
+        let response = self
+            .whole(lease, params, body, deadline, INTERNAL_RESPONSE_LIMIT)
+            .await?;
+        if response.body().len() > INTERNAL_RESPONSE_LIMIT {
+            return Err(InternalError::Unavailable(format!(
+                "{path} answered more than {INTERNAL_RESPONSE_LIMIT} bytes"
+            )));
+        }
+        Ok(response)
+    }
+
+    /// One request of a live connection (docs/live-mounts.md): `method` to the upgrade's URI with `headers`, on a
+    /// visitor's worker (`pool.acquire()`), bounded by `request_timeout`. The answer's body is read up to one byte
+    /// past `limit`, so the caller can tell an answer that is too big; the worker drains the rest.
+    pub(crate) async fn relay(
+        &self,
+        call: &PhpCall,
+        request: &LiveRequest,
+        method: &http::Method,
+        headers: &http::HeaderMap,
+        body: Bytes,
+        limit: usize,
+    ) -> Result<http::Response<Bytes>, InternalError> {
+        let uri = &request.uri;
+        let (script, script_name, path_info) =
+            match self.target(&call.mount_prefix, &call.rel_path, uri.query()) {
+                Target::Script {
+                    script,
+                    script_name,
+                    path_info,
+                } => (script, script_name, path_info),
+                Target::Static(_) | Target::Redirect(_) => {
+                    return Err(InternalError::Unavailable(
+                        "a live mount's path is not a PHP script".into(),
+                    ));
+                }
+            };
+        let path_and_query = uri
+            .path_and_query()
+            .map_or_else(|| uri.path().to_string(), |p| p.as_str().to_string());
+        let facts = Facts {
+            method: method.as_str(),
+            path_and_query: &path_and_query,
+            path: uri.path(),
+            query: uri.query().unwrap_or(""),
+            version: format!("{:?}", request.version),
+            headers,
+            port: request.local_port,
+            host: &call.origin.host,
+            client: call.origin.client.to_string(),
+            https: call.origin.https,
+            mount: &call.mount_prefix,
+        };
+        let params = self.params_from(&facts, &script, &script_name, &path_info);
+        let deadline = tokio::time::Instant::now() + self.pool.request_timeout();
+        let lease = match tokio::time::timeout_at(deadline, self.pool.acquire()).await {
+            Ok(Ok(lease)) => lease,
+            Ok(Err(why)) => return Err(InternalError::Unavailable(why)),
+            Err(_) => return Err(InternalError::Timeout),
+        };
+        self.whole(lease, params, body, deadline, limit).await
+    }
+
+    /// Runs one exchange on `lease` and reads its whole answer, up to one byte past `limit`, by `deadline`.
+    async fn whole(
+        &self,
+        lease: super::pool::Lease,
+        params: Vec<(Vec<u8>, Vec<u8>)>,
+        body: Bytes,
+        deadline: tokio::time::Instant,
+        limit: usize,
+    ) -> Result<http::Response<Bytes>, InternalError> {
         let (head_tx, head_rx) = tokio::sync::oneshot::channel();
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<Bytes, io::Error>>(4);
         let body: BodyStream = Box::pin(futures_util::stream::once(async move { Ok(body) }));
@@ -238,10 +310,9 @@ impl PhpRequestHandler {
                 Ok(Some(Err(err))) => return Err(InternalError::Unavailable(err.to_string())),
                 Ok(Some(Ok(chunk))) => {
                     answer.extend_from_slice(&chunk);
-                    if answer.len() > INTERNAL_RESPONSE_LIMIT {
-                        return Err(InternalError::Unavailable(format!(
-                            "{path} answered more than {INTERNAL_RESPONSE_LIMIT} bytes"
-                        )));
+                    if answer.len() > limit {
+                        answer.truncate(limit + 1);
+                        break;
                     }
                 }
             }

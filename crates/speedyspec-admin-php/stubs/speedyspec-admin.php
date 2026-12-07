@@ -151,6 +151,16 @@ function _ss_admin_guard_after_switch_theme(): void {}
 function _ss_admin_end_after_switch_theme_guard(): void {}
 
 /**
+ * Removes a deleted hub user's grants and links on connected sites (a deleted_user action; on a multisite, wpmu_delete_user does instead). Every worker with a database adds it; it does nothing while the members tables do not exist.
+ */
+function _ss_admin_members_deleted_user(int $id): void {}
+
+/**
+ * Removes a hub user's grants and links on connected sites as the user is deleted from the network (a wpmu_delete_user action). Every worker with a database adds it; it does nothing while the members tables do not exist.
+ */
+function _ss_admin_members_wpmu_delete_user(int $id): void {}
+
+/**
  * Adds a top-level menu page.
  */
 function add_menu_page(string $page_title, string $menu_title, string $capability, string $menu_slug, callable|string $callback = '', string $icon_url = '', int|float|null $position = null): string {}

@@ -1,0 +1,23 @@
+{
+  "name": "members-list-editor",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/members",
+  "method": "GET",
+  "user": "editor",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to do that."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

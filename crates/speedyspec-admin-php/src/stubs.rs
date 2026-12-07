@@ -239,6 +239,18 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "Ends the guard _ss_admin_guard_after_switch_theme() started and discards what the callbacks printed (an after_switch_theme action, last).",
         ),
         f(
+            "_ss_admin_members_deleted_user",
+            vec![p("id", "int", None)],
+            "void",
+            "Removes a deleted hub user's grants and links on connected sites (a deleted_user action; on a multisite, wpmu_delete_user does instead). Every worker with a database adds it; it does nothing while the members tables do not exist.",
+        ),
+        f(
+            "_ss_admin_members_wpmu_delete_user",
+            vec![p("id", "int", None)],
+            "void",
+            "Removes a hub user's grants and links on connected sites as the user is deleted from the network (a wpmu_delete_user action). Every worker with a database adds it; it does nothing while the members tables do not exist.",
+        ),
+        f(
             "add_menu_page",
             vec![
                 p("page_title", "string", None),

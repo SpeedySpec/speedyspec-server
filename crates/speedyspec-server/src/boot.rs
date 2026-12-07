@@ -307,6 +307,13 @@ fn serve_state(
             .filter_map(|(id, app)| app.maintenance_page.clone().map(|page| (id.clone(), page)))
             .collect(),
         gate_app: config.gate.as_ref().map(|gate| gate.app.clone()),
+        live: speedyspec_server_presentation::LiveSettings {
+            max_in_flight: config.live.max_in_flight,
+            idle: crate::binary::live_idle_timeout().unwrap_or_else(|| {
+                std::time::Duration::from_secs(speedyspec_runtime_contract::live::IDLE_TIMEOUT_SECS)
+            }),
+            ..Default::default()
+        },
     };
     (state, revocation)
 }

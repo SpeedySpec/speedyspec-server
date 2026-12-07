@@ -1,0 +1,26 @@
+{
+  "name": "member-grant-put-signed-out",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/members/(?P<member>[1-9][0-9]*)/grants/(?P<user>[1-9][0-9]*)",
+  "method": "PUT",
+  "path_params": {
+    "member": "999999",
+    "user": "7"
+  },
+  "body": {},
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
