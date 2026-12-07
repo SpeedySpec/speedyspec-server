@@ -20,7 +20,12 @@ use crate::{PortsFactory, ShellPorts, page_components};
 
 /// The carrier cookie's name: `ss_admin_session_{COOKIEHASH}`.
 pub fn carrier_cookie_name(ports: &ShellPorts) -> String {
-    format!("ss_admin_session_{}", ports.helpers.cookie_hash())
+    carrier_cookie_name_for(&ports.helpers.cookie_hash())
+}
+
+/// The carrier cookie's name for the site's `COOKIEHASH`.
+pub fn carrier_cookie_name_for(cookie_hash: &str) -> String {
+    format!("ss_admin_session_{cookie_hash}")
 }
 
 /// The carrier cookie for `token`. As WordPress's auth cookies: with `expires` (a remembered sign-in, a Unix

@@ -65,10 +65,13 @@ if ( ! class_exists( 'WP_Error' ) ) {
 }
 if ( ! function_exists( '__' ) ) { function __( $text, $domain = 'default' ) { return $text; } }
 if ( ! function_exists( '__return_true' ) ) { function __return_true() { return true; } }
+if ( ! defined( 'COOKIEHASH' ) ) { define( 'COOKIEHASH', 'hash' ); }
+function probe_earlier_user( $user ) { return empty( $_SERVER['HTTP_X_PROBE_USER'] ) ? $user : 5; }
 function apply_auth_probe() {
     if ( ! empty( $_SERVER['HTTP_X_PROBE_REST'] ) ) { define( 'REST_REQUEST', true ); }
     if ( ! empty( $_SERVER['HTTP_X_PROBE_API'] ) ) { add_filter( 'application_password_is_api_request', '__return_true' ); }
     add_filter( 'rest_authentication_errors', 'probe_cookie_check', 100 );
+    add_filter( 'determine_current_user', 'probe_earlier_user', 10 );
     $user   = apply_filters( 'determine_current_user', false );
     $errors = apply_filters( 'rest_authentication_errors', null );
     if ( $errors instanceof WP_Error ) {
@@ -146,6 +149,13 @@ fn probe(
 fn authorization(value: &str) -> [(&'static str, &str); 1] {
     [("HTTP_AUTHORIZATION", value)]
 }
+
+fn cookie(value: &str) -> [(&'static str, &str); 1] {
+    [("HTTP_COOKIE", value)]
+}
+
+/// The carrier cookie's name with the probe's `COOKIEHASH`.
+const CARRIER: &str = "ss_admin_session_hash";
 
 fn invalid_session(got: &serde_json::Value) -> bool {
     got["user"] == false
@@ -288,4 +298,84 @@ pub fn bearer_status_never_carries_over(php: &Php, admin: &AdminArea) -> Result<
     check(next == speedyspec_hooks::Value::Null, || {
         format!("the bearer status carried over: {next:?}")
     })
+}
+
+/// Outside an API request the carrier cookie's verified JWT signs its user in; a bearer header there is still ignored.
+pub fn carrier_signs_in_off_api(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let carrier = format!("other=1; {CARRIER}={GOOD}");
+    let got = probe(php, false, true, &cookie(&carrier))?;
+    check(got["user"] == USER, || format!("{got}"))?;
+    let got = probe(
+        php,
+        false,
+        true,
+        &[
+            ("HTTP_COOKIE", &carrier),
+            ("HTTP_AUTHORIZATION", "Bearer forged"),
+        ],
+    )?;
+    check(got["user"] == USER, || format!("with a bearer: {got}"))
+}
+
+/// An API request never reads the carrier cookie: it is an ambient credential.
+pub fn carrier_ignored_on_api(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let carrier = format!("{CARRIER}={GOOD}");
+    let got = probe(php, true, true, &cookie(&carrier))?;
+    check(got["user"] == false && got["errors"] != true, || {
+        format!("REST: {got}")
+    })?;
+    let got = probe(
+        php,
+        false,
+        true,
+        &[("HTTP_COOKIE", &carrier), ("HTTP_X_PROBE_API", "1")],
+    )?;
+    check(got["user"] == false && got["errors"] != true, || {
+        format!("API: {got}")
+    })
+}
+
+/// A carrier token that cannot be verified leaves a page signed out, never a 401.
+pub fn bad_carrier_stays_signed_out(php: &Php, _: &AdminArea) -> Result<(), String> {
+    for (token, bound) in [("forged", true), ("", true), (GOOD, false)] {
+        let got = probe(php, false, bound, &cookie(&format!("{CARRIER}={token}")))?;
+        check(
+            got["user"] == false && got["errors"]["code"] != "ss_admin_invalid_session",
+            || format!("{token:?} bound={bound}: {got}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Only the exact carrier name counts.
+pub fn carrier_name_is_exact(php: &Php, _: &AdminArea) -> Result<(), String> {
+    for name in [
+        "ss_admin_session_",
+        "SS_ADMIN_SESSION_hash",
+        "xss_admin_session_hash",
+    ] {
+        let got = probe(php, false, true, &cookie(&format!("{name}={GOOD}")))?;
+        check(got["user"] == false, || format!("{name}: {got}"))?;
+    }
+    Ok(())
+}
+
+/// A user an earlier `determine_current_user` callback set is kept.
+pub fn carrier_keeps_an_earlier_user(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let carrier = format!("{CARRIER}={GOOD}");
+    let got = probe(
+        php,
+        false,
+        true,
+        &[("HTTP_COOKIE", &carrier), ("HTTP_X_PROBE_USER", "1")],
+    )?;
+    check(got["user"] == 5, || format!("{got}"))
+}
+
+/// A request signed in by the carrier leaves nothing behind for the next one.
+pub fn carrier_token_never_carries_over(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let got = probe(php, false, true, &cookie(&format!("{CARRIER}={GOOD}")))?;
+    check(got["user"] == USER, || format!("first: {got}"))?;
+    let got = probe(php, false, true, &[])?;
+    check(got["user"] == false, || format!("second: {got}"))
 }

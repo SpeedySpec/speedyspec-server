@@ -11,16 +11,26 @@
 //! cannot be built), is rejected, and `rest_authentication_errors` answers 401 `ss_admin_invalid_session`. A verified
 //! bearer answers `true` there, so the cookie nonce check (`rest_cookie_check_errors`, at 100) is skipped: a bearer is
 //! not an ambient credential, so it needs no `wp_rest` nonce.
+//!
+//! A request that is not an API request is signed in by the carrier cookie (`ss_admin_session_{COOKIEHASH}`) instead,
+//! verified through the same port; a token it refuses, or an unbound `SessionTokens`, leaves the page signed out,
+//! never an error. This exists only for the classic pages the file editor's loopback still loads, and goes away with
+//! them: API requests never read the carrier cookie, an ambient credential.
+//!
+//! The token either path verified is kept for the request ([`verified_token`]), so the file editor's loopback can
+//! carry the caller's own JWT.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use speedyspec_admin::optional_port;
+use speedyspec_admin_shell::carrier_cookie_name_for;
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
+use speedyspec_wp_filesystem_contracts::Secret;
 use speedyspec_wp_users_contracts::{SESSION_TOKENS, SessionTokens};
 
-use crate::wp::{call, truthy};
+use crate::wp::{call, constant, truthy};
 
 /// The `determine_current_user` callback.
 pub(crate) const DETERMINE_CURRENT_USER: &str = "_ss_admin_bearer_determine_current_user";
@@ -40,6 +50,8 @@ enum Status {
 
 thread_local! {
     static STATUS: Cell<Status> = const { Cell::new(Status::None) };
+    /// The JWT the bearer or the carrier cookie verified in this request.
+    static TOKEN: RefCell<Option<Secret>> = const { RefCell::new(None) };
 }
 
 /// The longest `Authorization` header read; a longer bearer is refused unread.
@@ -94,7 +106,7 @@ fn add_filter(hook: &str, callback: &str, priority: i64) {
 /// The request started: nothing a previous request recorded carries over (its `request_end` may not have run, after
 /// a panic in teardown), and the callbacks go on their filters.
 pub(crate) fn request_start() {
-    STATUS.with(|s| s.set(Status::None));
+    forget();
     let exists = call("function_exists", &[Value::Str("add_filter".into())]);
     if !exists.is_ok_and(|v| truthy(&v)) {
         return;
@@ -105,7 +117,50 @@ pub(crate) fn request_start() {
 
 /// The request ended: what the bearer did is forgotten.
 pub(crate) fn request_end() {
+    forget();
+}
+
+fn forget() {
     STATUS.with(|s| s.set(Status::None));
+    TOKEN.with(|t| *t.borrow_mut() = None);
+}
+
+fn remember(token: &str) {
+    TOKEN.with(|t| *t.borrow_mut() = Some(Secret::new(token.to_owned())));
+}
+
+/// The JWT that authenticated this request, through the bearer or the carrier cookie; `None` otherwise.
+pub(crate) fn verified_token() -> Option<Secret> {
+    TOKEN.with(|t| t.borrow().clone())
+}
+
+/// The carrier cookie's value, read through the compiler so the JIT `$_COOKIE` is filled; `None` without a
+/// `COOKIEHASH` or the cookie.
+fn carrier_cookie() -> Option<String> {
+    let name = carrier_cookie_name_for(&constant("COOKIEHASH")?);
+    let literal = name.replace('\\', "\\\\").replace('\'', "\\'");
+    match speedyspec_php::eval(
+        "speedyspec://admin/auth",
+        &format!("return $_COOKIE['{literal}'] ?? null;"),
+    ) {
+        Ok(Value::Str(value)) if !value.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
+/// A page that is not an API request: the carrier cookie's verified JWT signs its user in; anything else leaves
+/// `input`.
+fn carrier(container: &Container, input: Value) -> Value {
+    let Some(token) = carrier_cookie() else {
+        return input;
+    };
+    match verify(container, &token) {
+        Some(user) if user > 0 => {
+            remember(&token);
+            Value::Int(user)
+        }
+        _ => input,
+    }
 }
 
 /// The request's `Authorization` header, read through the compiler so the JIT `$_SERVER` is filled: as
@@ -158,18 +213,19 @@ pub(crate) fn determine_current_user(
     if truthy(&input) {
         return Ok(input);
     }
+    if !is_api_request() {
+        return Ok(carrier(container, input));
+    }
     let header = authorization();
     let token = match bearer(header.as_deref()) {
         Bearer::Absent => return Ok(input),
         Bearer::Token(token) => Some(token),
         Bearer::Invalid => None,
     };
-    if !is_api_request() {
-        return Ok(input);
-    }
-    match token.and_then(|token| verify(container, token)) {
-        Some(user) if user > 0 => {
+    match token.and_then(|token| verify(container, token).map(|user| (token, user))) {
+        Some((token, user)) if user > 0 => {
             STATUS.with(|s| s.set(Status::Authenticated));
+            remember(token);
             Ok(Value::Int(user))
         }
         _ => {
@@ -201,8 +257,9 @@ pub(crate) fn authentication_errors(args: &[Value]) -> Result<Value, NativeError
 pub(crate) fn soil(dirty: bool) -> bool {
     if dirty {
         STATUS.with(|s| s.set(Status::Authenticated));
+        remember("dirty");
     }
-    STATUS.with(Cell::get) == Status::None
+    STATUS.with(Cell::get) == Status::None && verified_token().is_none()
 }
 
 #[cfg(test)]

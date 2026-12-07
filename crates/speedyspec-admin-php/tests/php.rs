@@ -413,6 +413,21 @@ const CASES: &[(&str, Case)] = &[
         "bearer_status_never_carries_over",
         bearer::bearer_status_never_carries_over,
     ),
+    ("carrier_signs_in_off_api", bearer::carrier_signs_in_off_api),
+    ("carrier_ignored_on_api", bearer::carrier_ignored_on_api),
+    (
+        "bad_carrier_stays_signed_out",
+        bearer::bad_carrier_stays_signed_out,
+    ),
+    ("carrier_name_is_exact", bearer::carrier_name_is_exact),
+    (
+        "carrier_keeps_an_earlier_user",
+        bearer::carrier_keeps_an_earlier_user,
+    ),
+    (
+        "carrier_token_never_carries_over",
+        bearer::carrier_token_never_carries_over,
+    ),
     ("admin_url_uses_base", hosting::admin_url_uses_base),
     (
         "admin_url_ignores_disallowed_base",

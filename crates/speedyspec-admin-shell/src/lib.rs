@@ -73,7 +73,7 @@ pub use ports::{
 pub use screens::{
     AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,
 };
-pub use session::carrier_cookie_name;
+pub use session::{carrier_cookie_name, carrier_cookie_name_for};
 pub use settings::{SettingsError, form_values, update_options_page};
 pub use sign_in::{admin_email_due, sign_in_destination};
 
