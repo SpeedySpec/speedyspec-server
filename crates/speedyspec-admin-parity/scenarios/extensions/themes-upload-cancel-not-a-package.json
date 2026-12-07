@@ -1,0 +1,66 @@
+{
+  "name": "themes-upload-cancel-not-a-package",
+  "enabled": false,
+  "note": "needs uploads",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/themes/upload/(?P<package>\\d+)",
+  "method": "DELETE",
+  "path_params": {
+    "package": "1"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "template",
+      "twentytwentyfive"
+    ],
+    [
+      "stylesheet",
+      "twentytwentyfive"
+    ],
+    [
+      "auto_update_themes",
+      []
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "package_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Please select a file"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

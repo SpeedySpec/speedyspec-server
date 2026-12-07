@@ -1,0 +1,52 @@
+{
+  "name": "file-editor-save-theme",
+  "enabled": false,
+  "note": "needs file-editor",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/file-editor/save",
+  "method": "POST",
+  "body": {
+    "file": "style.css",
+    "kind": "theme",
+    "newcontent": "/*\nTheme Name: Parity Broken\nDescription: Saved by the parity scenario.\nVersion: 1.0\n*/\n",
+    "nonce": "{nonce:edit-theme_parity-broken_style-DOT-css}",
+    "theme": "parity-broken"
+  },
+  "user": "administrator",
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "message": "File edited successfully."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

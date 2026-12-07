@@ -1,0 +1,76 @@
+{
+  "name": "themes-auto-updates-not-in-enum",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/themes/auto-updates",
+  "method": "POST",
+  "body": {
+    "state": "bogus",
+    "stylesheet": "twentytwentyfour"
+  },
+  "user": null,
+  "setup": [
+    [
+      "template",
+      "twentytwentyfive"
+    ],
+    [
+      "stylesheet",
+      "twentytwentyfive"
+    ],
+    [
+      "auto_update_themes",
+      []
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "state": {
+            "code": "rest_not_in_enum",
+            "data": null,
+            "message": "state is not one of enable and disable."
+          }
+        },
+        "params": {
+          "state": "state is not one of enable and disable."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): state"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
