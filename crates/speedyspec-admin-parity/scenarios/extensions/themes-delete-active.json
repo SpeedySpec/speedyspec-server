@@ -1,0 +1,84 @@
+{
+  "name": "themes-delete-active",
+  "enabled": false,
+  "note": "needs themes",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/themes/delete",
+  "method": "POST",
+  "body": {
+    "stylesheet": "twentytwentyfive"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "template",
+      "twentytwentyfive"
+    ],
+    [
+      "stylesheet",
+      "twentytwentyfive"
+    ],
+    [
+      "auto_update_themes",
+      []
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "switch_theme",
+      "after_switch_theme",
+      "delete_theme",
+      "deleted_theme",
+      "upgrader_process_complete",
+      "wp_redirect",
+      "themes_api_args",
+      "themes_api"
+    ],
+    "options": [
+      "template",
+      "stylesheet",
+      "auto_update_themes",
+      "theme_switched"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "theme_delete_active",
+      "data": {
+        "status": 400
+      },
+      "message": "You cannot delete a theme while it is active on the main site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -125,18 +125,41 @@ fn disabled_scenarios_are_skipped_with_their_note() {
     );
 }
 
-/// Every route the inventory marks ported has its shell scenarios, signed out and as an administrator, and every
-/// scenario file holds an expectation.
+/// Every scenario under `scenarios/<area>/`, for every area.
+fn every_area_scenario(root: &Path) -> Vec<speedyspec_admin_parity::scenario::ScenarioFile> {
+    let mut areas: Vec<_> = std::fs::read_dir(root.join("scenarios"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .collect();
+    areas.sort();
+    assert!(!areas.is_empty());
+    areas
+        .iter()
+        .flat_map(|dir| load_dir(dir).unwrap())
+        .collect()
+}
+
+/// Every route the inventory marks ported has its scenarios, in whichever area's folder: for each of its methods, one
+/// signed out and one as an administrator. Every scenario file holds an expectation, and a disabled one says
+/// why.
 #[test]
-fn shell_scenarios_cover_the_ported_routes() {
+fn scenarios_cover_the_ported_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let files = load_dir(&root.join("scenarios/shell")).unwrap();
+    let files = every_area_scenario(root);
     for file in &files {
         assert_ne!(
             file.scenario.expect.status, 0,
             "{}: nothing recorded",
             file.scenario.name
         );
+        if !file.scenario.enabled {
+            assert!(
+                file.scenario.note.as_deref().is_some_and(|n| !n.is_empty()),
+                "{}: disabled with no note",
+                file.scenario.name
+            );
+        }
     }
     let inventory: speedyspec_admin_parity::Inventory =
         serde_json::from_str(&std::fs::read_to_string(root.join("inventory.json")).unwrap())
@@ -148,14 +171,16 @@ fn shell_scenarios_cover_the_ported_routes() {
         .collect();
     assert!(!ported.is_empty());
     for route in ported {
-        for user in [None, Some("administrator")] {
-            assert!(
-                files
-                    .iter()
-                    .any(|f| f.scenario.route == route.path && f.scenario.user.as_deref() == user),
-                "{} has no scenario for {user:?}",
-                route.path
-            );
+        for method in &route.methods {
+            for user in [None, Some("administrator")] {
+                assert!(
+                    files.iter().any(|f| f.scenario.route == route.path
+                        && &f.scenario.method == method
+                        && f.scenario.user.as_deref() == user),
+                    "{} has no {method} scenario for {user:?}",
+                    route.path
+                );
+            }
         }
     }
 }

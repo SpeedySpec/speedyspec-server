@@ -1,0 +1,151 @@
+{
+  "name": "themes-upload-package-1-compare",
+  "enabled": false,
+  "note": "needs upgrader: the overwrite comparison: the Template row and the theme's name",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/themes/upload/(?P<package>\\d+)",
+  "method": "POST",
+  "path_params": {
+    "package": "6"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "template",
+      "twentytwentyfive"
+    ],
+    [
+      "stylesheet",
+      "twentytwentyfive"
+    ],
+    [
+      "auto_update_themes",
+      []
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "switch_theme",
+      "after_switch_theme",
+      "delete_theme",
+      "deleted_theme",
+      "upgrader_process_complete",
+      "wp_redirect",
+      "themes_api_args",
+      "themes_api"
+    ],
+    "options": [
+      "template",
+      "stylesheet",
+      "auto_update_themes",
+      "theme_switched"
+    ]
+  },
+  "ignore": [
+    "/body/package"
+  ],
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "actions": [],
+      "actionsHtml": null,
+      "heading": "Installing theme from uploaded file: parity-overwrite-theme.zip",
+      "log": [
+        "Unpacking the package…",
+        "Installing the theme…",
+        "Destination folder already exists. {abspath}/wp-content/themes/parity-overwrite-theme/",
+        "The active theme has the following error: \"The parent theme is missing. Please install the \"parity-missing-parent\" parent theme.\"."
+      ],
+      "overwrite": {
+        "action": "update-theme",
+        "actionsHtml": null,
+        "blocked": false,
+        "blockedIntro": "The theme cannot be updated due to the following:",
+        "cancelLabel": "Cancel and go back",
+        "columns": {
+          "current": "Installed",
+          "uploaded": "Uploaded"
+        },
+        "expired": "The uploaded file has expired. Please go back and upload it again.",
+        "heading": "This theme is already installed.",
+        "label": "Replace installed with uploaded",
+        "rows": [
+          {
+            "current": "Parity  Theme",
+            "differs": true,
+            "label": "Theme name",
+            "uploaded": "Parity  Theme"
+          },
+          {
+            "current": "1.0",
+            "differs": false,
+            "label": "Version",
+            "uploaded": "2.0"
+          },
+          {
+            "current": "Parity Author",
+            "differs": false,
+            "label": "Author",
+            "uploaded": "Parity Author"
+          },
+          {
+            "current": "5.0",
+            "differs": false,
+            "label": "Required WordPress version",
+            "uploaded": "5.0"
+          },
+          {
+            "current": "7.4",
+            "differs": false,
+            "label": "Required PHP version",
+            "uploaded": "7.4"
+          },
+          {
+            "current": "parity-missing-parent",
+            "differs": true,
+            "label": "Parent theme",
+            "uploaded": "parity-missing-parent (not found)"
+          }
+        ],
+        "tableHtml": null,
+        "warnings": [
+          "You are updating a theme. Be sure to <a href=\"https://developer.wordpress.org/advanced-administration/security/backup/\">back up your database and files</a> first."
+        ]
+      },
+      "package": "(ignored)",
+      "result": "exists"
+    },
+    "headers": [],
+    "hooks": [
+      "upgrader_process_complete"
+    ],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "name": "plugins-update-no-caps",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/update",
+  "method": "POST",
+  "body": {
+    "plugin": "hello.php"
+  },
+  "user": "administrator",
+  "plugins": [
+    "parity-no-caps"
+  ],
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "plugin_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to update plugins for this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
