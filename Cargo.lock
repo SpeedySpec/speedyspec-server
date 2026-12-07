@@ -4890,9 +4890,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-contracts"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0195bed840b5f1d44c6fbd54a716fece8e20af92fddd1c669274ea4211da4984"
+checksum = "9e148ab1bca9d394e634977065acd2da25c4280bc76ec323152296e91d843f88"
 dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-rest-contracts",
@@ -4924,6 +4924,30 @@ dependencies = [
  "speedyspec-wp-upgrader-contracts",
  "speedyspec-wp-users-contracts",
  "tempfile",
+]
+
+[[package]]
+name = "speedyspec-admin-live-e2e"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "h3",
+ "h3-quinn",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "quinn",
+ "rcgen",
+ "rustls",
+ "serde_json",
+ "speedyspec-admin-contracts",
+ "speedyspec-live-contracts",
+ "speedyspec-runtime-contract",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -5007,14 +5031,17 @@ dependencies = [
  "speedyspec-data-sqlite",
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
+ "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-php",
  "speedyspec-php-serialize",
  "speedyspec-php-stubs",
  "speedyspec-rest-contracts",
+ "speedyspec-runtime-contract",
  "speedyspec-secrets",
  "speedyspec-secrets-contracts",
  "speedyspec-secrets-sodium",
+ "speedyspec-transport-live",
  "speedyspec-wp-db",
  "speedyspec-wp-db-contracts",
  "speedyspec-wp-extension-directory-contracts",
@@ -5066,6 +5093,7 @@ dependencies = [
  "serde_json",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
+ "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-php-serialize",
  "speedyspec-rest-contracts",
@@ -5513,6 +5541,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-live-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5aac1f1d70f4899bd161ea1a8a9d7c4e439c156c6fca722a0bd616c4a22498a"
+dependencies = [
+ "indexmap",
+ "speedyspec-admin-contracts",
+ "speedyspec-operation-contracts",
+ "speedyspec-rest-contracts",
+]
+
+[[package]]
 name = "speedyspec-native-stage"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5645,11 +5685,14 @@ dependencies = [
  "speedyspec-ffmpeg-sys",
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
+ "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-operation-dispatch",
  "speedyspec-operation-php",
  "speedyspec-php",
  "speedyspec-php-ext",
+ "speedyspec-rest",
+ "speedyspec-rest-contracts",
  "speedyspec-rest-php",
  "speedyspec-runtime-contract",
  "speedyspec-secrets",
@@ -5660,6 +5703,7 @@ dependencies = [
  "speedyspec-secrets-vault",
  "speedyspec-transport",
  "speedyspec-transport-contracts",
+ "speedyspec-transport-live",
  "speedyspec-wp-auth-jwt",
  "speedyspec-wp-cron",
  "speedyspec-wp-cron-contracts",
@@ -5744,9 +5788,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-rest-contracts"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79e6f61cbd29031feee969dbb7f6677e3769142ab317ddcca837fe1f3d3b5b90"
+checksum = "e0cdccc2e5620327ebe724487619651fb9f0f5f2b44069b9a449b1242329ee02"
 dependencies = [
  "indexmap",
  "speedyspec-operation-contracts",
@@ -6195,6 +6239,19 @@ dependencies = [
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
+]
+
+[[package]]
+name = "speedyspec-transport-live"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-admin",
+ "speedyspec-admin-contracts",
+ "speedyspec-live-contracts",
+ "speedyspec-operation-contracts",
+ "speedyspec-rest",
+ "speedyspec-rest-contracts",
 ]
 
 [[package]]
@@ -8208,7 +8265,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
