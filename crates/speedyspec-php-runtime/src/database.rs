@@ -25,15 +25,13 @@ use crate::scheduling::CronScheduling;
 /// other areas build on (the Secrets API's options storage).
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
-    /// The native wpdb, for the hub's members tables.
+    /// The native wpdb: the hub's members tables, and Rust callers outside a request (the schema migrations).
     pub wpdb: Rc<speedyspec_wp_db::NativeWpdb>,
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
     /// The metadata API, for the admin shell's user meta.
     pub meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
     pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
     pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
-    /// The global `wpdb`, for Rust callers outside a request (the schema migrations).
-    pub wpdb: Rc<speedyspec_wp_db::NativeWpdb>,
 }
 
 /// Why a worker with database credentials cannot boot.
@@ -159,7 +157,6 @@ pub fn boot_database(
         meta: meta.api(),
         network_options: options.network_api(),
         sitemeta: options.sitemeta(),
-        wpdb: wpdb.api(),
     };
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(wpdb),
