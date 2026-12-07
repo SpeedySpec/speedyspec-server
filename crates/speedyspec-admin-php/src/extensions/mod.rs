@@ -1,7 +1,7 @@
 //! The extension routes' PHP edge (`speedyspec-admin-extensions`' ports, adapted to PHP): [`PhpWriteRunner`]
 //! (`_wp_admin_rest_write()`), [`PhpExtensionGuard`] (`_wp_admin_code_guarded()` and the answer guard),
 //! [`PhpBulkActions`] (the plugins' bulk handlers, `wp_admin_bulk_in_screen()`),
-//! [`PhpRequestFiles`] (`$_FILES`), [`PhpLoopbackCookies`] (the file editor's loopback cookie),
+//! [`PhpRequestFiles`] (`$_FILES`), [`PhpLoopbackCookies`] (the file editor's loopback credential, the caller's JWT),
 //! [`PhpExtensionHelpers`] (the WordPress helpers with no Rust port yet) and
 //! [`PhpAnswerBuilders`] (the answer builders filters, a plugin's callable adapted by [`PhpCallableBuilder`]), and
 //! the guard around `after_switch_theme` (`after_switch`).

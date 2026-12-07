@@ -129,6 +129,13 @@ fn remember(token: &str) {
     TOKEN.with(|t| *t.borrow_mut() = Some(Secret::new(token.to_owned())));
 }
 
+/// Test only, for the crate's integration tests: sets (or forgets) the request's verified JWT, as the authenticator
+/// would.
+#[doc(hidden)]
+pub fn remember_token_for_tests(token: Option<&str>) {
+    TOKEN.with(|t| *t.borrow_mut() = token.map(|token| Secret::new(token.to_owned())));
+}
+
 /// The JWT that authenticated this request, through the bearer or the carrier cookie; `None` otherwise.
 pub(crate) fn verified_token() -> Option<Secret> {
     TOKEN.with(|t| t.borrow().clone())

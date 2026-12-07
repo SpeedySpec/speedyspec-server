@@ -52,6 +52,7 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use auth::remember_token_for_tests;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;

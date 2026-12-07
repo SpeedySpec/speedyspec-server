@@ -21,7 +21,7 @@ use speedyspec_admin_extensions::{
 use speedyspec_admin_php::{
     AdminArea, PhpAnswerBuilders, PhpBulkActions, PhpClassicEnvironment, PhpExtensionGuard,
     PhpExtensionHelpers, PhpLoopbackCookies, PhpMetadata, PhpNetworkOptions, PhpOptions,
-    PhpRequestFiles, PhpShellHooks, PhpWriteRunner, thrown_error,
+    PhpRequestFiles, PhpShellHooks, PhpWriteRunner, remember_token_for_tests, thrown_error,
 };
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
@@ -149,10 +149,7 @@ const CASES: &[(&str, Case)] = &[
         case_guard_passes,
     ),
     ("request_files_read_single_files", case_files),
-    (
-        "loopback_cookie_is_minted_for_a_cookie_session_only",
-        case_loopback_cookie,
-    ),
+    ("loopback_carries_the_callers_jwt", case_loopback_jwt),
     ("helpers_has_callbacks_except", case_has_callbacks_except),
     (
         "helpers_user_option_fires_its_filter",
@@ -389,63 +386,37 @@ fn case_files(php: &Php) -> Result<(), String> {
     })
 }
 
-/// The file editor's loopback cookie, as `session_cookie()` mints it: the secure auth cookie of the current user's
-/// own session for about two minutes; none for an application password, without a session token, or when the
-/// `logged_in` cookie is someone else's. Its value never prints.
-fn case_loopback_cookie(php: &Php) -> Result<(), String> {
+/// The file editor's loopback carries the JWT that authenticated the request, as the carrier cookie; no WordPress
+/// cookie is minted, and without a JWT there is none. Its value never prints.
+fn case_loopback_jwt(php: &Php) -> Result<(), String> {
     restored(php, || {
         run(
             php,
-            r#"if (!defined('AUTH_COOKIE')) { define('AUTH_COOKIE', 'wordpress_abc'); define('SECURE_AUTH_COOKIE', 'wordpress_sec_abc'); }
-            function get_current_user_id() { return $GLOBALS['lb']['user']; }
-            function wp_get_session_token() { return $GLOBALS['lb']['token']; }
-            function rest_get_authenticated_app_password() { return $GLOBALS['lb']['app']; }
-            function wp_validate_auth_cookie($cookie = '', $scheme = '') { return 'logged_in' === $scheme ? $GLOBALS['lb']['cookie_user'] : false; }
-            function wp_generate_auth_cookie($user, $expiration, $scheme = 'auth', $token = '') { $GLOBALS['lb']['minted'][] = $expiration - time(); return "$user|$scheme|$token"; }
-            $GLOBALS['lb'] = ['user' => 7, 'token' => 'tok', 'app' => null, 'cookie_user' => 7, 'minted' => []];"#,
+            r#"if (!defined('COOKIEHASH')) { define('COOKIEHASH', 'hash'); }
+            if (!function_exists('wp_generate_auth_cookie')) { function wp_generate_auth_cookie(...$args) { $GLOBALS['lb_minted'] = true; return 'wp'; } }
+            $GLOBALS['lb_minted'] = false;"#,
         )?;
+        let hash = text(&run(php, "return COOKIEHASH;")?);
         let cookies = PhpLoopbackCookies;
-        let minted = cookies
-            .mint()
-            .ok_or_else(|| "no cookie for a cookie session".to_owned())?;
-        check(minted.cookie_name == "wordpress_sec_abc", || {
-            format!("named {}", minted.cookie_name)
-        })?;
-        check(minted.cookie_value.as_str() == "7|secure_auth|tok", || {
-            "the session's secure auth cookie".into()
-        })?;
-        check(!format!("{minted:?}").contains("tok"), || {
+        remember_token_for_tests(Some("header.payload.signature"));
+        let minted = cookies.mint();
+        remember_token_for_tests(None);
+        let minted = minted.ok_or_else(|| "no cookie for a JWT request".to_owned())?;
+        check(
+            minted.cookie_name == format!("ss_admin_session_{hash}"),
+            || format!("named {}", minted.cookie_name),
+        )?;
+        check(
+            minted.cookie_value.as_str() == "header.payload.signature",
+            || "the caller's JWT".into(),
+        )?;
+        check(!format!("{minted:?}").contains("payload"), || {
             "the value printed".into()
         })?;
-        let lifetime = text(&run(php, "return (string) $GLOBALS['lb']['minted'][0];")?);
-        check(matches!(lifetime.as_str(), "119" | "120"), || {
-            format!("lasts {lifetime}")
-        })?;
-        for (setting, why) in [
-            (
-                "$GLOBALS['lb']['app'] = 'b5e9c1d2';",
-                "an application password",
-            ),
-            ("$GLOBALS['lb']['token'] = '';", "no session token"),
-            (
-                "$GLOBALS['lb']['cookie_user'] = false;",
-                "no logged_in cookie",
-            ),
-            (
-                "$GLOBALS['lb']['cookie_user'] = 8;",
-                "someone else's cookie",
-            ),
-            ("$GLOBALS['lb']['user'] = 0;", "nobody signed in"),
-        ] {
-            run(
-                php,
-                &format!(
-                    "$GLOBALS['lb'] = ['user' => 7, 'token' => 'tok', 'app' => null, 'cookie_user' => 7, 'minted' => []]; {setting}"
-                ),
-            )?;
-            check(cookies.mint().is_none(), || format!("minted for {why}"))?;
-        }
-        run(php, "unset($GLOBALS['lb']);")?;
+        check(cookies.mint().is_none(), || "minted without a JWT".into())?;
+        let wp = text(&run(php, "return $GLOBALS['lb_minted'] ? 'yes' : 'no';")?);
+        check(wp == "no", || "a WordPress auth cookie was minted".into())?;
+        run(php, "unset($GLOBALS['lb_minted']);")?;
         Ok(())
     })
 }

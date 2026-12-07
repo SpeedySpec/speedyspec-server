@@ -326,8 +326,7 @@ pub trait RequestFiles {
 /// The login cookie the file editor's loopback carries (R7): the scrape of an edited PHP file asks the site's own
 /// admin URL, which a REST request's own authentication does not reach.
 pub trait LoopbackCookies {
-    /// `WP_REST_Admin_File_Editor_Controller::session_cookie()`: an auth cookie of about two minutes for the current
-    /// user's own WordPress session (the secure one when the admin is HTTPS), or `None` without one: no session
-    /// token, a `logged_in` cookie that is not the current user's, or an application password.
+    /// The caller's own credential for the loopback: the JWT that authenticated this request, as the carrier
+    /// cookie; `None` when the request was not authenticated by a JWT. Nothing new is minted.
     fn mint(&self) -> Option<LoopbackAuth>;
 }
