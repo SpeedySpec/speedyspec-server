@@ -457,6 +457,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         // outside their grammar.
         let translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader> =
             Rc::new(speedyspec_wp_i18n_php::PhpFallbackReader::default());
+        let (shell_options, shell_meta) = (shell_options.clone(), shell_meta.clone());
         Rc::new(move || {
             admin.shell_ports(
                 identity.clone(),
@@ -484,6 +485,41 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
         );
         admin_operations.push(operation.spec);
+    }
+    // The extension routes (plugins, themes and their packages), over ports resolved for each request: only the admin
+    // API app registers them. Their network options are the database's; without one, WordPress's own functions.
+    if serves_admin {
+        let network_options: Rc<dyn speedyspec_wp_options_contracts::NetworkOptions> =
+            match &database {
+                Some(database) => database.network_options.clone(),
+                None => Rc::new(speedyspec_admin_php::PhpNetworkOptions),
+            };
+        let extension_ports: speedyspec_admin_extensions::ExtensionPortsFactory = {
+            let admin = admin.clone();
+            let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
+                Rc::new(speedyspec_operation_php::PhpIdentity::new());
+            Rc::new(move || {
+                admin.extension_ports(
+                    identity.clone(),
+                    shell_options.clone(),
+                    network_options.clone(),
+                    shell_meta.clone(),
+                )
+            })
+        };
+        admin.add_registrar(speedyspec_admin_extensions::extensions_registrar(
+            extension_ports.clone(),
+        ));
+        admin.serve_extensions();
+        for operation in speedyspec_admin_extensions::extensions_operations(extension_ports) {
+            crate::admin_operations::bind_admin_operation(
+                &container,
+                operation.spec.name.as_str(),
+                operation.route,
+                Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
+            );
+            admin_operations.push(operation.spec);
+        }
     }
     // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights, `/healthz`, and `/readyz`
     // while the native database does not answer (WordPress would only stop at its database error page). It also

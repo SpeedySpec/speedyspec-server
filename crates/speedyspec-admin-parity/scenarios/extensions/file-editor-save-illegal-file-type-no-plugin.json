@@ -1,0 +1,56 @@
+{
+  "name": "file-editor-save-illegal-file-type-no-plugin",
+  "enabled": false,
+  "note": "needs plugins: pins the documented drift (file_editor.rs): for a file of no installed plugin ss-admin-api/v1 answers invalid_plugin; this records the reference's answer",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/file-editor/save",
+  "method": "POST",
+  "body": {
+    "file": "parity-loose.bin",
+    "kind": "plugin",
+    "newcontent": "<?php\n/**\n * Plugin Name: Parity Doomed (parity fixture)\n * Version: 1.0\n */\n",
+    "nonce": "0123456789",
+    "plugin": ""
+  },
+  "user": "administrator",
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "illegal_file_type",
+      "data": {
+        "status": 403
+      },
+      "message": "Files of this type are not editable."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
