@@ -509,6 +509,11 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin-extensions": {
+      "component": "speedyspec-admin-extensions",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-admin-parity": {
       "component": "speedyspec-admin-parity",
       "skip-github-release": true,

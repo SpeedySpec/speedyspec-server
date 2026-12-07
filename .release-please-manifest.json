@@ -134,5 +134,6 @@
   "crates/speedyspec-admin-shell": "0.1.1",
   "crates/speedyspec-admin-members": "0.1.0",
   "crates/speedyspec-admin-members-sql": "0.1.0",
-  "crates/speedyspec-jws": "0.1.0"
+  "crates/speedyspec-jws": "0.1.0",
+  "crates/speedyspec-admin-extensions": "0.1.0"
 }
