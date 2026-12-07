@@ -9,7 +9,7 @@ license.workspace = true
 
 [package.metadata.speedyspec]
 seam = "auth"
-role = "implementation"
+role = "platform"
 
 [dependencies]
 base64 = "0.22"

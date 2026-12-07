@@ -258,7 +258,7 @@ fn actor() -> Result<u64, SecretsError> {
 
 impl Natives {
     /// The Service Layer over the ports bound now.
-    fn api(&self) -> Result<SecretsApi, SecretsError> {
+    pub(crate) fn api(&self) -> Result<SecretsApi, SecretsError> {
         let unbound = |e: speedyspec_container::ContainerError| {
             SecretsError::Unavailable(format!("no secrets backend is bound: {e}"))
         };

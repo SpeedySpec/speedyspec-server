@@ -33,10 +33,12 @@ mod area;
 mod caps;
 mod natives;
 mod secret_class;
+mod store;
 mod twins;
 
 pub use adapters::{PhpCurrentScope, PhpKeyring, PhpSecretStorage, Unavailable};
 pub use area::{KEYRING, SECRET_STORAGE, SecretsArea};
 pub use caps::{MANAGE_NETWORK_SECRETS, MANAGE_SECRETS};
 pub use secret_class::{PhpSecret, PhpSecretVersion};
+pub use store::ResolvedSecretsStore;
 pub use twins::{KeyringTwin, SecretStorageTwin};

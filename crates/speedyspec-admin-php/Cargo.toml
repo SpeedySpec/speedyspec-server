@@ -17,6 +17,7 @@ ext-php-rs = "=0.16.5"
 indexmap = "2"
 regex = "1"
 speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
@@ -31,8 +32,7 @@ speedyspec-php.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
-speedyspec-secrets = { path = "../speedyspec-secrets" }
-speedyspec-secrets-contracts = "0.1.1"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
@@ -41,8 +41,15 @@ speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+speedyspec-wp-extension-directory-contracts.workspace = true
+speedyspec-wp-filesystem-contracts.workspace = true
+speedyspec-wp-plugins-contracts.workspace = true
+speedyspec-wp-themes-contracts.workspace = true
+speedyspec-wp-updates-contracts.workspace = true
+speedyspec-wp-upgrader-contracts.workspace = true
 
 [dev-dependencies]
+speedyspec-secrets = { path = "../speedyspec-secrets" }
 serde_json = "1"
 speedyspec-data.workspace = true
 speedyspec-data-query = { path = "../speedyspec-data-query" }
@@ -50,6 +57,8 @@ speedyspec-data-sqlite = { path = "../speedyspec-data-sqlite" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
 speedyspec-wp-db = { path = "../speedyspec-wp-db" }
 speedyspec-wp-hooks.workspace = true
+# `PluginFile::for_tests`, for the plugins stand-in of the extension edge.
+speedyspec-wp-plugins-contracts = { workspace = true, features = ["testing"] }
 speedyspec-hooks-memory.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-hooks-php.workspace = true
@@ -60,6 +69,10 @@ harness = false
 
 [[test]]
 name = "classic"
+harness = false
+
+[[test]]
+name = "extensions_edge"
 harness = false
 
 [[test]]

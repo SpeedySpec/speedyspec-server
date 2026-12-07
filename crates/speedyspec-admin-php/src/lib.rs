@@ -14,6 +14,7 @@
 //! menu sets and puts back, and everything entering a classic screen changes).
 
 mod admin_init_guard;
+mod admin_request;
 mod auth;
 mod callables;
 mod classic;
@@ -22,6 +23,7 @@ mod classic_menu;
 mod convert;
 mod core_menu;
 mod exit_answer;
+mod extensions;
 mod gate_dispatch;
 mod hosting;
 mod keys;
@@ -56,16 +58,21 @@ pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
+pub use extensions::{
+    PhpAnswerBuilders, PhpBulkActions, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers,
+    PhpLoopbackCookies, PhpRequestFiles, PhpWriteRunner, thrown_error,
+};
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use members::{
-    BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, SecretsApiSource,
-    SecretsConnectionSecrets, installation_from_env,
+    BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, MultisiteSource,
+    installation_from_env,
 };
 pub use metadata::PhpMetadata;
 pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use shell::{
-    PhpDatabaseHealth, PhpOptions, PhpResponseCookies, PhpShellHelpers, PhpShellHooks,
+    PhpDatabaseHealth, PhpNetworkOptions, PhpOptions, PhpResponseCookies, PhpShellHelpers,
+    PhpShellHooks,
 };
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
@@ -84,6 +91,8 @@ impl Identity for PhpCurrentUser {
 
 struct State {
     pages: Rc<MemoryPageRegistry>,
+    /// The pages whose data the registrars gave this request, which a PHP registration without data keeps (R12).
+    rust_data: pages::RustPageData,
     routes: Rc<MemoryRouteRegistry>,
     menu_built: Rc<Cell<bool>>,
     registrars: RefCell<Vec<Registrar>>,
@@ -92,6 +101,8 @@ struct State {
     container: Rc<Container>,
     /// The shell's ports for the gate's dispatch, when this app serves the gate.
     gate: RefCell<Option<speedyspec_admin_shell::PortsFactory>>,
+    /// Whether this app serves the extension routes: the `after_switch_theme` guard.
+    extensions: Cell<bool>,
     /// A deleted hub user's grants and links cleanup, in every worker with a database (Ruling P24).
     members_cleanup: RefCell<Option<Rc<members::Cleanup>>>,
     /// The hub's own installation id, when the worker's environment names one.
@@ -123,6 +134,8 @@ impl AdminArea {
         "_wp_admin_die_handler",
         "_wp_admin_throw_die",
         "_wp_admin_redirect_filter",
+        "_wp_admin_answer_guard_echo",
+        "_wp_admin_answer_guard_serve",
         "_ss_admin_allowed_http_origins",
         "_ss_admin_base_admin_url",
         "_ss_admin_base_network_admin_url",
@@ -133,6 +146,9 @@ impl AdminArea {
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_gate_dispatch",
+        "_ss_admin_core_page_data_callback",
+        "_ss_admin_guard_after_switch_theme",
+        "_ss_admin_end_after_switch_theme_guard",
         "_ss_admin_members_deleted_user",
         "_ss_admin_members_wpmu_delete_user",
         "add_menu_page",
@@ -173,6 +189,7 @@ impl AdminArea {
         AdminArea {
             state: Rc::new(State {
                 pages,
+                rust_data: pages::RustPageData::default(),
                 routes,
                 menu_built: Rc::new(Cell::new(false)),
                 registrars: RefCell::new(Vec::new()),
@@ -180,6 +197,7 @@ impl AdminArea {
                 hosting: RefCell::new(AdminHosting::default()),
                 container,
                 gate: RefCell::new(None),
+                extensions: Cell::new(false),
                 members_cleanup: RefCell::new(None),
                 hub_installation: Cell::new(None),
             }),
@@ -202,6 +220,12 @@ impl AdminArea {
     /// `/readyz`, `/versionz`) from `parse_request`, over the shell ports `ports` builds. Only the admin API app does.
     pub fn serve_gate(&self, ports: speedyspec_admin_shell::PortsFactory) {
         *self.state.gate.borrow_mut() = Some(ports);
+    }
+
+    /// Serves the extension routes' PHP side (only the admin API app does, where their registrar runs): each request,
+    /// `after_switch_theme` is guarded on an `ss-admin-api/v1` request.
+    pub fn serve_extensions(&self) {
+        self.state.extensions.set(true);
     }
 
     /// Connected installations. In every worker with a database, a deleted hub user's grants and links are removed
@@ -233,7 +257,7 @@ impl AdminArea {
                     &self.state.container,
                     Rc::new(database),
                     services.secrets,
-                    services.scope,
+                    services.multisite,
                 );
             }
         }
@@ -353,6 +377,79 @@ impl AdminArea {
         }
     }
 
+    /// The extension routes' ports for the current request: every area resolved from the container with
+    /// `optional_port` at its contracts crate's key (`None` where nothing is bound), the classic screen entry and the
+    /// `screen` and `nonces` areas as [`AdminArea::shell_ports`] has them, and the PHP edge (helpers, hooks, the
+    /// answer builders filter, the write runner, the extension guard, the request's files and the plugins' bulk
+    /// handlers). `identity` checks capabilities for a user, `options`,
+    /// `network_options` and `meta` are the database's options, network options and metadata APIs.
+    pub fn extension_ports(
+        &self,
+        identity: Rc<dyn Identity>,
+        options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        network_options: Rc<dyn speedyspec_wp_options_contracts::NetworkOptions>,
+        meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+    ) -> speedyspec_admin_extensions::ExtensionPorts {
+        use speedyspec_wp_extension_directory_contracts as directory;
+        use speedyspec_wp_filesystem_contracts as filesystem;
+        use speedyspec_wp_plugins_contracts as plugins;
+        use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
+        use speedyspec_wp_scripts_contracts::Dependencies;
+        use speedyspec_wp_scripts_contracts::keys::{SCRIPTS, STYLES};
+        use speedyspec_wp_themes_contracts as themes;
+        use speedyspec_wp_updates_contracts as updates;
+        use speedyspec_wp_upgrader_contracts as upgrader;
+        use speedyspec_wp_users_contracts as users;
+
+        let container = &self.state.container;
+        macro_rules! port {
+            ($t:ty, $key:expr) => {
+                speedyspec_admin::optional_port::<$t>(container, $key)
+                    .ok()
+                    .flatten()
+            };
+        }
+        let screens = port!(dyn Screens, SCREENS);
+        let scripts = port!(dyn Dependencies, SCRIPTS);
+        let styles = port!(dyn Dependencies, STYLES);
+        speedyspec_admin_extensions::ExtensionPorts {
+            identity,
+            options,
+            network_options,
+            meta,
+            hooks: Rc::new(PhpShellHooks),
+            builders: Rc::new(PhpAnswerBuilders),
+            helpers: Rc::new(PhpExtensionHelpers::new()),
+            writes: Rc::new(PhpWriteRunner),
+            guard: Rc::new(PhpExtensionGuard::new()),
+            files: Rc::new(PhpRequestFiles),
+            loopback: Rc::new(PhpLoopbackCookies),
+            bulk: Rc::new(PhpBulkActions),
+            classic: Rc::new(
+                PhpClassicEnvironment::new(screens.clone(), scripts, styles)
+                    .with_admin_origin(request_admin_origin()),
+            ),
+            screens,
+            nonces: port!(dyn users::Nonces, users::NONCES),
+            plugins: port!(dyn plugins::Plugins, plugins::keys::PLUGINS),
+            themes: port!(dyn themes::Themes, themes::keys::THEMES),
+            filesystem: port!(dyn filesystem::Filesystem, filesystem::keys::FILESYSTEM),
+            file_editor: port!(dyn filesystem::FileEditor, filesystem::keys::FILE_EDITOR),
+            upgrader: port!(dyn upgrader::Upgrader, upgrader::keys::UPGRADER),
+            packages: port!(
+                dyn upgrader::UploadedPackages,
+                upgrader::keys::UPLOADED_PACKAGES
+            ),
+            update_checks: port!(dyn updates::UpdateChecks, updates::keys::UPDATE_CHECKS),
+            auto_updates: port!(dyn updates::AutoUpdates, updates::keys::AUTO_UPDATES),
+            directory: port!(
+                dyn directory::ExtensionDirectory,
+                directory::keys::EXTENSION_DIRECTORY
+            ),
+            multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
+        }
+    }
+
     /// The PHP functions' declarations, for PHPStorm stubs.
     pub fn stubs() -> Vec<StubFunction> {
         stubs::stubs()
@@ -361,10 +458,10 @@ impl AdminArea {
     fn bodies() -> Vec<(&'static str, Body)> {
         vec![
             ("register_admin_page", |s, a| {
-                pages::register_admin_page(&s.pages, &s.request_object, a)
+                pages::register_admin_page(&s.pages, &s.rust_data, &s.request_object, a)
             }),
             ("unregister_admin_page", |s, a| {
-                pages::unregister_admin_page(&s.pages, a)
+                pages::unregister_admin_page(&s.pages, &s.rust_data, a)
             }),
             ("register_admin_component_replacement", |s, a| {
                 pages::register_replacement(&s.pages, a)
@@ -401,6 +498,12 @@ impl AdminArea {
             (classic::die::REDIRECT_FILTER, |_, a| {
                 classic::die::redirect_filter(a)
             }),
+            (exit_answer::ANSWER_GUARD_ECHO, |_, a| {
+                exit_answer::answer_guard_echo(a)
+            }),
+            (exit_answer::ANSWER_GUARD_SERVE, |_, a| {
+                exit_answer::answer_guard_serve(a)
+            }),
             (hosting::ALLOWED_ORIGINS_FILTER, |s, a| {
                 hosting::allowed_http_origins(&s.hosting.borrow(), a)
             }),
@@ -429,6 +532,15 @@ impl AdminArea {
                     Some(ports) => gate_dispatch::dispatch(&ports, &cors),
                     None => Ok(Value::Null),
                 }
+            }),
+            (pages::CORE_PAGE_DATA_FILTER, |s, a| {
+                pages::core_page_data_callback(&s.pages, &s.rust_data, a)
+            }),
+            (extensions::after_switch::GUARD_START, |_, _| {
+                extensions::after_switch::start()
+            }),
+            (extensions::after_switch::GUARD_END, |_, _| {
+                extensions::after_switch::end()
             }),
             (members::DELETED_USER, |s, a| {
                 let cleanup = s.members_cleanup.borrow().clone();
@@ -522,11 +634,19 @@ impl NativeArea for AdminArea {
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }
+        if self.state.extensions.get() {
+            extensions::after_switch::request_start();
+        }
         if self.state.members_cleanup.borrow().is_some() {
             members::request_start();
         }
         for registrar in self.state.registrars.borrow().iter() {
             registrar(self.state.pages.as_ref(), self.state.routes.as_ref());
+        }
+        self.state.rust_data.remember(&self.state.pages);
+        // Whichever registrar gave a core page Rust data, WordPress registers that page without its PHP data callback.
+        if self.state.rust_data.has_source(&self.state.pages) {
+            pages::keep_rust_core_page_data();
         }
     }
 
@@ -540,6 +660,7 @@ impl AdminArea {
     /// into PHP: run as a request ends and again as the next starts.
     fn forget_request(&self) {
         self.state.pages.clear();
+        self.state.rust_data.clear();
         self.state.routes.clear();
         self.state.menu_built.set(false);
         forget_request_locals();

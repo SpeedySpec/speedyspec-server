@@ -86,7 +86,7 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-options = { path = "../speedyspec-wp-options" }
 # The Secrets API (src/secrets.rs).
 speedyspec-secrets = { path = "../speedyspec-secrets" }
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-secrets-options = { path = "../speedyspec-secrets-options" }
 speedyspec-secrets-php = { path = "../speedyspec-secrets-php" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
@@ -98,6 +98,8 @@ speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
+speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
