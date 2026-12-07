@@ -4912,9 +4912,9 @@ dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-php-serialize",
  "speedyspec-rest-contracts",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-wp-sites-contracts",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
 ]
 
 [[package]]
@@ -4924,7 +4924,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0fb1060467c4fd71ed9d983bb13073a0185d97355a42195be3a6562009cc99c"
 dependencies = [
  "serde",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.1.1",
  "uuid",
 ]
 
@@ -4984,7 +4984,7 @@ dependencies = [
  "speedyspec-php-stubs",
  "speedyspec-rest-contracts",
  "speedyspec-secrets",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-secrets-sodium",
  "speedyspec-wp-db",
  "speedyspec-wp-db-contracts",
@@ -4997,7 +4997,7 @@ dependencies = [
  "speedyspec-wp-screen-contracts",
  "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-sites-contracts",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
 ]
 
 [[package]]
@@ -5042,7 +5042,7 @@ dependencies = [
  "speedyspec-wp-screen-contracts",
  "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-sites-contracts",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
 ]
 
 [[package]]
@@ -5125,9 +5125,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-compat"
-version = "0.11.2"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "672ed984973da550631e159810a74e8f1f6f736cc35103cca8887d76645a68af"
+checksum = "b19ee5f4df8d25a62d9aa2f593734022e5b07c8b9746f1df685ff1bf63c5ef26"
 dependencies = [
  "flate2",
  "serde",
@@ -5427,9 +5427,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-hooks-memory"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d35daedabaab053a1c6add308c2e8977a0515544531283c56dab296eb0cc89f"
+checksum = "2ab8096cef7aff972aa2efa5e5a2278b9e25146bd1d001fb1e2989d51f72806c"
 dependencies = [
  "speedyspec-hooks",
 ]
@@ -5616,7 +5616,7 @@ dependencies = [
  "speedyspec-rest-php",
  "speedyspec-runtime-contract",
  "speedyspec-secrets",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-secrets-options",
  "speedyspec-secrets-php",
  "speedyspec-secrets-sodium",
@@ -5663,7 +5663,7 @@ dependencies = [
  "speedyspec-wp-text-php",
  "speedyspec-wp-theme-json-php",
  "speedyspec-wp-token-map-php",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
  "speedyspec-wp-users-php",
  "speedyspec-wp-utf8-php",
  "speedyspec-xmlrpc-php",
@@ -5821,7 +5821,7 @@ version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "libc",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-secrets-sodium",
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
@@ -5834,6 +5834,16 @@ name = "speedyspec-secrets-contracts"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "97424b44fc23cfa2bb78386fcf4fbd87990f8da5abe8db69718607cad64db48f"
+dependencies = [
+ "speedyspec-wp-hooks-contracts",
+ "zeroize",
+]
+
+[[package]]
+name = "speedyspec-secrets-contracts"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a41b5d17d16765a14e6c2f8aefbd6db0d4d25c35d532f5cc6f187c4064de6e76"
 dependencies = [
  "speedyspec-wp-hooks-contracts",
  "zeroize",
@@ -5855,7 +5865,7 @@ dependencies = [
  "speedyspec-data-sqlite",
  "speedyspec-data-valkey",
  "speedyspec-secrets",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-secrets-sodium",
  "speedyspec-wp-db",
  "speedyspec-wp-hooks",
@@ -5880,7 +5890,7 @@ dependencies = [
  "speedyspec-php",
  "speedyspec-php-ext",
  "speedyspec-secrets",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-secrets-sodium",
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
@@ -5893,7 +5903,7 @@ name = "speedyspec-secrets-sodium"
 version = "0.2.0"
 dependencies = [
  "libsodium-sys-stable",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
 ]
 
 [[package]]
@@ -5903,7 +5913,7 @@ dependencies = [
  "base64 0.23.1",
  "serde",
  "serde_json",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "tempfile",
  "ureq",
 ]
@@ -5921,6 +5931,8 @@ dependencies = [
  "http",
  "http-body-util",
  "humantime",
+ "hyper",
+ "hyper-util",
  "ipnet",
  "libc",
  "minisign",
@@ -5953,6 +5965,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "toml",
  "tracing",
@@ -6088,16 +6101,22 @@ version = "0.3.0"
 dependencies = [
  "arc-swap",
  "bytes",
+ "futures-util",
+ "h3",
+ "h3-quinn",
  "http",
+ "hyper-util",
  "ipnet",
  "percent-encoding",
  "salvo",
+ "speedyspec-runtime-contract",
  "speedyspec-server-domain",
  "speedyspec-server-gate",
  "speedyspec-server-infra-access-dev",
  "speedyspec-server-static",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
 ]
 
@@ -6161,7 +6180,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "speedyspec-jws",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
 ]
 
 [[package]]
@@ -7354,7 +7373,7 @@ version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bed1fac961b6d0142a50d7a2ef412aa9430ce924491c3bde08289b34e20c31ef"
 dependencies = [
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.5.0",
 ]
 
 [[package]]
@@ -7669,7 +7688,7 @@ dependencies = [
  "sha2 0.11.1",
  "speedyspec-data",
  "speedyspec-php-serialize",
- "speedyspec-secrets-contracts",
+ "speedyspec-secrets-contracts 0.2.0",
  "speedyspec-wp-db-contracts",
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
@@ -7677,7 +7696,7 @@ dependencies = [
  "speedyspec-wp-meta-contracts",
  "speedyspec-wp-object-cache-contracts",
  "speedyspec-wp-options-contracts",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
  "speedyspec-wp-users-memory",
  "subtle",
 ]
@@ -7693,11 +7712,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-wp-users-contracts"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5816938470c0ecd34d69e22e93c4d08cb71675d18ba06a41f5c5f5ac82537c77"
+dependencies = [
+ "speedyspec-php-serialize",
+ "speedyspec-wp-hooks-contracts",
+]
+
+[[package]]
 name = "speedyspec-wp-users-memory"
 version = "0.3.0"
 dependencies = [
  "speedyspec-php-serialize",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
 ]
 
 [[package]]
@@ -7717,6 +7746,10 @@ dependencies = [
  "speedyspec-php",
  "speedyspec-php-ext",
  "speedyspec-php-serialize",
+ "speedyspec-secrets",
+ "speedyspec-secrets-contracts 0.2.0",
+ "speedyspec-secrets-php",
+ "speedyspec-secrets-sodium",
  "speedyspec-wp-db",
  "speedyspec-wp-db-contracts",
  "speedyspec-wp-db-php",
@@ -7735,7 +7768,7 @@ dependencies = [
  "speedyspec-wp-query-php",
  "speedyspec-wp-taxonomy-php",
  "speedyspec-wp-users",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
  "speedyspec-wp-users-sql",
  "ureq",
 ]
@@ -7756,7 +7789,7 @@ dependencies = [
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
 ]
 
 [[package]]
@@ -7784,7 +7817,7 @@ dependencies = [
  "speedyspec-wp-text-escape",
  "speedyspec-wp-text-memory",
  "speedyspec-wp-users",
- "speedyspec-wp-users-contracts",
+ "speedyspec-wp-users-contracts 0.6.0",
  "speedyspec-wp-users-memory",
 ]
 
@@ -8286,6 +8319,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8502,6 +8547,22 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.10.4",
+ "sha1 0.11.0",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "twox-hash"
