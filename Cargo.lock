@@ -4890,9 +4890,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-admin-contracts"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0195bed840b5f1d44c6fbd54a716fece8e20af92fddd1c669274ea4211da4984"
+checksum = "9e148ab1bca9d394e634977065acd2da25c4280bc76ec323152296e91d843f88"
 dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-rest-contracts",
@@ -5708,9 +5708,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-rest-contracts"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79e6f61cbd29031feee969dbb7f6677e3769142ab317ddcca837fe1f3d3b5b90"
+checksum = "e0cdccc2e5620327ebe724487619651fb9f0f5f2b44069b9a449b1242329ee02"
 dependencies = [
  "indexmap",
  "speedyspec-operation-contracts",
@@ -5808,9 +5808,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-runtime-contract"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1164c6be3a3d1f85a3171397b3a65386b3a82f2c011f95d4d16f9c90f20c1913"
+checksum = "22d46e7fd1b0532d924a69aeee1da3af80f5b971bf9ab7592d64d1248cc511db"
 dependencies = [
  "semver",
  "serde",
