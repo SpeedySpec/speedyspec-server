@@ -114,19 +114,20 @@ fn site_origin() -> String {
     }
 }
 
-/// The live routes (`GET` and `POST /live`) for the admin API app: calls resolve against `routes`, run through the
-/// REST service in `service`, and are re-checked through the users contracts in `container`; the handshake allows the
-/// site's own origin and `origins`.
+/// The live routes (`GET` and `POST /live`) for the admin API app: calls resolve against `routes` (a call's
+/// `params.site` may name `hub`, the hub's installation id), run through the REST service in `service`, and are
+/// re-checked through the users contracts in `container`; the handshake allows the site's own origin and `origins`.
 pub fn live_registrar(
     container: &Rc<Container>,
     routes: Rc<dyn RouteRegistry>,
+    hub: Option<String>,
     service: RestSlot,
     origins: AdminOrigins,
 ) -> Registrar {
     let container = container.clone();
     let dispatch: Rc<dyn LiveDispatch> = Rc::new(RestLiveDispatch::new(service));
     let run = Rc::new(move || FrameRun {
-        resolver: CallResolver::new(routes.clone()),
+        resolver: CallResolver::new(routes.clone()).with_hub(hub.clone()),
         dispatch: dispatch.clone(),
         guard: Rc::new(SessionLiveGuard::new(container.clone())),
         max_batch: Rc::new(wordpress_max_batch),

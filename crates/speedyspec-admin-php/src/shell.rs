@@ -55,6 +55,7 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
+/// Either is also reported to the write or privacy step running it ([`crate::write_scope::report`]).
 pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
     let die = Interception::begin(false).ok();
     let result = call(name, args);
@@ -62,14 +63,18 @@ pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
     drop(die);
     let failure = match (result, died) {
         (Ok(value), None) => return Ok(value),
-        (_, Some(Interrupted::Died { message, status })) => {
-            return Err(ShellFailure::Died { message, status });
-        }
-        (_, Some(other)) => format!("{name}() was interrupted: {other:?}"),
-        (Err(err), None) => format!("{name}() failed: {err:?}"),
+        (_, Some(Interrupted::Died { message, status })) => ShellFailure::Died { message, status },
+        (_, Some(other)) => thrown(format!("{name}() was interrupted: {other:?}")),
+        (Err(err), None) => thrown(format!("{name}() failed: {err:?}")),
     };
-    crate::wp::error_log(&format!("speedyspec admin shell: {failure}"));
-    Err(ShellFailure::Thrown { detail: failure })
+    crate::write_scope::report(&failure);
+    Err(failure)
+}
+
+/// A failure that is not a die: logged, never shown.
+fn thrown(detail: String) -> ShellFailure {
+    crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+    ShellFailure::Thrown { detail }
 }
 
 /// `name( args… )` with no plugin code in it (PHP built-ins and existence checks): truthy, false when it fails.
@@ -148,7 +153,7 @@ impl PhpShellHelpers {
         self
     }
 
-    fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
+    pub(crate) fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
         match guarded(name, args) {
             Ok(value) => Some(value),
             Err(failure) => {
@@ -158,13 +163,13 @@ impl PhpShellHelpers {
         }
     }
 
-    fn text(&self, name: &str, args: &[Php]) -> String {
+    pub(crate) fn text(&self, name: &str, args: &[Php]) -> String {
         self.run(name, args)
             .map(|v| text_of(&v))
             .unwrap_or_default()
     }
 
-    fn yes(&self, name: &str, args: &[Php]) -> bool {
+    pub(crate) fn yes(&self, name: &str, args: &[Php]) -> bool {
         self.run(name, args).is_some_and(|v| truthy(&v))
     }
 
@@ -174,6 +179,42 @@ impl PhpShellHelpers {
             Some(Php::Array(items)) => items.iter().map(|(k, _)| key_text(k)).collect(),
             _ => Vec::new(),
         }
+    }
+}
+
+/// The text helpers' WordPress functions, failing as the other helpers do (empty, the first failure kept).
+impl speedyspec_admin::text::TextHelpers for PhpShellHelpers {
+    fn kses_inline(&self, html: &str) -> String {
+        ShellHelpers::kses(
+            self,
+            html,
+            &[
+                ("a", &["href"]),
+                ("code", &[]),
+                ("strong", &[]),
+                ("em", &[]),
+            ],
+        )
+    }
+
+    fn strip_all_tags(&self, s: &str) -> String {
+        ShellHelpers::strip_tags(self, s)
+    }
+
+    fn entity_decode(&self, s: &str) -> String {
+        // ENT_QUOTES | ENT_HTML5, as `_wp_admin_list_table_text()`.
+        self.text(
+            "html_entity_decode",
+            &[self::s(s), Php::Int(3 | 48), self::s("UTF-8")],
+        )
+    }
+
+    fn admin_url(&self, path: &str) -> String {
+        self.text("admin_url", &[self::s(path)])
+    }
+
+    fn validate_redirect(&self, url: &str, fallback: &str) -> String {
+        self.text("wp_validate_redirect", &[self::s(url), self::s(fallback)])
     }
 }
 

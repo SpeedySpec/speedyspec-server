@@ -191,23 +191,43 @@ fn query_and_body_ride_along() {
     );
 }
 
+const HUB: &str = "0b4f3c1e-7a52-4d0e-9a7b-5d8e2f61c9a4";
+
+fn session_on(site: Option<&str>) -> RpcCall {
+    call(
+        "ss-admin-api/session",
+        LiveParams {
+            method: Some(RestMethod::Get),
+            site: site.map(str::to_owned),
+            ..LiveParams::default()
+        },
+    )
+}
+
 #[test]
-fn a_site_is_refused_until_multisite_lands() {
-    let params = LiveParams {
-        site: Some("2".into()),
-        ..LiveParams::default()
-    };
+fn another_site_is_refused_until_members_route_live() {
     let err = resolver()
-        .resolve(&call(
-            "ss-admin-api/session",
-            LiveParams {
-                method: Some(RestMethod::Get),
-                ..params
-            },
-        ))
+        .with_hub(Some(HUB.into()))
+        .resolve(&session_on(Some("2")))
         .unwrap_err();
     assert_eq!(err.code, codes::INVALID_PARAMS);
     assert_eq!(reason(&err), Some("site"));
+}
+
+#[test]
+fn the_hub_and_no_site_are_accepted() {
+    let resolver = resolver().with_hub(Some(HUB.into()));
+    for site in [None, Some(HUB)] {
+        let resolved = resolver.resolve(&session_on(site)).unwrap();
+        assert_eq!(resolved.path, "/ss-admin-api/v1/session", "{site:?}");
+    }
+}
+
+#[test]
+fn without_a_hub_id_any_named_site_is_refused() {
+    let err = resolver().resolve(&session_on(Some(HUB))).unwrap_err();
+    assert_eq!(reason(&err), Some("site"));
+    assert!(resolver().resolve(&session_on(None)).is_ok());
 }
 
 fn get(name: &str, pattern: &str) -> AdminRoute {

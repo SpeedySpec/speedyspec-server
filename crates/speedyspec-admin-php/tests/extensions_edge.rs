@@ -19,8 +19,8 @@ use speedyspec_admin_extensions::{
     WriteRunner, extensions_operations,
 };
 use speedyspec_admin_php::{
-    AdminArea, PhpAnswerBuilders, PhpBulkActions, PhpClassicEnvironment, PhpExtensionGuard,
-    PhpExtensionHelpers, PhpLoopbackCookies, PhpMetadata, PhpNetworkOptions, PhpOptions,
+    AdminArea, PhpAnswerBuilders, PhpClassicEnvironment, PhpExtensionGuard, PhpExtensionHelpers,
+    PhpLoopbackCookies, PhpMetadata, PhpNetworkOptions, PhpOptions, PhpPluginBulkActions,
     PhpRequestFiles, PhpShellHooks, PhpWriteRunner, thrown_error,
 };
 use speedyspec_container::Container;
@@ -905,7 +905,7 @@ fn activate_route(code: String) -> AdminReply {
         guard: Rc::new(PhpExtensionGuard::new()),
         files: Rc::new(PhpRequestFiles),
         loopback: Rc::new(PhpLoopbackCookies),
-        bulk: Rc::new(PhpBulkActions),
+        bulk: Rc::new(PhpPluginBulkActions),
         classic: Rc::new(PhpClassicEnvironment::new(None, None, None)),
         screens: None,
         nonces: Some(Rc::new(EdgeNonces)),
@@ -1054,7 +1054,7 @@ fn run_bulk(action: &str) -> Result<BulkOutcome, String> {
     let scope = classic
         .enter(&plugins_entry(), None)
         .map_err(|e| e.to_string())?;
-    Ok(PhpBulkActions.run(
+    Ok(PhpPluginBulkActions.run(
         scope.as_ref(),
         "https://site.test/wp-admin/plugins.php?x=1",
         action,

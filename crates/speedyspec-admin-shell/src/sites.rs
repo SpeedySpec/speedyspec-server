@@ -4,7 +4,9 @@
 //! On a single site it is the current site (users contracts' `Sites::current_blog_id`, its `blogname`). On a network
 //! it is `MySites::blogs_of_user`, plus the `include` site for a super admin (`Capabilities::is_super_admin`), who may
 //! enter every site of the network. The list is the whole body, so an unavailable area is named in the
-//! `X-SS-Admin-Unavailable` header (R8): the sites area unbound on a network answers `[]` with `sites`.
+//! `X-SS-Admin-Unavailable` header (R8): the sites area unbound on a network answers `[]` with `sites`. A live call
+//! (`X-SS-Live`) carries no response headers, so there the body is `{"sites": [...], "unavailable": [...]}`, the
+//! areas as a list, empty when every area answered.
 //!
 //! Connected installations follow the hub's blogs (`MemberSites`, ascending by id: all of them for a super admin, else
 //! those the user holds a grant for). Every entry carries `kind`, `access` and `adminRoot`. With the members area
@@ -140,6 +142,13 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
             ])
         })
         .collect();
+    if is_live(call) {
+        let areas = unavailable.into_iter().map(Value::from).collect();
+        return Ok(AdminReply::ok(Value::map([
+            ("sites", Value::List(body)),
+            ("unavailable", Value::List(areas)),
+        ])));
+    }
     let mut reply = AdminReply::ok(Value::List(body));
     if !unavailable.is_empty() {
         reply
@@ -147,6 +156,12 @@ fn get_items(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminEr
             .push((UNAVAILABLE_HEADER.into(), unavailable.join(", ")));
     }
     Ok(reply)
+}
+
+/// Whether `call` came over a live transport, whose answer carries no headers.
+fn is_live(call: &AdminCall) -> bool {
+    call.header(speedyspec_runtime_contract::live::LIVE_HEADER)
+        .is_some_and(|value| !value.is_empty())
 }
 
 /// The hub's current blog; `None` when the users contracts' `Sites` is unbound.

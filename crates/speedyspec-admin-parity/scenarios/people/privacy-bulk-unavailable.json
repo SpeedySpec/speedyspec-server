@@ -1,0 +1,30 @@
+{
+  "name": "privacy-bulk-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/privacy/requests/bulk",
+  "method": "POST",
+  "body": {
+    "type": "export_personal_data",
+    "action": "complete",
+    "ids": [
+      5
+    ]
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "posts",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

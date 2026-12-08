@@ -584,6 +584,11 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-transport-live": {
+      "component": "speedyspec-transport-live",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-wp-i18n": {
       "component": "speedyspec-wp-i18n",
       "skip-github-release": true,

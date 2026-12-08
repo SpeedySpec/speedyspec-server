@@ -1,0 +1,53 @@
+{
+  "name": "users-me-color-scheme-plugin",
+  "enabled": false,
+  "note": "stand-in: the replay's stand-in app has no user meta and no color schemes (wp_admin_css_color()); php-runtime's admin_api color_scheme_works_end_to_end covers the route on the worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/me/color-scheme",
+  "method": "POST",
+  "body": {
+    "scheme": "acme"
+  },
+  "user": "subscriber",
+  "plugins": [
+    "acme-people"
+  ],
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "currentScheme": "admin-color-acme",
+      "previousScheme": "admin-color-modern"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": [
+      "row usermeta umeta_id=40 meta_value = \"acme\""
+    ]
+  }
+}

@@ -15,6 +15,14 @@ path = "src/main.rs"
 name = "shell"
 harness = false
 
+[[bench]]
+name = "users"
+harness = false
+
+[[bench]]
+name = "privacy"
+harness = false
+
 [package.metadata.speedyspec]
 seam = "server"
 role = "root"
@@ -102,6 +110,7 @@ speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
+speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 # The admin journal's table, created by the schema migrations at the release switch (src/migrations.rs); its store
 # and transaction, and the journal's replay and routes on the admin API worker (src/journal.rs).
@@ -109,6 +118,7 @@ speedyspec-admin-journal-sql = { path = "../speedyspec-admin-journal-sql" }
 speedyspec-admin-journal = { path = "../speedyspec-admin-journal" }
 speedyspec-admin-journal-contracts.workspace = true
 speedyspec-wp-text-diff.workspace = true
+speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
 # The admin API's live transports (src/live.rs).
