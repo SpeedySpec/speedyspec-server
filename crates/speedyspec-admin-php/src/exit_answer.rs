@@ -95,6 +95,8 @@ thread_local! {
     static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
     static SCREEN_ANSWER: RefCell<Option<ScreenExitAnswer>> = const { RefCell::new(None) };
     static EXITING: Cell<bool> = const { Cell::new(false) };
+    /// A Settings API section or field callback exited under a classic screen: the screen latches its own answer.
+    static SECTION_EXIT: Cell<bool> = const { Cell::new(false) };
     /// The extension guard's answer while it runs extension code, and the redirect that code made before an exit.
     static EXTENSION: RefCell<Option<ExtensionExit>> = const { RefCell::new(None) };
     /// The answer guard's answer, once armed.
@@ -204,6 +206,19 @@ pub(crate) fn exiting() -> bool {
     EXITING.with(Cell::get)
 }
 
+/// Notes that a Settings API section or field callback the settings screens rendered called `exit`: the script is
+/// ending ([`note_exiting`]), and the classic screen it ran under answers, as for one of its own hooks. Other exits
+/// noted under a screen (an extension's bulk handler) keep the answer their own run set.
+pub(crate) fn note_section_exit() {
+    note_exiting();
+    SECTION_EXIT.with(|e| e.set(true));
+}
+
+/// Whether a Settings API callback exited since the last call, clearing it (the classic screen latches once).
+pub(crate) fn take_section_exit() -> bool {
+    SECTION_EXIT.with(|e| e.replace(false))
+}
+
 /// Sets what builds the request's answer if a classic screen's hook exits while a shell route runs it (`None`: the
 /// classic environment's own answer).
 pub(crate) fn set_screen_answer(answer: Option<ScreenExitAnswer>) {
@@ -259,6 +274,7 @@ pub(crate) fn request_end() {
     DATA_ANSWER.with(|a| a.borrow_mut().take());
     SCREEN_ANSWER.with(|a| a.borrow_mut().take());
     EXITING.with(|e| e.set(false));
+    SECTION_EXIT.with(|e| e.set(false));
     EXTENSION.with(|e| e.borrow_mut().take());
     ARMED.with(|a| a.borrow_mut().take());
     GUARD_HOOKED.with(|h| h.set(false));

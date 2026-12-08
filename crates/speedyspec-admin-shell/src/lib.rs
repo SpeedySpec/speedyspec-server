@@ -67,8 +67,8 @@ pub use admin_email::confirm_admin_email;
 pub use components::{MAX_OTHER_SITES, OBJECT_META_CAPS, page_components};
 pub use operations::{
     Everyone, NOTICES, Neutral, ROUTER, SCREEN_ASSETS, SCREEN_PREFERENCES, SCREENS_POST,
-    SCREENS_RENDER, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation,
-    operation as rest_operation, shell_operations, with_route_id,
+    SCREENS_RENDER, SESSION_ADMIN_EMAIL, SESSION_CREATE, ShellOperation, admin_operation,
+    admin_operation as rest_operation, shell_operations, with_route_id,
 };
 pub use ports::{
     DataExitAnswer, DatabaseHealth, MemberSite, MemberSites, MemberSitesError, ResponseCookies,
@@ -78,7 +78,9 @@ pub use screens::{
     AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,
 };
 pub use session::carrier_cookie_name;
-pub use settings::{SettingsError, form_values, update_options_page};
+pub use settings::{
+    OptionsPageArgs, OptionsPageSettings, SettingsError, form_values, update_options_page,
+};
 pub use sign_in::{admin_email_due, sign_in_destination};
 pub use value::{php_int, rest_integer, truthy};
 

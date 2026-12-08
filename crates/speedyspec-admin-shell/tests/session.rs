@@ -729,6 +729,8 @@ impl World {
             changes: None,
             nonces: self.nonces.then(|| Rc::new(FakeNonces) as Rc<dyn Nonces>),
             sites: Some(self.sites.clone()),
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,

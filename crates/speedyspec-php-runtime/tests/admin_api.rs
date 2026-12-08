@@ -1771,3 +1771,62 @@ async fn privacy_retry_501_posts_on_a_default_worker() {
     assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
     assert_eq!(got[0]["data"]["data"]["area"], "posts", "{}", got[0]);
 }
+
+// ---- The settings screens (phase 3, Task 12) ----------------------------------------------------------------------
+
+/// [`SIGNED_IN_ROUTER`] for a user who may also `manage_options`, with the WordPress functions the General screen
+/// reads as small stand-ins.
+fn settings_prelude() -> String {
+    let router = SIGNED_IN_ROUTER
+        .replace(
+            "return 7 === (int) $user && 'read' === $cap;",
+            "return 7 === (int) $user && in_array( $cap, [ 'read', 'manage_options' ], true );",
+        )
+        .replace(
+            "function current_user_can( $cap ) { return 'read' === $cap; }",
+            "function current_user_can( $cap ) { return in_array( $cap, [ 'read', 'manage_options' ], true ); }",
+        );
+    format!(
+        r#"{router}
+$GLOBALS['probe_options'] += [ 'blogname' => 'Probe', 'blogdescription' => 'Tagline', 'siteurl' => 'https://site.test', 'home' => 'https://site.test', 'admin_email' => 'a@site.test', 'users_can_register' => '0', 'default_role' => 'subscriber', 'timezone_string' => 'UTC', 'gmt_offset' => '0', 'WPLANG' => '', 'site_icon' => '0', 'new_admin_email' => '', 'blog_charset' => 'UTF-8' ];
+if ( ! function_exists( '_x' ) ) {{ function _x( $text, $context, $domain = 'default' ) {{ return $text; }} }}
+if ( ! function_exists( '_n' ) ) {{ function _n( $single, $plural, $number, $domain = 'default' ) {{ return 1 == $number ? $single : $plural; }} }}
+if ( ! function_exists( 'esc_attr' ) ) {{ function esc_attr( $text ) {{ return htmlspecialchars( $text, ENT_QUOTES ); }} }}
+if ( ! function_exists( 'esc_html' ) ) {{ function esc_html( $text ) {{ return htmlspecialchars( $text, ENT_QUOTES ); }} }}
+if ( ! function_exists( 'get_locale' ) ) {{ function get_locale() {{ return 'en_US'; }} }}
+if ( ! function_exists( 'get_user_locale' ) ) {{ function get_user_locale() {{ return 'en_US'; }} }}
+if ( ! function_exists( 'get_site_option' ) ) {{ function get_site_option( $name, $default = false ) {{ return $default; }} }}
+if ( ! function_exists( 'is_utf8_charset' ) ) {{ function is_utf8_charset() {{ return true; }} }}
+if ( ! function_exists( 'translate_user_role' ) ) {{ function translate_user_role( $name ) {{ return $name; }} }}
+if ( ! function_exists( 'date_i18n' ) ) {{ function date_i18n( $format, $timestamp = false, $gmt = false ) {{ return gmdate( $format ); }} }}
+if ( ! function_exists( 'wp_date' ) ) {{ function wp_date( $format, $timestamp = null ) {{ return gmdate( $format, $timestamp ?? time() ); }} }}
+if ( ! function_exists( 'wp_get_timezone_choices' ) ) {{ function wp_get_timezone_choices( $locale = null ) {{ return [ [ 'group' => 'UTC', 'options' => [ [ 'value' => 'UTC', 'label' => 'UTC' ] ] ] ]; }} }}
+if ( ! function_exists( 'get_editable_roles' ) ) {{ function get_editable_roles() {{ return [ 'subscriber' => [ 'name' => 'Subscriber' ] ]; }} }}
+// The worker's native `_x()` reads the domain's translations from WordPress's `get_translations_for_domain()`.
+class Probe_Translations {{ public function translate( $text, $context = null ) {{ return $text; }} public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 == $number ? $single : $plural; }} }}
+if ( ! function_exists( 'get_translations_for_domain' ) ) {{ function get_translations_for_domain( $domain ) {{ return new Probe_Translations(); }} }}
+class Probe_Locale {{ public function get_weekday( $day ) {{ return [ 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' ][ $day ] ?? ''; }} }}
+$GLOBALS['wp_locale'] = new Probe_Locale();
+"#
+    )
+}
+
+/// The General screen's settings through a real admin-api worker: the settings operations are bound and their ports
+/// resolve, so a signed-in manager gets 200 and the screen's values.
+#[tokio::test(flavor = "current_thread")]
+async fn settings_general_through_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = probe("/ss-admin-api/v1/settings/general", &settings_prelude());
+    let app = support::release(dir.path(), "app", &script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["status"], 200, "{got}\n{}", worker.stderr_text());
+    assert_eq!(got["data"]["blogname"], "Probe", "{got}");
+    // A public worker does not have it.
+    let got = dispatch(&[], "/ss-admin-api/v1/settings/general").await;
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
+}

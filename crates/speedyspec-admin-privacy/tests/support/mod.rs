@@ -18,8 +18,7 @@ use speedyspec_admin_privacy::{
     privacy_operations, privacy_registrar,
 };
 use speedyspec_admin_shell::{
-    DataExitAnswer, RestoreGlobals, ScreenExitAnswer, SettingsError, ShellFailure, ShellHelpers,
-    ShellHooks,
+    DataExitAnswer, RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
@@ -272,15 +271,6 @@ impl ShellHelpers for FakeHelpers {
         text.trim().to_owned()
     }
     fn set_transient(&self, _: &str, _: HookValue, _: i64) -> bool {
-        unimplemented!()
-    }
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        unimplemented!()
-    }
-    fn add_settings_error(&self, _: &str, _: &str, _: &str, _: &str) {
-        unimplemented!()
-    }
-    fn get_settings_errors(&self) -> Vec<SettingsError> {
         unimplemented!()
     }
     fn load_default_textdomain(&self, _: &str) -> bool {

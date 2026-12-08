@@ -69,6 +69,11 @@ speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
 speedyspec-wp-users-php = { path = "../speedyspec-wp-users-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-settings-php = { path = "../speedyspec-wp-settings-php" }
+# The settings screens' option rows (src/worker.rs).
+speedyspec-wp-settings = { path = "../speedyspec-wp-settings" }
+speedyspec-wp-settings-contracts.workspace = true
+speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }
 speedyspec-wp-cron-contracts.workspace = true
@@ -118,6 +123,7 @@ speedyspec-admin-journal-sql = { path = "../speedyspec-admin-journal-sql" }
 speedyspec-admin-journal = { path = "../speedyspec-admin-journal" }
 speedyspec-admin-journal-contracts.workspace = true
 speedyspec-wp-text-diff.workspace = true
+speedyspec-admin-settings = { path = "../speedyspec-admin-settings" }
 speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }

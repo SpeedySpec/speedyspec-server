@@ -1,0 +1,102 @@
+{
+  "name": "media-get-unavailable",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). Twin of media-get-administrator: pins `unavailable` [\"screen\"] while those areas are unbound; the other fields are compared present only, since their unbound parts are empty.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/settings/media",
+  "method": "GET",
+  "user": "administrator",
+  "setup": [
+    [
+      "thumbnail_size_w",
+      "150"
+    ],
+    [
+      "thumbnail_size_h",
+      "150"
+    ],
+    [
+      "thumbnail_crop",
+      "1"
+    ],
+    [
+      "medium_size_w",
+      "300"
+    ],
+    [
+      "medium_size_h",
+      "300"
+    ],
+    [
+      "large_size_w",
+      "1024"
+    ],
+    [
+      "large_size_h",
+      "1024"
+    ],
+    [
+      "upload_path",
+      ""
+    ],
+    [
+      "upload_url_path",
+      ""
+    ],
+    [
+      "uploads_use_yearmonth_folders",
+      "1"
+    ]
+  ],
+  "ignore": [
+    "/body/flags",
+    "/body/large_size_h",
+    "/body/large_size_w",
+    "/body/legacySections",
+    "/body/locked",
+    "/body/medium_size_h",
+    "/body/medium_size_w",
+    "/body/multisite",
+    "/body/thumbnail_crop",
+    "/body/thumbnail_size_h",
+    "/body/thumbnail_size_w",
+    "/body/unshown",
+    "/body/uploads_use_yearmonth_folders"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "flags": {
+        "uploadPaths": false,
+        "uploadsTable": true
+      },
+      "large_size_h": 1024,
+      "large_size_w": 1024,
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [
+        "upload_path",
+        "upload_url_path"
+      ],
+      "medium_size_h": 300,
+      "medium_size_w": 300,
+      "multisite": false,
+      "thumbnail_crop": true,
+      "thumbnail_size_h": 150,
+      "thumbnail_size_w": 150,
+      "unshown": [],
+      "uploads_use_yearmonth_folders": true,
+      "unavailable": [
+        "screen"
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
