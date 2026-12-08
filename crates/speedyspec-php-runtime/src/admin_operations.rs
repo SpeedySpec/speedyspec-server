@@ -42,7 +42,9 @@ pub(crate) fn bind_admin_operation(
     handler: Rc<dyn AdminOperationHandler>,
 ) {
     let route: Rc<dyn OperationHandler> = Rc::new(DispatchedAdminRoute(AdminOperationRoute::new(
-        route, handler,
+        route,
+        handler,
+        Rc::new(speedyspec_rest::DispatchStack),
     )));
     bind_handler(container, operation, move |_, _| Ok(route.clone()));
 }
