@@ -27,7 +27,7 @@ use speedyspec_wp_users_contracts::{
 };
 
 use crate::Shared;
-use crate::adapters::{call_helper, rust_entry, rust_value};
+use crate::adapters::{call_helper, call_php, rust_entry, rust_value};
 use crate::native::{Native, R, a, back, port_error, rust};
 use crate::query_native::QueryHooks;
 use crate::user_native::unavailable;
@@ -497,10 +497,40 @@ fn check_ajax_referer(args: &[Value]) -> R {
         .check_ajax_referer(&a(args, 0), &a(args, 1), &a(args, 2)))
 }
 
+thread_local! {
+    /// Whether the area itself is calling [`engine_error`] right now ([`raise_engine_error`]).
+    static ENGINE_ERROR_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Raises a PHP engine error through [`engine_error`], the one caller it serves: the native is armed for this call
+/// only, so PHP code calling it is refused. Through PHP (not `zend_error` from Rust), so a user error handler that
+/// throws is caught and reported as any PHP failure is.
+pub(crate) fn raise_engine_error(level: i64, message: String) -> Result<(), UserError> {
+    ENGINE_ERROR_ARMED.with(|armed| armed.set(true));
+    let raised = call_php(
+        &format!("{}engine_error", crate::NATIVE),
+        &[Value::Int(level), Value::Str(message)],
+    );
+    ENGINE_ERROR_ARMED.with(|armed| armed.set(false));
+    raised.map(|_| ())
+}
+
 /// Raises a PHP engine error (`E_WARNING`, `E_NOTICE` or `E_DEPRECATED`) as the engine raises its own, with no
 /// function prefix: "A non-numeric value encountered", "Array to string conversion", the null-argument deprecations.
 /// PHP's `trigger_error()` takes only the `E_USER_*` levels.
+///
+/// Not callable from PHP: only [`raise_engine_error`] arms it, and the arming is spent on entry, so an error handler
+/// it reaches can't call it either. Any other call throws `Error`.
 fn engine_error(args: &[Value]) -> R {
+    if !ENGINE_ERROR_ARMED.with(|armed| armed.replace(false)) {
+        return Err(NativeError::throw(
+            "Error",
+            format!(
+                "{}engine_error() is private to the users area",
+                crate::NATIVE
+            ),
+        ));
+    }
     let level = match a(args, 0) {
         Value::Int(level @ (2 | 8 | 8192)) => level,
         _ => 2,

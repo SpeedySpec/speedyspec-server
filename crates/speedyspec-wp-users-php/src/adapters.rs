@@ -656,11 +656,7 @@ impl Notices for PhpNotices {
             } else {
                 format!("{function}(): {message}")
             };
-            call_php(
-                &format!("{}engine_error", crate::NATIVE),
-                &[Value::Int(level), Value::Str(message)],
-            )?;
-            return Ok(());
+            return crate::keys_native::raise_engine_error(level, message);
         }
         if exists("wp_trigger_error") {
             call_php(

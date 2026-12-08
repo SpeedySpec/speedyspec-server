@@ -48,6 +48,18 @@ namespace SpeedySpec\WpUsers\Php
         return $userdata;
     }
 
+    /** `array( isset( $_REQUEST[ $key ] ), $_REQUEST[ $key ] ?? null )`, for the `RequestValues` adapter. */
+    function request_value(string $key): array
+    {
+        return array(isset($_REQUEST[$key]), $_REQUEST[$key] ?? null);
+    }
+
+    /** `array( defined( $name ), defined( $name ) ? constant( $name ) : null )`, for the `Constants` adapter. */
+    function constant_value(string $name): array
+    {
+        return defined($name) ? array(true, constant($name)) : array(false, null);
+    }
+
     /** `array( isset( $_POST[ $key ] ), $_POST[ $key ] ?? null )`. */
     function post_value(string $key): array
     {

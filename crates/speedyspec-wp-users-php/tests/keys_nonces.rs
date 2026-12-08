@@ -62,6 +62,16 @@ fn main() {
          return true;",
     );
 
+    // The engine-error native the area raises PHP's own warnings through is not PHP's to call.
+    support::yes(
+        php,
+        &single,
+        &mut failures,
+        "engine_error_is_private",
+        "try { SpeedySpec\\WpUsers\\Native\\engine_error(2, 'guide'); return 'returned'; } \
+         catch (Error $e) { return str_contains($e->getMessage(), 'private to the users area') ?: $e->getMessage(); }",
+    );
+
     for (name, who) in [
         ("round_trip_administrator", ADMIN),
         ("round_trip_logged_out", "0"),
