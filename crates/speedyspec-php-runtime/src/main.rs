@@ -4,6 +4,7 @@
 //! - `manifest` prints the [`RuntimeManifest`] the server reads before using this binary.
 
 mod admin_operations;
+mod content;
 mod database;
 mod ports;
 mod preflight;
