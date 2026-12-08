@@ -625,13 +625,13 @@ impl ScreenScope for PhpScreenScope {
 
 impl Drop for PhpScreenScope {
     fn drop(&mut self) {
-        // An `exit` noted elsewhere while the scope was open (a Settings API callback the screen ran): the scope's
-        // answer, with no hook part.
+        // A Settings API callback the settings screens rendered under this scope exited: the scope's answer, with no
+        // hook part. Any other exit noted while the scope was open (an extension's bulk handler) keeps its own answer.
         let exited = self
             .exited
             .borrow_mut()
             .take()
-            .or_else(|| crate::exit_answer::exiting().then_some(None));
+            .or_else(|| crate::exit_answer::take_section_exit().then_some(None));
         if let Some(hook) = exited {
             // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
             // takes its globals with it.

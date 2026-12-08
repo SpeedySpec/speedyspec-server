@@ -32,7 +32,7 @@ use speedyspec_wp_settings_contracts::{
 };
 
 use crate::classic::capture::exit_pending;
-use crate::exit_answer::{exiting, note_exiting};
+use crate::exit_answer::{exiting, note_section_exit};
 use crate::php_array::{get, key_of_str, set};
 use crate::shell::PhpShellHelpers;
 use crate::wp::{php_int, text_of, truthy};
@@ -606,7 +606,7 @@ impl ExitAwareSections {
         }
         let part = render();
         if part.error && exit_pending() {
-            note_exiting();
+            note_section_exit();
         }
         part
     }
