@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-php-runtime"
-version = "1.9.1"
+version = "1.10.0"
 publish = false
 description = "The SpeedySpec PHP runtime: embedded PHP serving FastCGI, with the Rust WordPress API."
 edition.workspace = true
@@ -104,8 +104,12 @@ speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
-speedyspec-rest = { path = "../speedyspec-rest" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
+# The admin API's live transports (src/live.rs).
+speedyspec-live-contracts.workspace = true
+speedyspec-rest = { path = "../speedyspec-rest" }
+speedyspec-rest-contracts.workspace = true
+speedyspec-transport-live = { path = "../speedyspec-transport-live" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
 # The admin's session tokens (src/ports.rs), bound only when the users contracts' Authentication is.
 speedyspec-wp-auth-jwt = { path = "../speedyspec-wp-auth-jwt" }

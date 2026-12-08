@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-php"
-version = "0.4.0"
+version = "0.5.0"
 publish = false
 description = "The admin route API in PHP: register_admin_page() and friends, and WordPress's admin menu functions, native over the Rust admin registries."
 edition.workspace = true
@@ -27,12 +27,15 @@ speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
 speedyspec-hooks.workspace = true
+speedyspec-live-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-php-stubs.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-runtime-contract.workspace = true
 speedyspec-secrets-contracts = "0.2.0"
+speedyspec-transport-live = { path = "../speedyspec-transport-live" }
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
