@@ -380,6 +380,10 @@ impl Keys for NativeKeys {
         })
     }
 
+    /// Computes any scheme not yet in this request's cache, without the `salt` filter, then answers whether
+    /// every key is real. As the request's first key computation it takes the `$duplicated_keys` snapshot
+    /// (with its `gettext` calls) that a later `wp_salt()` would otherwise take, and on a fresh store it
+    /// creates all eight keys, firing `speedyspec_secret_changed` once for each.
     fn available(&self) -> Result<bool, UserError> {
         keyed(|shared, ports| {
             if !shared.salt_source.is_fallback() {
