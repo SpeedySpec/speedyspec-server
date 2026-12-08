@@ -458,7 +458,6 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         // outside their grammar.
         let translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader> =
             Rc::new(speedyspec_wp_i18n_php::PhpFallbackReader::default());
-        let (shell_options, shell_meta) = (shell_options.clone(), shell_meta.clone());
         Rc::new(move || {
             admin.shell_ports(
                 identity.clone(),
@@ -562,6 +561,40 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             admin_operations.push(operation.spec);
         }
     }
+    // The settings screens' routes, over the shell's ports and the settings areas' ports, resolved for each request
+    // (an area nothing binds is `None`, and its screen answers without it).
+    // Registered in every worker, as the shell's routes are: the transport serves `ss-admin-api/v1` only where
+    // `serves_admin` (`transport_areas`), so another app answers `rest_no_route`, and registering them changes nothing
+    // else. The extension routes register inside `if serves_admin` because serving them also changes PHP for every
+    // request (`serve_extensions()` guards `after_switch_theme`), which no other app may get.
+    let settings_ports: speedyspec_admin_settings::SettingsPortsFactory = {
+        let admin = admin.clone();
+        let shell_ports = shell_ports.clone();
+        let hooks: Rc<dyn speedyspec_wp_hooks_contracts::HookApi> = hook_api.clone();
+        Rc::new(move || admin.settings_ports(shell_ports(), hooks.clone()))
+    };
+    admin.add_registrar(speedyspec_admin_settings::settings_registrar(
+        settings_ports.clone(),
+    ));
+    for operation in speedyspec_admin_settings::settings_operations(settings_ports) {
+        crate::admin_operations::bind_admin_operation(
+            &container,
+            operation.spec.name.as_str(),
+            operation.route,
+            Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
+        );
+        admin_operations.push(operation.spec);
+    }
+    // The settings screens' option rows read the native database; without one they stay unbound.
+    if let Some(database) = &database {
+        let rows: Rc<dyn speedyspec_wp_settings_contracts::OptionRows> = Rc::new(
+            speedyspec_wp_settings::SqlOptionRows::new(database.wpdb.clone()),
+        );
+        container.bind_port::<dyn speedyspec_wp_settings_contracts::OptionRows>(
+            speedyspec_wp_settings_contracts::keys::OPTION_ROWS,
+            move |_, _| Ok(rows.clone()),
+        );
+    }
     // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights, `/healthz`, and `/readyz`
     // while the native database does not answer (WordPress would only stop at its database error page). It also
     // serves the gate's endpoints and the probes at its root, from `parse_request`.
@@ -606,6 +639,11 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     areas.push(Rc::new(password));
     areas.push(Rc::new(text_diff));
     areas.push(Rc::new(media));
+    // The settings API (`add_settings_section()` and the rest), its ports bound for the admin API's settings routes.
+    let settings =
+        speedyspec_wp_settings_php::SettingsArea::new(hook_api.clone(), container.clone());
+    settings.bind_defaults();
+    areas.push(Rc::new(settings));
     let preload = preload(&spec);
     let php = match Php::boot(BootOptions {
         hooks: legacy,

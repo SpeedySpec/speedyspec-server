@@ -1,0 +1,71 @@
+{
+  "name": "media-get-editor",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/media",
+  "method": "GET",
+  "user": "editor",
+  "setup": [
+    [
+      "thumbnail_size_w",
+      "150"
+    ],
+    [
+      "thumbnail_size_h",
+      "150"
+    ],
+    [
+      "thumbnail_crop",
+      "1"
+    ],
+    [
+      "medium_size_w",
+      "300"
+    ],
+    [
+      "medium_size_h",
+      "300"
+    ],
+    [
+      "large_size_w",
+      "1024"
+    ],
+    [
+      "large_size_h",
+      "1024"
+    ],
+    [
+      "upload_path",
+      ""
+    ],
+    [
+      "upload_url_path",
+      ""
+    ],
+    [
+      "uploads_use_yearmonth_folders",
+      "1"
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to manage options for this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

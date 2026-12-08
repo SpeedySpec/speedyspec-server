@@ -144,7 +144,7 @@ fn strip_slashes(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// `wp_slash( $value )`: every string in it slashed, keys kept.
-fn wp_slash(value: &Value) -> Value {
+pub(crate) fn wp_slash(value: &Value) -> Value {
     match &*value.read() {
         Value::Array(items) => Value::Array(
             items
@@ -617,7 +617,14 @@ impl ScreenScope for PhpScreenScope {
 
 impl Drop for PhpScreenScope {
     fn drop(&mut self) {
-        if let Some(hook) = self.exited.borrow_mut().take() {
+        // A Settings API callback the settings screens rendered under this scope exited: the scope's answer, with no
+        // hook part. Any other exit noted while the scope was open (an extension's bulk handler) keeps its own answer.
+        let exited = self
+            .exited
+            .borrow_mut()
+            .take()
+            .or_else(|| crate::exit_answer::take_section_exit().then_some(None));
+        if let Some(hook) = exited {
             // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
             // takes its globals with it.
             // The route's own answer, when the route running the screen set one.

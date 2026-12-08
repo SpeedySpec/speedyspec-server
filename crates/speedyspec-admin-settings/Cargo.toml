@@ -1,0 +1,38 @@
+[package]
+name = "speedyspec-admin-settings"
+version = "0.1.0"
+publish = false
+description = "The admin's settings screens over ss-admin-api/v1: one SettingsPage Strategy per screen, and the controller that reads and saves them as WordPress's wp-admin/v1 settings controllers do."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+# `get_available_languages()` answers a PHP array.
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+# `WP_HTML_Decoder`: a link's `href` as the Tag Processor reads it, in a notice's markup.
+speedyspec-wp-html-syntax.workspace = true
+speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-media-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-privacy-contracts.workspace = true
+speedyspec-wp-settings-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-scripts-contracts.workspace = true

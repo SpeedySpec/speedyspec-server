@@ -1,0 +1,89 @@
+{
+  "name": "privacy-update-page",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs posts (PageChoices): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/privacy",
+  "method": "POST",
+  "body": {
+    "page": 5
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "wp_page_for_privacy_policy",
+      "3"
+    ]
+  ],
+  "watch": {
+    "options": [
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy",
+      "show_on_front"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "choices": {
+        "pages": [
+          {
+            "label": "— Select —",
+            "value": "0"
+          },
+          {
+            "label": "Home",
+            "value": "5"
+          },
+          {
+            "label": "News",
+            "value": "6"
+          },
+          {
+            "label": "Policy Draft",
+            "value": "7"
+          },
+          {
+            "label": "Privacy Policy",
+            "value": "3"
+          },
+          {
+            "label": "Sample Page",
+            "value": "2"
+          }
+        ]
+      },
+      "editPath": "post.php?post=5&action=edit",
+      "guidePath": "options-privacy.php?tab=policyguide",
+      "hasPages": true,
+      "notices": [
+        {
+          "message": "Privacy Policy page updated successfully.",
+          "type": "success"
+        }
+      ],
+      "page": 5,
+      "pageExists": true,
+      "pageStatus": "publish",
+      "selected": "5",
+      "viewUrl": "http://localhost:8996/index.php/home/"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": [
+      "option wp_page_for_privacy_policy = 5"
+    ]
+  }
+}

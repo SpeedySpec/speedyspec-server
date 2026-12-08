@@ -1,38 +1,14 @@
 //! A posted form's values as PHP reads them into `$_POST` (`php_register_variable_ex()`, the rules `parse_str()`
-//! shares), and a settings error as `get_settings_errors()` gives it.
+//! shares).
 
 use speedyspec_admin_contracts::FormPost;
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 
+/// One settings error, as `get_settings_errors()` gives it (`kind` is its `type`): the settings contracts' value.
+pub use speedyspec_wp_settings_contracts::SettingsError;
+
 /// `max_input_nesting_level`'s default: a field nested deeper is dropped.
 const MAX_INPUT_NESTING_LEVEL: usize = 64;
-
-/// One settings error, as `get_settings_errors()` gives it: `kind` is its `type`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SettingsError {
-    pub setting: String,
-    pub code: String,
-    pub message: String,
-    pub kind: String,
-}
-
-impl SettingsError {
-    /// `array( 'setting' => …, 'code' => …, 'message' => …, 'type' => … )`, as `add_settings_error()` stores it.
-    pub(crate) fn to_hook_value(&self) -> HookValue {
-        HookValue::Array(vec![
-            (
-                Key::Str("setting".into()),
-                HookValue::Str(self.setting.clone()),
-            ),
-            (Key::Str("code".into()), HookValue::Str(self.code.clone())),
-            (
-                Key::Str("message".into()),
-                HookValue::Str(self.message.clone()),
-            ),
-            (Key::Str("type".into()), HookValue::Str(self.kind.clone())),
-        ])
-    }
-}
 
 /// `$_POST` of `post`'s fields, unslashed: each name as PHP registers it (leading spaces dropped, `.` and ` ` in the
 /// base name made `_`, `a[b][]` nested, an unclosed first `[` kept as `_` and text, a field nested deeper than 64

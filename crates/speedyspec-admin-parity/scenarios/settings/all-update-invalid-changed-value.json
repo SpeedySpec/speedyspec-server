@@ -1,0 +1,51 @@
+{
+  "name": "all-update-invalid-changed-value",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/all",
+  "method": "POST",
+  "body": {
+    "changed": {
+      "blogname": [
+        "x"
+      ]
+    }
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "^1[0-9]{9}(\\.[0-9]+)?$",
+      "replace": "{timestamp}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "changed": {
+            "code": "rest_invalid_type",
+            "data": {
+              "param": "changed[blogname]"
+            },
+            "message": "changed[blogname] is not of type string."
+          }
+        },
+        "params": {
+          "changed": "changed[blogname] is not of type string."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): changed"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

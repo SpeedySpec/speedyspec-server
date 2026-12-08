@@ -1,0 +1,22 @@
+{
+  "name": "all-get-unavailable",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). Twin of all-get-administrator: a worker without a database has no OptionRows, so the rows are empty and `settings` is unavailable.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/settings/all",
+  "method": "GET",
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": {
+      "rows": [],
+      "unavailable": [
+        "settings"
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

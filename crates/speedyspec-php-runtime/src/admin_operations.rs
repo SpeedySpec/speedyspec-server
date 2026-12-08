@@ -91,4 +91,43 @@ mod tests {
             .expect_err("value objects refused");
         assert_eq!(typed.code, "handler_not_neutral");
     }
+
+    #[test]
+    fn binds_every_settings_operation_as_a_neutral_handler() {
+        let container = Container::new();
+        let ports: speedyspec_admin_settings::SettingsPortsFactory =
+            Rc::new(|| -> speedyspec_admin_settings::SettingsPorts {
+                panic!("no settings route runs while binding")
+            });
+        let operations = speedyspec_admin_settings::settings_operations(ports);
+        assert!(
+            operations
+                .iter()
+                .any(|o| o.spec.name.as_str() == "ss-admin-api/settings-general-update"),
+            "the general screen's save is an operation"
+        );
+        let names: Vec<String> = operations
+            .iter()
+            .map(|o| o.spec.name.as_str().to_owned())
+            .collect();
+        for operation in operations {
+            bind_admin_operation(
+                &container,
+                operation.spec.name.as_str(),
+                operation.route,
+                Rc::new(speedyspec_admin_rest::PlainAsOperation(operation.handler)),
+            );
+        }
+        let caller = Caller::new(None, "rest", Rc::new(Nobody));
+        for name in names {
+            let handler = container
+                .make_port::<dyn OperationHandler>(&handler_key(&name))
+                .unwrap_or_else(|_| panic!("{name} is bound"));
+            assert!(handler.neutral(), "{name}");
+            let error = handler
+                .handle_neutral(&Value::Null, &caller)
+                .expect_err("outside a REST dispatch");
+            assert_eq!(error.code, "ss_admin_no_request", "{name}");
+        }
+    }
 }

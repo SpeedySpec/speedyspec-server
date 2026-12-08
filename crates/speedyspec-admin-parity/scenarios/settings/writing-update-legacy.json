@@ -1,0 +1,231 @@
+{
+  "name": "writing-update-legacy",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs taxonomy (TermChoices), posts (PostFormats) and screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/writing",
+  "method": "POST",
+  "body": {
+    "legacy": [
+      {
+        "name": "acme_writing_note",
+        "value": "Noted"
+      }
+    ],
+    "legacyNames": [
+      "acme_writing_note"
+    ]
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_category",
+      "1"
+    ],
+    [
+      "default_post_format",
+      "0"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ],
+    [
+      "acme_writing_note",
+      null
+    ]
+  ],
+  "plugins": [
+    "acme-settings"
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "option_page_capability_writing",
+      "allowed_options"
+    ],
+    "options": [
+      "use_smilies",
+      "use_balanceTags",
+      "default_category",
+      "default_post_format",
+      "default_link_category",
+      "mailserver_url",
+      "mailserver_port",
+      "mailserver_login",
+      "mailserver_pass",
+      "default_email_category",
+      "ping_sites",
+      "acme_writing_note",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy",
+      "show_on_front"
+    ]
+  },
+  "ignore": [
+    "/body/randomStrings/*"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "choices": {
+        "categories": [
+          {
+            "depth": 0,
+            "label": "Uncategorized",
+            "value": 1
+          }
+        ],
+        "postFormats": [
+          {
+            "label": "Standard",
+            "value": "0"
+          },
+          {
+            "label": "Aside",
+            "value": "aside"
+          },
+          {
+            "label": "Chat",
+            "value": "chat"
+          },
+          {
+            "label": "Gallery",
+            "value": "gallery"
+          },
+          {
+            "label": "Link",
+            "value": "link"
+          },
+          {
+            "label": "Image",
+            "value": "image"
+          },
+          {
+            "label": "Quote",
+            "value": "quote"
+          },
+          {
+            "label": "Status",
+            "value": "status"
+          },
+          {
+            "label": "Video",
+            "value": "video"
+          },
+          {
+            "label": "Audio",
+            "value": "audio"
+          }
+        ]
+      },
+      "default_category": 1,
+      "default_email_category": 1,
+      "default_post_format": "0",
+      "flags": {
+        "blogPublic": false,
+        "formatting": false,
+        "linkManager": false,
+        "postByEmail": true,
+        "updateServices": true
+      },
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [
+          {
+            "after": "",
+            "before": "",
+            "error": false,
+            "fields": [
+              {
+                "class": "acme-row",
+                "error": false,
+                "html": "<input type=\"text\" id=\"acme_writing_note\" name=\"acme_writing_note\" value=\"Noted\" />",
+                "id": "acme_writing_note",
+                "labelFor": "acme_writing_note",
+                "title": "Acme note"
+              }
+            ],
+            "html": "<p class=\"acme-intro\">acme_writing</p>",
+            "id": "acme_writing",
+            "position": "section",
+            "title": "Acme"
+          }
+        ],
+        "styles": []
+      },
+      "locked": [],
+      "mailserver_login": "login@example.com",
+      "mailserver_pass": "",
+      "mailserver_port": "110",
+      "mailserver_url": "mail.example.com",
+      "multisite": false,
+      "notices": [
+        {
+          "message": "Settings saved.",
+          "type": "success"
+        }
+      ],
+      "randomStrings": [
+        "m0VsqSmK",
+        "QNBo5fYQ",
+        "QdLYupIb"
+      ],
+      "unshown": []
+    },
+    "headers": [],
+    "hooks": [
+      "option_page_capability_writing",
+      "admin_init",
+      "allowed_options"
+    ],
+    "db_changes": [
+      "option acme_writing_note = \"Noted\""
+    ]
+  }
+}
