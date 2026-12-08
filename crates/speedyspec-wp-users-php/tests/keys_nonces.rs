@@ -499,6 +499,56 @@ fn main() {
     }
     container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(store.clone()));
 
+    // ----- A file the area installs before keys.php fails: the request goes on without keys.php (pluggable.php's own
+    // keys would then run over the option rows), and the area's log says so, naming the file, as it does for keys.php.
+    for (file, declared) in [
+        ("installing the roles and capabilities failed", "vars"),
+        (
+            "installing WP_User and the user functions failed",
+            "user_props",
+        ),
+        ("installing the current-user functions failed", "set_global"),
+        (
+            "installing WP_User_Query and the user counts failed",
+            "query_props",
+        ),
+        ("installing the user write functions failed", "insert_data"),
+        ("installing the keys and nonces failed", "stop"),
+    ] {
+        support::preamble(&format!(
+            "namespace SpeedySpec\\WpUsers\\Php {{ function {declared}() {{}} }}"
+        ));
+        let before = support::logged(&booted.log, speedyspec_wp_users_php::KEYS_INSTALL_FAILED);
+        let restarted = php.restart_request();
+        support::preamble("");
+        let lines: Vec<String> = booted
+            .log
+            .borrow()
+            .iter()
+            .filter(|(e, _)| e == speedyspec_wp_users_php::KEYS_INSTALL_FAILED)
+            .map(|(_, d)| d.clone())
+            .collect();
+        let native = php.eval(
+            "speedyspec://users/keys_installed",
+            "return function_exists('wp_salt');",
+        );
+        support::check(
+            &mut failures,
+            &format!("install_failure_is_logged: {declared}"),
+            restarted.is_ok()
+                && lines.len() == before + 1
+                && lines.last().is_some_and(|d| d.contains(file))
+                && matches!(native, Ok(Value::Bool(false))),
+            (
+                restarted.is_ok(),
+                lines.len() - before,
+                lines.last(),
+                &native,
+            ),
+        );
+    }
+    php.restart_request().unwrap();
+
     support::finish(failures);
 }
 

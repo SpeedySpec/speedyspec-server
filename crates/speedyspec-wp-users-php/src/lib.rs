@@ -167,6 +167,39 @@ const QUERY_SHIM: &str = include_str!("user-query.php");
 const WRITE_SHIM: &str = include_str!("user-write.php");
 const KEYS_SHIM: &str = include_str!("keys.php");
 
+/// keys.php's label.
+const KEYS_LABEL: &str = "speedyspec://wp-users-keys";
+
+/// The files the area evaluates at the start of every request, in order: each label, its code, and what it installs.
+const SHIMS: [(&str, &str, &str); 6] = [
+    (
+        "speedyspec://wp-users-roles",
+        SHIM,
+        "the roles and capabilities",
+    ),
+    (
+        "speedyspec://wp-users-user",
+        USER_SHIM,
+        "WP_User and the user functions",
+    ),
+    (
+        "speedyspec://wp-users-current",
+        CURRENT_SHIM,
+        "the current-user functions",
+    ),
+    (
+        "speedyspec://wp-users-query",
+        QUERY_SHIM,
+        "WP_User_Query and the user counts",
+    ),
+    (
+        "speedyspec://wp-users-write",
+        WRITE_SHIM,
+        "the user write functions",
+    ),
+    (KEYS_LABEL, KEYS_SHIM, "the keys and nonces"),
+];
+
 /// The keys of the keys' and nonces' twins, in [`UsersArea::ports`]' order: pluggable.php's seven functions, then the
 /// four ports they reach unported code through.
 pub const KEYS_KEYS: [&str; 11] = [
@@ -183,7 +216,8 @@ pub const KEYS_KEYS: [&str; 11] = [
     "SpeedySpec\\WpUsers\\Die",
 ];
 
-/// The log event of a request whose `keys.php` failed to install: pluggable.php's own keys and nonces then run.
+/// The log event of a request whose `keys.php` failed to install, or wasn't reached because a file the area installs
+/// before it failed: pluggable.php's own keys and nonces then run. The detail names the file.
 pub const KEYS_INSTALL_FAILED: &str = "users_keys_install_failed";
 
 /// The log event of a nonce the admin shell's [`Nonces::create`] could not make (it answers `""`, which never
@@ -821,42 +855,24 @@ impl NativeArea for UsersArea {
                 *shared.salts.borrow_mut() = Rc::new(SaltCache::new());
             }
         });
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-roles", SHIM) {
-            eprintln!("speedyspec_wordpress: installing the roles and capabilities failed: {err}");
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-user", USER_SHIM) {
-            eprintln!(
-                "speedyspec_wordpress: installing WP_User and the user functions failed: {err}"
-            );
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-current", CURRENT_SHIM) {
-            eprintln!("speedyspec_wordpress: installing the current-user functions failed: {err}");
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-query", QUERY_SHIM) {
-            eprintln!(
-                "speedyspec_wordpress: installing WP_User_Query and the user counts failed: {err}"
-            );
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-write", WRITE_SHIM) {
-            eprintln!("speedyspec_wordpress: installing the user write functions failed: {err}");
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-keys", KEYS_SHIM) {
-            // Without keys.php, pluggable.php's own copies would run over WordPress's option rows: the worker's log
-            // must show it.
-            let detail = format!("installing the keys and nonces failed: {err}");
-            SHARED.with(|s| match s.borrow().as_ref() {
-                Some(shared) => {
-                    let log = shared.log.borrow().clone();
-                    log(KEYS_INSTALL_FAILED, &detail);
-                }
-                None => eprintln!("speedyspec_wordpress: {detail}"),
-            });
-            return;
+        for (label, code, what) in SHIMS {
+            if let Err(err) = speedyspec_php::eval(label, code) {
+                // Without keys.php (and every file before it), pluggable.php's own copies would run over WordPress's
+                // option rows: the worker's log must show it.
+                let detail = if label == KEYS_LABEL {
+                    format!("installing {what} failed: {err}")
+                } else {
+                    format!("installing {what} failed, so keys.php is not installed: {err}")
+                };
+                SHARED.with(|s| match s.borrow().as_ref() {
+                    Some(shared) => {
+                        let log = shared.log.borrow().clone();
+                        log(KEYS_INSTALL_FAILED, &detail);
+                    }
+                    None => eprintln!("speedyspec_wordpress: {detail}"),
+                });
+                return;
+            }
         }
         // default-filters.php L790-L792.
         self.grant_filter("wp_maybe_grant_install_languages_cap", 1);
