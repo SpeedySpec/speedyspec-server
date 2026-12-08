@@ -211,20 +211,19 @@ impl RestServer {
                 .post_dispatch(errors::error_response(&error), &shared),
             Ok(mut caller) => {
                 caller.transport = REST.to_owned();
-                self.respond(shared.clone(), &caller)
+                self.dispatch_batched(shared.clone(), &caller)
             }
         };
         let served = self.hooks.pre_serve(&response, &shared);
         Some(encode::http_response(&response, head || served))
     }
 
-    /// Steps 2–12 for `request` from `caller`, already authenticated: what [`RestServer::serve`] answers before
-    /// `rest_pre_serve_request` and encoding, and the one pipeline it uses. `rest_pre_dispatch`, the route,
-    /// `rest_request_before_callbacks`, the permission check, `rest_dispatch_request`, the handler,
-    /// `rest_request_after_callbacks`, `rest_post_dispatch`, then `_fields`. For in-process callers that stand for a
-    /// REST request (WordPress's `rest_do_request()`, plus `rest_post_dispatch`, as the admin journal's replay needs):
-    /// a plugin's hooks see such a request exactly as they see one over HTTP.
-    pub fn respond(&self, request: SharedRequest, caller: &Caller) -> RestResponse {
+    /// Steps 2–11 ([`RestServer::dispatch`]), then `rest_post_dispatch`, then `_fields`, as WordPress's
+    /// `serve_batch_request_v1` runs each request. No authentication step (the caller's own request already ran it)
+    /// and no `rest_pre_serve_request` (nothing is served yet). [`RestServer::serve`] runs the same steps after
+    /// authenticating; the live transports run them for each call of a frame, and the admin journal's replay for
+    /// each entry, so a plugin's hooks see such a call exactly as they see one over HTTP.
+    pub fn dispatch_batched(&self, request: SharedRequest, caller: &Caller) -> RestResponse {
         let response = self.dispatch(request.clone(), caller);
         let mut response = self.hooks.post_dispatch(response, &request);
         if let Some(Value::String(wanted)) = request.borrow().query_params.get("_fields")

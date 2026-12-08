@@ -2,7 +2,7 @@
 //! [`AdminRouteRunner`], as the entry's user, its capability checked at run time.
 //!
 //! The runner never calls a route's handler itself: it sends the REST request the call stands for through the REST
-//! server's own pipeline ([`RestRespond`], the server's `respond`), so a replayed entry passes `rest_pre_dispatch`,
+//! server's own pipeline ([`RestRespond`], the server's `dispatch_batched`), so a replayed entry passes `rest_pre_dispatch`,
 //! `rest_request_before_callbacks`, the permission check, `rest_dispatch_request`, the handler,
 //! `rest_request_after_callbacks` and `rest_post_dispatch` exactly as the same request over HTTP does. A plugin that
 //! blocks a route blocks it through the journal too.
@@ -23,7 +23,7 @@ use speedyspec_admin_journal_contracts::RouteRunner;
 use speedyspec_operation_contracts::{Caller, Identity, Value};
 use speedyspec_rest_contracts::{RestMethod, RestRequest, RestResponse, SharedRequest};
 
-/// The REST server's in-process pipeline (`RestServer::respond`): answers `request` for `caller` as the server answers
+/// The REST server's in-process pipeline (`RestServer::dispatch_batched`): answers `request` for `caller` as the server answers
 /// the same request over HTTP once its caller is authenticated, `rest_pre_dispatch` through `rest_post_dispatch`;
 /// `None` where no REST server is available. The composition root passes the current server's; a test may pass its
 /// own.

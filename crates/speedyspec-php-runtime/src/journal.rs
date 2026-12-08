@@ -9,7 +9,7 @@
 //! - `JournalStore` and `EntryTransaction`: the SQL adapters over the worker's wpdb (the worker registers the journal
 //!   only with a database);
 //! - `RouteRunner`: an [`AdminRouteRunner`] over the admin routes, sending each entry's REST request through the
-//!   current REST server's whole pipeline (`RestServer::respond`), hooks included, as the request over HTTP would.
+//!   current REST server's whole pipeline (`RestServer::dispatch_batched`), hooks included, as the request over HTTP would.
 //!
 //! After a rolled-back entry, the runtime object cache is flushed (`wp_cache_flush_runtime()`), so nothing the
 //! rolled-back writes cached survives them. Claims and records are stamped with the system clock when they happen,
@@ -101,7 +101,7 @@ fn replay(
 fn route_runner(routes: Rc<dyn RouteRegistry>) -> AdminRouteRunner {
     let respond: RestRespond = Rc::new(|request, caller: &Caller| {
         let server = speedyspec_rest_php::rest_server().ok()?;
-        Some(server.respond(request, caller))
+        Some(server.dispatch_batched(request, caller))
     });
     let identity: Rc<dyn Identity> = Rc::new(PhpIdentity::new());
     AdminRouteRunner::new(routes, identity, respond)

@@ -616,10 +616,10 @@ fn a_neutral_handler_can_answer_with_a_full_response() {
     assert!(speedyspec_rest::current_request().is_none());
 }
 
-/// `respond`: an in-process request (the admin journal's replay) runs the same pipeline `serve` runs once the caller
-/// is authenticated: `rest_pre_dispatch` through `rest_post_dispatch`, then `_fields`.
+/// `dispatch_batched`: an in-process request (the admin journal's replay) runs the same pipeline `serve` runs once
+/// the caller is authenticated: `rest_pre_dispatch` through `rest_post_dispatch`, then `_fields`.
 #[test]
-fn respond_runs_the_serve_pipeline_in_process() {
+fn dispatch_batched_runs_the_serve_pipeline_in_process() {
     let w = world(None);
     let identity: Rc<dyn Identity> = Rc::new(RecordingIdentity(w.log.clone()));
     let caller = Caller::new(Some(7), "rest", identity);
@@ -627,7 +627,9 @@ fn respond_runs_the_serve_pipeline_in_process() {
     request
         .query_params
         .insert("_fields".into(), Value::from("id"));
-    let response = w.server.respond(Rc::new(RefCell::new(request)), &caller);
+    let response = w
+        .server
+        .dispatch_batched(Rc::new(RefCell::new(request)), &caller);
     assert_eq!(response.status, 200);
     assert_eq!(response.data, Value::map([("id", Value::Int(3))]));
     assert_eq!(
@@ -647,14 +649,16 @@ fn respond_runs_the_serve_pipeline_in_process() {
 
 /// A `rest_pre_dispatch` answer stops an in-process request before its handler, and `rest_post_dispatch` still sees it.
 #[test]
-fn respond_pre_dispatch_answers_and_post_dispatch_sees_it() {
+fn dispatch_batched_pre_dispatch_answers_and_post_dispatch_sees_it() {
     let w = world(None);
     w.hooks
         .script("pre_dispatch", Script::Answer(Value::from("blocked")));
     let identity: Rc<dyn Identity> = Rc::new(RecordingIdentity(w.log.clone()));
     let caller = Caller::new(Some(7), "rest", identity);
     let request = RestRequest::new(RestMethod::Post, "/acme/v1/reports");
-    let response = w.server.respond(Rc::new(RefCell::new(request)), &caller);
+    let response = w
+        .server
+        .dispatch_batched(Rc::new(RefCell::new(request)), &caller);
     assert_eq!(response.data, Value::from("blocked"));
     assert_eq!(*w.log.borrow(), ["pre_dispatch", "post_dispatch"]);
 }

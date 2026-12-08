@@ -28,6 +28,7 @@ mod gate_dispatch;
 mod hosting;
 mod journal;
 mod keys;
+mod live;
 mod members;
 mod menu_functions;
 mod metadata;
@@ -66,6 +67,7 @@ pub use extensions::{
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
 pub use journal::{flush_runtime_cache, journal_error_log};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
+pub use live::{AdminHandshake, SessionLiveGuard, wordpress_max_batch};
 pub use members::{
     BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, MultisiteSource,
     installation_from_env,

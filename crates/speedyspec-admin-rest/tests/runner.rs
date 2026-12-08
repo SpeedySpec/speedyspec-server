@@ -1,5 +1,5 @@
 //! `AdminRouteRunner`: any registered admin route, run in-process by name, its capability checked as the call's user
-//! at run time, answered through the REST server's own pipeline (`RestServer::respond`), hooks and all.
+//! at run time, answered through the REST server's own pipeline (`RestServer::dispatch_batched`), hooks and all.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -310,7 +310,7 @@ impl World {
             .with_native_routes(Rc::new(AdminRestRoutes::new(routes.clone(), true))),
         );
         let respond: RestRespond = Rc::new(move |request: SharedRequest, caller: &Caller| {
-            Some(server.respond(request, caller))
+            Some(server.dispatch_batched(request, caller))
         });
         World {
             plain,

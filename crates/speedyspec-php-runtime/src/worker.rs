@@ -534,7 +534,14 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // while the native database does not answer (WordPress would only stop at its database error page). It also
     // serves the gate's endpoints and the probes at its root, from `parse_request`.
     let mut before_php: Vec<Box<dyn crate::probes::BeforePhp>> = Vec::new();
+    let rest_slot = crate::live::RestSlot::default();
     if serves_admin {
+        admin.add_registrar(crate::live::live_registrar(
+            &container,
+            admin.routes(),
+            rest_slot.clone(),
+            cors.origins.clone(),
+        ));
         // The schema migrations a release switch runs (`POST /ss-admin-api/v1/migrate`, the server's own calls only).
         let migrations = Rc::new(crate::migrations::SchemaMigrations::default());
         if let Some(database) = &database {
@@ -567,6 +574,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         admin_operations,
         serves_admin,
         cors,
+        &rest_slot,
     ));
     // The admin's session tokens, bound per request only while something binds `Authentication` (nothing does yet,
     // so a bearer is refused everywhere until the users area implements it).

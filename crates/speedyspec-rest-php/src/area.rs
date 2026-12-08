@@ -34,7 +34,7 @@ fn service() -> Result<Rc<crate::RestService>, NativeError> {
 }
 
 /// The current site's REST server, as `rest_do_request()` reaches it, for in-process callers that stand for a REST
-/// request (the admin journal sends each replayed route through its `respond` pipeline). An error while no
+/// request (the admin journal sends each replayed route through its `dispatch_batched` pipeline). An error while no
 /// [`RestArea`] has a service, or when the server cannot be built.
 pub fn rest_server()
 -> Result<Rc<speedyspec_rest::RestServer>, speedyspec_operation_contracts::OperationError> {
