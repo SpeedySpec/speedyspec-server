@@ -288,7 +288,8 @@ pub(crate) struct Shared {
     pub(crate) salts: RefCell<Rc<SaltCache>>,
     /// The area's log: `(event, detail)`.
     pub(crate) log: RefCell<Rc<Log>>,
-    pub(crate) salt_source: Rc<dyn SaltSource>,
+    /// `wp_salt()`'s port, kept as the proxy so [`NativeKeys`] can tell the native default from a PHP rebinding.
+    pub(crate) salt_source: Rc<Resolved<dyn SaltSource>>,
     pub(crate) hasher: Rc<dyn KeyedHasher>,
     pub(crate) tick: Rc<dyn NonceTick>,
     pub(crate) creator: Rc<dyn NonceCreator>,

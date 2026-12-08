@@ -1146,6 +1146,11 @@ impl<P: ?Sized + 'static> Resolved<P> {
             .and_then(|c| c.make_port::<P>(self.key).ok())
             .unwrap_or_else(|| self.fallback.clone())
     }
+
+    /// Whether the port bound at `key` is `fallback` itself, the default nothing has rebound.
+    pub(crate) fn is_fallback(&self) -> bool {
+        std::ptr::addr_eq(Rc::as_ptr(&self.port()), Rc::as_ptr(&self.fallback))
+    }
 }
 
 impl RoleStore for Resolved<dyn RoleStore> {

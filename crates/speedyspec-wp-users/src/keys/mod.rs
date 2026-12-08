@@ -40,7 +40,7 @@ pub use alphabet::{PASSWORD_CHARS, generate_key};
 pub use hash::{hash, hmac_hex};
 pub use nonce::{create_nonce, nonce_tick, php_concat, verify_nonce};
 pub use referer::{check_admin_referer, check_ajax_referer};
-pub use salt::{KEYS_UNAVAILABLE, salt};
+pub use salt::{KEYS_UNAVAILABLE, ensure, salt};
 
 /// `$object->$name`, as PHP reads a property (through `__get()` when the class has one), for the `WP_User` that
 /// `wp_get_current_user()` answers (`(int) $user->ID`, pluggable.php L2482 and L2548).

@@ -260,11 +260,17 @@ impl AjaxRefererCheck for NativeAjaxRefererCheck {
 
 /// The keys from Rust, bound at `KEYS`, through the same door as `wp_salt()` and `wp_hash()`: both read the port at
 /// `SALT_SOURCE`, so a PHP-bound `SaltSource` is honoured by [`Keys::salt`] and [`Keys::hash`] alike. Both fail
-/// closed: a stand-in key (the Secrets API could not answer) is never answered.
+/// closed: a stand-in key (the Secrets API could not answer) is never answered, and neither is an empty one (a `salt`
+/// filter or a PHP-bound `SaltSource` answering `''`, `'0'`, `null` or `false`), which would sign with an empty HMAC
+/// key. The PHP door is RC2's: `wp_salt()` answers whatever the filter gave.
 ///
 /// The stand-in flag lives in the request's [`SaltCache`], which only the native `SaltSource` fills. A PHP-bound
 /// `SaltSource` leaves no entry there, so its answer is trusted as the key it gives. `hash` computes before it checks
 /// the flag (the rule fills the cache); a stand-in's HMAC is dropped, never answered.
+///
+/// [`Keys::available`] computes the four schemes' keys the request hasn't yet (without the `salt` filter, so the
+/// request's hook trace is RC2's), then reads their flags: it answers whether the Secrets API can answer the keys,
+/// even first thing in a request. With a PHP-bound `SaltSource` it is `true`: that source is trusted, as above.
 pub struct NativeKeys;
 
 /// The error of a key that is only a stand-in.
@@ -272,6 +278,44 @@ fn stand_in(scheme: &str) -> UserError {
     UserError::Secrets(format!(
         "the {scheme} key is a per-request stand-in: the Secrets API could not answer"
     ))
+}
+
+/// The error of a key that PHP finds empty (`''` or `'0'`, as `null`, `false` and `0` become).
+fn empty_key(scheme: &str) -> UserError {
+    UserError::Secrets(format!(
+        "the {scheme} key is empty: the salt filter or the bound SaltSource answered a falsy value"
+    ))
+}
+
+/// Whether `key`, as `hash_hmac()` is given it, is one PHP finds falsy.
+fn is_empty_key(key: &[u8]) -> bool {
+    matches!(key, [] | [b'0'])
+}
+
+/// `wp_salt()` as [`Keys::hash`] reaches it through the rule: the port's answer, refused when it is a scalar PHP
+/// finds empty. An array or object goes on to the rule, which refuses it with `hash_hmac()`'s `TypeError`.
+struct NonEmpty<'a> {
+    salt: &'a dyn SaltSource,
+    scheme: &'a str,
+}
+
+impl SaltSource for NonEmpty<'_> {
+    fn wp_salt(&self, scheme: &HookValue) -> Result<HookValue, UserError> {
+        let answer = self.salt.wp_salt(scheme)?;
+        let value = rust_value(&answer)?;
+        if matches!(
+            value,
+            PhpValue::Null
+                | PhpValue::Bool(_)
+                | PhpValue::Int(_)
+                | PhpValue::Float(_)
+                | PhpValue::Str(_)
+        ) && is_empty_key(&to_php_string(&value))
+        {
+            return Err(empty_key(self.scheme));
+        }
+        Ok(answer)
+    }
 }
 
 /// The key `hash_hmac()` would be given, as `wp_hash()` hands it over: a string as itself, a scalar as PHP converts
@@ -300,17 +344,29 @@ impl Keys for NativeKeys {
             if shared.salt_cache().stand_in(scheme.as_bytes()) == Some(true) {
                 return Err(stand_in(scheme));
             }
-            Ok(Redacted::new(hmac_key(rust_value(&answer)?)?))
+            let key = hmac_key(rust_value(&answer)?)?;
+            if is_empty_key(&key) {
+                return Err(empty_key(scheme));
+            }
+            Ok(Redacted::new(key))
         })
     }
 
     fn hash(&self, data: &[u8], scheme: &str, algo: &str) -> Result<String, UserError> {
         keyed(|shared, ports| {
+            let salt = NonEmpty {
+                salt: ports.salt,
+                scheme,
+            };
+            let ports = KeyPorts {
+                salt: &salt,
+                ..*ports
+            };
             let hashed = speedyspec_wp_users::hash(
                 &PhpValue::Str(data.to_vec()),
                 &PhpValue::Str(scheme.as_bytes().to_vec()),
                 &PhpValue::Str(algo.as_bytes().to_vec()),
-                ports,
+                &ports,
             )?;
             if shared.salt_cache().stand_in(scheme.as_bytes()) == Some(true) {
                 return Err(stand_in(scheme));
@@ -325,10 +381,18 @@ impl Keys for NativeKeys {
     }
 
     fn available(&self) -> Result<bool, UserError> {
-        let cache = shared()?.salt_cache();
-        Ok(SCHEMES
-            .iter()
-            .all(|scheme| cache.stand_in(scheme.as_bytes()) != Some(true)))
+        keyed(|shared, ports| {
+            if !shared.salt_source.is_fallback() {
+                return Ok(true);
+            }
+            let cache = shared.salt_cache();
+            for scheme in SCHEMES {
+                speedyspec_wp_users::ensure(&PhpValue::Str(scheme.into()), &cache, ports)?;
+            }
+            Ok(SCHEMES
+                .iter()
+                .all(|scheme| cache.stand_in(scheme.as_bytes()) != Some(true)))
+        })
     }
 }
 

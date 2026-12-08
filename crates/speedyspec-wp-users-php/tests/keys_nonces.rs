@@ -22,7 +22,7 @@ use speedyspec_secrets_contracts::{
     SECRETS_STORE, Scope, Secret, SecretName, SecretsError, SecretsStore, Zeroizing,
 };
 use speedyspec_wp_users::KEYS_UNAVAILABLE;
-use speedyspec_wp_users_contracts::{KEYS, Keys, NONCES, Nonces};
+use speedyspec_wp_users_contracts::{KEYS, Keys, NONCES, Nonces, UserError};
 
 /// The fixture's administrator's id, as PHP code.
 const ADMIN: &str = "$GLOBALS['speedyspec_compat_keys_ids']['user:admin']";
@@ -338,6 +338,94 @@ fn main() {
             && matches!(php_hash, Ok(Value::Bool(true))),
         (bound_salt.is_ok(), bound_hash.is_ok()),
     );
+
+    // ----- Keys from Rust refuse an empty key: a PHP-bound SaltSource or a `salt` filter answering a falsy value is
+    // `UserError::Secrets`, never an empty HMAC key. The PHP door stays RC2's: wp_salt() answers what it was given.
+    for (name, code) in [
+        (
+            "rust_keys_refuse_an_empty_bound_salt_source",
+            "final class Guide_Empty_Salt implements SpeedySpec\\WpUsers\\SaltSource { \
+                 public function wp_salt($scheme) { return ''; } } \
+             SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\SaltSource', fn () => new Guide_Empty_Salt(), true); \
+             return '' === wp_salt('auth');",
+        ),
+        (
+            "rust_keys_refuse_a_zero_salt_filter",
+            "function guide_zero_salt($salt) { return '0'; } add_filter('salt', 'guide_zero_salt'); \
+             return '0' === wp_salt('auth');",
+        ),
+        (
+            "rust_keys_refuse_a_null_salt_filter",
+            "function guide_null_salt($salt) { return null; } add_filter('salt', 'guide_null_salt'); \
+             return null === wp_salt('auth');",
+        ),
+        (
+            "rust_keys_refuse_a_false_salt_filter",
+            "function guide_false_salt($salt) { return false; } add_filter('salt', 'guide_false_salt'); \
+             return false === wp_salt('auth');",
+        ),
+    ] {
+        support::fresh_secrets(container);
+        php.restart_request().unwrap();
+        php.eval("speedyspec://users/setup", &single).unwrap();
+        let php_door = php.eval("speedyspec://users/empty_salt", code);
+        let refused = |answer: Result<(), UserError>| matches!(answer, Err(UserError::Secrets(_)));
+        let salt = refused(keys.salt("auth").map(|_| ()));
+        let hash = refused(keys.hash(b"guide", "auth", "md5").map(|_| ()));
+        support::check(
+            &mut failures,
+            name,
+            matches!(php_door, Ok(Value::Bool(true))) && salt && hash,
+            (php_door.as_ref().map_err(|e| e.to_string()), salt, hash),
+        );
+    }
+
+    // ----- Keys::available() first thing in a request: it computes the four schemes without the `salt` filter, so it
+    // answers from the Secrets API, not from what the request happened to compute, and a later wp_salt() fires the
+    // one `salt` call RC2 makes.
+    for (name, down) in [
+        ("available_first_with_secrets_up", false),
+        ("available_first_with_secrets_down", true),
+    ] {
+        let store = container
+            .make_port::<dyn SecretsStore>(SECRETS_STORE)
+            .expect("the Secrets area binds its store");
+        if down {
+            let failing: Rc<dyn SecretsStore> = Rc::new(Unavailable);
+            container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(failing.clone()));
+        }
+        support::fresh_secrets(container);
+        php.restart_request().unwrap();
+        php.eval("speedyspec://users/setup", &single).unwrap();
+        php.eval(
+            "speedyspec://users/count_salt",
+            "function guide_count_salt($salt, $scheme) { $GLOBALS['guide_salts'][] = $scheme; return $salt; } \
+             $GLOBALS['guide_salts'] = array(); add_filter('salt', 'guide_count_salt', 10, 2); return true;",
+        )
+        .unwrap();
+        let before = support::logged(&booted.log, KEYS_UNAVAILABLE);
+        let available = keys.available();
+        let during = php.eval(
+            "speedyspec://users/salts_seen",
+            "return implode(',', $GLOBALS['guide_salts']);",
+        );
+        let later = php.eval(
+            "speedyspec://users/later_salt",
+            "$salt = wp_salt('auth'); $seen = implode(',', $GLOBALS['guide_salts']); \
+             return $seen . ':' . strlen($salt) . ':' . (int) ($salt === wp_salt('auth'));",
+        );
+        let logged = support::logged(&booted.log, KEYS_UNAVAILABLE) - before;
+        container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(store.clone()));
+        support::check(
+            &mut failures,
+            name,
+            matches!(available, Ok(a) if a != down)
+                && matches!(&during, Ok(Value::Str(s)) if s.is_empty())
+                && matches!(&later, Ok(Value::Str(s)) if s == "auth:128:1")
+                && logged == usize::from(down),
+            (&available, &during, &later, logged),
+        );
+    }
 
     // ----- Fail closed: with no Secrets API, each request has stand-in keys of its own that are never stored, a
     // nonce never verifies (not even in its own request), Rust's Keys refuse, and the area logs the failure once per

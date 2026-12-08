@@ -82,8 +82,8 @@ pub use grants::{
 pub use has_cap::{HasCapStart, has_cap_finish, has_cap_start};
 pub use keys::{
     KEYS_UNAVAILABLE, KeyPorts, PASSWORD_CHARS, PlainProperties, PropertyReader, SaltAnswer,
-    SaltCache, check_admin_referer, check_ajax_referer, create_nonce, generate_key, hash, hmac_hex,
-    nonce_tick, php_concat, salt, verify_nonce,
+    SaltCache, check_admin_referer, check_ajax_referer, create_nonce, ensure, generate_key, hash,
+    hmac_hex, nonce_tick, php_concat, salt, verify_nonce,
 };
 pub use map_meta_cap::{MapMetaCap, Reenter};
 pub use membership::{
