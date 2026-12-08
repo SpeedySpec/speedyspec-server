@@ -12,6 +12,42 @@
   "user": "administrator",
   "setup": [
     [
+      "thumbnail_size_w",
+      "150"
+    ],
+    [
+      "thumbnail_size_h",
+      "150"
+    ],
+    [
+      "thumbnail_crop",
+      "1"
+    ],
+    [
+      "medium_size_w",
+      "300"
+    ],
+    [
+      "medium_size_h",
+      "300"
+    ],
+    [
+      "large_size_w",
+      "1024"
+    ],
+    [
+      "large_size_h",
+      "1024"
+    ],
+    [
+      "upload_path",
+      ""
+    ],
+    [
+      "upload_url_path",
+      ""
+    ],
+    [
       "uploads_use_yearmonth_folders",
       "1"
     ]
@@ -56,8 +92,8 @@
         "uploadPaths": false,
         "uploadsTable": true
       },
-      "large_size_h": 1200,
-      "large_size_w": 1200,
+      "large_size_h": 1024,
+      "large_size_w": 1024,
       "legacySections": {
         "ajaxurl": "/wp-admin/admin-ajax.php",
         "scripts": [],
@@ -68,8 +104,8 @@
         "upload_path",
         "upload_url_path"
       ],
-      "medium_size_h": 400,
-      "medium_size_w": 400,
+      "medium_size_h": 300,
+      "medium_size_w": 300,
       "multisite": false,
       "notices": [
         {
@@ -77,9 +113,9 @@
           "type": "success"
         }
       ],
-      "thumbnail_crop": false,
-      "thumbnail_size_h": 200,
-      "thumbnail_size_w": 200,
+      "thumbnail_crop": true,
+      "thumbnail_size_h": 150,
+      "thumbnail_size_w": 150,
       "unshown": [],
       "uploads_use_yearmonth_folders": false
     },

@@ -14,7 +14,15 @@
   "user": "administrator",
   "watch": {
     "options": [
-      "blogname"
+      "blogname",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy",
+      "show_on_front"
     ]
   },
   "expect": {

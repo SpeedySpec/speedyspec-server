@@ -8,9 +8,22 @@
   "method": "POST",
   "body": {},
   "user": "administrator",
+  "setup": [
+    [
+      "wp_page_for_privacy_policy",
+      "3"
+    ]
+  ],
   "watch": {
     "options": [
-      "wp_page_for_privacy_policy"
+      "wp_page_for_privacy_policy",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "show_on_front"
     ]
   },
   "expect": {

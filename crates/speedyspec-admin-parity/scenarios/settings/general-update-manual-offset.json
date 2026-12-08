@@ -12,12 +12,52 @@
   "user": "administrator",
   "setup": [
     [
+      "blogname",
+      "Settings Parity"
+    ],
+    [
+      "blogdescription",
+      ""
+    ],
+    [
+      "site_icon",
+      "0"
+    ],
+    [
+      "users_can_register",
+      "0"
+    ],
+    [
+      "default_role",
+      "subscriber"
+    ],
+    [
+      "date_format",
+      "F j, Y"
+    ],
+    [
+      "time_format",
+      "g:i a"
+    ],
+    [
+      "start_of_week",
+      "1"
+    ],
+    [
+      "adminhash",
+      null
+    ],
+    [
+      "new_admin_email",
+      null
+    ],
+    [
       "timezone_string",
-      "Europe/Paris"
+      ""
     ],
     [
       "gmt_offset",
-      ""
+      "0"
     ]
   ],
   "watch": {
@@ -54,20 +94,32 @@
       "replace": "{site}"
     },
     {
-      "pattern": "[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}",
-      "replace": "{date}"
+      "pattern": "(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4}",
+      "replace": "{month} #, ####"
     },
     {
       "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
-      "replace": "{date}"
+      "replace": "####-##-##"
     },
     {
-      "pattern": "[0-9]{2}[/.][0-9]{2}[/.][0-9]{4}",
-      "replace": "{date}"
+      "pattern": "[0-9]{2}([/.])[0-9]{2}([/.])[0-9]{4}",
+      "replace": "##${1}##${2}####"
     },
     {
-      "pattern": "[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?( ?[apAP][mM])?",
-      "replace": "{time}"
+      "pattern": "(^|[^+0-9-])[0-9]{1,2}:[0-9]{2}",
+      "replace": "${1}#:##"
+    },
+    {
+      "pattern": "#:##:[0-9]{2}",
+      "replace": "#:##:##"
+    },
+    {
+      "pattern": "#:##( ?)(am|pm)",
+      "replace": "#:##${1}{ampm}"
+    },
+    {
+      "pattern": "#:##( ?)(AM|PM)",
+      "replace": "#:##${1}{AMPM}"
     },
     {
       "pattern": "\\b[0-9a-f]{32}\\b",
@@ -79,7 +131,7 @@
     "body": {
       "WPLANG": "",
       "blogdescription": "",
-      "blogname": "Locked",
+      "blogname": "Settings Parity",
       "choices": {
         "dateFormats": [
           {
@@ -129,15 +181,15 @@
         ],
         "timeFormats": [
           {
-            "example": "1:40 am",
+            "example": "3:04 am",
             "value": "g:i a"
           },
           {
-            "example": "1:40 AM",
+            "example": "3:04 AM",
             "value": "g:i A"
           },
           {
-            "example": "01:40",
+            "example": "03:04",
             "value": "H:i"
           }
         ],
@@ -2130,7 +2182,7 @@
           }
         ]
       },
-      "date_format": "Y-m-d",
+      "date_format": "F j, Y",
       "default_role": "subscriber",
       "gmt_offset": 2,
       "home": "http://localhost:8996",
@@ -2149,19 +2201,19 @@
           "type": "success"
         }
       ],
-      "pending_admin_email": "owner@example.com",
+      "pending_admin_email": "",
       "preview": {
-        "dateFormat": "2026-12-08",
+        "dateFormat": "December 8, 2026",
         "dstNotice": null,
         "localTime": {
           "format": "Local time is %s.",
-          "value": "2026-12-08 01:40:52"
+          "value": "2026-12-08 03:04:52"
         },
-        "timeFormat": "01:40",
+        "timeFormat": "3:04 am",
         "timezoneAbbr": "GMT+0200",
         "utcTime": {
           "format": "Universal time is %s.",
-          "value": "2026-12-07 23:40:52"
+          "value": "2026-12-08 01:04:52"
         }
       },
       "site_icon": {
@@ -2170,8 +2222,8 @@
         "url": ""
       },
       "siteurl": "http://localhost:8996",
-      "start_of_week": 0,
-      "time_format": "H:i",
+      "start_of_week": 1,
+      "time_format": "g:i a",
       "timezone_string": "UTC+2",
       "unshown": [],
       "users_can_register": false
@@ -2183,8 +2235,7 @@
       "allowed_options"
     ],
     "db_changes": [
-      "option gmt_offset = 1",
-      "option timezone_string = \"\""
+      "option gmt_offset = \"2\""
     ]
   }
 }

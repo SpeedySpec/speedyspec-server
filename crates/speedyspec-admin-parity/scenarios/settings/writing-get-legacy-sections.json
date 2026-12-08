@@ -9,6 +9,50 @@
   "user": "administrator",
   "setup": [
     [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_category",
+      "1"
+    ],
+    [
+      "default_post_format",
+      "0"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ],
+    [
       "acme_writing_note",
       "Shown"
     ]
@@ -122,9 +166,9 @@
       "mailserver_url": "mail.example.com",
       "multisite": false,
       "randomStrings": [
-        "AquuGwx9",
-        "LwDMoOx7",
-        "An4Jf7TN"
+        "3TtfQQwg",
+        "bkDtB3Ac",
+        "sFDe7awv"
       ],
       "unshown": []
     },

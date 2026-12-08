@@ -20,6 +20,54 @@
   "user": "administrator",
   "setup": [
     [
+      "blogname",
+      "Settings Parity"
+    ],
+    [
+      "blogdescription",
+      ""
+    ],
+    [
+      "site_icon",
+      "0"
+    ],
+    [
+      "users_can_register",
+      "0"
+    ],
+    [
+      "default_role",
+      "subscriber"
+    ],
+    [
+      "timezone_string",
+      ""
+    ],
+    [
+      "gmt_offset",
+      "0"
+    ],
+    [
+      "date_format",
+      "F j, Y"
+    ],
+    [
+      "time_format",
+      "g:i a"
+    ],
+    [
+      "start_of_week",
+      "1"
+    ],
+    [
+      "adminhash",
+      null
+    ],
+    [
+      "new_admin_email",
+      null
+    ],
+    [
       "acme_general_note",
       null
     ]
@@ -62,20 +110,32 @@
       "replace": "{site}"
     },
     {
-      "pattern": "[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}",
-      "replace": "{date}"
+      "pattern": "(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4}",
+      "replace": "{month} #, ####"
     },
     {
       "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
-      "replace": "{date}"
+      "replace": "####-##-##"
     },
     {
-      "pattern": "[0-9]{2}[/.][0-9]{2}[/.][0-9]{4}",
-      "replace": "{date}"
+      "pattern": "[0-9]{2}([/.])[0-9]{2}([/.])[0-9]{4}",
+      "replace": "##${1}##${2}####"
     },
     {
-      "pattern": "[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?( ?[apAP][mM])?",
-      "replace": "{time}"
+      "pattern": "(^|[^+0-9-])[0-9]{1,2}:[0-9]{2}",
+      "replace": "${1}#:##"
+    },
+    {
+      "pattern": "#:##:[0-9]{2}",
+      "replace": "#:##:##"
+    },
+    {
+      "pattern": "#:##( ?)(am|pm)",
+      "replace": "#:##${1}{ampm}"
+    },
+    {
+      "pattern": "#:##( ?)(AM|PM)",
+      "replace": "#:##${1}{AMPM}"
     },
     {
       "pattern": "\\b[0-9a-f]{32}\\b",
@@ -87,7 +147,7 @@
     "body": {
       "WPLANG": "",
       "blogdescription": "",
-      "blogname": "Edited",
+      "blogname": "Settings Parity",
       "choices": {
         "dateFormats": [
           {
@@ -137,15 +197,15 @@
         ],
         "timeFormats": [
           {
-            "example": "12:40 am",
+            "example": "1:04 am",
             "value": "g:i a"
           },
           {
-            "example": "12:40 AM",
+            "example": "1:04 AM",
             "value": "g:i A"
           },
           {
-            "example": "00:40",
+            "example": "01:04",
             "value": "H:i"
           }
         ],
@@ -2138,9 +2198,9 @@
           }
         ]
       },
-      "date_format": "Y-m-d",
+      "date_format": "F j, Y",
       "default_role": "subscriber",
-      "gmt_offset": 1,
+      "gmt_offset": 0,
       "home": "http://localhost:8996",
       "legacySections": {
         "ajaxurl": "/wp-admin/admin-ajax.php",
@@ -2177,28 +2237,16 @@
           "type": "success"
         }
       ],
-      "pending_admin_email": "owner@example.com",
+      "pending_admin_email": "",
       "preview": {
-        "dateFormat": "2026-12-08",
-        "dstNotice": [
-          {
-            "format": "This timezone is currently in standard time.",
-            "value": null
-          },
-          {
-            "format": "Daylight saving time begins on: %s.",
-            "value": "March 28, 2027 3:00 am"
-          }
-        ],
-        "localTime": {
-          "format": "Local time is %s.",
-          "value": "2026-12-08 00:40:52"
-        },
-        "timeFormat": "00:40",
-        "timezoneAbbr": "CET",
+        "dateFormat": "December 8, 2026",
+        "dstNotice": null,
+        "localTime": null,
+        "timeFormat": "1:04 am",
+        "timezoneAbbr": "GMT+0000",
         "utcTime": {
           "format": "Universal time is %s.",
-          "value": "2026-12-07 23:40:52"
+          "value": "2026-12-08 01:04:52"
         }
       },
       "site_icon": {
@@ -2207,9 +2255,9 @@
         "url": ""
       },
       "siteurl": "http://localhost:8996",
-      "start_of_week": 0,
-      "time_format": "H:i",
-      "timezone_string": "Europe/Paris",
+      "start_of_week": 1,
+      "time_format": "g:i a",
+      "timezone_string": "UTC+0",
       "unshown": [],
       "users_can_register": false
     },

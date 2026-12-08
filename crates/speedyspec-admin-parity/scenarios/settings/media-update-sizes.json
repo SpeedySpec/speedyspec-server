@@ -18,6 +18,18 @@
   "user": "administrator",
   "setup": [
     [
+      "upload_path",
+      ""
+    ],
+    [
+      "upload_url_path",
+      ""
+    ],
+    [
+      "uploads_use_yearmonth_folders",
+      "1"
+    ],
+    [
       "thumbnail_size_w",
       "150"
     ],

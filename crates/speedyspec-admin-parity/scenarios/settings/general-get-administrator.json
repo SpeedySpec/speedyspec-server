@@ -7,26 +7,88 @@
   "route": "/settings/general",
   "method": "GET",
   "user": "administrator",
+  "setup": [
+    [
+      "blogname",
+      "Settings Parity"
+    ],
+    [
+      "blogdescription",
+      ""
+    ],
+    [
+      "site_icon",
+      "0"
+    ],
+    [
+      "users_can_register",
+      "0"
+    ],
+    [
+      "default_role",
+      "subscriber"
+    ],
+    [
+      "timezone_string",
+      ""
+    ],
+    [
+      "gmt_offset",
+      "0"
+    ],
+    [
+      "date_format",
+      "F j, Y"
+    ],
+    [
+      "time_format",
+      "g:i a"
+    ],
+    [
+      "start_of_week",
+      "1"
+    ],
+    [
+      "adminhash",
+      null
+    ],
+    [
+      "new_admin_email",
+      null
+    ]
+  ],
   "mask": [
     {
       "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
       "replace": "{site}"
     },
     {
-      "pattern": "[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}",
-      "replace": "{date}"
+      "pattern": "(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4}",
+      "replace": "{month} #, ####"
     },
     {
       "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
-      "replace": "{date}"
+      "replace": "####-##-##"
     },
     {
-      "pattern": "[0-9]{2}[/.][0-9]{2}[/.][0-9]{4}",
-      "replace": "{date}"
+      "pattern": "[0-9]{2}([/.])[0-9]{2}([/.])[0-9]{4}",
+      "replace": "##${1}##${2}####"
     },
     {
-      "pattern": "[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?( ?[apAP][mM])?",
-      "replace": "{time}"
+      "pattern": "(^|[^+0-9-])[0-9]{1,2}:[0-9]{2}",
+      "replace": "${1}#:##"
+    },
+    {
+      "pattern": "#:##:[0-9]{2}",
+      "replace": "#:##:##"
+    },
+    {
+      "pattern": "#:##( ?)(am|pm)",
+      "replace": "#:##${1}{ampm}"
+    },
+    {
+      "pattern": "#:##( ?)(AM|PM)",
+      "replace": "#:##${1}{AMPM}"
     },
     {
       "pattern": "\\b[0-9a-f]{32}\\b",
@@ -42,23 +104,23 @@
       "choices": {
         "dateFormats": [
           {
-            "example": "December 7, 2026",
+            "example": "December 8, 2026",
             "value": "F j, Y"
           },
           {
-            "example": "2026-12-07",
+            "example": "2026-12-08",
             "value": "Y-m-d"
           },
           {
-            "example": "12/07/2026",
+            "example": "12/08/2026",
             "value": "m/d/Y"
           },
           {
-            "example": "07/12/2026",
+            "example": "08/12/2026",
             "value": "d/m/Y"
           },
           {
-            "example": "07.12.2026",
+            "example": "08.12.2026",
             "value": "d.m.Y"
           }
         ],
@@ -88,15 +150,15 @@
         ],
         "timeFormats": [
           {
-            "example": "11:40 pm",
+            "example": "1:04 am",
             "value": "g:i a"
           },
           {
-            "example": "11:40 PM",
+            "example": "1:04 AM",
             "value": "g:i A"
           },
           {
-            "example": "23:40",
+            "example": "01:04",
             "value": "H:i"
           }
         ],
@@ -2104,14 +2166,14 @@
       "new_admin_email": "admin@example.com",
       "pending_admin_email": "",
       "preview": {
-        "dateFormat": "December 7, 2026",
+        "dateFormat": "December 8, 2026",
         "dstNotice": null,
         "localTime": null,
-        "timeFormat": "11:40 pm",
+        "timeFormat": "1:04 am",
         "timezoneAbbr": "GMT+0000",
         "utcTime": {
           "format": "Universal time is %s.",
-          "value": "2026-12-07 23:40:50"
+          "value": "2026-12-08 01:04:50"
         }
       },
       "site_icon": {

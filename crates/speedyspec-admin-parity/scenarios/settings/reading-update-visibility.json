@@ -12,6 +12,34 @@
   "user": "administrator",
   "setup": [
     [
+      "show_on_front",
+      "posts"
+    ],
+    [
+      "page_on_front",
+      "0"
+    ],
+    [
+      "page_for_posts",
+      "0"
+    ],
+    [
+      "posts_per_page",
+      "10"
+    ],
+    [
+      "posts_per_rss",
+      "10"
+    ],
+    [
+      "rss_use_excerpt",
+      "0"
+    ],
+    [
+      "blog_charset",
+      "UTF-8"
+    ],
+    [
       "blog_public",
       "1"
     ]
@@ -112,12 +140,12 @@
           "type": "success"
         }
       ],
-      "page_for_posts": 6,
-      "page_on_front": 5,
-      "posts_per_page": 5,
-      "posts_per_rss": 7,
-      "rss_use_excerpt": "1",
-      "show_on_front": "page",
+      "page_for_posts": 0,
+      "page_on_front": 0,
+      "posts_per_page": 10,
+      "posts_per_rss": 10,
+      "rss_use_excerpt": "0",
+      "show_on_front": "posts",
       "unshown": [],
       "warnings": {
         "frontPage": false,

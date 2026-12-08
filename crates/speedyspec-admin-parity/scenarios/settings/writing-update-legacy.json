@@ -20,6 +20,50 @@
   "user": "administrator",
   "setup": [
     [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_category",
+      "1"
+    ],
+    [
+      "default_post_format",
+      "0"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ],
+    [
       "acme_writing_note",
       null
     ]
@@ -121,7 +165,7 @@
       },
       "default_category": 1,
       "default_email_category": 1,
-      "default_post_format": "aside",
+      "default_post_format": "0",
       "flags": {
         "blogPublic": false,
         "formatting": false,
@@ -168,9 +212,9 @@
         }
       ],
       "randomStrings": [
-        "A3zs7OLU",
-        "PA771NYx",
-        "ovImmVVM"
+        "m0VsqSmK",
+        "QNBo5fYQ",
+        "QdLYupIb"
       ],
       "unshown": []
     },

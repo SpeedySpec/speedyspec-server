@@ -10,6 +10,12 @@
     "page": 5
   },
   "user": "editor",
+  "setup": [
+    [
+      "wp_page_for_privacy_policy",
+      "3"
+    ]
+  ],
   "mask": [
     {
       "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",

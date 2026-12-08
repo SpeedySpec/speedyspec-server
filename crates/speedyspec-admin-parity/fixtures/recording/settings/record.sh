@@ -57,8 +57,10 @@ compose up -d wordpress-develop php mysql cli
 compose exec -T mysql sh -c 'mysqldump -uroot -ppassword --skip-dump-date --databases wordpress_develop 2>/dev/null' \
 	>"$SITE/seed.sql"
 
-# Every scenario sets the options it reads (`setup`), so the order matters only for rows: a recording starts from
-# the seed and the privacy page creation, which adds a page, records last of the privacy scenarios.
+# Every signed-in scenario of a screen sets all of that screen's options to the seed's values first (`setup`), then
+# its own, so its answer does not depend on the scenarios before it. Two exceptions, both met by file-name order:
+# `all-*` read the whole options table, and record first, from the seed; the privacy page creation adds a page, and
+# records last of the privacy scenarios (no screen after it lists draft pages).
 reset
 (cd "$CRATE" && PARITY_TRACE_DIR="$SITE/parity-trace" $PARITY record http://localhost:8996 "$CRATE/scenarios/settings")
 

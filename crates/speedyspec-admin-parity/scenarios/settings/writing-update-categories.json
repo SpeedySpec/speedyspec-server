@@ -13,6 +13,42 @@
   "user": "administrator",
   "setup": [
     [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ],
+    [
       "default_category",
       "1"
     ],
@@ -141,9 +177,9 @@
         }
       ],
       "randomStrings": [
-        "FvyMd6aZ",
-        "aujDn02f",
-        "QqYIMyOB"
+        "XEf6dOvY",
+        "6El7qLRx",
+        "If3gwSvu"
       ],
       "unshown": []
     },

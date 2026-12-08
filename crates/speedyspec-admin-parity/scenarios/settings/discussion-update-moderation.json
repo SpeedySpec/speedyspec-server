@@ -18,6 +18,78 @@
   "user": "administrator",
   "setup": [
     [
+      "default_pingback_flag",
+      "1"
+    ],
+    [
+      "default_ping_status",
+      "open"
+    ],
+    [
+      "default_comment_status",
+      "open"
+    ],
+    [
+      "require_name_email",
+      "1"
+    ],
+    [
+      "comment_registration",
+      "0"
+    ],
+    [
+      "close_comments_for_old_posts",
+      "0"
+    ],
+    [
+      "close_comments_days_old",
+      "14"
+    ],
+    [
+      "show_comments_cookies_opt_in",
+      "1"
+    ],
+    [
+      "thread_comments",
+      "1"
+    ],
+    [
+      "thread_comments_depth",
+      "5"
+    ],
+    [
+      "page_comments",
+      "0"
+    ],
+    [
+      "comments_per_page",
+      "50"
+    ],
+    [
+      "default_comments_page",
+      "newest"
+    ],
+    [
+      "comment_order",
+      "asc"
+    ],
+    [
+      "wp_notes_notify",
+      "1"
+    ],
+    [
+      "show_avatars",
+      "1"
+    ],
+    [
+      "avatar_rating",
+      "G"
+    ],
+    [
+      "avatar_default",
+      "mystery"
+    ],
+    [
       "comments_notify",
       "1"
     ],
@@ -98,58 +170,58 @@
     "status": 200,
     "body": {
       "avatarHtml": null,
-      "avatar_default": "identicon",
-      "avatar_rating": "PG",
+      "avatar_default": "mystery",
+      "avatar_rating": "G",
       "choices": {
         "avatarDefault": [
           {
             "label": "Mystery Person",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=mm&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=mm&f=y&r=g",
             "value": "mystery"
           },
           {
             "label": "Blank",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=blank&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=blank&f=y&r=g",
             "value": "blank"
           },
           {
             "label": "Gravatar Logo",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&f=y&r=g",
             "value": "gravatar_default"
           },
           {
             "label": "Identicon (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=identicon&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=identicon&f=y&r=g",
             "value": "identicon"
           },
           {
             "label": "Wavatar (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=wavatar&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=wavatar&f=y&r=g",
             "value": "wavatar"
           },
           {
             "label": "MonsterID (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=monsterid&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=monsterid&f=y&r=g",
             "value": "monsterid"
           },
           {
             "label": "Retro (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=retro&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=retro&f=y&r=g",
             "value": "retro"
           },
           {
             "label": "RoboHash (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=robohash&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=robohash&f=y&r=g",
             "value": "robohash"
           },
           {
             "label": "Initials (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=initials&f=y&r=pg&initials=ad",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=initials&f=y&r=g&initials=ad",
             "value": "initials"
           },
           {
             "label": "Color (Generated)",
-            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=color&f=y&r=pg",
+            "url": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=32&d=color&f=y&r=g",
             "value": "color"
           }
         ],
@@ -210,17 +282,17 @@
           }
         ]
       },
-      "close_comments_days_old": 30,
-      "close_comments_for_old_posts": true,
+      "close_comments_days_old": 14,
+      "close_comments_for_old_posts": false,
       "comment_max_links": 5,
       "comment_moderation": true,
-      "comment_order": "desc",
+      "comment_order": "asc",
       "comment_previously_approved": false,
-      "comment_registration": true,
+      "comment_registration": false,
       "comments_notify": false,
-      "comments_per_page": 20,
-      "default_comment_status": false,
-      "default_comments_page": "oldest",
+      "comments_per_page": 50,
+      "default_comment_status": true,
+      "default_comments_page": "newest",
       "default_ping_status": true,
       "default_pingback_flag": true,
       "disallowed_keys": "casino",
@@ -250,13 +322,17 @@
           "type": "success"
         }
       ],
-      "page_comments": true,
-      "require_name_email": false,
-      "show_avatars": false,
+      "page_comments": false,
+      "require_name_email": true,
+      "show_avatars": true,
       "show_comments_cookies_opt_in": true,
       "thread_comments": true,
-      "thread_comments_depth": 3,
-      "unshown": [],
+      "thread_comments_depth": 5,
+      "unshown": [
+        "comment_registration",
+        "close_comments_for_old_posts",
+        "page_comments"
+      ],
       "wp_notes_notify": true
     },
     "headers": [],

@@ -7,7 +7,48 @@
   "route": "/settings/media",
   "method": "GET",
   "user": "administrator",
-  "setup": [],
+  "setup": [
+    [
+      "thumbnail_size_w",
+      "150"
+    ],
+    [
+      "thumbnail_size_h",
+      "150"
+    ],
+    [
+      "thumbnail_crop",
+      "1"
+    ],
+    [
+      "medium_size_w",
+      "300"
+    ],
+    [
+      "medium_size_h",
+      "300"
+    ],
+    [
+      "large_size_w",
+      "1024"
+    ],
+    [
+      "large_size_h",
+      "1024"
+    ],
+    [
+      "upload_path",
+      ""
+    ],
+    [
+      "upload_url_path",
+      ""
+    ],
+    [
+      "uploads_use_yearmonth_folders",
+      "1"
+    ]
+  ],
   "ignore": [
     "/body/flags",
     "/body/large_size_h",
