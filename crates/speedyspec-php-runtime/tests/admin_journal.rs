@@ -526,13 +526,17 @@ async fn dispatch(env: &[(String, String)], route: &str) -> serde_json::Value {
 }
 
 /// The router names the journal only where it can work: the admin API's worker without a database does not register
-/// it, so `features` is empty. (With a database the route is registered, as the MySQL tests above show, and the
-/// router lists every registered journal route as `journal`: the shell's router test pins that.)
+/// it, so `features` holds only `live`. (With a database the route is registered, as the MySQL tests above show, and
+/// the router lists it as `journal`: the shell's router test pins that.)
 #[tokio::test(flavor = "current_thread")]
 async fn router_features_omit_journal_without_a_database() {
     let got = dispatch(&[admin_role()], "/ss-admin-api/v1/router").await;
     assert_eq!(got["status"], 200, "{got}");
-    assert_eq!(got["data"]["features"], serde_json::json!([]), "{got}");
+    assert_eq!(
+        got["data"]["features"],
+        serde_json::json!(["live"]),
+        "{got}"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
