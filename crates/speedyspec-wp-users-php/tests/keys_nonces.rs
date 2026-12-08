@@ -206,7 +206,11 @@ fn main() {
     // (`SpeedySpec\WpUsers\Php\stop()`). Nothing after the call runs, and the shutdown functions that run after it
     // get every error as RC2 raises it: the stop is silent only while it unwinds. (A bare `die( '-1' )` outside Ajax
     // ends the worker's process: Task 9's worker test, `ajax_die`, covers it.)
-    let report = std::env::temp_dir().join("speedyspec-users-keys-shutdown.json");
+    // The report file is this process's own, so two runs on one machine never share it.
+    let report = std::env::temp_dir().join(format!(
+        "speedyspec-users-keys-shutdown-{}.json",
+        std::process::id()
+    ));
     for (name, handler) in [
         // wp_nonce_ays()'s wp_die() returns; RC2 then calls die().
         (
@@ -261,8 +265,8 @@ fn main() {
         support::check(
             &mut failures,
             name,
-            seen == want && !matches!(ended, Ok(Value::Str(ref s)) if s == "returned"),
-            (&seen, ended.is_ok()),
+            seen == want && matches!(ended, Err(speedyspec_php::PhpError::Exit(_))),
+            (&seen, ended.as_ref().map_err(|e| e.to_string())),
         );
     }
     let _ = std::fs::remove_file(&report);
