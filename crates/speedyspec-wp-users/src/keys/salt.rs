@@ -6,10 +6,14 @@
 //! secret. An unknown scheme has one key and salts it with `hash_hmac( 'md5', $scheme, $key )`. The `salt` filter
 //! runs on every call.
 //!
-//! Where RC2 calls `get_site_option()`, `wp_generate_password()` and `update_site_option()`, the chain reads the
+//! Where RC2 calls `get_site_option()`, `wp_generate_password()` and `update_site_option()`, the lookup reads the
 //! secret `speedyspec.salt.{scheme}_{type}` instead; with none, it imports WordPress's truthy option row once, or
 //! generates a key, through `get_or_create`. It never writes the row, and it doesn't run
 //! `wp_prime_site_option_caches()` (documented breaks).
+//!
+//! Patterns: a Composed Method over a fixed lookup order (constants, secret, one-time import, generate):
+//! `compute` for the constants, `from_secrets` and `read_or_create` for the rest. RC2 fixes the order, so no
+//! link is inserted or reordered.
 
 use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
