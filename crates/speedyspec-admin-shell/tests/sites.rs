@@ -310,3 +310,27 @@ fn members_unbound_is_the_reference_answer_with_the_header() {
     assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
     assert_eq!(json(&reply.body), serde_json::json!([site(1, "My Site")]));
 }
+
+#[test]
+fn live_calls_name_unavailable_areas_in_the_body() {
+    let mut unbound = World::new();
+    unbound.multisite = true;
+    unbound.my_sites = None;
+    let unbound = Rc::new(unbound);
+    let reply = unbound.get(SITES, Some(7), &[], &[("X-SS-Live", "websocket")]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        json(&reply.body),
+        serde_json::json!({"sites": [], "unavailable": ["sites"]})
+    );
+    assert!(header(&reply, "X-SS-Admin-Unavailable").is_none());
+
+    // Every area answered: the list is empty, and the sites are the REST body.
+    let world = network();
+    let rest = get(&world, Some(7), &[]);
+    let live = world.get(SITES, Some(7), &[], &[("X-SS-Live", "webtransport")]);
+    assert_eq!(
+        json(&live.body),
+        serde_json::json!({"sites": json(&rest.body), "unavailable": []})
+    );
+}
