@@ -330,7 +330,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -7736,9 +7736,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-diff"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc19c6573cb56bc3e74f90df1674799a652d80e0d9cab7eae03ece5ea8dcdeda"
+checksum = "f112773f3683c5514e2f85ecdf4afb3d9fa1726ea2664c04fd58c241385872d7"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.2",
