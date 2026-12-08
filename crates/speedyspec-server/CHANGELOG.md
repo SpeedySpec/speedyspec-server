@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.7...speedyspec-server-v0.5.0) (2026-12-07)
+
+
+### Features
+
+* **server:** live mounts for WebSocket and WebTransport ([#212](https://github.com/SpeedySpec/speedyspec-server/issues/212)) ([e28c201](https://github.com/SpeedySpec/speedyspec-server/commit/e28c2011e13d8875ca16d94b9f1e5743496976df))
+
 ## [0.4.7](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.6...speedyspec-server-v0.4.7) (2026-12-05)
 
 ## [0.4.6](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.5...speedyspec-server-v0.4.6) (2026-12-05)
