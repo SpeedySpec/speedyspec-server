@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-server-infra-minisign"
-version = "0.2.1"
+version = "0.2.2"
 publish = false
 description = "Minisign signature checks for SpeedySpec server releases."
 edition.workspace = true

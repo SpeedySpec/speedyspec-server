@@ -396,9 +396,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-hooks"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "907582d5abbf9daa6cad7439e3faf944d6cc1053dbbc97f891b2eff0f8015041"
+checksum = "377df723fb74679feb5ade5233b9b6db8c93c782a6f3bc4e75de063d3fc704b3"
 dependencies = [
  "serde",
 ]
@@ -417,9 +417,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-hooks"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9545e2d38ee32bf6cc3963ffcf73845ab639f4e1f0fe9ffa2a028b3791b39f07"
+checksum = "68ca4586724bf14ab6affe0f2ce07217f47e5c1c4e84b6a859477f718883e28b"
 dependencies = [
  "indexmap",
  "speedyspec-container",
@@ -430,18 +430,18 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-hooks-contracts"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ffd05b4be01feb3eca07168ea8540e0a38916bea7818274605730e940d5d984a"
+checksum = "c0209f21d2a521bcb0f8bc3c0c80d2a57f2d682c5a95cb06275ebc200857bf59"
 dependencies = [
  "speedyspec-hooks",
 ]
 
 [[package]]
 name = "speedyspec-wp-hooks-memory"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50d254b40fed67b712e28b052433089a4f1cc7a2e45ec453366d3d0787bdcf30"
+checksum = "7d3f37e67aa7826e2fa0a8736bbf0c0cfee2679ad4e05ab5c993c0ef9c5140fe"
 dependencies = [
  "indexmap",
  "speedyspec-wp-hooks",

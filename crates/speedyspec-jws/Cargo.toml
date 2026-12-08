@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-jws"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "Compact JWS with HS256 only: the signing and verification shared by the admin session tokens and the identity assertion."
 edition.workspace = true
