@@ -1,0 +1,41 @@
+{
+  "name": "discussion-update-invalid-comment-order",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/discussion",
+  "method": "POST",
+  "body": {
+    "comment_order": "sideways"
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "comment_order": {
+            "code": "rest_not_in_enum",
+            "data": null,
+            "message": "comment_order is not one of asc and desc."
+          }
+        },
+        "params": {
+          "comment_order": "comment_order is not one of asc and desc."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): comment_order"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

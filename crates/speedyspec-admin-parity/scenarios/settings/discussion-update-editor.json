@@ -1,0 +1,132 @@
+{
+  "name": "discussion-update-editor",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/discussion",
+  "method": "POST",
+  "body": {},
+  "user": "editor",
+  "setup": [
+    [
+      "default_pingback_flag",
+      "1"
+    ],
+    [
+      "default_ping_status",
+      "open"
+    ],
+    [
+      "default_comment_status",
+      "open"
+    ],
+    [
+      "require_name_email",
+      "1"
+    ],
+    [
+      "comment_registration",
+      "0"
+    ],
+    [
+      "close_comments_for_old_posts",
+      "0"
+    ],
+    [
+      "close_comments_days_old",
+      "14"
+    ],
+    [
+      "show_comments_cookies_opt_in",
+      "1"
+    ],
+    [
+      "thread_comments",
+      "1"
+    ],
+    [
+      "thread_comments_depth",
+      "5"
+    ],
+    [
+      "page_comments",
+      "0"
+    ],
+    [
+      "comments_per_page",
+      "50"
+    ],
+    [
+      "default_comments_page",
+      "newest"
+    ],
+    [
+      "comment_order",
+      "asc"
+    ],
+    [
+      "comments_notify",
+      "1"
+    ],
+    [
+      "moderation_notify",
+      "1"
+    ],
+    [
+      "wp_notes_notify",
+      "1"
+    ],
+    [
+      "comment_moderation",
+      "0"
+    ],
+    [
+      "comment_previously_approved",
+      "1"
+    ],
+    [
+      "comment_max_links",
+      "2"
+    ],
+    [
+      "moderation_keys",
+      ""
+    ],
+    [
+      "disallowed_keys",
+      ""
+    ],
+    [
+      "show_avatars",
+      "1"
+    ],
+    [
+      "avatar_rating",
+      "G"
+    ],
+    [
+      "avatar_default",
+      "mystery"
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to manage options for this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

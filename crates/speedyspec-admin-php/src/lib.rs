@@ -43,6 +43,8 @@ mod privacy;
 mod privacy_step;
 mod redirect_class;
 mod release;
+mod settings;
+mod settings_ports;
 mod shell;
 mod stubs;
 mod wordpress_files;
@@ -87,7 +89,12 @@ pub use people::{PhpColorSchemes, PhpPeopleHelpers, PhpProfilePage};
 pub use people_form::PhpFormHooks;
 pub use privacy::PhpPrivacyHelpers;
 pub use privacy_step::PhpPrivacyStep;
-pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
+pub use release::{
+    PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, SETTINGS_FUNCTIONS, prepare_release, strip_ported,
+    strip_settings,
+};
+pub use settings::{ExitAwareSections, GuardedPrivacyPolicy, PhpSettingsHelpers};
+pub use settings_ports::{GuardedAllowedOptions, GuardedOptions};
 pub use shell::{
     PhpDatabaseHealth, PhpNetworkOptions, PhpOptions, PhpResponseCookies, PhpShellHelpers,
     PhpShellHooks,
@@ -345,6 +352,8 @@ impl AdminArea {
         use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
         use speedyspec_wp_scripts_contracts::keys::{SCRIPT_MODULES, SCRIPTS, STYLES};
         use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+        use speedyspec_wp_settings_contracts::keys::{ALLOWED_OPTIONS, SETTINGS_ERRORS};
+        use speedyspec_wp_settings_contracts::{AllowedOptions, SettingsErrors};
         use speedyspec_wp_sites_contracts::{MySites, keys::MY_SITES};
         use speedyspec_wp_users_contracts as users;
 
@@ -360,6 +369,18 @@ impl AdminArea {
         let scripts = port!(dyn Dependencies, SCRIPTS);
         let styles = port!(dyn Dependencies, STYLES);
         let hosting = self.state.hosting.borrow().clone();
+        // One helpers instance: the guarded settings port keeps a die where `take_failure()` reads it.
+        let helpers = Rc::new(
+            PhpShellHelpers::new(hosting)
+                .with_classic_admin(self.classic_admin())
+                .with_dependencies(scripts.clone(), styles.clone()),
+        );
+        let settings_allowed = port!(dyn AllowedOptions, ALLOWED_OPTIONS).map(|inner| {
+            Rc::new(GuardedAllowedOptions {
+                inner,
+                helpers: helpers.clone(),
+            }) as Rc<dyn AllowedOptions>
+        });
         speedyspec_admin_shell::ShellPorts {
             identity,
             pages: self.pages(),
@@ -376,6 +397,8 @@ impl AdminArea {
             changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
             nonces: port!(dyn users::Nonces, users::NONCES),
             sites: port!(dyn MySites, MY_SITES),
+            settings_allowed,
+            settings_errors: port!(dyn SettingsErrors, SETTINGS_ERRORS),
             text_domains: port!(dyn TextDomainDirectories, TEXT_DOMAIN_DIRECTORIES),
             translation_files,
             screens: screens.clone(),
@@ -388,11 +411,7 @@ impl AdminArea {
             ),
             classic_admin: Rc::new(self.classic_admin()),
             cookies: Rc::new(PhpResponseCookies),
-            helpers: Rc::new(
-                PhpShellHelpers::new(hosting)
-                    .with_classic_admin(self.classic_admin())
-                    .with_dependencies(scripts, styles),
-            ),
+            helpers,
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,
@@ -472,6 +491,18 @@ impl AdminArea {
             ),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
         }
+    }
+
+    /// The settings screens' ports for the current request, over `shell` (the shell's ports for the same request) and
+    /// `hooks` (the Hook API PHP's `add_filter()` uses): the settings helpers in PHP, every area resolved from the
+    /// container (`None` where nothing is bound), and a fresh collector of the areas a save skipped. The shell's helpers
+    /// are replaced by the ones the settings helpers keep their failures in, so `take_failure()` sees them all.
+    pub fn settings_ports(
+        &self,
+        shell: speedyspec_admin_shell::ShellPorts,
+        hooks: Rc<dyn speedyspec_wp_hooks_contracts::HookApi>,
+    ) -> speedyspec_admin_settings::SettingsPorts {
+        settings::settings_ports(self, shell, hooks)
     }
 
     /// The PHP functions' declarations, for PHPStorm stubs.
