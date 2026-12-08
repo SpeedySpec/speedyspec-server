@@ -12,7 +12,7 @@
 //! bearer answers `true` there, so the cookie nonce check (`rest_cookie_check_errors`, at 100) is skipped: a bearer is
 //! not an ambient credential, so it needs no `wp_rest` nonce.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use speedyspec_admin::optional_port;
 use speedyspec_container::Container;
@@ -40,6 +40,13 @@ enum Status {
 
 thread_local! {
     static STATUS: Cell<Status> = const { Cell::new(Status::None) };
+    /// The session verifier of the bearer that authenticated this request (its claims' `session`).
+    static SESSION: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// The WordPress session verifier of the bearer token that authenticated this request, if one did.
+pub(crate) fn bearer_session() -> Option<String> {
+    SESSION.with(|s| s.borrow().clone())
 }
 
 /// The longest `Authorization` header read; a longer bearer is refused unread.
@@ -95,6 +102,7 @@ fn add_filter(hook: &str, callback: &str, priority: i64) {
 /// a panic in teardown), and the callbacks go on their filters.
 pub(crate) fn request_start() {
     STATUS.with(|s| s.set(Status::None));
+    SESSION.with(|s| s.borrow_mut().take());
     let exists = call("function_exists", &[Value::Str("add_filter".into())]);
     if !exists.is_ok_and(|v| truthy(&v)) {
         return;
@@ -106,6 +114,7 @@ pub(crate) fn request_start() {
 /// The request ended: what the bearer did is forgotten.
 pub(crate) fn request_end() {
     STATUS.with(|s| s.set(Status::None));
+    SESSION.with(|s| s.borrow_mut().take());
 }
 
 /// The request's `Authorization` header, read through the compiler so the JIT `$_SERVER` is filled: as
@@ -139,13 +148,16 @@ fn is_api_request() -> bool {
     .is_ok_and(|v| truthy(&v))
 }
 
-/// The user `token` names, when the bound [`SessionTokens`] verifies it. Unbound, or failing to build, verifies
-/// nothing.
-fn verify(container: &Container, token: &str) -> Option<i64> {
+/// The user `token` names and its session verifier, when the bound [`SessionTokens`] verifies it. Unbound, or
+/// failing to build, verifies nothing.
+fn verify(container: &Container, token: &str) -> Option<(i64, String)> {
     let tokens = optional_port::<dyn SessionTokens>(container, SESSION_TOKENS)
         .ok()
         .flatten()?;
-    tokens.verify(token).ok().map(|claims| claims.user.0)
+    tokens
+        .verify(token)
+        .ok()
+        .map(|claims| (claims.user.0, claims.session))
 }
 
 /// `_ss_admin_bearer_determine_current_user( $input_user )`.
@@ -168,8 +180,9 @@ pub(crate) fn determine_current_user(
         return Ok(input);
     }
     match token.and_then(|token| verify(container, token)) {
-        Some(user) if user > 0 => {
+        Some((user, session)) if user > 0 => {
             STATUS.with(|s| s.set(Status::Authenticated));
+            SESSION.with(|s| *s.borrow_mut() = Some(session));
             Ok(Value::Int(user))
         }
         _ => {
@@ -201,8 +214,9 @@ pub(crate) fn authentication_errors(args: &[Value]) -> Result<Value, NativeError
 pub(crate) fn soil(dirty: bool) -> bool {
     if dirty {
         STATUS.with(|s| s.set(Status::Authenticated));
+        SESSION.with(|s| *s.borrow_mut() = Some("verifier".into()));
     }
-    STATUS.with(Cell::get) == Status::None
+    STATUS.with(Cell::get) == Status::None && bearer_session().is_none()
 }
 
 #[cfg(test)]

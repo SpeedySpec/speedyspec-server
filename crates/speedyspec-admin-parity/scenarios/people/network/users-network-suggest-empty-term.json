@@ -1,0 +1,29 @@
+{
+  "name": "users-network-suggest-empty-term",
+  "enabled": false,
+  "note": "stand-in: the replay's stand-in app is a single site (no multisite), and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/suggest",
+  "method": "GET",
+  "query": [
+    [
+      "term",
+      "**"
+    ]
+  ],
+  "user": "administrator",
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": [],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

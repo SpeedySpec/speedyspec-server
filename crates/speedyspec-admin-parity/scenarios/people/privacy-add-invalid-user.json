@@ -1,0 +1,63 @@
+{
+  "name": "privacy-add-invalid-user",
+  "enabled": false,
+  "note": "privacy: unbound on the replay's worker, which has no database, so the route answers 501 privacy",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests",
+  "method": "POST",
+  "body": {
+    "type": "remove_personal_data",
+    "user": "nobody"
+  },
+  "user": "administrator",
+  "watch": {
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'user_request'",
+        "mask": [
+          "post_date",
+          "post_date_gmt",
+          "post_modified",
+          "post_modified_gmt",
+          "post_password"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "post_id IN (SELECT ID FROM wp_posts WHERE post_type = 'user_request')",
+        "mask": [
+          "meta_value"
+        ]
+      }
+    ]
+  },
+  "ignore": [
+    "/body/list"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "list": "(ignored)",
+      "notices": [
+        {
+          "code": "username_or_email_for_privacy_request",
+          "markup": "Unable to add this request. A valid email address or username must be supplied.",
+          "type": "error"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

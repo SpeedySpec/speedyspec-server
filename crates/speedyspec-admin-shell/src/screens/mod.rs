@@ -83,14 +83,7 @@ fn footer_hooks(hook_suffix: &str) -> [String; 4] {
 
 /// PHP's `rawurlencode()`: a query value as one piece of `admin.php?page=…`.
 fn query_value(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            b => format!("%{b:02X}"),
-        })
-        .collect()
+    speedyspec_admin::text::rawurlencode(text)
 }
 
 /// What the page's steps printed so far, shared with the exit answer (built when an `exit` ends the script).

@@ -1,0 +1,32 @@
+{
+  "name": "users-create-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/users",
+  "method": "POST",
+  "body": {
+    "fields": {
+      "user_login": "newbie",
+      "email": "newbie@example.com",
+      "pass1": "Parity-Pass-1!",
+      "pass2": "Parity-Pass-1!",
+      "role": "author"
+    }
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "users",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

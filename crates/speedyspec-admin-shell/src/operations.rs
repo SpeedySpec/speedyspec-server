@@ -136,7 +136,9 @@ pub fn shell_operations(ports: PortsFactory) -> Vec<ShellOperation> {
     ]
 }
 
-fn operation(
+/// One operation over the `rest` transport, with an open input, any output, and [`Everyone`] as its permission: the
+/// handler checks who may call. Area crates build theirs with it too.
+pub fn operation(
     name: &str,
     kind: Kind,
     title: &str,
@@ -203,6 +205,27 @@ fn page_args(mut operation: ShellOperation) -> ShellOperation {
                 argument("Admin context of the page: site, network or user (default site)."),
             ),
         ]),
+        additional_properties: true,
+    });
+    operation
+}
+
+/// Declares the route parameter `id` (the id of the user or request the route names; the route always has it) on an
+/// operation's input, which stays an open object. Declared, not constrained (`Any`, not required): the REST transport
+/// refuses a binding whose route parameter is not an input, and the handler checks `id` itself, as
+/// `WP_REST_Request::has_valid_params()` does. For the area crates' operations whose route has an `{id}`.
+pub fn with_route_id(mut operation: ShellOperation) -> ShellOperation {
+    operation.spec.input.schema = Schema::of(SchemaKind::Object {
+        properties: IndexMap::from([(
+            "id".to_owned(),
+            Property {
+                schema: Schema {
+                    description: Some("The id the route names.".to_owned()),
+                    ..Schema::of(SchemaKind::Any)
+                },
+                required: false,
+            },
+        )]),
         additional_properties: true,
     });
     operation
@@ -286,7 +309,7 @@ fn screen_post_args(operation: ShellOperation) -> ShellOperation {
 }
 
 /// The neutral value as its own value object: the handler reads the request, not a typed input.
-struct Neutral;
+pub struct Neutral;
 
 impl ContractMapper for Neutral {
     fn type_name(&self) -> &str {
@@ -309,7 +332,7 @@ impl ContractMapper for Neutral {
 }
 
 /// Everyone may call: the handler checks who may, as its reference's permission callback does.
-struct Everyone;
+pub struct Everyone;
 
 impl PermissionCheck for Everyone {
     fn check(&self, _: &Caller, _: &dyn Any) -> Result<(), OperationError> {
