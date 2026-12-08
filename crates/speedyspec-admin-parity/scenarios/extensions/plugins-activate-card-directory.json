@@ -1,0 +1,157 @@
+{
+  "name": "plugins-activate-card-directory",
+  "enabled": false,
+  "note": "needs plugins: the card's plugin information is the extension-directory area's too",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/activate",
+  "method": "POST",
+  "body": {
+    "plugin": "hello.php",
+    "screen": "plugin-install"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "active_plugins",
+      []
+    ],
+    [
+      "recently_activated",
+      []
+    ],
+    [
+      "auto_update_plugins",
+      []
+    ]
+  ],
+  "plugins": [
+    "parity-directory",
+    "parity-api-args"
+  ],
+  "watch": {
+    "hooks": [
+      "activate_plugin",
+      "activated_plugin",
+      "deactivate_plugin",
+      "deactivated_plugin",
+      "resume_plugin",
+      "handle_bulk_actions-plugins",
+      "delete_plugin",
+      "deleted_plugin",
+      "upgrader_process_complete",
+      "wp_redirect",
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "options": [
+      "active_plugins",
+      "recently_activated",
+      "auto_update_plugins"
+    ],
+    "headers": [
+      "X-Parity-Api-Args"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "activate": "plugin",
+      "card": {
+        "actionsHtml": null,
+        "activeInstalls": "1,000+ Active Installations",
+        "author": "By <a href=\"https://example.org/parity\">Parity &amp; Co</a>",
+        "button": {
+          "action": "install",
+          "ariaLabel": null,
+          "disabled": true,
+          "file": null,
+          "label": "Install Now",
+          "request": null
+        },
+        "compatibility": {
+          "notice": null,
+          "php": true,
+          "status": "compatible",
+          "tested": true,
+          "text": "<strong>Compatible</strong> with your version of WordPress",
+          "wordpress": true
+        },
+        "dependencies": {
+          "names": [
+            {
+              "detailsSlug": "parity-doomed",
+              "name": "Parity Directory Plugin"
+            },
+            {
+              "detailsSlug": "parity-missing-dependency",
+              "name": "Parity Directory Plugin"
+            }
+          ],
+          "text": "Additional plugins are required"
+        },
+        "description": "A plugin the parity fixture describes.",
+        "detailsAction": true,
+        "detailsSlug": "hello",
+        "group": null,
+        "icon": "https://example.org/icon.png",
+        "lastUpdated": "{time} ago",
+        "name": "Parity Directory Plugin",
+        "rating": {
+          "count": 10,
+          "countText": "10",
+          "empty": 0,
+          "full": 4,
+          "half": 1,
+          "label": "4.5 rating based on 10 ratings",
+          "value": 4.5
+        },
+        "slug": "hello"
+      },
+      "plugin": "hello.php",
+      "pluginName": "Hello Dolly",
+      "slug": "hello"
+    },
+    "headers": [
+      [
+        "X-Parity-Api-Args",
+        "[\"plugin_information\",{\"slug\":\"parity-missing-dependency\",\"locale\":\"en_US\",\"wp_version\":\"7.2\"}]"
+      ]
+    ],
+    "hooks": [
+      "activate_plugin",
+      "activated_plugin",
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "db_changes": [
+      "option active_plugins = [\"hello.php\"]"
+    ]
+  }
+}

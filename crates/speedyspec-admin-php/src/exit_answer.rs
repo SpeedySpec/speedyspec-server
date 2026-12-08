@@ -12,12 +12,26 @@
 //! - a page's data callback that exited ([`crate::callables`]): the answer its caller set ([`set_data_answer`]: the
 //!   router's whole answer with no data), else that of a failed data callback, empty data (the reference has none:
 //!   its `_wp_admin_capture_value()` lets an `exit` end the request);
+//! - extension code that ended the request while the extension guard ran it ([`crate::extensions`]): the answer the
+//!   route gave the guard ([`set_extension_answer`]), told whether the request ends on a fatal error or an `exit`, and
+//!   the first redirect the code made (`_wp_admin_code_guard_shutdown()`);
+//! - a request that ends while a route's answer guard is armed ([`arm_fatal_answer`]): that answer
+//!   (`_wp_admin_plugin_answer_guard_shutdown()`). The guard is armed until the REST server reaches
+//!   `rest_pre_serve_request` (the dispatch is over: no `exit` ended it) or is about to echo the answer
+//!   (`rest_pre_echo_response`, where the reference closes it). The native Rust REST server fires the first and never
+//!   the second, and sends its own (filtered) answer: a guard left armed would replace it at shutdown. Still armed at
+//!   shutdown, the request ended before its answer was served, on a fatal error or on an uncaught `Error` (which this
+//!   runtime ends a script with without recording it in `error_get_last()`). An `exit` in that window is answered
+//!   too, where the reference leaves the request alone: PHP cannot tell it from an uncaught throwable at shutdown, and
+//!   the JSON answer beats an empty or HTML body. Closing at `rest_pre_serve_request` leaves out one window the
+//!   reference covers: a fatal error while WordPress's `serve_request()` embeds linked resources, after that filter;
 //! - else a request that ended during the guarded `admin_init` ([`crate::admin_init_guard`]): the reference's 409
 //!   `admin_init_redirect` error;
 //! - else nothing: the request ended on its own terms.
 //!
 //! An exit during `dispatch()` never reaches `rest_pre_serve_request`, where the admin API's CORS answer is sent
-//! (`speedyspec-rest-php`'s decorator), so for a `ss-admin-api/v1` request this path sends it itself: the allow list's
+//! (`speedyspec-rest-php`'s decorator), so for a `ss-admin-api/v1` request (`crate::admin_request`, which also knows
+//! the request on `init`, before it is parsed) this path sends it itself: the allow list's
 //! headers for an allowed `Origin`, none for any other, after taking back the `Access-Control-*` headers WordPress's
 //! `serve_request()` sends to every origin; and `Vary: Origin` always.
 //!
@@ -27,7 +41,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use speedyspec_admin::cors::CorsPolicy;
-use speedyspec_admin_contracts::NAMESPACE;
+use speedyspec_admin_extensions::{GuardEnding, GuardExitAnswer};
 use speedyspec_admin_shell::{DataExitAnswer, ScreenExitAnswer};
 use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Value as Neutral;
@@ -81,6 +95,103 @@ thread_local! {
     static DATA_ANSWER: RefCell<Option<DataExitAnswer>> = const { RefCell::new(None) };
     static SCREEN_ANSWER: RefCell<Option<ScreenExitAnswer>> = const { RefCell::new(None) };
     static EXITING: Cell<bool> = const { Cell::new(false) };
+    /// The extension guard's answer while it runs extension code, and the redirect that code made before an exit.
+    static EXTENSION: RefCell<Option<ExtensionExit>> = const { RefCell::new(None) };
+    /// The answer guard's answer, once armed.
+    static ARMED: RefCell<Option<(u16, Neutral)>> = const { RefCell::new(None) };
+    /// Whether the answer guard's REST server callbacks are on their filters in this request.
+    static GUARD_HOOKED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The answer guard's `rest_pre_echo_response` callback.
+pub(crate) const ANSWER_GUARD_ECHO: &str = "_wp_admin_answer_guard_echo";
+/// The answer guard's `rest_pre_serve_request` callback.
+pub(crate) const ANSWER_GUARD_SERVE: &str = "_wp_admin_answer_guard_serve";
+
+/// The extension guard's part of the exit path: the answer the route gave it, and the first redirect the guarded code
+/// made (known once the guard saw the code end the script).
+#[derive(Clone)]
+pub(crate) struct ExtensionExit {
+    pub(crate) answer: GuardExitAnswer,
+    pub(crate) redirected: Option<String>,
+}
+
+/// Sets the extension guard's answer (`None`: the guard is disarmed), giving the one it replaces (a guard run inside
+/// another puts the outer one's back).
+pub(crate) fn set_extension_answer(exit: Option<ExtensionExit>) -> Option<ExtensionExit> {
+    EXTENSION.with(|e| std::mem::replace(&mut *e.borrow_mut(), exit))
+}
+
+/// Keeps the first redirect the guarded code made, for the extension guard's answer at shutdown.
+pub(crate) fn set_extension_redirect(redirected: Option<String>) {
+    EXTENSION.with(|e| {
+        if let Some(exit) = e.borrow_mut().as_mut() {
+            exit.redirected = redirected;
+        }
+    });
+}
+
+/// Arms the answer guard: a request that ends before the REST server sends its answer answers `status` with `body`.
+/// The guard's callbacks go on `rest_pre_echo_response` and `rest_pre_serve_request` (last) once per request.
+pub(crate) fn arm_fatal_answer(status: u16, body: Neutral) {
+    ARMED.with(|a| *a.borrow_mut() = Some((status, body)));
+    if GUARD_HOOKED.with(Cell::get) {
+        return;
+    }
+    let hooked = [
+        ("rest_pre_echo_response", ANSWER_GUARD_ECHO, 1),
+        ("rest_pre_serve_request", ANSWER_GUARD_SERVE, 4),
+    ]
+    .iter()
+    .all(|(hook, callback, accepted)| {
+        crate::wp::call(
+            "add_filter",
+            &[
+                Value::Str((*hook).into()),
+                Value::Str((*callback).into()),
+                Value::Int(i64::MAX),
+                Value::Int(*accepted),
+            ],
+        )
+        .is_ok()
+    });
+    GUARD_HOOKED.with(|h| h.set(hooked));
+}
+
+/// The answer guard is done: its answer is not sent.
+fn disarm() {
+    ARMED.with(|a| *a.borrow_mut() = None);
+}
+
+/// `_wp_admin_answer_guard_echo( $result )`: the REST server is about to echo the answer; the guard is closed and
+/// the result is returned unchanged.
+pub(crate) fn answer_guard_echo(args: &[Value]) -> Result<Value, NativeError> {
+    disarm();
+    Ok(args.first().cloned().unwrap_or(Value::Null))
+}
+
+/// `_wp_admin_answer_guard_serve( $served, $result, $request, $server )`: the REST server is serving the answer, so
+/// the dispatch ended without an `exit` and the guard is closed, whether the answer is served by a callback, as a
+/// `HEAD` request, by the native REST server (which fires no `rest_pre_echo_response`) or echoed next; `$served` is
+/// returned unchanged.
+pub(crate) fn answer_guard_serve(args: &[Value]) -> Result<Value, NativeError> {
+    disarm();
+    Ok(args.first().cloned().unwrap_or(Value::Bool(false)))
+}
+
+/// PHP's error types that end a request (`_wp_admin_fatal_error_types()`): `E_ERROR`, `E_PARSE`, `E_CORE_ERROR`,
+/// `E_COMPILE_ERROR`, `E_USER_ERROR`, `E_RECOVERABLE_ERROR`.
+const FATAL_ERROR_TYPES: [i64; 6] = [1, 4, 16, 64, 256, 4096];
+
+/// Whether the request ends on a fatal error: `error_get_last()`'s type is one of [`FATAL_ERROR_TYPES`].
+fn ending_on_fatal_error() -> bool {
+    let Some(Value::Array(last)) = try_call("error_get_last", &[]).map(|v| v.read().into_owned())
+    else {
+        return false;
+    };
+    crate::php_array::get(&last, &speedyspec_hooks::Key::Str("type".into()))
+        .map(crate::wp::php_int)
+        .is_some_and(|kind| FATAL_ERROR_TYPES.contains(&kind))
 }
 
 /// Notes that plugin code called `exit` and the script is ending: nothing calls into PHP until it has.
@@ -148,6 +259,9 @@ pub(crate) fn request_end() {
     DATA_ANSWER.with(|a| a.borrow_mut().take());
     SCREEN_ANSWER.with(|a| a.borrow_mut().take());
     EXITING.with(|e| e.set(false));
+    EXTENSION.with(|e| e.borrow_mut().take());
+    ARMED.with(|a| a.borrow_mut().take());
+    GUARD_HOOKED.with(|h| h.set(false));
 }
 
 /// Closes every buffer above `level`, giving what they held, outer buffer first.
@@ -176,6 +290,23 @@ fn answer() -> Result<Option<(u16, Value)>, NativeError> {
             }
         }
         let (status, body) = (latched.answer)(&parts);
+        return Ok(Some((status, json_value(&body))));
+    }
+    let fatal = ending_on_fatal_error();
+    if let Some(exit) = EXTENSION.with(|e| e.borrow_mut().take()) {
+        let ending = if fatal {
+            GuardEnding::Fatal
+        } else {
+            GuardEnding::Exited {
+                redirected: exit.redirected,
+            }
+        };
+        if let Some((status, body)) = (exit.answer)(&ending) {
+            return Ok(Some((status, json_value(&body))));
+        }
+    }
+    // Still armed: the request ended before the REST server sent its answer.
+    if let Some((status, body)) = ARMED.with(|a| a.borrow_mut().take()) {
         return Ok(Some((status, json_value(&body))));
     }
     let error = crate::admin_init_guard::exit_response()?;
@@ -212,25 +343,6 @@ const CORS_HEADERS: [&str; 6] = [
     "Access-Control-Expose-Headers",
     "Access-Control-Max-Age",
 ];
-
-/// Whether `route` (leading slash optional) is in the admin API's namespace; routes match case-insensitively, as in
-/// WordPress.
-pub(crate) fn in_admin_namespace(route: &str) -> bool {
-    let route = format!("/{}", route.trim_start_matches('/')).to_ascii_lowercase();
-    route
-        .strip_prefix(&format!("/{NAMESPACE}"))
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-/// The REST route the request serves, as `rest_api_loaded()` reads it: the `rest_route` query var, else
-/// `$_GET['rest_route']`.
-fn served_route() -> Option<String> {
-    let code = "if ( isset( $GLOBALS['wp'] ) && is_object( $GLOBALS['wp'] ) && ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) { return (string) $GLOBALS['wp']->query_vars['rest_route']; } return isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ? $_GET['rest_route'] : null;";
-    match speedyspec_php::eval("speedyspec://admin/exit-route", code) {
-        Ok(Value::Str(route)) => Some(route),
-        _ => None,
-    }
-}
 
 /// The request's `Origin` header, read through the compiler so the JIT `$_SERVER` is filled.
 fn origin() -> Option<String> {
@@ -274,7 +386,7 @@ pub(crate) fn exit_handler(cors: &CorsPolicy) -> Result<Value, NativeError> {
         return Ok(Value::Null);
     }
     try_call("header_remove", &[Value::Str("Location".into())]);
-    if served_route().as_deref().is_some_and(in_admin_namespace) {
+    if crate::admin_request::is_admin_api_request() {
         send_cors(cors);
     }
     if try_call("status_header", &[Value::Int(i64::from(status))]).is_none() {
@@ -312,10 +424,19 @@ pub(crate) fn soil(dirty: bool) -> bool {
         set_data_answer(Some(Rc::new(|| (200, Neutral::Null))));
         set_screen_answer(Some(default_exit_answer()));
         note_exiting();
+        set_extension_answer(Some(ExtensionExit {
+            answer: Rc::new(|_| None),
+            redirected: Some("/x".into()),
+        }));
+        ARMED.with(|a| *a.borrow_mut() = Some((500, Neutral::Null)));
+        GUARD_HOOKED.with(|h| h.set(true));
     }
     !REGISTERED.with(Cell::get)
         && LATCHED.with(|l| l.borrow().is_none())
         && DATA_ANSWER.with(|a| a.borrow().is_none())
         && screen_answer().is_none()
         && !exiting()
+        && EXTENSION.with(|e| e.borrow().is_none())
+        && ARMED.with(|a| a.borrow().is_none())
+        && !GUARD_HOOKED.with(Cell::get)
 }

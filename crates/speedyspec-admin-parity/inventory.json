@@ -105,7 +105,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/file-editor/save"
     },
     {
       "controller": "file-editor",
@@ -113,7 +114,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/file-editor/warning"
     },
     {
       "controller": "filesystem-credentials",
@@ -121,7 +123,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/filesystem-credentials"
     },
     {
       "controller": "general-settings",
@@ -225,7 +228,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/install"
     },
     {
       "controller": "plugin-install",
@@ -233,7 +237,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/upload"
     },
     {
       "controller": "plugin-install",
@@ -242,7 +247,8 @@
         "POST",
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/upload/(?P<package>\\d+)"
     },
     {
       "controller": "plugin-install",
@@ -250,7 +256,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/information"
     },
     {
       "controller": "plugin-install",
@@ -258,7 +265,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/favorites-user"
     },
     {
       "controller": "plugins",
@@ -266,7 +274,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/activate"
     },
     {
       "controller": "plugins",
@@ -274,7 +283,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/deactivate"
     },
     {
       "controller": "plugins",
@@ -282,7 +292,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/resume"
     },
     {
       "controller": "plugins",
@@ -290,7 +301,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/bulk"
     },
     {
       "controller": "plugins",
@@ -298,7 +310,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/auto-updates"
     },
     {
       "controller": "plugins",
@@ -306,7 +319,8 @@
       "methods": [
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/recent"
     },
     {
       "controller": "plugins",
@@ -314,7 +328,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/update"
     },
     {
       "controller": "plugins",
@@ -322,7 +337,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/plugins/delete"
     },
     {
       "controller": "posts",
@@ -535,7 +551,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/directory"
     },
     {
       "controller": "theme-install",
@@ -543,7 +560,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/install"
     },
     {
       "controller": "theme-install",
@@ -551,7 +569,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/upload"
     },
     {
       "controller": "theme-install",
@@ -560,7 +579,8 @@
         "POST",
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/upload/(?P<package>\\d+)"
     },
     {
       "controller": "theme-install",
@@ -568,7 +588,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/favorites-user"
     },
     {
       "controller": "themes",
@@ -576,7 +597,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/activate"
     },
     {
       "controller": "themes",
@@ -584,7 +606,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/resume"
     },
     {
       "controller": "themes",
@@ -592,7 +615,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/auto-updates"
     },
     {
       "controller": "themes",
@@ -600,7 +624,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/update"
     },
     {
       "controller": "themes",
@@ -608,7 +633,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/themes/delete"
     },
     {
       "controller": "translations",

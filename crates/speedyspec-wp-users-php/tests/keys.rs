@@ -36,3 +36,38 @@ fn write_keys_are_the_contracts() {
         assert!(key.starts_with("SpeedySpec\\WpUsers\\"), "{key}");
     }
 }
+
+/// The keys' and nonces' twins are declared at the contracts' keys, so a PHP object bound there is the port.
+#[test]
+fn keys_keys_are_the_contracts() {
+    use speedyspec_wp_users_contracts as c;
+    assert_eq!(
+        speedyspec_wp_users_php::KEYS_KEYS,
+        [
+            c::SALT_SOURCE,
+            c::KEYED_HASHER,
+            c::NONCE_TICK,
+            c::NONCE_CREATOR,
+            c::NONCE_VERIFIER,
+            c::ADMIN_REFERER_CHECK,
+            c::AJAX_REFERER_CHECK,
+            c::SESSION_TOKEN_SOURCE,
+            c::HASH_HMAC,
+            c::REDIRECTS,
+            c::DIE,
+        ]
+    );
+}
+
+/// The area finds the Secrets API's store at the key the Secrets area binds it.
+#[test]
+fn secrets_store_key_is_the_secrets_contracts() {
+    assert_eq!(
+        speedyspec_wp_users_php::SECRETS_STORE_KEY,
+        speedyspec_secrets_contracts::SECRETS_STORE
+    );
+    assert_eq!(
+        speedyspec_wp_users_php::SECRETS_STORE_KEY,
+        "SpeedySpec\\Secrets\\SecretsStore"
+    );
+}

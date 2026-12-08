@@ -37,7 +37,7 @@ pub struct SecretsBoot {
     pub unavailable: Vec<String>,
     /// The Secrets API's Service Layer over the storage and keyring bound when it is called (a PHP object bound for
     /// the request answers for it), for the admin area's connection secrets.
-    pub api: speedyspec_admin_php::SecretsApiSource,
+    pub api: crate::members_secrets::SecretsApiSource,
 }
 
 /// [`OptionNames`] over the option and `wp_sitemeta` repositories (their prefix listings).
@@ -135,7 +135,7 @@ fn secrets_api(
     container: Rc<Container>,
     cipher: Rc<SodiumCipher>,
     hooks: Rc<WpHookApi>,
-) -> speedyspec_admin_php::SecretsApiSource {
+) -> crate::members_secrets::SecretsApiSource {
     Rc::new(move || {
         let unbound = |_| SecretsError::Unavailable("no secrets backend is bound".into());
         let storage = container

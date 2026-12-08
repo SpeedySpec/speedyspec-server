@@ -277,6 +277,42 @@ impl UserWrites for FakeWrites {
     }
 }
 
+/// A member worker never stores or reveals connection secrets.
+struct NoSecrets;
+
+impl speedyspec_admin_members_contracts::ConnectionSecrets for NoSecrets {
+    fn put(
+        &self,
+        _: &speedyspec_admin_members_contracts::SecretRef,
+        _: &[u8],
+        _: u64,
+    ) -> Result<(), speedyspec_admin_members_contracts::MembersError> {
+        Err(speedyspec_admin_members_contracts::MembersError::Secrets(
+            "none",
+        ))
+    }
+    fn reveal(
+        &self,
+        _: &speedyspec_admin_members_contracts::SecretRef,
+    ) -> Result<
+        Option<speedyspec_secrets_contracts::Secret>,
+        speedyspec_admin_members_contracts::MembersError,
+    > {
+        Err(speedyspec_admin_members_contracts::MembersError::Secrets(
+            "none",
+        ))
+    }
+    fn delete(
+        &self,
+        _: &speedyspec_admin_members_contracts::SecretRef,
+        _: u64,
+    ) -> Result<bool, speedyspec_admin_members_contracts::MembersError> {
+        Err(speedyspec_admin_members_contracts::MembersError::Secrets(
+            "none",
+        ))
+    }
+}
+
 struct SingleSite;
 
 impl CurrentScope for SingleSite {
@@ -775,8 +811,8 @@ fn main() -> ExitCode {
     area.set_hosting(hosting);
     let services = MembersServices {
         database: None,
-        secrets: Rc::new(|| Err(SecretsError::Unavailable("none".into()))),
-        scope: Rc::new(SingleSite),
+        secrets: Rc::new(NoSecrets),
+        multisite: Rc::new(|| SingleSite.is_multisite()),
     };
     if let Err(err) = area.serve_members(&env, services) {
         println!("FAILED: serve_members: {err}");

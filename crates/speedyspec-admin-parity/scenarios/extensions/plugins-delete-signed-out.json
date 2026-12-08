@@ -1,0 +1,51 @@
+{
+  "name": "plugins-delete-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/delete",
+  "method": "POST",
+  "body": {
+    "plugin": "parity-doomed/parity-doomed.php"
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-auth-jwt"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The admin shell's session tokens: compact JWS (HS256) over WordPress sessions, behind the users contracts' SessionTokens port."
 edition.workspace = true

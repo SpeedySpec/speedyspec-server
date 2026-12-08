@@ -1,5 +1,5 @@
 //! Connected installations at the hub's PHP edge: the members ports bound in the admin API worker, the connection
-//! secrets kept by the Secrets API, and the cleanup when a hub user is deleted.
+//! secrets port (bound by the composition root over the Secrets API), and the cleanup when a hub user is deleted.
 //!
 //! Only the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) binds the ports and registers the routes
 //! ([`AdminArea::serve_members`]): its `members` and `members/{member}/grants` routes are the only callers, and a public
@@ -9,8 +9,7 @@
 //! delete users through any worker. It holds its own repositories, not the container's keys, and does nothing while
 //! the members tables do not exist: it never creates them.
 //!
-//! Patterns: Adapter ([`SecretsConnectionSecrets`]: the contracts' `ConnectionSecrets` over the Secrets API's Service
-//! Layer); Decorator (the hub's repositories run the schema's one-time `ensure` before the SQL repositories they
+//! Patterns: Decorator (the hub's repositories run the schema's one-time `ensure` before the SQL repositories they
 //! wrap, and the registry asks PHP whether the hub is a multisite as each call runs, since WordPress is not loaded
 //! when the worker boots); Registrar (the management routes, over ports resolved as each request starts); Observer
 //! (the named `deleted_user` and `wpmu_delete_user` callbacks).
@@ -26,7 +25,7 @@ use speedyspec_admin_members::{MembersPorts, MembersStore, is_read_only, member_
 use speedyspec_admin_members_contracts::{
     CONNECTION_SECRETS, Connection, ConnectionSecrets, Grant, InstallationId, Link, MEMBER_GRANTS,
     MEMBER_LINKS, MEMBER_REGISTRY, Member, MemberGrants, MemberId, MemberLinks, MemberRegistry,
-    MembersError, NewMember, SecretRef,
+    MembersError, NewMember,
 };
 pub use speedyspec_admin_members_sql::BlogSequence;
 use speedyspec_admin_members_sql::{
@@ -36,8 +35,7 @@ use speedyspec_admin_shell::{MemberSite, MemberSites, MemberSitesError};
 use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
-use speedyspec_secrets::{CurrentScope, SecretsApi};
-use speedyspec_secrets_contracts::{Scope, Secret, SecretVersion, SecretsError};
+use speedyspec_secrets_contracts::SecretsError;
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_options_contracts::NetworkOptions;
 use speedyspec_wp_users_contracts::{USER_LOOKUP, UserLookup};
@@ -52,8 +50,9 @@ pub(crate) const WPMU_DELETE_USER: &str = "_ss_admin_members_wpmu_delete_user";
 /// The worker environment variable that holds the hub's own installation id (a lowercase hyphenated UUID).
 pub const INSTALLATION_ID_ENV: &str = "SPEEDYSPEC_INSTALLATION_ID";
 
-/// The Secrets API's Service Layer over the storage and keyring bound when it is called; an error when none is.
-pub type SecretsApiSource = Rc<dyn Fn() -> Result<SecretsApi, SecretsError>>;
+/// Whether the hub is a multisite (`is_multisite()`), asked as each call runs since WordPress is not loaded when the
+/// worker boots.
+pub type MultisiteSource = Rc<dyn Fn() -> Result<bool, SecretsError>>;
 
 /// The hub's database, as the members tables need it.
 pub struct MembersDatabase {
@@ -69,10 +68,10 @@ pub struct MembersDatabase {
 pub struct MembersServices {
     /// The hub's database; `None` binds no members port (every route answers 501 area `members`).
     pub database: Option<MembersDatabase>,
-    /// The Secrets API, for the connection secrets.
-    pub secrets: SecretsApiSource,
-    /// The current network, and whether the hub is a multisite.
-    pub scope: Rc<dyn CurrentScope>,
+    /// The connection secrets store (the composition root binds the Secrets API behind it, in network scope).
+    pub secrets: Rc<dyn ConnectionSecrets>,
+    /// Whether the hub is a multisite.
+    pub multisite: MultisiteSource,
 }
 
 /// The hub's installation id from `env`'s [`INSTALLATION_ID_ENV`]: `None` when it is unset or empty.
@@ -90,59 +89,6 @@ pub fn installation_from_env(env: &[(String, String)]) -> Result<Option<Installa
     InstallationId::parse(value)
         .map(Some)
         .map_err(|_| format!("{INSTALLATION_ID_ENV} must be a lowercase hyphenated UUID"))
-}
-
-/// The fixed description of a secret store failure.
-const SECRETS_FAILED: &str = "the connection secret store failed";
-
-/// [`ConnectionSecrets`] over the Secrets API, in the current network's scope (Adapter). A secret is named by its
-/// [`SecretRef`] (`member.{uuid}.db-password`, `member.{uuid}.token`). No error carries a value or a backend message.
-pub struct SecretsConnectionSecrets {
-    api: SecretsApiSource,
-    scope: Rc<dyn CurrentScope>,
-}
-
-impl SecretsConnectionSecrets {
-    /// The adapter over the Secrets API `api` builds, in the network `scope` names.
-    pub fn new(api: SecretsApiSource, scope: Rc<dyn CurrentScope>) -> Self {
-        Self { api, scope }
-    }
-
-    /// The Service Layer and the network scope; an unbound Secrets API is the `members` area unavailable.
-    fn open(&self) -> Result<(SecretsApi, Scope), MembersError> {
-        let api = (self.api)().map_err(secrets_error)?;
-        let (network, _) = self.scope.current().map_err(secrets_error)?;
-        Ok((api, Scope::Network { network }))
-    }
-}
-
-/// The members error for a Secrets API error: unavailable is the `members` area unavailable, anything else a fixed
-/// description.
-fn secrets_error(e: SecretsError) -> MembersError {
-    match e {
-        SecretsError::Unavailable(_) => MembersError::Unavailable { area: "members" },
-        _ => MembersError::Secrets(SECRETS_FAILED),
-    }
-}
-
-impl ConnectionSecrets for SecretsConnectionSecrets {
-    fn put(&self, secret: &SecretRef, value: &[u8], actor: u64) -> Result<(), MembersError> {
-        let (api, scope) = self.open()?;
-        api.set(&scope, secret.name(), value, actor)
-            .map_err(secrets_error)
-    }
-
-    fn reveal(&self, secret: &SecretRef) -> Result<Option<Secret>, MembersError> {
-        let (api, scope) = self.open()?;
-        api.get(&scope, secret.name(), SecretVersion::Current)
-            .map_err(secrets_error)
-    }
-
-    fn delete(&self, secret: &SecretRef, actor: u64) -> Result<bool, MembersError> {
-        let (api, scope) = self.open()?;
-        api.delete(&scope, secret.name(), actor)
-            .map_err(secrets_error)
-    }
 }
 
 /// The members tables, created once per worker before the first call that needs them.
@@ -168,15 +114,13 @@ impl Schema {
 /// The member registry, after the schema, asking whether the hub is a multisite as each call runs.
 struct HubRegistry {
     schema: Rc<Schema>,
-    scope: Rc<dyn CurrentScope>,
+    multisite: MultisiteSource,
 }
 
 impl HubRegistry {
     fn registry(&self) -> Result<SqlMemberRegistry, MembersError> {
         self.schema.ensure()?;
-        let multisite = self
-            .scope
-            .is_multisite()
+        let multisite = (self.multisite)()
             .map_err(|_| MembersError::Storage("whether the hub is a multisite is unknown"))?;
         let db = &self.schema.db;
         Ok(SqlMemberRegistry::new(
@@ -280,8 +224,8 @@ impl MemberLinks for HubLinks {
 pub(crate) fn bind(
     container: &Container,
     database: Rc<MembersDatabase>,
-    secrets: SecretsApiSource,
-    scope: Rc<dyn CurrentScope>,
+    secrets: Rc<dyn ConnectionSecrets>,
+    multisite: MultisiteSource,
 ) {
     let wpdb = database.wpdb.clone();
     let schema = Rc::new(Schema {
@@ -290,7 +234,7 @@ pub(crate) fn bind(
     });
     let registry: Rc<dyn MemberRegistry> = Rc::new(HubRegistry {
         schema: schema.clone(),
-        scope: scope.clone(),
+        multisite,
     });
     let grants: Rc<dyn MemberGrants> = Rc::new(HubGrants {
         schema: schema.clone(),
@@ -300,7 +244,6 @@ pub(crate) fn bind(
         schema,
         links: SqlMemberLinks::new(wpdb),
     });
-    let secrets: Rc<dyn ConnectionSecrets> = Rc::new(SecretsConnectionSecrets::new(secrets, scope));
     container.bind_port::<dyn MemberRegistry>(MEMBER_REGISTRY, move |_, _| Ok(registry.clone()));
     container.bind_port::<dyn MemberGrants>(MEMBER_GRANTS, move |_, _| Ok(grants.clone()));
     container.bind_port::<dyn MemberLinks>(MEMBER_LINKS, move |_, _| Ok(links.clone()));

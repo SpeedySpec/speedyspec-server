@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-jws"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "Compact JWS with HS256 only (the admin session tokens, the identity assertion, the front proof), per-installation key derivation, and the sealed box the launch secret travels in."
 edition.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 
 [package.metadata.speedyspec]
 seam = "auth"
-role = "implementation"
+role = "platform"
 
 [dependencies]
 base64 = "0.22"

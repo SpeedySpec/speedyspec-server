@@ -23,7 +23,7 @@ speedyspec-fastcgi.workspace = true
 speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 speedyspec-jws = { path = "../speedyspec-jws" }
 speedyspec-runtime-contract.workspace = true
-speedyspec-secrets-contracts = "0.1.1"
+speedyspec-secrets-contracts = "0.2.0"
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "macros", "sync"] }
 zeroize = "1.8"
 

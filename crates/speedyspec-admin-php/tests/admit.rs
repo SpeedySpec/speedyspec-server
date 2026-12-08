@@ -21,7 +21,7 @@ use speedyspec_admin_members_contracts::{
     MemberId, MemberLinks, MemberRegistry, NewMember, SecretRef,
 };
 use speedyspec_admin_members_sql::BlogSequence;
-use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices, SecretsApiSource};
+use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices};
 use speedyspec_admin_rest::AdminRestRoutes;
 use speedyspec_container::Container;
 use speedyspec_data::EngineConfig;
@@ -130,6 +130,80 @@ fn proof(key: &[u8], iat: i64, purpose: &str, site: u64, user: Option<u64>) -> S
 }
 
 /// Network 1, blog 1, a single site.
+type SecretsApiSource = Rc<dyn Fn() -> Result<SecretsApi, SecretsError>>;
+
+/// The connection secrets over the Secrets API, in the network scope (the runtime binds its own adapter).
+struct SecretsConnectionSecrets {
+    api: SecretsApiSource,
+    scope: Rc<dyn CurrentScope>,
+}
+
+impl SecretsConnectionSecrets {
+    fn open(
+        &self,
+    ) -> Result<
+        (SecretsApi, speedyspec_secrets_contracts::Scope),
+        speedyspec_admin_members_contracts::MembersError,
+    > {
+        let api = (self.api)().map_err(secrets_error)?;
+        let (network, _) = self.scope.current().map_err(secrets_error)?;
+        Ok((
+            api,
+            speedyspec_secrets_contracts::Scope::Network { network },
+        ))
+    }
+}
+
+fn secrets_error(e: SecretsError) -> speedyspec_admin_members_contracts::MembersError {
+    match e {
+        SecretsError::Unavailable(_) => {
+            speedyspec_admin_members_contracts::MembersError::Unavailable { area: "members" }
+        }
+        _ => speedyspec_admin_members_contracts::MembersError::Secrets(
+            "the connection secret store failed",
+        ),
+    }
+}
+
+impl ConnectionSecrets for SecretsConnectionSecrets {
+    fn put(
+        &self,
+        secret: &SecretRef,
+        value: &[u8],
+        actor: u64,
+    ) -> Result<(), speedyspec_admin_members_contracts::MembersError> {
+        let (api, scope) = self.open()?;
+        api.set(&scope, secret.name(), value, actor)
+            .map_err(secrets_error)
+    }
+
+    fn reveal(
+        &self,
+        secret: &SecretRef,
+    ) -> Result<
+        Option<speedyspec_secrets_contracts::Secret>,
+        speedyspec_admin_members_contracts::MembersError,
+    > {
+        let (api, scope) = self.open()?;
+        api.get(
+            &scope,
+            secret.name(),
+            speedyspec_secrets_contracts::SecretVersion::Current,
+        )
+        .map_err(secrets_error)
+    }
+
+    fn delete(
+        &self,
+        secret: &SecretRef,
+        actor: u64,
+    ) -> Result<bool, speedyspec_admin_members_contracts::MembersError> {
+        let (api, scope) = self.open()?;
+        api.delete(&scope, secret.name(), actor)
+            .map_err(secrets_error)
+    }
+}
+
 struct SingleSite;
 
 impl CurrentScope for SingleSite {
@@ -254,8 +328,11 @@ fn services() -> MembersServices {
             network_options: Rc::new(MapOptions::default()),
             engine: BlogSequence::Sqlite,
         }),
-        secrets: secrets(),
-        scope: Rc::new(SingleSite),
+        secrets: Rc::new(SecretsConnectionSecrets {
+            api: secrets(),
+            scope: Rc::new(SingleSite),
+        }),
+        multisite: Rc::new(|| SingleSite.is_multisite()),
     }
 }
 

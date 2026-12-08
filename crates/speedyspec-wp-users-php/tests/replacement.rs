@@ -1,7 +1,9 @@
 //! A PHP implementation bound at a users port's key (the contracts' keys) is the port the natives reach, for its
 //! request: the role store, the post facts `map_meta_cap()` reads, the capabilities surface, `get_user_by()` (which
 //! `get_userdata()` and `user_can()` reach), the user repository, and the formatting `get_data_by()` sanitizes the
-//! login with, and the current user's pluggables (`CurrentUserGetter`, `CurrentUserSetter`).
+//! login with, the current user's pluggables (`CurrentUserGetter`, `CurrentUserSetter`), and the keys' and nonces'
+//! (`SaltSource`, `NonceVerifier`, `NonceTick`, and `Die`, which PHP implements as `Stops`, its `die()` as `stop()`) with the `Constants` a
+//! key is read through.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -163,6 +165,7 @@ final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
     public function restore_current_blog() { return restore_current_blog(); }
     public static $large = 0;
     public function is_main_site() { return is_main_site(); }
+    public function current_network_id() { return get_current_network_id(); }
     public function is_large_network_users() { self::$large++; return true; }
     public function site($id) {
         return array('id' => $id, 'domain' => 'bound.example', 'path' => '/', 'network_id' => 1, 'archived' => '0',
@@ -176,6 +179,36 @@ final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
     }
 }
 "#;
+
+/// The keys' and nonces' pluggables and the constants port, bound in PHP.
+const KEYS_PORTS: &str = r#"
+final class Guide_Salt implements SpeedySpec\WpUsers\SaltSource {
+    public static $seen = array();
+    public function wp_salt($scheme) { self::$seen[] = $scheme; return 'guide-salt-' . $scheme; }
+}
+final class Guide_Verifier implements SpeedySpec\WpUsers\NonceVerifier {
+    public static $seen = array();
+    public function wp_verify_nonce($nonce, $action) { self::$seen[] = array($nonce, $action); return 2; }
+}
+final class Guide_Stop extends RuntimeException {}
+final class Guide_Die implements SpeedySpec\WpUsers\Stops {
+    public function nonce_ays($action) { throw new Guide_Stop('ays ' . $action); }
+    public function wp_die($message, $status) { throw new Guide_Stop('die ' . $status); }
+    public function stop($status) { throw new Guide_Stop('stop'); }
+    public function doing_ajax() { return false; }
+}
+final class Guide_Tick implements SpeedySpec\WpUsers\NonceTick {
+    public function wp_nonce_tick($action) { return 12345; }
+}
+final class Guide_Constants implements SpeedySpec\WpUsers\Constants {
+    public function is_true($name) { return 'AUTH_KEY' === $name || (defined($name) && constant($name)); }
+    public function is_defined($name) { return 'AUTH_KEY' === $name || defined($name); }
+    public function value($name) { return 'AUTH_KEY' === $name ? 'guide-bound-auth-key-value' : (defined($name) ? constant($name) : null); }
+}
+"#;
+
+/// A nonce as pluggable.php makes one logged out with no session, over `$tick`, as PHP code.
+const LOGGED_OUT_NONCE: &str = "substr(wp_hash($tick . '|guide|0|', 'nonce'), -12, 10)";
 
 fn main() {
     let Some(url) = support::mysql("users_replacement") else {
@@ -407,6 +440,66 @@ fn main() {
         ),
     ] {
         support::yes(php, &write, &mut failures, name, &code);
+    }
+
+    // The keys' and nonces' ports, over compat/users-keys' fixture: each is what the natives reach for its request.
+    let keys = format!(
+        "{} {KEYS_PORTS}",
+        support::area_fixture_code("users-keys", &support::prepared(), false)
+    );
+    let bind = |key: &str, class: &str| {
+        format!(
+            "SpeedySpec\\Container\\Container::getInstance()->bind('SpeedySpec\\WpUsers\\{key}', fn () => new {class}(), true);"
+        )
+    };
+    for (name, code) in [
+        (
+            "bound_salt_source_is_what_salt_hash_and_nonces_reach",
+            format!(
+                "{} $tick = wp_nonce_tick('guide'); $nonce = wp_create_nonce('guide'); \
+                 return 'guide-salt-auth' === wp_salt() \
+                     && hash_hmac('md5', 'guide-data', 'guide-salt-auth') === wp_hash('guide-data') \
+                     && {LOGGED_OUT_NONCE} === $nonce && 1 === wp_verify_nonce($nonce, 'guide') \
+                     && 2 <= count(array_keys(Guide_Salt::$seen, 'nonce', true));",
+                bind("SaltSource", "Guide_Salt")
+            ),
+        ),
+        (
+            "bound_verifier_is_what_check_admin_referer_calls",
+            format!(
+                "{} $_REQUEST = array('_wpnonce' => 'guide-nonce'); \
+                 return 2 === check_admin_referer('guide') \
+                     && array(array('guide-nonce', 'guide')) === Guide_Verifier::$seen;",
+                bind("NonceVerifier", "Guide_Verifier")
+            ),
+        ),
+        (
+            "bound_tick_changes_the_nonce",
+            format!(
+                "$before = wp_create_nonce('guide'); {} $tick = 12345; $after = wp_create_nonce('guide'); \
+                 return 12345 === wp_nonce_tick('guide') && $before !== $after && {LOGGED_OUT_NONCE} === $after;",
+                bind("NonceTick", "Guide_Tick")
+            ),
+        ),
+        (
+            "bound_die_is_how_check_admin_referer_stops",
+            format!(
+                "{} $_REQUEST = array('_wpnonce' => 'not-a-nonce'); \
+                 try {{ check_admin_referer('guide'); return 'returned'; }} \
+                 catch (Guide_Stop $stop) {{ return 'ays guide' === $stop->getMessage(); }}",
+                bind("Die", "Guide_Die")
+            ),
+        ),
+        (
+            "bound_constants_value_supplies_a_key",
+            format!(
+                "{} return !defined('AUTH_KEY') && str_starts_with(wp_salt('auth'), 'guide-bound-auth-key-value') \
+                     && strlen(wp_salt('auth')) === strlen('guide-bound-auth-key-value') + 64;",
+                bind("Constants", "Guide_Constants")
+            ),
+        ),
+    ] {
+        support::yes(php, &keys, &mut failures, name, &code);
     }
 
     // The capabilities surface as Rust reaches it: the PHP object bound at its key, for the request.

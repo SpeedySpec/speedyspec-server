@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-members"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "Connected installations on the hub: the access policy, the connection strategies, the admit service and the HMAC identity assertion signer."
 edition.workspace = true
@@ -27,5 +27,5 @@ speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
-speedyspec-secrets-contracts = "0.1.1"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-admin = { path = "../speedyspec-admin" }

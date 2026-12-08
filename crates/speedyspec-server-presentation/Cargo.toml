@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-server-presentation"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "Salvo wiring for the SpeedySpec server: request normalization, routing by mount, the access gate and handlers."
 edition.workspace = true

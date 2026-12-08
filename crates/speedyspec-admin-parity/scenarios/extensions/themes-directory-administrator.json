@@ -1,0 +1,93 @@
+{
+  "name": "themes-directory-administrator",
+  "enabled": false,
+  "note": "needs extension-directory: WordPress.org is blocked on the recording site, so themes_api fails",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/themes/directory",
+  "method": "GET",
+  "query": [
+    [
+      "browse",
+      "popular"
+    ],
+    [
+      "page",
+      "2"
+    ]
+  ],
+  "user": "administrator",
+  "setup": [
+    [
+      "template",
+      "twentytwentyfive"
+    ],
+    [
+      "stylesheet",
+      "twentytwentyfive"
+    ],
+    [
+      "auto_update_themes",
+      []
+    ]
+  ],
+  "plugins": [
+    "parity-api-args"
+  ],
+  "watch": {
+    "hooks": [
+      "themes_api_args",
+      "themes_api"
+    ],
+    "headers": [
+      "X-Parity-Api-Args"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 500,
+    "body": {
+      "code": "themes_api_failed",
+      "data": {
+        "status": 500
+      },
+      "message": "An unexpected error occurred. Something may be wrong with WordPress.org or this server’s configuration. If you continue to have problems, please try the support forums."
+    },
+    "headers": [
+      [
+        "X-Parity-Api-Args",
+        "[\"query_themes\",{\"per_page\":100,\"fields\":{\"reviews_url\":true},\"browse\":\"popular\",\"page\":2,\"locale\":\"en_US\",\"wp_version\":\"7.2\"}]"
+      ]
+    ],
+    "hooks": [
+      "themes_api_args",
+      "themes_api"
+    ],
+    "db_changes": []
+  }
+}

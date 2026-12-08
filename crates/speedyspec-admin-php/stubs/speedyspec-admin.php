@@ -76,6 +76,16 @@ function _wp_admin_throw_die($message = '', $title = '', $args = array()): never
 function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 
 /**
+ * Closes the extension routes' answer guard as the REST server is about to echo its answer (a rest_pre_echo_response filter); the result is returned unchanged.
+ */
+function _wp_admin_answer_guard_echo($result): mixed {}
+
+/**
+ * Closes the extension routes' answer guard as the REST server serves the answer (a rest_pre_serve_request filter): the dispatch ended without an exit, and the native REST server fires no rest_pre_echo_response; served is returned unchanged.
+ */
+function _wp_admin_answer_guard_serve($served, $result, $request, $server): mixed {}
+
+/**
  * Adds the detached admin's allowed origins (SPEEDYSPEC_ADMIN_ORIGINS) to the allowed HTTP origins: the exact ones, and the request's Origin when a subdomain pattern allows it (an allowed_http_origins filter).
  */
 function _ss_admin_allowed_http_origins($origins): mixed {}
@@ -154,6 +164,21 @@ function _ss_admin_forced_locale($locale): mixed {}
  * Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.
  */
 function _ss_admin_gate_dispatch(WP $wp): void {}
+
+/**
+ * Null for a site core page whose data SpeedySpec gives from Rust this request, so it is registered without a PHP data callback; the callback unchanged otherwise (a wp_admin_core_page_data_callback filter, on a request whose registrars gave Rust page data).
+ */
+function _ss_admin_core_page_data_callback($callback, string $path, string $context): mixed {}
+
+/**
+ * On an ss-admin-api/v1 request, unless WordPress's own _wp_admin_guard_after_switch_theme() is hooked, buffers what after_switch_theme callbacks print and turns a redirect and exit into an admin_init_redirect answer (an after_switch_theme action, first).
+ */
+function _ss_admin_guard_after_switch_theme(): void {}
+
+/**
+ * Ends the guard _ss_admin_guard_after_switch_theme() started and discards what the callbacks printed (an after_switch_theme action, last).
+ */
+function _ss_admin_end_after_switch_theme_guard(): void {}
 
 /**
  * Removes a deleted hub user's grants and links on connected sites (a deleted_user action; on a multisite, wpmu_delete_user does instead). Every worker with a database adds it; it does nothing while the members tables do not exist.

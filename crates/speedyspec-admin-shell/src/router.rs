@@ -8,7 +8,8 @@
 //! with its data, help and current menu item; then an importer screen; then a classic screen the classic menu lets
 //! the user open (`core/legacy`, Ruling R1 for plugin pages); else 404.
 //!
-//! The manifest adds `features: []` (Ruling R15): the journal and live updates arrive in later phases.
+//! The manifest adds `features` (Ruling R15): `live` while the live transports' route is registered (the admin API
+//! app registers it), so a client knows it may open a live session; the journal arrives in a later phase.
 //!
 //! Patterns: Ports and Adapters (every read goes through [`ShellPorts`]); Composite (the menu tree, built by
 //! [`MenuBuilder`]).
@@ -189,9 +190,24 @@ impl Base {
             ("menu", self.tree.to_value()),
             ("replacements", self.replacements.clone()),
             ("slots", self.slots.clone()),
-            ("features", Value::List(Vec::new())),
+            ("features", features(ports)),
         ]))
     }
+}
+
+/// The manifest's `features`: `live` while the registry holds the live route.
+fn features(ports: &ShellPorts) -> Value {
+    use speedyspec_live_contracts::routes::{LIVE_FEATURE, LIVE_ROUTE};
+    let live = ports
+        .routes
+        .routes()
+        .iter()
+        .any(|route| route.name.as_str() == LIVE_ROUTE);
+    Value::List(if live {
+        vec![Value::from(LIVE_FEATURE)]
+    } else {
+        Vec::new()
+    })
 }
 
 /// `get_item()`: the menu tree, the version refreshed, the page resolved (its plugin code runs here), then the
