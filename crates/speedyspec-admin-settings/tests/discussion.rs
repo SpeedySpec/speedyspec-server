@@ -431,8 +431,10 @@ fn avatar_list_is_legacy_when_filtered() {
         // Printed only while capturing, on the classic screen.
         assert!(site.world.printers.borrow().is_empty());
         assert!(
-            site.at(&format!("print_on_action {AVATAR_LIST}"))
-                < site.at("enter options-discussion")
+            // Under the reference's callback name, so a plugin's `remove_action()` by name finds it.
+            site.at(&format!(
+                "print_on_action {AVATAR_LIST} _wp_admin_discussion_settings_print_avatar_list"
+            )) < site.at("enter options-discussion")
         );
         assert!(site.at(&format!("do_action {AVATAR_LIST}")) < site.at("avatar_html mystery"));
         assert!(site.at("leave") < site.at(&format!("remove_action {AVATAR_LIST}")));

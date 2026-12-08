@@ -803,8 +803,13 @@ impl SettingsHelpers for World {
         self.dies_in("current_theme_supports");
         self.theme_supports.borrow().contains(feature)
     }
-    fn print_on_action(&self, hook: &str, print: ActionPrinter) -> Box<dyn Restore> {
-        self.note(&format!("print_on_action {hook}"));
+    fn print_on_action(
+        &self,
+        hook: &str,
+        callback: &'static str,
+        print: ActionPrinter,
+    ) -> Box<dyn Restore> {
+        self.note(&format!("print_on_action {hook} {callback}"));
         self.printers.borrow_mut().insert(hook.to_owned(), print);
         Box::new(Unprint {
             printers: self.printers.clone(),

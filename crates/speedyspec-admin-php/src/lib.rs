@@ -78,7 +78,7 @@ pub use release::{
     strip_settings,
 };
 pub use settings::{ExitAwareSections, GuardedPrivacyPolicy, PhpSettingsHelpers};
-pub use settings_ports::GuardedAllowedOptions;
+pub use settings_ports::{GuardedAllowedOptions, GuardedOptions};
 pub use shell::{
     PhpDatabaseHealth, PhpNetworkOptions, PhpOptions, PhpResponseCookies, PhpShellHelpers,
     PhpShellHooks,

@@ -39,6 +39,9 @@ const PAGE: &str = "options";
 /// What a row of serialized data other than a string shows.
 const SERIALIZED_DATA: &str = "SERIALIZED DATA";
 
+/// What the options table's mapper puts for each byte sequence that is not UTF-8 (`OptionRow` holds strings).
+const LOSSY: char = '\u{FFFD}';
+
 /// The bullet a masked key shows for each hidden character.
 const BULLET: &str = "\u{2022}";
 
@@ -194,7 +197,8 @@ impl SettingsPage for AllSettings {
     }
 }
 
-/// One row of the screen (Value Object): `reason` is why it cannot be changed (`serialized`, `masked`, `constant`).
+/// One row of the screen (Value Object): `reason` is why it cannot be changed (`serialized`, `masked`, `constant`,
+/// `not_utf8`).
 struct ShownRow {
     name: String,
     value: String,
@@ -233,7 +237,8 @@ fn editable(rows: &[ShownRow]) -> Vec<&str> {
 /// `wp_admin_get_all_settings()`'s rows: every row of the table in its order but those without a name, each shown as
 /// the classic screen shows it, decided in order: serialized data other than a string (`SERIALIZED DATA`), a
 /// connector API key (masked, a serialized string's too), a serialized string (as the string), the stored value; a
-/// row still editable is fixed when it is `home` or `siteurl` and `WP_HOME` or `WP_SITEURL` is defined.
+/// row still editable is fixed when it is `home` or `siteurl` and `WP_HOME` or `WP_SITEURL` is defined, and one whose
+/// name or value was not UTF-8 in the table is not editable (`not_utf8`).
 fn shown_rows(p: &SettingsPorts, rows: &dyn OptionRows) -> Result<Vec<ShownRow>, AdminError> {
     let rows = checked(p, rows.all())?;
     Ok(rows
@@ -244,6 +249,7 @@ fn shown_rows(p: &SettingsPorts, rows: &dyn OptionRows) -> Result<Vec<ShownRow>,
 }
 
 fn shown_row(p: &SettingsPorts, OptionRow { name, value: raw }: OptionRow) -> ShownRow {
+    let raw_lossy = raw.contains(LOSSY);
     let serialized = is_serialized(raw.as_bytes(), true);
     let (value, mut reason) = if serialized && !is_serialized_string(&raw) {
         (SERIALIZED_DATA.to_owned(), Some("serialized"))
@@ -268,6 +274,11 @@ fn shown_row(p: &SettingsPorts, OptionRow { name, value: raw }: OptionRow) -> Sh
     };
     if reason.is_none() && constant.is_some_and(|constant| p.helpers.constant(constant).is_some()) {
         reason = Some("constant");
+    }
+    // A name or value the table's mapper could not read as UTF-8 (it marks each bad sequence with U+FFFD): what is
+    // shown is not what is stored, so the row is never posted back.
+    if reason.is_none() && (name.contains(LOSSY) || raw_lossy) {
+        reason = Some("not_utf8");
     }
     ShownRow {
         name,

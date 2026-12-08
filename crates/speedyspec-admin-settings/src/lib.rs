@@ -30,6 +30,7 @@
 
 mod capture;
 mod controller;
+mod kept;
 mod legacy_args;
 mod notices;
 mod operations;

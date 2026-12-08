@@ -120,8 +120,10 @@ pub trait SettingsHelpers {
     /// `_wp_connectors_mask_api_key( $key )`: all but the last four characters as bullets (at most 16), a key of four
     /// characters or fewer as it is.
     fn connectors_mask_api_key(&self, key: &str) -> String;
-    /// The legacy bridge: `$_POST` = `values` (unslashed here; slashed as PHP holds them) plus `option_page`, and
-    /// `$_REQUEST` = `$_GET` + `$_POST`, until the guard drops (Memento: it restores both on every path).
+    /// The legacy bridge: `$_POST` = what `settings_fields()` posts (`option_page`, `action=update`, and
+    /// `_wp_http_referer` when the request has a referer; never a nonce), then `values` (unslashed here; slashed as PHP
+    /// holds them; those three keys are not taken from them), and `$_REQUEST` = `array_merge( $_GET, $_POST )`, until
+    /// the guard drops (Memento: it restores both on every path).
     fn fill_post(&self, values: &[(String, HookValue)], option_page: &str) -> Box<dyn Restore>;
     /// `get_post( $id )->post_status`: the status column of the post `get_post()` finds, `None` when it finds none.
     fn post_row_status(&self, id: u64) -> Option<String>;
@@ -138,9 +140,16 @@ pub trait SettingsHelpers {
     /// (`remove_filter()`, on every path: Memento): avatars forced on while the Discussion screen lists them.
     fn force_show_avatars(&self) -> Box<dyn Restore>;
     /// `add_action( $hook, $callback )` until the guard drops, which removes it (`remove_action()`, on every path:
-    /// Memento). The callback echoes what `print` answers; when `print` answers a failure, the callback fails as that
-    /// failure did (a `wp_die()` dies, an exception is thrown), so whoever runs the action sees it fail.
-    fn print_on_action(&self, hook: &str, print: ActionPrinter) -> Box<dyn Restore>;
+    /// Memento). The callback is added under the name `callback` (the reference's function name), so a plugin's
+    /// `has_action()` or `remove_action()` by that name finds it. It echoes what `print` answers; when `print` answers
+    /// a failure, the callback fails as that failure did (a `wp_die()` dies, an exception is thrown), so whoever runs
+    /// the action sees it fail.
+    fn print_on_action(
+        &self,
+        hook: &str,
+        callback: &'static str,
+        print: ActionPrinter,
+    ) -> Box<dyn Restore>;
 }
 
 /// What an action callback added by [`SettingsHelpers::print_on_action`] prints, computed when the action runs: the

@@ -44,6 +44,12 @@
 //! - `SPEEDYSPEC_BENCH_WORKER`: the `speedyspec-php-runtime` binary (default: the workspace's
 //!   `target/release/speedyspec-php-runtime`; build it with `cargo build --release -p speedyspec-php-runtime`);
 //! - `SPEEDYSPEC_BENCH_WORKER_LOG`: set, the worker's stderr is shown.
+//!
+//! The worker's start limit: each worker must answer its first probe within 60 s of its spawn, or the bench stops
+//! ("the worker never answered"). The first launch of a newly built binary can take longer than that on macOS (its
+//! first-exec scan of a binary over 100 MB took about 114 s, even from an SSD); later launches take about 50 ms. So
+//! after each build, start the binary once by hand before benchmarking, for example
+//! `"$SPEEDYSPEC_BENCH_WORKER" --help`, and wait until it prints.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

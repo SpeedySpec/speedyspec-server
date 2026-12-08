@@ -76,6 +76,11 @@ speedyspec-wp-hooks-php.workspace = true
 # The settings ports as production binds them, for the options.php save cases.
 speedyspec-wp-settings = { path = "../speedyspec-wp-settings" }
 speedyspec-wp-settings-php = { path = "../speedyspec-wp-settings-php" }
+# The native options API, for a settings save over it (a plugin's die in its hooks).
+speedyspec-wp-object-cache = { path = "../speedyspec-wp-object-cache" }
+speedyspec-wp-options = { path = "../speedyspec-wp-options" }
+speedyspec-wp-options-memory = { path = "../speedyspec-wp-options-memory" }
+speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
 
 [[test]]
 name = "php"

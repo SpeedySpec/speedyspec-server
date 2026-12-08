@@ -9,7 +9,8 @@
 //! code called `exit`), no helper calls into PHP.
 //!
 //! Patterns: Adapter ([`PhpSettingsHelpers`] behind `SettingsHelpers`); Decorator ([`ExitAwareSections`] notes an
-//! `exit` in a section's or field's callback, [`GuardedPrivacyPolicy`] keeps a die in the policy text's filter);
+//! `exit` in a section's or field's callback, [`GuardedPrivacyPolicy`] keeps a die in the policy text's filter,
+//! [`GuardedOptions`] one in a save's option writes);
 //! Memento (the guards `fill_post`, `preview_timezone`, `force_show_avatars` and `print_on_action` return put back what
 //! they changed when they drop, on every path); Service Locator, optional (the area ports).
 
@@ -33,10 +34,10 @@ use speedyspec_wp_settings_contracts::{
 
 use crate::classic::capture::exit_pending;
 use crate::exit_answer::{exiting, note_section_exit};
-use crate::php_array::{get, key_of_str, set};
+use crate::php_array::{get, key_of_str, push, renumber, set};
 use crate::shell::PhpShellHelpers;
 use crate::wp::{php_int, text_of, truthy};
-use crate::{AdminArea, GuardedAllowedOptions};
+use crate::{AdminArea, GuardedAllowedOptions, GuardedOptions};
 
 /// The id of the `pre_option_timezone_string` callback the preview adds.
 const PREVIEW_TIMEZONE_STRING: &str = "_ss_admin_settings_preview_timezone_string";
@@ -44,8 +45,8 @@ const PREVIEW_TIMEZONE_STRING: &str = "_ss_admin_settings_preview_timezone_strin
 /// The id of the `pre_option_gmt_offset` callback the preview adds.
 const PREVIEW_GMT_OFFSET: &str = "_ss_admin_settings_preview_gmt_offset";
 
-/// The id of an action callback [`SettingsHelpers::print_on_action`] adds.
-const PRINT_ON_ACTION: &str = "_ss_admin_settings_print_on_action";
+/// The keys the legacy bridge sets itself (`settings_fields()` and `wp_referer_field()`), never taken from the values.
+const BRIDGE_KEYS: [&str; 3] = ["option_page", "action", "_wp_http_referer"];
 
 /// `DateTimeZone::ALL_WITH_BC`.
 const ALL_WITH_BC: i64 = 4095;
@@ -396,21 +397,32 @@ impl SettingsHelpers for PhpSettingsHelpers {
             post: speedyspec_php::global("_POST"),
             request: speedyspec_php::global("_REQUEST"),
         };
+        // What `settings_fields()` posts first: the option page, the action and (`wp_referer_field()`) the referring
+        // page, when the request names one. No nonce: none was made for this request.
         let mut post = Vec::new();
-        for (name, value) in values {
-            set(&mut post, key_of_str(name), value.clone());
-        }
         set(&mut post, key_of_str("option_page"), s(option_page));
+        set(&mut post, key_of_str("action"), s("update"));
+        if let Some(referer) = request_referer() {
+            set(&mut post, key_of_str("_wp_http_referer"), s(&referer));
+        }
+        for (name, value) in values {
+            if !BRIDGE_KEYS.contains(&name.as_str()) {
+                set(&mut post, key_of_str(name), value.clone());
+            }
+        }
         let post = crate::classic::wp_slash(&Php::Array(post));
-        // `$_GET + $_POST`: the query's keys first, a posted key only where the query does not have it.
-        let mut request = match speedyspec_php::global("_GET").map(|get| get.read().into_owned()) {
+        // `array_merge( $_GET, $_POST )`, as `wp_magic_quotes()` builds it: the query's integer keys renumbered, a posted
+        // string key replacing the query's in its place, a posted integer key appended.
+        let query = match speedyspec_php::global("_GET").map(|get| get.read().into_owned()) {
             Some(Php::Array(items)) => items,
             _ => Vec::new(),
         };
+        let mut request = renumber(query);
         if let Php::Array(posted) = &post {
             for (key, value) in posted {
-                if get(&request, key).is_none() {
-                    request.push((key.clone(), value.clone()));
+                match key {
+                    Key::Int(_) => push(&mut request, value.clone()),
+                    Key::Str(_) => set(&mut request, key.clone(), value.clone()),
                 }
             }
         }
@@ -469,7 +481,12 @@ impl SettingsHelpers for PhpSettingsHelpers {
         })
     }
 
-    fn print_on_action(&self, hook: &str, print: ActionPrinter) -> Box<dyn Restore> {
+    fn print_on_action(
+        &self,
+        hook: &str,
+        callback: &'static str,
+        print: ActionPrinter,
+    ) -> Box<dyn Restore> {
         let printer = move |_: &[HookValue]| -> Result<HookValue, HookError> {
             if exiting() {
                 return Ok(Php::Null);
@@ -492,12 +509,40 @@ impl SettingsHelpers for PhpSettingsHelpers {
             }
         };
         let hook = hook.to_owned();
-        let added = self.add(&hook, Callback::rust(PRINT_ON_ACTION, printer), 10, 1);
+        let added = self.add(&hook, Callback::rust(callback, printer), 10, 1);
         Box::new(RemovedOwned {
             hooks: self.hooks.clone(),
             hook,
+            callback,
             added,
         })
+    }
+}
+
+/// The request's referer as `wp_referer_field()` would have posted it from that page: its path and query
+/// (`$_SERVER['REQUEST_URI']` there), without the fragment; `None` when the request names no referer.
+fn request_referer() -> Option<String> {
+    let server = match speedyspec_php::global("_SERVER").map(|server| server.read().into_owned()) {
+        Some(Php::Array(items)) => items,
+        _ => return None,
+    };
+    let referer = match get(&server, &key_of_str("HTTP_REFERER")) {
+        Some(Php::Str(referer)) if !referer.is_empty() => referer.clone(),
+        _ => return None,
+    };
+    Some(request_uri(&referer))
+}
+
+/// The path and query of `url` (`/` when it has no path), without its fragment; a URL without a scheme as it is.
+fn request_uri(url: &str) -> String {
+    let url = url.split('#').next().unwrap_or_default();
+    let Some((_, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    match rest.find(['/', '?']) {
+        Some(at) if rest[at..].starts_with('/') => rest[at..].to_owned(),
+        Some(at) => format!("/{}", &rest[at..]),
+        None => "/".to_owned(),
     }
 }
 
@@ -572,6 +617,7 @@ impl Restore for Removed {}
 struct RemovedOwned {
     hooks: Rc<dyn HookApi>,
     hook: String,
+    callback: &'static str,
     added: bool,
 }
 
@@ -580,7 +626,7 @@ impl Drop for RemovedOwned {
         if self.added {
             let _ = self.hooks.remove_filter(
                 &HookName::from(self.hook.as_str()),
-                CallbackId(Some(PRINT_ON_ACTION.to_owned())),
+                CallbackId(Some(self.callback.to_owned())),
                 &Php::Int(10),
             );
         }
@@ -691,6 +737,11 @@ pub(crate) fn settings_ports(
             .with_dependencies(shell.scripts.clone(), shell.styles.clone()),
     );
     shell.helpers = helpers.clone();
+    // The save's writes run plugin hooks: a die there is answered as the shell answers it.
+    shell.options = Rc::new(GuardedOptions {
+        inner: shell.options.clone(),
+        helpers: helpers.clone(),
+    });
     shell.settings_allowed = port!(dyn AllowedOptions, ALLOWED_OPTIONS).map(|inner| {
         Rc::new(GuardedAllowedOptions {
             inner,
@@ -731,6 +782,17 @@ pub(crate) fn settings_ports(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn referer_as_its_request_uri() {
+        assert_eq!(
+            request_uri("https://a.example/wp-admin/options.php?x=1#top"),
+            "/wp-admin/options.php?x=1"
+        );
+        assert_eq!(request_uri("https://a.example"), "/");
+        assert_eq!(request_uri("https://a.example?x=1"), "/?x=1");
+        assert_eq!(request_uri("/relative?x"), "/relative?x");
+    }
 
     #[test]
     fn masks_all_but_the_last_four_bytes() {

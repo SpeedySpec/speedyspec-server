@@ -39,7 +39,9 @@ impl OptionRows for SqlOptionRows {
     }
 }
 
-/// `(string) $option->option_name` and `(string) $option->option_value` (`NULL` is `''`).
+/// `(string) $option->option_name` and `(string) $option->option_value` (`NULL` is `''`). The contract's strings
+/// cannot hold bytes that are not UTF-8: each such sequence becomes U+FFFD, which the All Settings screen reads as a
+/// row it must not offer to change (a lossy value posted back would overwrite the stored bytes).
 fn row(row: &WpRow) -> OptionRow {
     let column = |name: &str| {
         row.fields

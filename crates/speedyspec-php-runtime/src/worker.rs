@@ -523,6 +523,10 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     }
     // The settings screens' routes, over the shell's ports and the settings areas' ports, resolved for each request
     // (an area nothing binds is `None`, and its screen answers without it).
+    // Registered in every worker, as the shell's routes are: the transport serves `ss-admin-api/v1` only where
+    // `serves_admin` (`transport_areas`), so another app answers `rest_no_route`, and registering them changes nothing
+    // else. The extension routes register inside `if serves_admin` because serving them also changes PHP for every
+    // request (`serve_extensions()` guards `after_switch_theme`), which no other app may get.
     let settings_ports: speedyspec_admin_settings::SettingsPortsFactory = {
         let admin = admin.clone();
         let shell_ports = shell_ports.clone();

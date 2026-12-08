@@ -177,6 +177,28 @@ fn rows_are_the_stored_values() {
     });
 }
 
+/// A name or value that is not valid UTF-8 is decoded with U+FFFD for each bad sequence, the mark the All Settings
+/// screen reads to show the row as not editable (the contract's strings cannot hold the bytes).
+#[test]
+fn rows_not_valid_utf8_are_marked() {
+    on(Engine::Sqlite, true, |db| {
+        // As hexadecimal literals: `wpdb` refuses a query whose own text is not valid UTF-8 (`caf\xE9`, `acme_\xFF`).
+        db.query(&format!(
+            "INSERT INTO {PREFIX}options (option_name, option_value, autoload) VALUES \
+             ('acme_bytes', X'636166E9', 'yes'), (X'61636D655FFF', 'plain', 'yes')"
+        ))
+        .unwrap();
+        let rows = SqlOptionRows::new(db).all().expect("the rows");
+        let row = |name: &str, value: &str| OptionRow {
+            name: name.into(),
+            value: value.into(),
+        };
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows.contains(&row("acme_bytes", "caf\u{FFFD}")), "{rows:?}");
+        assert!(rows.contains(&row("acme_\u{FFFD}", "plain")), "{rows:?}");
+    });
+}
+
 /// `$wpdb->get_results()` answers null when the query fails, and `(array) null` is no row.
 #[test]
 fn a_missing_table_has_no_rows() {

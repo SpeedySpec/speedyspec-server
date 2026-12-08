@@ -92,6 +92,9 @@ const TABLE_SECTIONS: [&str; 2] = ["default", "avatars"];
 /// `_wp_admin_discussion_settings_avatar_action()`: the private action that prints the classic avatar list.
 const AVATAR_LIST: &str = "_wp_admin_discussion_avatar_list";
 
+/// The reference's callback on [`AVATAR_LIST`], by name: `remove_action()` and `has_action()` find it under it.
+const PRINT_AVATAR_LIST: &str = "_wp_admin_discussion_settings_print_avatar_list";
+
 /// The "Maximum Rating" radio buttons: each rating and its untranslated description.
 const RATINGS: [(&str, &str); 4] = [
     ("G", "G &#8212; Suitable for all audiences"),
@@ -602,7 +605,8 @@ fn discussion_settings(
     let printer = printing.then(|| {
         let ports = p.clone();
         let print: ActionPrinter = std::rc::Rc::new(move || print_avatar_list(&ports, &email));
-        p.helpers.print_on_action(AVATAR_LIST, print)
+        p.helpers
+            .print_on_action(AVATAR_LIST, PRINT_AVATAR_LIST, print)
     });
     let (sections, areas) =
         capture_settings_sections(p, page.page(), &TABLE_SECTIONS, &[AVATAR_LIST]);

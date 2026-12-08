@@ -27,6 +27,11 @@ use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookApi;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_object_cache::{CurrentObjectCache, ObjectCachePorts};
+use speedyspec_wp_options::{OptionsApi, OptionsDeps};
+use speedyspec_wp_options_contracts::Options;
+use speedyspec_wp_options_memory::MemoryOptionRepository;
+use speedyspec_wp_options_php::PhpSanitizing;
 use speedyspec_wp_settings_php::SettingsArea;
 
 /// The WordPress functions the menu, the settings screens and the helpers call, as small stand-ins.
@@ -215,13 +220,15 @@ impl speedyspec_wp_i18n_contracts::TranslationFileReader for Unreached {
 struct Env {
     admin: AdminArea,
     hooks: Rc<dyn HookApi>,
+    /// The options the shell writes through: WordPress's own functions (`PhpOptions`), or the native options API.
+    options: Rc<dyn Options>,
 }
 
 impl Env {
     fn shell(&self) -> ShellPorts {
         self.admin.shell_ports(
             Rc::new(Manager),
-            Rc::new(speedyspec_admin_php::PhpOptions),
+            self.options.clone(),
             Rc::new(speedyspec_admin_php::PhpMetadata),
             Rc::new(Unreached),
             Rc::new(Unreached),
@@ -324,6 +331,8 @@ const UPDATE: &str = "ss-admin-api/settings-general-update";
 struct Harness(Env);
 
 thread_local! {
+    /// The native options API over a memory table (`main` builds it over the Hook API PHP's `add_filter()` uses).
+    static NATIVE: RefCell<Option<Rc<OptionsApi>>> = const { RefCell::new(None) };
     /// What `test_field_exits()` saw after the field's callback exited: the fields read again.
     static FIELDS_AFTER_EXIT: RefCell<Option<usize>> = const { RefCell::new(None) };
 }
@@ -709,10 +718,20 @@ fn case_print_on_action(php: &Php, env: &Env) -> Result<(), String> {
     let printed = "ob_start(); try { do_action('test_list'); } catch (Throwable $e) { ob_end_clean(); return 'threw ' . get_class($e); } return ob_get_clean();";
     {
         let print: ActionPrinter = Rc::new(|| Ok("<ul>list</ul>".to_owned()));
-        let _guard = ports.helpers.print_on_action("test_list", print);
+        let _guard = ports
+            .helpers
+            .print_on_action("test_list", "acme_print_list", print);
         check(run(php, printed)? == s("<ul>list</ul>"), || {
             "printed".into()
         })?;
+        // Added under the callback name given, so `has_action()` and `remove_action()` find it by that name.
+        let found = run(php, "return has_action('test_list', 'acme_print_list');")?;
+        check(found == Value::Int(10), || format!("has_action {found:?}"))?;
+        let removed = run(php, "return remove_action('test_list', 'acme_print_list');")?;
+        check(removed == Value::Bool(true), || {
+            format!("remove_action {removed:?}")
+        })?;
+        check(run(php, printed)? == s(""), || "removed by name".into())?;
     }
     check(run(php, printed)? == s(""), || "removed".into())?;
     {
@@ -721,7 +740,9 @@ fn case_print_on_action(php: &Php, env: &Env) -> Result<(), String> {
                 detail: "the list failed".into(),
             })
         });
-        let _guard = ports.helpers.print_on_action("test_list", print);
+        let _guard = ports
+            .helpers
+            .print_on_action("test_list", "acme_print_list", print);
         let got = run(php, printed)?;
         check(got == s("threw Error"), || format!("thrown {got:?}"))?;
     }
@@ -732,7 +753,9 @@ fn case_print_on_action(php: &Php, env: &Env) -> Result<(), String> {
                 status: 403,
             })
         });
-        let _guard = ports.helpers.print_on_action("test_list", print);
+        let _guard = ports
+            .helpers
+            .print_on_action("test_list", "acme_print_list", print);
         // Under a classic screen's interception, the die throws (the screen reports the action's error).
         let classic = PhpClassicEnvironment::new(None, None, None);
         let entry = ScreenEntry {
@@ -760,12 +783,14 @@ fn case_print_on_action(php: &Php, env: &Env) -> Result<(), String> {
 
 // ---- fill_post_slashes_and_restores ---------------------------------------------------------------------------------
 
-/// The bridge: `$_POST` the values slashed plus `option_page`, `$_REQUEST` `$_GET + $_POST`; both put back on drop.
+/// The bridge: `$_POST` is what `settings_fields()` posts (`option_page`, `action`, and `_wp_http_referer` only when
+/// the request has a referer; never a nonce) then the values, slashed; `$_REQUEST` is `array_merge( $_GET, $_POST )`
+/// as `wp_magic_quotes()` builds it (a posted key wins, in the query's position); both put back on drop.
 fn case_fill_post_slashes_and_restores(php: &Php, env: &Env) -> Result<(), String> {
     reset(php)?;
     run(
         php,
-        "$_GET = ['page' => 'g', 'a' => 'from-get']; $_POST = ['old' => '1']; $_REQUEST = ['kept' => 'r'];",
+        "$_GET = ['page' => 'g', 'a' => 'from-get', 7 => 'numeric']; $_POST = ['old' => '1']; $_REQUEST = ['kept' => 'r']; unset($_SERVER['HTTP_REFERER']);",
     )?;
     let before = run(php, "return serialize([$_POST, $_REQUEST]);")?;
     let ports = env.ports();
@@ -777,13 +802,16 @@ fn case_fill_post_slashes_and_restores(php: &Php, env: &Env) -> Result<(), Strin
             Value::Array(vec![(Key::Int(0), s("x\\y"))]),
         ),
         ("count".to_owned(), Value::Int(3)),
+        // The bridge's own keys are not taken from the values.
+        ("option_page".to_owned(), s("other")),
+        ("action".to_owned(), s("delete")),
     ];
     {
         let _bridge = ports.helpers.fill_post(&values, "general");
         let post = run(php, "return serialize($_POST);")?;
         let want = run(
             php,
-            r#"return serialize(['blogname' => "O\\'Reilly \\\"Books\\\"", 'a' => 'from-post', 'list' => ['x\\\\y'], 'count' => 3, 'option_page' => 'general']);"#,
+            r#"return serialize(['option_page' => 'general', 'action' => 'update', 'blogname' => "O\\'Reilly \\\"Books\\\"", 'a' => 'from-post', 'list' => ['x\\\\y'], 'count' => 3]);"#,
         )?;
         check(post == want, || format!("$_POST {post:?}\n want {want:?}"))?;
         let request = run(
@@ -791,14 +819,30 @@ fn case_fill_post_slashes_and_restores(php: &Php, env: &Env) -> Result<(), Strin
             "return implode(',', array_keys($_REQUEST)) . '|' . $_REQUEST['a'];",
         )?;
         check(
-            request == s("page,a,blogname,list,count,option_page|from-get"),
+            request == s("page,a,0,option_page,action,blogname,list,count|from-post"),
             || format!("$_REQUEST {request:?}"),
         )?;
     }
     let after = run(php, "return serialize([$_POST, $_REQUEST]);")?;
     check(before == after, || {
         format!("not restored\n  before {before:?}\n  after  {after:?}")
-    })
+    })?;
+    // With a referer, `wp_referer_field()`'s `_wp_http_referer` (the referring page's path and query) after `action`.
+    run(
+        php,
+        "$_SERVER['HTTP_REFERER'] = 'https://admin.example/wp-admin/options-general.php?x=1#top';",
+    )?;
+    {
+        let _bridge = ports.helpers.fill_post(&[], "general");
+        let post = run(php, "return serialize($_POST);")?;
+        let want = run(
+            php,
+            "return serialize(['option_page' => 'general', 'action' => 'update', '_wp_http_referer' => '/wp-admin/options-general.php?x=1']);",
+        )?;
+        check(post == want, || format!("$_POST {post:?}\n want {want:?}"))?;
+    }
+    run(php, "unset($_SERVER['HTTP_REFERER']);")?;
+    none_failed(&ports)
 }
 
 // ---- ports_resolve_optional_areas_as_none_when_unbound --------------------------------------------------------------
@@ -839,6 +883,7 @@ fn case_ports_resolve_optional_areas(php: &Php, env: &Env) -> Result<(), String>
     let bare = Env {
         admin: empty,
         hooks: env.hooks.clone(),
+        options: env.options.clone(),
     }
     .ports();
     check(
@@ -858,6 +903,7 @@ fn case_settings_unbound_post_501(php: &Php, env: &Env) -> Result<(), String> {
     let bare = Env {
         admin: empty,
         hooks: env.hooks.clone(),
+        options: env.options.clone(),
     };
     let got = route(
         bare.factory(),
@@ -882,12 +928,13 @@ fn case_settings_unbound_post_501(php: &Php, env: &Env) -> Result<(), String> {
 
 // ---- the save, observed in PHP --------------------------------------------------------------------------------------
 
-/// An `admin_init` callback reads the posted value: the bridge fills `$_POST` before the menu fires `admin_init`.
+/// An `admin_init` callback reads the posted value: the bridge fills `$_POST` before the menu fires `admin_init`, and
+/// `$_REQUEST` holds the posted value over the query's (`array_merge( $_GET, $_POST )`).
 fn case_admin_init_sees_post(php: &Php, env: &Env) -> Result<(), String> {
     reset(php)?;
     run(
         php,
-        "add_action('admin_init', function () { $GLOBALS['seen'][] = 'admin_init ' . ($_POST['blogname'] ?? '#unset') . ' ' . ($_POST['option_page'] ?? '#unset') . ' ' . ($_REQUEST['blogname'] ?? '#unset'); });",
+        "$_GET['blogname'] = 'from-get'; add_action('admin_init', function () { $GLOBALS['seen'][] = 'admin_init ' . ($_POST['blogname'] ?? '#unset') . ' ' . ($_POST['option_page'] ?? '#unset') . ' ' . ($_POST['action'] ?? '#unset') . ' ' . ($_REQUEST['blogname'] ?? '#unset'); });",
     )?;
     let got = route(
         env.factory(),
@@ -901,7 +948,7 @@ fn case_admin_init_sees_post(php: &Php, env: &Env) -> Result<(), String> {
         "return implode(',', $GLOBALS['seen'] ?? []) . '|' . get_option('blogname');",
     )?;
     check(
-        log == s("admin_init New \\\"one\\\" general New \\\"one\\\"|New \"one\""),
+        log == s("admin_init New \\\"one\\\" general update New \\\"one\\\"|New \"one\""),
         || format!("{log:?}"),
     )?;
     let post = run(php, "return serialize($_POST);")?;
@@ -967,6 +1014,99 @@ fn case_post_restored_after_save_error_and_die(php: &Php, env: &Env) -> Result<(
     })
 }
 
+/// A plugin's `sanitize_option_{option}` filter dies while the save writes the options: the route answers the die as
+/// the shell answers it (its status and message), the options written before it stay written, and none after it is
+/// written. Through WordPress's own `update_option()` (`PhpOptions`) and through the native options API.
+fn case_sanitize_option_die_answered(php: &Php, env: &Env) -> Result<(), String> {
+    const BODY: &str = r#"{"blogname":"New","blogdescription":"Tag","date_format":"d/m/Y"}"#;
+    const DIES: &str = "add_filter('sanitize_option_blogdescription', function () { wp_die('No tagline.', '', ['response' => 403]); });";
+    // WordPress's own option functions.
+    reset(php)?;
+    run(php, DIES)?;
+    let got = route(env.factory(), UPDATE, RestMethod::Post, BODY)?;
+    check(
+        got["status"] == 403 && got.to_string().contains("No tagline."),
+        || format!("the die answered: {got}"),
+    )?;
+    let state = run(
+        php,
+        "return get_option('blogname') . '|' . get_option('blogdescription') . '|' . get_option('date_format');",
+    )?;
+    check(state == s("New||Y-m-d"), || format!("written {state:?}"))?;
+    // The native options API.
+    reset(php)?;
+    let native = NATIVE
+        .with(|n| n.borrow().clone())
+        .ok_or_else(|| "no native options API".to_owned())?;
+    for (name, value) in [
+        ("blogname", "Old"),
+        ("blogdescription", ""),
+        ("date_format", "Y-m-d"),
+    ] {
+        native
+            .update_option(name, s(value), Value::Null)
+            .map_err(|e| format!("seeding {name}: {e}"))?;
+    }
+    run(php, DIES)?;
+    let over_native = Env {
+        options: native.clone(),
+        ..env.clone()
+    };
+    let got = route(over_native.factory(), UPDATE, RestMethod::Post, BODY)?;
+    check(
+        got["status"] == 403 && got.to_string().contains("No tagline."),
+        || format!("the die answered over the native options API: {got}"),
+    )?;
+    let read = |name: &str| {
+        native
+            .get_option(name, None)
+            .map_err(|e| format!("reading {name}: {e}"))
+    };
+    let state = (
+        read("blogname")?,
+        read("blogdescription")?,
+        read("date_format")?,
+    );
+    check(state == (s("New"), s(""), s("Y-m-d")), || {
+        format!("written over the native options API {state:?}")
+    })
+}
+
+/// A save reads the allowed options once, where the reference does (after `admin_init`): its `allowed_options` filter
+/// runs once on the fast path (nothing hooked, nothing between the read and the save) and once on the classic path
+/// (after the `admin_init` callback).
+fn case_allowed_options_read_once(php: &Php, env: &Env) -> Result<(), String> {
+    const COUNT: &str = "add_filter('allowed_options', function ($groups) { $GLOBALS['seen'][] = 'allowed_options'; return $groups; });";
+    for classic in [false, true] {
+        reset(php)?;
+        run(php, COUNT)?;
+        if classic {
+            run(
+                php,
+                "add_action('admin_init', function () { $GLOBALS['seen'][] = 'admin_init'; });",
+            )?;
+        }
+        let got = route(
+            env.factory(),
+            UPDATE,
+            RestMethod::Post,
+            r#"{"blogname":"New"}"#,
+        )?;
+        check(got["status"] == 200, || got.to_string())?;
+        let seen = run(
+            php,
+            "return implode(',', $GLOBALS['seen'] ?? []) . '|' . get_option('blogname');",
+        )?;
+        let want = if classic {
+            "admin_init,allowed_options|New"
+        } else {
+            "allowed_options|New"
+        };
+        check(seen == s(want), || format!("classic {classic}: {seen:?}"))?;
+    }
+    Ok(())
+}
+
 /// A plugin that redirects and exits on `admin_init` during a save: the request ends with the guard's 409
 /// `admin_init_redirect`, not the plugin's redirect.
 fn case_admin_init_redirect_409(php: &Php, _env: &Env) -> Result<(), String> {
@@ -1029,6 +1169,11 @@ const CASES: &[(&str, Case)] = &[
         "post_restored_after_save_error_and_die",
         case_post_restored_after_save_error_and_die,
     ),
+    (
+        "sanitize_option_die_answered",
+        case_sanitize_option_die_answered,
+    ),
+    ("allowed_options_read_once", case_allowed_options_read_once),
     ("admin_init_redirect_409", case_admin_init_redirect_409),
     ("field_exit_noted", case_field_exit_noted),
 ];
@@ -1045,9 +1190,20 @@ fn main() -> ExitCode {
     let settings = SettingsArea::new(hook_api.clone(), container.clone());
     settings.bind_defaults();
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
+    // The native options API as a worker with a database binds it (its PHP sanitizing), over a memory table.
+    let native = Rc::new(OptionsApi::new(OptionsDeps {
+        sanitizing: Rc::new(PhpSanitizing::new(hook_api.clone())),
+        ..OptionsDeps::rust(
+            hook_api.clone(),
+            Rc::new(CurrentObjectCache::new(ObjectCachePorts::rust(), None)),
+            Rc::new(MemoryOptionRepository::new()),
+        )
+    }));
+    NATIVE.with(|n| *n.borrow_mut() = Some(native));
     let env = Env {
         admin: admin.clone(),
         hooks: hook_api as Rc<dyn HookApi>,
+        options: Rc::new(speedyspec_admin_php::PhpOptions),
     };
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(hooks),

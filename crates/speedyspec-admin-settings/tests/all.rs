@@ -356,6 +356,43 @@ fn constant_rows() {
 }
 
 #[test]
+fn rows_not_valid_utf8_cannot_be_changed() {
+    // The options table's mapper decodes a name or value that is not valid UTF-8 with U+FFFD: shown, but never
+    // editable, so a lossy value is never posted back over the stored bytes.
+    let site = Site::new();
+    site.rows.store("all_settings_bytes", "caf\u{FFFD}");
+    site.rows.store("all_settings_\u{FFFD}", "plain");
+
+    assert_eq!(
+        site.row("all_settings_bytes"),
+        row(
+            "all_settings_bytes",
+            "caf\u{FFFD}",
+            false,
+            false,
+            Some("not_utf8")
+        )
+    );
+    assert_eq!(
+        site.row("all_settings_\u{FFFD}"),
+        row(
+            "all_settings_\u{FFFD}",
+            "plain",
+            false,
+            false,
+            Some("not_utf8")
+        )
+    );
+
+    for name in ["all_settings_bytes", "all_settings_\u{FFFD}"] {
+        let reply = site.save(&[(name, s("caf\u{e9}"))]);
+        assert_error(&reply, 400, "rest_invalid_param");
+        assert_eq!(keys(get(&reply.body, &["data", "params"])), [name]);
+        assert!(site.written().is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn connector_key_is_never_sent() {
     let site = Site::new();
     site.rows

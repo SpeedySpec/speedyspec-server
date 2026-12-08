@@ -125,7 +125,10 @@ fn allowed_options_failure_answers_an_error_not_a_save() {
     assert!(page.saved.borrow().is_empty());
     assert_eq!(
         world.log(),
-        ["filter option_page_capability_general", "allowed_options"]
+        [
+            "filter option_page_capability_general",
+            "classic_allowed_options"
+        ]
     );
 }
 
@@ -389,8 +392,8 @@ fn update_runs_fill_post_then_enter_classic() {
     assert_eq!(
         world.log(),
         [
+            // `admin_init` has a callback: the classic path, so the group is read by the save, after it.
             "filter option_page_capability_general",
-            "allowed_options",
             "fill_post",
             "menu Some(1)",
             "save",
@@ -424,6 +427,98 @@ fn update_runs_fill_post_then_enter_classic() {
 }
 
 #[test]
+fn a_legacy_control_named_like_a_field_is_not_posted() {
+    // The save ignores `legacy` for the screen's fields; the bridge does too, so `$_POST` holds the field's value.
+    let world = World::new();
+    let (controller, _) = screen(&world, world.page(&["blogname"]));
+    let reply = update(
+        &controller,
+        Some(1),
+        map(&[
+            ("blogname", s("New")),
+            (
+                "legacy",
+                Value::List(vec![
+                    map(&[("name", s("blogname")), ("value", s("Overwritten"))]),
+                    map(&[("name", s("acme_extra")), ("value", s("x"))]),
+                ]),
+            ),
+        ]),
+    );
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        world.filled.borrow()[0].0,
+        [
+            ("blogname".to_owned(), HookValue::Str("New".into())),
+            ("acme_extra".to_owned(), HookValue::Str("x".into())),
+        ]
+    );
+}
+
+#[test]
+fn the_bridge_posts_strings_as_a_form_does() {
+    // A classic form posts strings and arrays of strings only: numbers and booleans are cast as PHP casts them (the
+    // `legacy` controls are strings already: their schema refuses anything else).
+    let world = World::new();
+    let (controller, page) = screen(
+        &world,
+        world.page(&["blogname", "posts_per_page", "ratio", "choices"]),
+    );
+    let reply = update(
+        &controller,
+        Some(1),
+        map(&[
+            ("blogname", Value::Int(3)),
+            ("posts_per_page", Value::Float(1.5)),
+            ("ratio", Value::Float(2.0)),
+            (
+                "choices",
+                Value::List(vec![
+                    Value::Int(1),
+                    s("a"),
+                    Value::Bool(true),
+                    Value::Bool(false),
+                    Value::List(vec![Value::Int(7)]),
+                ]),
+            ),
+            (
+                "legacy",
+                Value::List(vec![map(&[("name", s("acme[n]")), ("value", s("5"))])]),
+            ),
+        ]),
+    );
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    let str = |text: &str| HookValue::Str(text.into());
+    assert_eq!(
+        world.filled.borrow()[0].0,
+        [
+            ("blogname".to_owned(), str("3")),
+            ("posts_per_page".to_owned(), str("1.5")),
+            ("ratio".to_owned(), str("2")),
+            (
+                "choices".to_owned(),
+                HookValue::Array(vec![
+                    (Key::Int(0), str("1")),
+                    (Key::Int(1), str("a")),
+                    (Key::Int(2), str("1")),
+                    (Key::Int(3), str("")),
+                    (Key::Int(4), HookValue::Array(vec![(Key::Int(0), str("7"))])),
+                ])
+            ),
+            (
+                "acme".to_owned(),
+                HookValue::Array(vec![(Key::Str("n".into()), str("5"))])
+            ),
+        ]
+    );
+    // The save still gets the values as given.
+    assert_eq!(
+        page.saved.borrow()[0].values[0],
+        ("blogname".to_owned(), Value::Int(3))
+    );
+}
+
+#[test]
 fn unchecked_checkbox_without_off_value_is_not_posted() {
     let world = World::new();
     let (controller, page) = screen(&world, world.page(&["users_can_register"]));
@@ -452,7 +547,7 @@ fn no_callbacks_takes_the_fast_path() {
         world.log(),
         [
             "filter option_page_capability_general",
-            "allowed_options",
+            "classic_allowed_options",
             "save",
             "settings"
         ]
@@ -461,8 +556,20 @@ fn no_callbacks_takes_the_fast_path() {
 }
 
 #[test]
-fn a_sanitize_option_callback_keeps_the_bridge() {
-    for hooked in ["sanitize_option_blogname", "sanitize_option_acme_extra"] {
+fn an_options_write_callback_keeps_the_bridge() {
+    // Each hook `update_option()` fires for an option of the save (a field, or an option of the group), and the
+    // general ones: a callback there may read `$_POST`.
+    for hooked in [
+        "sanitize_option_blogname",
+        "sanitize_option_acme_extra",
+        "pre_update_option_blogname",
+        "pre_update_option_acme_extra",
+        "pre_update_option",
+        "update_option_blogname",
+        "update_option_acme_extra",
+        "update_option",
+        "updated_option",
+    ] {
         let world = World::new();
         world.hooked.borrow_mut().clear();
         world.hooked.borrow_mut().insert(hooked.to_owned());
@@ -488,6 +595,13 @@ fn write_steps_list_sanitize_option_for_every_option_of_the_group() {
         "sanitize_option_date_format",
         // Registered in the group, not a field of the screen.
         "sanitize_option_acme_extra",
+        "pre_update_option_blogname",
+        "pre_update_option_acme_extra",
+        "update_option_date_format",
+        "update_option_acme_extra",
+        "pre_update_option",
+        "update_option",
+        "updated_option",
     ] {
         assert!(steps.hooks.contains(&hook.to_owned()), "{hook}: {steps:?}");
     }

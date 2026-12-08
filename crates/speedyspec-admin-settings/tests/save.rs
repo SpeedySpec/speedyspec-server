@@ -583,6 +583,56 @@ fn update_saves_after_the_bridge_and_lists_skipped_areas() {
 }
 
 #[test]
+fn a_save_reads_the_allowed_options_once() {
+    // The reference reads the classic list once, after `admin_init`. With nothing hooked (the fast path) the stage
+    // reads it while authorizing and the save uses that read; with `admin_init` hooked (the classic path) only the save
+    // reads it, after the menu.
+    for classic in [false, true] {
+        let world = World::new();
+        world.hooked.borrow_mut().clear();
+        if classic {
+            world.hooked.borrow_mut().insert("admin_init".into());
+        }
+        group(&world, "general", &["blogname"]);
+        let controller = SettingsController {
+            page: Rc::new(Saving {
+                fields: vec!["blogname"],
+            }),
+            ports: world.factory(),
+        };
+        let reply = controller
+            .update(&call(
+                RestMethod::Post,
+                Some(1),
+                map(&[("blogname", s("Mine"))]),
+            ))
+            .unwrap();
+        assert_eq!(reply.status, 200, "{:?}", reply.body);
+        let log = world.log();
+        let reads: Vec<&String> = log
+            .iter()
+            .filter(|l| *l == "allowed_options" || *l == "classic_allowed_options")
+            .collect();
+        assert_eq!(
+            reads,
+            ["classic_allowed_options"],
+            "classic {classic}: {log:?}"
+        );
+        let at = |what: &str| log.iter().position(|l| l == what);
+        assert!(at("classic_allowed_options") < at("update_option blogname"));
+        if classic {
+            assert!(
+                at("menu Some(1)") < at("classic_allowed_options"),
+                "{log:?}"
+            );
+        } else {
+            assert_eq!(at("menu Some(1)"), None, "{log:?}");
+        }
+        assert_eq!(written(&world), [("blogname".to_owned(), str("Mine"))]);
+    }
+}
+
+#[test]
 fn update_with_errors_still_lists_skipped_areas() {
     let world = World::new();
     world.caps.borrow_mut().push("install_languages".into());
