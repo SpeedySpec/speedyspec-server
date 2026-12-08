@@ -1,0 +1,1546 @@
+//! The write-side adapters, in a booted PHP: [`PhpWriteScope`] (`_wp_admin_rest_write()`), [`PhpBulkActions`]
+//! (`wp_admin_bulk_in_screen()`) and [`PhpPrivacyStep`] (`_wp_admin_privacy_rest_step()`), and the users routes'
+//! `PhpColorSchemes` (`$_wp_admin_css_colors`), `PhpProfilePage` (`IS_PROFILE_PAGE`) and `PhpFormHooks` (the user
+//! forms' by-reference actions and filter swaps). Whatever the plugin code
+//! inside does (die, redirect, throw, print, leave buffers open), the superglobals, filters, output buffers and the
+//! current screen are as they were afterwards.
+//!
+//! PHP boots once per process, so this file has its own `main()` (`harness = false`).
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use speedyspec_admin_contracts::{
+    AdminCall, AdminError, BulkActions, BulkOutcome, PrivacyStep, RouteName, StepEnd, WriteScope,
+};
+use speedyspec_admin_php::{
+    AdminArea, PhpBulkActions, PhpClassicEnvironment, PhpPrivacyStep, PhpShellHooks, PhpWriteScope,
+};
+use speedyspec_admin_shell::ShellHooks;
+use speedyspec_container::Container;
+use speedyspec_hooks::Value;
+use speedyspec_hooks_memory::MemoryHooks;
+use speedyspec_operation_contracts::Value as Neutral;
+use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_rest_contracts::RestMethod;
+use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_posts_contracts::{
+    Filter, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostStatusName, PostTypeArg,
+    PostTypeName, Posts, Slug,
+};
+use speedyspec_wp_privacy_contracts::{
+    PersonalDataPages, PortError, PrivacyError, RequestId, StepEnded, UserRequest, UserRequests,
+};
+use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
+
+/// The WordPress functions the adapters call, as small stand-ins.
+const WORDPRESS: &str = r#"
+function __($text, $domain = 'default') { return $text; }
+function admin_url($path = '') { return 'http://x.test/wp-admin/' . $path; }
+function network_admin_url($path = '') { return 'http://x.test/wp-admin/network/' . $path; }
+function user_admin_url($path = '') { return 'http://x.test/wp-admin/user/' . $path; }
+function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
+function post_type_exists($post_type) { return in_array($post_type, ['post', 'page'], true); }
+function taxonomy_exists($taxonomy) { return false; }
+function plugin_basename($file) { return trim($file, '/'); }
+function wp_strip_all_tags($text) { return trim(strip_tags($text)); }
+function __return_true() { return true; }
+function wp_doing_ajax() { return apply_filters('wp_doing_ajax', false); }
+function _default_wp_die_handler($message, $title = '', $args = array()) { echo 'died: ' . $message; }
+function wp_die($message = '', $title = '', $args = array()) {
+    $filter  = wp_doing_ajax() ? 'wp_die_ajax_handler' : 'wp_die_handler';
+    $handler = apply_filters($filter, '_default_wp_die_handler');
+    call_user_func($handler, $message, $title, $args);
+    die();
+}
+function wp_send_json($response) {
+    echo json_encode($response);
+    if (wp_doing_ajax()) { wp_die('', '', array('response' => null)); } else { die; }
+}
+function wp_send_json_success($data = null) { wp_send_json(array('success' => true, 'data' => $data)); }
+function wp_send_json_error($data = null) { wp_send_json(array('success' => false, 'data' => $data)); }
+function wp_redirect($location, $status = 302) {
+    $location = apply_filters('wp_redirect', $location, $status);
+    if (!$location) { return false; }
+    $GLOBALS['redirected'] = $location;
+    return true;
+}
+/* Everything the adapters change and put back, as one comparable string. */
+function test_state() {
+    $globals = [];
+    foreach (['current_screen', 'typenow', 'taxnow', 'pagenow', 'hook_suffix', 'redirected'] as $name) {
+        $globals[$name] = $GLOBALS[$name] ?? '#unset';
+    }
+    $server = array_key_exists('REQUEST_URI', $_SERVER) ? $_SERVER['REQUEST_URI'] : '#unset';
+    $filters = [];
+    foreach (['wp_die_handler', 'wp_die_ajax_handler', 'wp_redirect', 'wp_doing_ajax'] as $hook) {
+        $filters[$hook] = has_filter($hook);
+    }
+    return serialize([$globals, $_GET, $_POST, $_REQUEST, $server, ob_get_level(), $filters, wp_doing_ajax()]);
+}
+/* The request a route sees: a query, a posted body, a REST request URI. */
+function test_request() {
+    $GLOBALS['current_screen'] = 'old-screen';
+    $GLOBALS['typenow'] = 'old';
+    $GLOBALS['pagenow'] = 'rest.php';
+    $_GET = ['rest_route' => '/ss-admin-api/v1/users'];
+    $_POST = ['posted' => 'yes', 'role' => 'administrator'];
+    $_REQUEST = $_GET + $_POST;
+    $_SERVER['REQUEST_URI'] = '/wp-json/ss-admin-api/v1/users';
+}
+"#;
+
+/// The current screen: `set_current` fires `current_screen` in PHP.
+#[derive(Default)]
+struct FakeScreens {
+    current: RefCell<Option<ScreenInfo>>,
+}
+
+impl Screens for FakeScreens {
+    fn set_current(
+        &self,
+        screen_id: &str,
+        _query: &BTreeMap<String, String>,
+        _hook_suffix: &str,
+    ) -> Result<ScreenInfo, String> {
+        let info = ScreenInfo {
+            id: screen_id.to_owned(),
+            base: screen_id.to_owned(),
+            post_type: String::new(),
+            taxonomy: String::new(),
+        };
+        speedyspec_php::set_global("current_screen", &Value::Str(format!("screen:{screen_id}")))
+            .map_err(|e| e.to_string())?;
+        speedyspec_php::call_catching(
+            &Value::Str("do_action".into()),
+            &[
+                Value::Str("current_screen".into()),
+                Value::Str(screen_id.into()),
+            ],
+        )
+        .map_err(|f| f.error.to_string())?;
+        *self.current.borrow_mut() = Some(info.clone());
+        Ok(info)
+    }
+
+    fn current(&self) -> Option<ScreenInfo> {
+        self.current.borrow().clone()
+    }
+
+    fn restore(&self, previous: Option<ScreenInfo>) {
+        *self.current.borrow_mut() = previous;
+    }
+
+    fn id_for_hook(&self, hook_suffix: &str) -> String {
+        hook_suffix.to_owned()
+    }
+}
+
+struct Env {
+    screens: Rc<FakeScreens>,
+    bulk: PhpBulkActions,
+    admin: AdminArea,
+    pages: Rc<Pages>,
+}
+
+type Case = fn(&Php, &Env) -> Result<(), String>;
+
+fn run(php: &Php, code: &str) -> Result<Value, String> {
+    php.eval("case", code).map_err(|e| e.to_string())
+}
+
+fn state(php: &Php) -> Result<Value, String> {
+    run(php, "return test_state();")
+}
+
+fn check(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(why()) }
+}
+
+fn reset(php: &Php) -> Result<Value, String> {
+    php.restart_request().map_err(|e| e.to_string())?;
+    run(php, WORDPRESS)?;
+    run(php, "test_request();")?;
+    state(php)
+}
+
+/// The state is `before` again.
+fn restored(php: &Php, before: &Value) -> Result<(), String> {
+    let after = state(php)?;
+    check(&after == before, || {
+        format!("not restored:\n before {before:?}\n after  {after:?}")
+    })
+}
+
+fn php_failed(e: impl std::fmt::Display) -> AdminError {
+    AdminError::Handler {
+        code: "probe_php_failed".into(),
+        message: e.to_string(),
+        status: 599,
+    }
+}
+
+// ---- WriteScope -----------------------------------------------------------------------------------------------------
+
+fn case_write_scope_empties_post_and_restores(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let seen = PhpWriteScope.run("user", &mut || {
+        let got = run(php, "return serialize([$_POST, $_REQUEST]);").map_err(php_failed)?;
+        // The write changes them; the scope puts the request's back anyway.
+        run(php, "$_POST['changed'] = 1; $_REQUEST['changed'] = 1;").map_err(php_failed)?;
+        Ok(match got {
+            Value::Str(s) => Neutral::String(s),
+            other => Neutral::String(format!("{other:?}")),
+        })
+    });
+    let want = r#"a:2:{i:0;a:0:{}i:1;a:1:{s:10:"rest_route";s:22:"/ss-admin-api/v1/users";}}"#;
+    check(seen == Ok(Neutral::String(want.into())), || {
+        format!("{seen:?}")
+    })?;
+    restored(php, &before)?;
+    // An error the write returns passes through unchanged.
+    let refused = AdminError::Handler {
+        code: "user_refused".into(),
+        message: "No.".into(),
+        status: 403,
+    };
+    let got = PhpWriteScope.run("user", &mut || Err(refused.clone()));
+    check(got == Err(refused.clone()), || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
+fn case_write_scope_die_is_user_write_died(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let got = PhpWriteScope.run("user", &mut || {
+        run(
+            php,
+            "ob_start(); echo 'noise'; wp_die('<b>Nope</b> here', '', ['response' => 403]);",
+        )
+        .map_err(php_failed)?;
+        Ok(Neutral::Null)
+    });
+    check(
+        got == Err(AdminError::Handler {
+            code: "user_write_died".into(),
+            message: "Nope here".into(),
+            status: 403,
+        }),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)?;
+    // Without a status (or with one below 400) it is 500; a die inside a hook the route fires counts too.
+    run(
+        php,
+        "add_action('acme_write', function () { wp_die('Stopped', '', ['response' => 302]); });",
+    )?;
+    let got = PhpWriteScope.run("privacy", &mut || {
+        PhpShellHooks
+            .do_action("acme_write", &[])
+            .map_err(|f| php_failed(format!("{f:?}")))?;
+        Ok(Neutral::Null)
+    });
+    check(
+        got == Err(AdminError::Handler {
+            code: "privacy_write_died".into(),
+            message: "Stopped".into(),
+            status: 500,
+        }),
+        || format!("{got:?}"),
+    )?;
+    run(php, "remove_all_actions('acme_write');")?;
+    restored(php, &before)
+}
+
+fn case_write_scope_exception_is_write_failed(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "add_action('acme_write', function () { echo 'x'; throw new RuntimeException('secret detail'); });",
+    )?;
+    let got = PhpWriteScope.run("user", &mut || {
+        PhpShellHooks
+            .do_action("acme_write", &[])
+            .map_err(|f| php_failed(format!("{f:?}")))?;
+        Ok(Neutral::Int(1))
+    });
+    check(
+        got == Err(AdminError::Handler {
+            code: "user_write_failed".into(),
+            message: "An error has occurred. Please reload the page and try again.".into(),
+            status: 500,
+        }),
+        || format!("{got:?}"),
+    )?;
+    run(php, "remove_all_actions('acme_write');")?;
+    restored(php, &before)?;
+    // A `throw` the write's own PHP call reaches is caught by that call: the scope sees only the error the write
+    // returns, and passes it through unchanged. Area handlers map such port errors through `text::write_failed`.
+    let got = PhpWriteScope.run("user", &mut || {
+        run(php, "throw new RuntimeException('direct');").map_err(|_| php_failed("direct"))?;
+        Ok(Neutral::Int(3))
+    });
+    check(got == Err(php_failed("direct")), || format!("{got:?}"))?;
+    let got = PhpWriteScope.run("user", &mut || {
+        run(php, "throw new RuntimeException('direct');")
+            .map_err(|_| speedyspec_admin::text::write_failed("user", "mapped"))?;
+        Ok(Neutral::Int(3))
+    });
+    check(
+        got == Err(AdminError::Handler {
+            code: "user_write_failed".into(),
+            message: "mapped".into(),
+            status: 500,
+        }),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)?;
+    // A failure outside any scope is no one's: the next write is clean.
+    let got = PhpWriteScope.run("user", &mut || Ok(Neutral::Int(2)));
+    check(got == Ok(Neutral::Int(2)), || format!("{got:?}"))
+}
+
+// ---- BulkActions ----------------------------------------------------------------------------------------------------
+
+fn bulk_args() -> Vec<Neutral> {
+    vec![
+        Neutral::String("http://x.test/wp-admin/edit.php?paged=1".into()),
+        Neutral::String("acme".into()),
+        Neutral::List(vec![Neutral::Int(1), Neutral::Int(2)]),
+    ]
+}
+
+fn post_query() -> BTreeMap<String, String> {
+    BTreeMap::from([("post_type".to_owned(), "post".to_owned())])
+}
+
+fn case_bulk_actions_captures_first_redirect(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        r#"
+        add_filter('handle_bulk_actions-edit-post', function ($url, $action, $ids) {
+            $GLOBALS['seen'][] = [$_SERVER['REQUEST_URI'], $action, $ids, $GLOBALS['current_screen'], (bool) has_filter('wp_redirect')];
+            return $url . '&a=1';
+        }, 10, 3);
+        add_filter('handle_bulk_actions-edit-post', function ($url) {
+            echo 'printed';
+            wp_redirect('http://x.test/wp-admin/edit.php?first=1');
+            exit;
+        }, 11);
+        add_filter('handle_bulk_actions-edit-post', function ($url) { throw new RuntimeException('boom'); }, 12);
+        add_filter('handle_bulk_actions-edit-post', function ($url) {
+            wp_redirect('http://x.test/wp-admin/edit.php?second=1');
+            exit;
+        }, 13);
+        add_filter('handle_bulk_actions-edit-post', function ($url) { return $url . '&d=1'; }, 14, 1);
+        "#,
+    )?;
+    run(php, "$GLOBALS['seen'] = [];")?;
+    let got = env
+        .bulk
+        .run("edit-post", &post_query(), &bulk_args())
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkOutcome {
+        result: Neutral::String("http://x.test/wp-admin/edit.php?paged=1&a=1&d=1".into()),
+        redirect: Some("http://x.test/wp-admin/edit.php?first=1".into()),
+    };
+    check(got == want, || format!("{got:?}"))?;
+    // The handler ran in the classic screen, with its request URI and the redirect guard armed.
+    let seen = run(
+        php,
+        "$s = $GLOBALS['seen']; unset($GLOBALS['seen']); return serialize($s);",
+    )?;
+    let want_seen = r#"a:1:{i:0;a:5:{i:0;s:33:"/wp-admin/edit.php?post_type=post";i:1;s:4:"acme";i:2;a:2:{i:0;i:1;i:1;i:2;}i:3;s:16:"screen:edit-post";i:4;b:1;}}"#;
+    check(seen == Value::Str(want_seen.into()), || format!("{seen:?}"))?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    run(php, "remove_all_filters('handle_bulk_actions-edit-post');")?;
+    restored(php, &before)
+}
+
+fn case_bulk_actions_result_without_redirect(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let got = env
+        .bulk
+        .run("edit-post", &post_query(), &bulk_args())
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkOutcome {
+        result: Neutral::String("http://x.test/wp-admin/edit.php?paged=1".into()),
+        redirect: None,
+    };
+    check(got == want, || format!("{got:?}"))?;
+    restored(php, &before)?;
+    // A current_screen callback that fails is logged and its output discarded; the hook still runs (as the
+    // reference's `_wp_admin_capture_value()`), in the screen's request, and everything is put back after.
+    run(
+        php,
+        "add_action('current_screen', function () { echo 'noise'; throw new RuntimeException('no'); });
+         add_filter('handle_bulk_actions-edit-post', function ($url) {
+             $GLOBALS['ran_in'] = [$_SERVER['REQUEST_URI'], (bool) has_filter('wp_redirect')];
+             wp_redirect('http://x.test/wp-admin/edit.php?handled=1');
+             exit;
+         });",
+    )?;
+    let got = env
+        .bulk
+        .run("edit-post", &post_query(), &bulk_args())
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkOutcome {
+        result: Neutral::String("http://x.test/wp-admin/edit.php?paged=1".into()),
+        redirect: Some("http://x.test/wp-admin/edit.php?handled=1".into()),
+    };
+    check(got == want, || format!("{got:?}"))?;
+    let ran_in = run(
+        php,
+        "$r = $GLOBALS['ran_in']; unset($GLOBALS['ran_in']); return serialize($r);",
+    )?;
+    let want_ran_in = r#"a:2:{i:0;s:33:"/wp-admin/edit.php?post_type=post";i:1;b:1;}"#;
+    check(ran_in == Value::Str(want_ran_in.into()), || {
+        format!("{ran_in:?}")
+    })?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    run(
+        php,
+        "remove_all_actions('current_screen'); remove_all_filters('handle_bulk_actions-edit-post');",
+    )?;
+    restored(php, &before)
+}
+
+// ---- PrivacyStep ----------------------------------------------------------------------------------------------------
+
+fn step_with(php: &Php, code: &str) -> Result<Result<StepEnd, AdminError>, String> {
+    let code = code.to_owned();
+    Ok(PhpPrivacyStep.run(&mut || {
+        run(php, &code).map_err(|_| StepEnd::Died {
+            message: "the step's own failure".into(),
+        })?;
+        Ok(Neutral::String("answered".into()))
+    }))
+}
+
+fn case_privacy_step_sent_json_error(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let got = step_with(
+        php,
+        r#"echo 'Notice: {"success": not json'; wp_send_json_error('Bad <b>x</b>');"#,
+    )?;
+    let want = StepEnd::Sent {
+        success: false,
+        data: Neutral::String("Bad <b>x</b>".into()),
+    };
+    check(got == Ok(want), || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
+fn case_privacy_step_sent_json_success(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let got = step_with(
+        php,
+        "ob_start(); echo 'plugin noise'; wp_send_json_success(['done' => true, 'data' => [1]]);",
+    )?;
+    let want = StepEnd::Sent {
+        success: true,
+        data: Neutral::map([
+            ("done", Neutral::Bool(true)),
+            ("data", Neutral::List(vec![Neutral::Int(1)])),
+        ]),
+    };
+    check(got == Ok(want), || format!("{got:?}"))?;
+    restored(php, &before)?;
+    // A success whose data is not an array is no answer: the step died.
+    let got = step_with(php, "wp_send_json_success('text');")?;
+    check(
+        got == Ok(StepEnd::Died {
+            message: String::new(),
+        }),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)
+}
+
+fn case_privacy_step_other_die(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let got = step_with(php, "echo 'x'; wp_die('Gone <em>away</em>');")?;
+    check(
+        got == Ok(StepEnd::Died {
+            message: "Gone <em>away</em>".into(),
+        }),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)?;
+    // Inside the step, it is an Ajax request.
+    let got = step_with(
+        php,
+        "if (!wp_doing_ajax()) { throw new LogicException('not ajax'); }",
+    )?;
+    check(
+        got == Ok(StepEnd::Answered(Neutral::String("answered".into()))),
+        || format!("{got:?}"),
+    )?;
+    // What the step itself answers passes through.
+    let refused = StepEnd::Refused {
+        message: "No exporter.".into(),
+        data: Neutral::Null,
+    };
+    let got = PhpPrivacyStep.run(&mut || Err(refused.clone()));
+    check(got == Ok(refused.clone()), || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
+fn case_privacy_step_foreign_exception_rethrown(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "add_action('acme_exporter', function () { echo 'x'; throw new RuntimeException('secret'); });",
+    )?;
+    let got = PhpPrivacyStep.run(&mut || {
+        PhpShellHooks
+            .do_action("acme_exporter", &[])
+            .map_err(|_| StepEnd::Died {
+                message: String::new(),
+            })?;
+        Ok(Neutral::Null)
+    });
+    check(
+        matches!(&got, Err(AdminError::Handler { status: 500, .. })),
+        || format!("{got:?}"),
+    )?;
+    run(php, "remove_all_actions('acme_exporter');")?;
+    restored(php, &before)
+}
+
+fn case_ob_level_and_doing_ajax_restored(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    for code in [
+        "ob_start(); ob_start(); echo 'left open';",
+        "ob_start(); ob_start(); wp_send_json_success([]);",
+        "ob_end_clean(); wp_die('closed the step buffer');",
+        "throw new RuntimeException('own');",
+    ] {
+        step_with(php, code)?.ok();
+        restored(php, &before).map_err(|e| format!("{code}: {e}"))?;
+        let _ = PhpWriteScope.run("user", &mut || {
+            run(php, code).map_err(php_failed)?;
+            Ok(Neutral::Null)
+        });
+        restored(php, &before).map_err(|e| format!("write {code}: {e}"))?;
+    }
+    Ok(())
+}
+
+// ---- The users routes' adapters (Task 6) ----------------------------------------------------------------------------
+
+/// WordPress's `wp_admin_css_color()` and `register_admin_color_schemes()` (general-template.php), shortened to what
+/// the adapter relies on: each scheme is a key of `$_wp_admin_css_colors`; core's are `fresh` and the others.
+const COLOR_SCHEMES: &str = r#"
+function wp_admin_css_color($key, $name, $url, $colors = array(), $icons = array()) {
+    global $_wp_admin_css_colors;
+    if (!isset($_wp_admin_css_colors)) { $_wp_admin_css_colors = array(); }
+    $_wp_admin_css_colors[$key] = (object) array('name' => $name, 'url' => $url, 'colors' => $colors, 'icon_colors' => $icons);
+}
+function register_admin_color_schemes() {
+    $GLOBALS['core_registered'] = ($GLOBALS['core_registered'] ?? 0) + 1;
+    wp_admin_css_color('fresh', 'Default', false);
+    foreach (['light', 'modern', 'blue', 'coffee', 'ectoplasm', 'midnight', 'ocean', 'sunrise'] as $key) {
+        wp_admin_css_color($key, ucfirst($key), "http://x.test/wp-admin/css/colors/$key/colors.css");
+    }
+}
+"#;
+
+/// The schemes over fresh helpers, which keep a failure while core's are registered.
+fn color_schemes() -> (
+    Rc<speedyspec_admin_php::PhpShellHelpers>,
+    speedyspec_admin_php::PhpColorSchemes,
+) {
+    use speedyspec_admin_php::{AdminHosting, PhpColorSchemes, PhpShellHelpers};
+    let helpers = Rc::new(PhpShellHelpers::new(AdminHosting::default()));
+    (helpers.clone(), PhpColorSchemes::new(helpers))
+}
+
+fn case_color_schemes_include_core_and_plugin(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::ColorSchemes;
+    let (_, schemes_port) = color_schemes();
+    reset(php)?;
+    run(php, COLOR_SCHEMES)?;
+    // A plugin registers its scheme on `init`, before any route runs: core's are still registered.
+    run(
+        php,
+        "wp_admin_css_color('acme', 'Acme', 'http://x.test/acme.css');",
+    )?;
+    let schemes = schemes_port.registered();
+    check(schemes.first().map(String::as_str) == Some("acme"), || {
+        format!("{schemes:?}")
+    })?;
+    for key in ["fresh", "light", "midnight", "acme"] {
+        check(schemes.iter().any(|s| s == key), || {
+            format!("{key} missing: {schemes:?}")
+        })?;
+    }
+    // Registered once: with `fresh` there, core's are not registered again.
+    let again = schemes_port.registered();
+    check(again == schemes, || format!("{again:?}"))?;
+    let count = run(php, "return $GLOBALS['core_registered'];")?;
+    check(count == Value::Int(1), || {
+        format!("registered {count:?} times")
+    })?;
+    // No scheme at all before: core's.
+    reset(php)?;
+    run(php, COLOR_SCHEMES)?;
+    let core = schemes_port.registered();
+    check(core.len() == 9 && core[0] == "fresh", || {
+        format!("{core:?}")
+    })
+}
+
+/// A plugin's code that dies while core's schemes are registered: the failure is kept for `take_failure`, so the
+/// write running it stops before it stores the scheme (I1).
+fn case_color_schemes_registration_die_kept(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_shell::{ShellFailure, ShellHelpers};
+    use speedyspec_admin_users::ColorSchemes;
+    let (helpers, schemes_port) = color_schemes();
+    reset(php)?;
+    run(
+        php,
+        r#"
+function register_admin_color_schemes() {
+    wp_die( 'Schemes stopped.', '', array( 'response' => 409 ) );
+}
+"#,
+    )?;
+    let _ = schemes_port.registered();
+    match helpers.take_failure() {
+        Some(ShellFailure::Died { message, status }) => check(
+            message.contains("Schemes stopped.") && status == 409,
+            || format!("{message:?} {status}"),
+        ),
+        other => Err(format!("no die kept: {other:?}")),
+    }
+}
+
+fn case_profile_page_conflict_false(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::ProfilePage;
+    reset(php)?;
+    let page = speedyspec_admin_php::PhpProfilePage;
+    check(page.define(true), || "the first definition".into())?;
+    check(page.define(true), || "the same value agrees".into())?;
+    check(!page.define(false), || "the other value conflicts".into())?;
+    let defined = run(php, "return IS_PROFILE_PAGE;")?;
+    check(defined == Value::Bool(true), || format!("{defined:?}"))?;
+    // A new request decides again.
+    reset(php)?;
+    check(page.define(false), || "a new request".into())?;
+    check(!page.define(true), || "conflicts the other way".into())
+}
+
+// ---- The privacy steps (Task 12): the export and erase routes over the PHP adapters ----------------------------------
+
+/// What the steps call beyond the stand-ins above: a `WP_Error` (a superset of the forms' one, which it may precede),
+/// `esc_html()`, `is_email()`, `wp_kses()` keeping the elements allowed, core's user exporter, and a plugin's
+/// exporter and eraser whose behaviour `$GLOBALS['acme_mode']` picks.
+const PRIVACY_PLUGIN: &str = r#"
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public $errors = array();
+        public $error_data = array();
+        public function __construct($code = '', $message = '') { if ('' !== $code) { $this->errors[$code][] = $message; } }
+        public function add($code, $message, $data = '') {
+            $this->errors[$code][] = $message;
+            if (!empty($data)) { $this->error_data[$code] = $data; }
+        }
+        public function get_error_codes() { return array_keys($this->errors); }
+        public function get_error_messages($code = '') {
+            if ('' !== $code) { return $this->errors[$code] ?? array(); }
+            $all = array();
+            foreach ($this->errors as $messages) { $all = array_merge($all, $messages); }
+            return $all;
+        }
+        public function get_error_data($code) { return $this->error_data[$code] ?? null; }
+    }
+}
+if (!function_exists('is_wp_error')) { function is_wp_error($thing) { return $thing instanceof WP_Error; } }
+function esc_html($text) { return htmlspecialchars((string) $text, ENT_QUOTES); }
+function is_email($email) { return false !== strpos($email, '@') ? $email : false; }
+function wp_kses($html, $allowed) { return strip_tags($html, array_keys($allowed)); }
+function test_core_user_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function test_core_comments_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function test_core_media_exporter($email, $page) { return array('data' => array(), 'done' => true); }
+function test_core_comments_eraser($email, $page) {
+    return array('items_removed' => false, 'items_retained' => false, 'messages' => array(), 'done' => true);
+}
+function acme_exporter($email, $page) {
+    switch ($GLOBALS['acme_mode'] ?? 'ok') {
+        case 'json_error': echo 'noise'; wp_send_json_error('Acme <em>failed</em><script>x</script>');
+        case 'json_success': wp_send_json_success(array('done' => true, 'url' => 'https://x.test/export.zip'));
+        case 'die': ob_start(); echo 'half'; wp_die('Acme <em>died</em>');
+        case 'throw': echo 'half'; throw new RuntimeException('secret detail');
+        case 'wp_error': return new WP_Error('acme', 'Acme refused.');
+        case 'redirect': echo 'half'; wp_redirect('https://x.test/elsewhere'); exit;
+        default: return array('data' => array(array('group_id' => 'acme', 'item_id' => $email)), 'done' => $page > 1);
+    }
+}
+function acme_eraser($email, $page) {
+    return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array('Kept <em>one</em>'), 'done' => true);
+}
+add_filter('wp_privacy_personal_data_exporters', function ($exporters) {
+    $exporters['acme'] = array('exporter_friendly_name' => 'Acme', 'callback' => 'acme_exporter');
+    return $exporters;
+});
+/* A plugin's page filter at the default priority: on the last page it adds a row to the file. */
+add_filter('wp_privacy_personal_data_export_page', function ($response) {
+    if (!empty($GLOBALS['acme_rows']) && !empty($response['done'])) {
+        $response['data'][] = array('group_id' => 'plugin-row');
+    }
+    return $response;
+});
+add_filter('wp_privacy_personal_data_erasers', function ($erasers) {
+    $erasers['acme'] = array('eraser_friendly_name' => 'Acme', 'callback' => 'acme_eraser');
+    return $erasers;
+});
+"#;
+
+/// Every capability, for a signed-in caller.
+struct Everyone;
+
+impl speedyspec_operation_contracts::Identity for Everyone {
+    fn can(&self, user: Option<u64>, _: &str, _: &[Neutral]) -> bool {
+        user.is_some()
+    }
+}
+
+/// `get_post()`: export request 7 and erase request 8.
+struct RequestPosts;
+
+impl Posts for RequestPosts {
+    fn get(&self, id: PostRef, _: Filter) -> Result<Option<Post>, PostError> {
+        let PostRef::Id(PostId(id)) = id else {
+            return Ok(None);
+        };
+        let name = match id {
+            7 => "export_personal_data",
+            8 => "remove_personal_data",
+            _ => return Ok(None),
+        };
+        Ok(Some(Post {
+            id: PostId(id),
+            post_type: PostTypeName::new("user_request"),
+            name: Slug::from(name),
+            ..Post::default()
+        }))
+    }
+    fn field(&self, _: &str, _: PostRef, _: Filter) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn status(&self, _: PostRef) -> Result<Option<PostStatusName>, PostError> {
+        unimplemented!()
+    }
+    fn post_type(&self, _: PostRef) -> Result<Option<PostTypeName>, PostError> {
+        unimplemented!()
+    }
+    fn mime_type(&self, _: PostRef) -> Result<Option<MimeType>, PostError> {
+        unimplemented!()
+    }
+    fn ancestors(&self, _: PostRef) -> Result<Vec<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn parent_id(&self, _: PostRef) -> Result<Option<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn page_by_path(&self, _: &str, _: &PostTypeArg) -> Result<Option<Post>, PostError> {
+        unimplemented!()
+    }
+    fn page_uri(&self, _: PostRef) -> Result<Option<Vec<u8>>, PostError> {
+        unimplemented!()
+    }
+    fn all_page_ids(&self) -> Result<Vec<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn count_posts(&self, _: &PostTypeName, _: &str) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn count_attachments(&self, _: Option<&MimeFilter>) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn last_post_date(&self, _: &str, _: &PostTypeName) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn last_post_modified(&self, _: &str, _: &PostTypeName) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn available_mime_types(&self, _: &PostTypeName) -> Result<Vec<MimeType>, PostError> {
+        unimplemented!()
+    }
+    fn update_cache(&self, _: &[Post]) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn clean_cache(&self, _: PostId) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn prime_caches(&self, _: &[PostId], _: bool, _: bool) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn prime_parent_caches(&self, _: &[PostId]) -> Result<(), PostError> {
+        unimplemented!()
+    }
+}
+
+/// `wp_get_user_request()`: requests 7 (export) and 8 (erase) of `jane@x.test`.
+struct Requests;
+
+impl UserRequests for Requests {
+    fn action_types(&self) -> Vec<String> {
+        vec!["export_personal_data".into(), "remove_personal_data".into()]
+    }
+    fn create(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<Result<Option<RequestId>, PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn send(&self, _: RequestId) -> Result<Result<(), PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn resend(&self, _: RequestId) -> Result<Result<(), PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn complete(&self, _: RequestId) -> Result<Result<(), PrivacyError>, PortError> {
+        unimplemented!()
+    }
+    fn get(&self, id: RequestId) -> Result<Option<UserRequest>, PortError> {
+        let action = match id.0 {
+            7 => "export_personal_data",
+            8 => "remove_personal_data",
+            _ => return Ok(None),
+        };
+        Ok(Some(UserRequest {
+            id,
+            user_id: 0,
+            email: "jane@x.test".into(),
+            action_name: action.into(),
+            status: "request-confirmed".into(),
+            created: 0,
+            modified: 0,
+            confirmed: 0,
+            completed: 0,
+        }))
+    }
+    fn cleanup(&self) -> Result<(), PortError> {
+        unimplemented!()
+    }
+}
+
+/// One export step call core's step was given: index, email, page, request, send as email, key.
+type ExportCall = (i64, String, i64, u64, bool, String);
+
+/// A step route's answer: `(status, body)`, or its error as `(status, code, message)`.
+type StepReply = Result<(u16, Neutral), (u16, String, String)>;
+
+/// Core's steps: the page passed on with `core` set (and each call kept); `end_with` makes the export step end the
+/// request with `wp_send_json_error( data )`; core's exporters are the user, comments and media ones, its eraser the
+/// comments one.
+#[derive(Default)]
+struct Pages {
+    calls: RefCell<Vec<ExportCall>>,
+    /// The page each export step was given.
+    responses: RefCell<Vec<serde_json::Value>>,
+    end_with: RefCell<Option<serde_json::Value>>,
+}
+
+impl PersonalDataPages for Pages {
+    fn export_page(
+        &self,
+        response: serde_json::Value,
+        exporter_index: i64,
+        email: &str,
+        page: i64,
+        request: RequestId,
+        send_as_email: bool,
+        exporter_key: &str,
+    ) -> Result<Result<serde_json::Value, StepEnded>, PortError> {
+        self.responses.borrow_mut().push(response.clone());
+        self.calls.borrow_mut().push((
+            exporter_index,
+            email.to_owned(),
+            page,
+            request.0,
+            send_as_email,
+            exporter_key.to_owned(),
+        ));
+        if let Some(data) = self.end_with.borrow().clone() {
+            return Ok(Err(StepEnded { data }));
+        }
+        let mut response = response;
+        response["core"] = serde_json::Value::Bool(true);
+        Ok(Ok(response))
+    }
+    fn erasure_page(
+        &self,
+        response: serde_json::Value,
+        _: i64,
+        _: &str,
+        _: i64,
+        _: RequestId,
+    ) -> Result<Result<serde_json::Value, StepEnded>, PortError> {
+        Ok(Ok(response))
+    }
+    fn default_exporters(&self) -> serde_json::Value {
+        // A JSON object sorts its keys: the adapter must put them in default-filters.php's order.
+        serde_json::json!({
+            "wordpress-comments": { "exporter_friendly_name": "WordPress Comments", "callback": "test_core_comments_exporter" },
+            "wordpress-media": { "exporter_friendly_name": "WordPress Media", "callback": "test_core_media_exporter" },
+            "wordpress-user": { "exporter_friendly_name": "WordPress User", "callback": "test_core_user_exporter" }
+        })
+    }
+    fn default_erasers(&self) -> serde_json::Value {
+        serde_json::json!({
+            "wordpress-comments": { "eraser_friendly_name": "WordPress Comments", "callback": "test_core_comments_eraser" }
+        })
+    }
+}
+
+/// Calls step route `name` on request `id` as a signed-in user, with `body`; an error answered as `(status, code,
+/// message)`.
+fn call_step(env: &Env, name: &str, id: i64, body: &[(&str, Neutral)]) -> StepReply {
+    let admin = env.admin.clone();
+    let factory: speedyspec_admin_privacy::PrivacyPortsFactory =
+        Rc::new(move || admin.privacy_ports(Rc::new(Everyone), Some(Rc::new(RequestPosts)), None));
+    let operation = speedyspec_admin_privacy::privacy_operations(factory)
+        .into_iter()
+        .find(|o| o.spec.name.as_str() == name)
+        .expect("the step operation");
+    let call = AdminCall {
+        route: RouteName::new(name).unwrap(),
+        method: RestMethod::Post,
+        path_params: BTreeMap::from([("id".to_owned(), Neutral::Int(id))]),
+        query: BTreeMap::new(),
+        body: Neutral::Map(
+            body.iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        ),
+        user: Some(1),
+        headers: BTreeMap::new(),
+        raw_body: Vec::new(),
+    };
+    match operation.handler.handle(&call) {
+        Ok(reply) => Ok((reply.status, reply.body)),
+        Err(AdminError::Handler {
+            code,
+            message,
+            status,
+        }) => Err((status, code, message)),
+        Err(other) => Err((0, format!("{other:?}"), String::new())),
+    }
+}
+
+/// Exporter 2 (`acme`, after core's) page 1 in `mode`, the state checked restored afterwards.
+fn export_acme(php: &Php, env: &Env, mode: &str) -> Result<StepReply, String> {
+    export_with(php, env, mode, ACME, "")
+}
+
+/// `acme`'s index: after core's user, comments and media exporters.
+const ACME: i64 = 4;
+
+/// Exporter `exporter` page 1 with `acme` in `mode`, after `setup`; the state checked restored afterwards, and the
+/// registration array the step kept gone.
+fn export_with(
+    php: &Php,
+    env: &Env,
+    mode: &str,
+    exporter: i64,
+    setup: &str,
+) -> Result<StepReply, String> {
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(php, &format!("$GLOBALS['acme_mode'] = '{mode}'; {setup}"))?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-export",
+        7,
+        &[
+            ("exporter", Neutral::Int(exporter)),
+            ("page", Neutral::Int(1)),
+        ],
+    );
+    let kept = run(
+        php,
+        "return isset($GLOBALS['_ss_admin_privacy_registered']) || has_filter('wp_privacy_personal_data_export_page', '_ss_admin_privacy_export_page');",
+    )?;
+    run(php, CLEAN_PRIVACY)?;
+    check(kept == Value::Bool(false), || {
+        format!("{mode}: the step left its registrations or core's page filter")
+    })?;
+    restored(php, &before).map_err(|e| format!("{mode}: {e}"))?;
+    Ok(got)
+}
+
+/// Removes what [`PRIVACY_PLUGIN`] and a case added.
+const CLEAN_PRIVACY: &str = "remove_all_filters('wp_privacy_personal_data_exporters'); remove_all_filters('wp_privacy_personal_data_erasers'); remove_all_filters('wp_privacy_personal_data_export_page'); unset($GLOBALS['acme_mode'], $GLOBALS['acme_rows']);";
+
+/// A plugin's exporter answering: core's step (natively at 10) gets the page and the seven arguments; the answer
+/// is the filtered page. Core's exporter, registered natively, comes first.
+fn case_privacy_export_plugin_answers(php: &Php, env: &Env) -> Result<(), String> {
+    env.pages.calls.borrow_mut().clear();
+    let got = export_acme(php, env, "ok")?;
+    let want = Neutral::map([
+        (
+            "data",
+            Neutral::List(vec![Neutral::map([
+                ("group_id", Neutral::from("acme")),
+                ("item_id", Neutral::from("jane@x.test")),
+            ])]),
+        ),
+        ("done", Neutral::Bool(false)),
+        ("core", Neutral::Bool(true)),
+    ]);
+    check(got == Ok((200, want)), || format!("{got:?}"))?;
+    let calls = env.pages.calls.borrow().clone();
+    check(
+        calls == vec![(ACME, "jane@x.test".into(), 1, 7, false, "acme".into())],
+        || format!("{calls:?}"),
+    )?;
+    // Exporter 1 is core's own.
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-export",
+        7,
+        &[("exporter", Neutral::Int(1)), ("page", Neutral::Int(1))],
+    );
+    run(php, CLEAN_PRIVACY)?;
+    check(
+        matches!(&got, Ok((200, body)) if body.get("done") == Some(&Neutral::Bool(true))),
+        || format!("core's exporter: {got:?}"),
+    )?;
+    check(
+        env.pages.calls.borrow().last().map(|c| c.5.clone()) == Some("wordpress-user".into()),
+        || format!("{:?}", env.pages.calls.borrow()),
+    )?;
+    restored(php, &before)
+}
+
+/// `wp_send_json_error()` in the exporter: 400 with its text, the noise before it ignored.
+fn case_privacy_export_plugin_json_error(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "json_error")?;
+    let want = Err((
+        400,
+        "privacy_step_failed".into(),
+        "Acme <em>failed</em>x".into(),
+    ));
+    check(got == want, || format!("{got:?}"))
+}
+
+/// `wp_send_json_success()` in the exporter: 200 with its data.
+fn case_privacy_export_plugin_json_success(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "json_success")?;
+    let want = Ok((
+        200,
+        Neutral::map([
+            ("done", Neutral::Bool(true)),
+            ("url", Neutral::from("https://x.test/export.zip")),
+        ]),
+    ));
+    check(got == want, || format!("{got:?}"))
+}
+
+/// Any other `wp_die()`, a buffer left open: 500 with its message; `wp_doing_ajax`, the buffers and the request as
+/// they were.
+fn case_plugin_exporter_dies_restored(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "die")?;
+    let want = Err((500, "privacy_step_died".into(), "Acme <em>died</em>".into()));
+    check(got == want, || format!("{got:?}"))
+}
+
+/// A foreign exception: the write fails, its detail never shown.
+fn case_privacy_export_plugin_throws(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "throw")?;
+    check(
+        matches!(&got, Err((500, code, message)) if code == "privacy_write_failed" && !message.contains("secret")),
+        || format!("{got:?}"),
+    )?;
+    let got = export_acme(php, env, "wp_error")?;
+    check(
+        got == Err((400, "privacy_step_failed".into(), "Acme refused.".into())),
+        || format!("{got:?}"),
+    )
+}
+
+/// Core's step ending the request (`wp_send_json_error()` from the native filter): 400 with its text.
+fn case_privacy_export_core_step_ends(php: &Php, env: &Env) -> Result<(), String> {
+    *env.pages.end_with.borrow_mut() = Some(serde_json::json!(
+        "Unable to open personal data export file (archive) for writing."
+    ));
+    let got = export_acme(php, env, "ok");
+    *env.pages.end_with.borrow_mut() = None;
+    let got = got?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Unable to open personal data export file (archive) for writing.".into(),
+        )),
+        || format!("{got:?}"),
+    )
+}
+
+/// Core's exporters and erasers are registered as default-filters.php does: the user exporter at 1, comments and
+/// media at 10 in that order, the comments eraser at 10; a plugin's at 5 comes between, one at 10 after.
+fn case_privacy_core_registrations_in_reference_order(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(
+        php,
+        "add_filter('wp_privacy_personal_data_exporters', function ($e) { $e['early'] = array('exporter_friendly_name' => 'Early', 'callback' => 'acme_exporter'); return $e; }, 5);",
+    )?;
+    let got = run(
+        php,
+        "return implode(',', array_keys(apply_filters('wp_privacy_personal_data_exporters', array()))) . '|' . implode(',', array_keys(apply_filters('wp_privacy_personal_data_erasers', array())));",
+    )?;
+    run(php, CLEAN_PRIVACY)?;
+    let want =
+        "wordpress-user,early,wordpress-comments,wordpress-media,acme|wordpress-comments,acme";
+    check(got == Value::Str(want.into()), || format!("{got:?}"))
+}
+
+/// A plugin's page filter at 10 runs before core's step, which sees the rows it added (admin-filters.php attaches
+/// core's step after the plugins); core's step is not left attached.
+fn case_privacy_plugin_page_filter_before_core(php: &Php, env: &Env) -> Result<(), String> {
+    env.pages.responses.borrow_mut().clear();
+    // Page 2: acme is done.
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(php, "$GLOBALS['acme_rows'] = 1;")?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-export",
+        7,
+        &[("exporter", Neutral::Int(ACME)), ("page", Neutral::Int(2))],
+    );
+    let attached = run(
+        php,
+        "return has_filter('wp_privacy_personal_data_export_page', '_ss_admin_privacy_export_page');",
+    )?;
+    run(php, CLEAN_PRIVACY)?;
+    check(attached == Value::Bool(false), || {
+        "core's step left attached".into()
+    })?;
+    let seen = env.pages.responses.borrow().clone();
+    let rows = seen.last().and_then(|r| r["data"].as_array()).map(|rows| {
+        rows.iter()
+            .filter(|r| r["group_id"] == "plugin-row")
+            .count()
+    });
+    check(rows == Some(1), || format!("core's step saw {seen:?}"))?;
+    check(
+        matches!(&got, Ok((200, body)) if body.get("core") == Some(&Neutral::Bool(true))),
+        || format!("{got:?}"),
+    )?;
+    restored(php, &before)
+}
+
+/// A step refused before the callback (an index out of range) still forgets the registration array.
+fn case_privacy_refused_step_forgets_registrations(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_with(php, env, "ok", 9, "")?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Exporter index is out of range.".into(),
+        )),
+        || format!("{got:?}"),
+    )
+}
+
+/// An exporter that redirects and exits: the redirect is caught before the `exit`, the write fails, nothing is
+/// redirected, and the request is as it was.
+fn case_privacy_exporter_redirect_exit_restored(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_with(php, env, "redirect", ACME, "")?;
+    check(
+        got == Err((
+            500,
+            "privacy_write_failed".into(),
+            "An error has occurred. Please reload the page and try again.".into(),
+        )),
+        || format!("{got:?}"),
+    )
+}
+
+/// A plugin's eraser: the normalised answer, through the native erasure step.
+fn case_privacy_erase_plugin_normalised(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-erase",
+        8,
+        &[("eraser", Neutral::Int(2)), ("page", Neutral::Int(1))],
+    );
+    run(php, CLEAN_PRIVACY)?;
+    let want = Ok((
+        200,
+        Neutral::map([
+            ("items_removed", Neutral::Bool(true)),
+            ("items_retained", Neutral::Bool(false)),
+            (
+                "messages",
+                Neutral::List(vec![Neutral::from("Kept <em>one</em>")]),
+            ),
+            ("done", Neutral::Bool(true)),
+        ]),
+    ));
+    check(got == want, || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
+// ---- The user forms' hooks ------------------------------------------------------------------------------------------
+
+/// A `WP_Error` as small as the snippet needs, and a plugin's callbacks of the user forms' hooks.
+const FORM_PLUGIN: &str = r#"
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public $errors = array();
+        public $error_data = array();
+        public function add($code, $message, $data = '') {
+            $this->errors[$code][] = $message;
+            if (!empty($data)) { $this->error_data[$code] = $data; }
+        }
+        public function get_error_codes() { return array_keys($this->errors); }
+        public function get_error_messages($code) { return $this->errors[$code] ?? array(); }
+        public function get_error_data($code) { return $this->error_data[$code] ?? null; }
+    }
+    function is_wp_error($thing) { return $thing instanceof WP_Error; }
+}
+if (!function_exists('__return_false')) { function __return_false() { return false; } }
+function test_check_passwords($login, &$pass1, &$pass2) { $pass2 = $pass1 . '-' . $login; }
+function test_profile_errors(&$errors, $update, &$user) {
+    $errors->add('plugin', 'No <em>way</em>', array('form-field' => 'nickname'));
+    $user->nickname = 'changed-' . ($update ? 'update' : 'insert');
+}
+"#;
+
+/// The adapter reads the passwords back as PHP's own `do_action_ref_array()` leaves them for a caller. (With the
+/// Hook API port this workspace locks, a scalar passed by reference is not written back even for PHP code; the
+/// adapter must answer exactly what PHP code would see.)
+fn case_form_hooks_check_passwords_by_reference(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::FormHooks;
+    use speedyspec_wp_users_contracts::Redacted;
+    reset(php)?;
+    run(php, FORM_PLUGIN)?;
+    run(
+        php,
+        "add_action('check_passwords', 'test_check_passwords', 10, 3);",
+    )?;
+    let direct = run(
+        php,
+        "$p1 = 's3cret'; $p2 = 's3cret'; do_action_ref_array('check_passwords', array('bob', &$p1, &$p2)); return array($p1, $p2);",
+    )?;
+    let hooks = speedyspec_admin_php::PhpFormHooks;
+    let (one, two) = hooks
+        .check_passwords("bob", &Redacted::new("s3cret"), &Redacted::new("s3cret"))
+        .map_err(|f| format!("{f:?}"))?;
+    run(
+        php,
+        "remove_action('check_passwords', 'test_check_passwords', 10);",
+    )?;
+    let text = |r: &Redacted| Value::Str(String::from_utf8_lossy(r.expose()).into_owned());
+    let adapter = Value::Array(vec![
+        (speedyspec_hooks::Key::Int(0), text(&one)),
+        (speedyspec_hooks::Key::Int(1), text(&two)),
+    ]);
+    check(adapter == direct, || {
+        format!("the adapter read back {adapter:?}, PHP code sees {direct:?}")
+    })?;
+    let left = run(php, "return isset($GLOBALS['_ss_admin_form_hook']);")?;
+    check(left == Value::Bool(false), || {
+        "the input global is unset".into()
+    })
+}
+
+fn case_form_hooks_profile_update_errors_by_reference(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::{FormErrors, FormHooks};
+    use speedyspec_php_serialize::{PhpKey, PhpValue};
+    reset(php)?;
+    run(php, FORM_PLUGIN)?;
+    run(
+        php,
+        "add_action('user_profile_update_errors', 'test_profile_errors', 10, 3);",
+    )?;
+    let mut errors = FormErrors::default();
+    errors.add("pass", "<strong>Error:</strong> One".into(), Some("pass1"));
+    errors.add("user_login", "Two".into(), None);
+    errors.add("pass", "Three".into(), None);
+    let user = PhpValue::Array(vec![
+        (PhpKey::Str(b"ID".to_vec()), PhpValue::Int(2)),
+        (
+            PhpKey::Str(b"nickname".to_vec()),
+            PhpValue::Str(b"Ed".to_vec()),
+        ),
+    ]);
+    let hooks = speedyspec_admin_php::PhpFormHooks;
+    let (back, user) = hooks
+        .profile_update_errors(&errors, true, &user)
+        .map_err(|f| format!("{f:?}"))?;
+    run(
+        php,
+        "remove_action('user_profile_update_errors', 'test_profile_errors', 10);",
+    )?;
+    let codes: Vec<(String, Option<String>)> = back
+        .0
+        .iter()
+        .map(|e| (e.code.clone(), e.field.clone()))
+        .collect();
+    check(
+        codes
+            == vec![
+                ("pass".into(), Some("pass1".into())),
+                ("pass".into(), Some("pass1".into())),
+                ("user_login".into(), None),
+                ("plugin".into(), Some("nickname".into())),
+            ],
+        || format!("errors grouped by code, the plugin's added: {codes:?}"),
+    )?;
+    let PhpValue::Array(fields) = &user else {
+        return Err(format!("the user: {user:?}"));
+    };
+    let nickname = fields
+        .iter()
+        .find(|(k, _)| *k == PhpKey::Str(b"nickname".to_vec()))
+        .map(|(_, v)| v.clone());
+    check(
+        matches!(&nickname, Some(PhpValue::Str(n)) if n == b"changed-update"),
+        || format!("the user read back: {nickname:?}"),
+    )
+}
+
+fn case_form_hooks_filter_swaps(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_users::{FormFilter, FormHooks};
+    reset(php)?;
+    run(php, FORM_PLUGIN)?;
+    let hooks = speedyspec_admin_php::PhpFormHooks;
+    let email = "wpmu_signup_user_notification_email";
+    let text = FormFilter::Text("You are invited".into());
+    hooks.add_filter(email, &text);
+    let swapped = run(php, &format!("return apply_filters('{email}', 'core');"))?;
+    check(swapped == Value::Str("You are invited".into()), || {
+        format!("the text filter: {swapped:?}")
+    })?;
+    hooks.remove_filter(email, &text);
+    let back = run(php, &format!("return apply_filters('{email}', 'core');"))?;
+    check(back == Value::Str("core".into()), || {
+        format!("removed: {back:?}")
+    })?;
+
+    let signup = "wpmu_signup_user_notification";
+    check(!hooks.has_filter(signup, "__return_false"), || {
+        "not hooked yet".into()
+    })?;
+    hooks.add_filter(signup, &FormFilter::ReturnFalse);
+    check(hooks.has_filter(signup, "__return_false"), || {
+        "hooked".into()
+    })?;
+    let muted = run(php, &format!("return apply_filters('{signup}', true);"))?;
+    check(muted == Value::Bool(false), || format!("muted: {muted:?}"))?;
+    hooks.remove_filter(signup, &FormFilter::ReturnFalse);
+    check(!hooks.has_filter(signup, "__return_false"), || {
+        "removed".into()
+    })
+}
+
+/// `wp_specialchars_decode()` as formatting.php has it, for the cases below (no WordPress is loaded).
+const SPECIALCHARS_DECODE: &str = r#"
+if ( ! function_exists( 'wp_specialchars_decode' ) ) {
+    function wp_specialchars_decode( $text, $quote_style = ENT_NOQUOTES ) {
+        return htmlspecialchars_decode( (string) $text, ENT_QUOTES === $quote_style ? ENT_QUOTES : ENT_NOQUOTES );
+    }
+}
+"#;
+
+fn case_people_site_name_decodes_quotes(php: &Php, _env: &Env) -> Result<(), String> {
+    use speedyspec_admin_php::{AdminHosting, PhpPeopleHelpers, PhpShellHelpers};
+    use speedyspec_admin_users::PeopleHelpers;
+    reset(php)?;
+    run(php, SPECIALCHARS_DECODE)?;
+    let people = PhpPeopleHelpers::new(Rc::new(PhpShellHelpers::new(AdminHosting::default())));
+    let name = people.wp_specialchars_decode_quotes("Ann&#039;s &quot;Site&quot; &amp; Co");
+    check(name == "Ann's \"Site\" & Co", || format!("{name:?}"))?;
+    // Without ENT_QUOTES the quotes stay encoded (a role's name is decoded so).
+    let role = people.wp_specialchars_decode("Ann&#039;s &amp; Co");
+    check(role == "Ann&#039;s & Co", || format!("{role:?}"))
+}
+
+const CASES: &[(&str, Case)] = &[
+    (
+        "people_site_name_decodes_quotes",
+        case_people_site_name_decodes_quotes,
+    ),
+    (
+        "write_scope_empties_post_and_restores",
+        case_write_scope_empties_post_and_restores,
+    ),
+    (
+        "write_scope_die_is_user_write_died",
+        case_write_scope_die_is_user_write_died,
+    ),
+    (
+        "write_scope_exception_is_write_failed",
+        case_write_scope_exception_is_write_failed,
+    ),
+    (
+        "bulk_actions_captures_first_redirect_and_restores_screen",
+        case_bulk_actions_captures_first_redirect,
+    ),
+    (
+        "bulk_actions_result_without_redirect",
+        case_bulk_actions_result_without_redirect,
+    ),
+    (
+        "privacy_step_sent_json_error",
+        case_privacy_step_sent_json_error,
+    ),
+    (
+        "privacy_step_sent_json_success",
+        case_privacy_step_sent_json_success,
+    ),
+    ("privacy_step_other_die", case_privacy_step_other_die),
+    (
+        "privacy_step_foreign_exception_rethrown",
+        case_privacy_step_foreign_exception_rethrown,
+    ),
+    (
+        "ob_level_and_doing_ajax_restored",
+        case_ob_level_and_doing_ajax_restored,
+    ),
+    (
+        "color_schemes_include_core_and_plugin",
+        case_color_schemes_include_core_and_plugin,
+    ),
+    (
+        "color_schemes_registration_die_kept",
+        case_color_schemes_registration_die_kept,
+    ),
+    (
+        "profile_page_conflict_false",
+        case_profile_page_conflict_false,
+    ),
+    (
+        "privacy_export_plugin_answers",
+        case_privacy_export_plugin_answers,
+    ),
+    (
+        "privacy_export_plugin_json_error",
+        case_privacy_export_plugin_json_error,
+    ),
+    (
+        "privacy_export_plugin_json_success",
+        case_privacy_export_plugin_json_success,
+    ),
+    (
+        "plugin_exporter_dies_restored",
+        case_plugin_exporter_dies_restored,
+    ),
+    (
+        "privacy_export_plugin_throws",
+        case_privacy_export_plugin_throws,
+    ),
+    (
+        "privacy_export_core_step_ends",
+        case_privacy_export_core_step_ends,
+    ),
+    (
+        "privacy_core_registrations_in_reference_order",
+        case_privacy_core_registrations_in_reference_order,
+    ),
+    (
+        "privacy_plugin_page_filter_before_core",
+        case_privacy_plugin_page_filter_before_core,
+    ),
+    (
+        "privacy_refused_step_forgets_registrations",
+        case_privacy_refused_step_forgets_registrations,
+    ),
+    (
+        "privacy_exporter_redirect_exit_restored",
+        case_privacy_exporter_redirect_exit_restored,
+    ),
+    (
+        "privacy_erase_plugin_normalised",
+        case_privacy_erase_plugin_normalised,
+    ),
+    (
+        "form_hooks_check_passwords_by_reference",
+        case_form_hooks_check_passwords_by_reference,
+    ),
+    (
+        "form_hooks_profile_update_errors_by_reference",
+        case_form_hooks_profile_update_errors_by_reference,
+    ),
+    ("form_hooks_filter_swaps", case_form_hooks_filter_swaps),
+];
+
+fn main() -> ExitCode {
+    let container = Rc::new(Container::new());
+    let screens = Rc::new(FakeScreens::default());
+    let bound_screens: Rc<dyn Screens> = screens.clone();
+    container.singleton_port::<dyn Screens>(
+        speedyspec_wp_screen_contracts::keys::SCREENS,
+        move |_, _| Ok(bound_screens.clone()),
+    );
+    // The privacy area: the requests, and core's steps, which the admin area attaches natively while bound.
+    let pages = Rc::new(Pages::default());
+    let bound_pages: Rc<dyn PersonalDataPages> = pages.clone();
+    container.singleton_port::<dyn PersonalDataPages>(
+        speedyspec_wp_privacy_contracts::PERSONAL_DATA_PAGES,
+        move |_, _| Ok(bound_pages.clone()),
+    );
+    container.singleton_port::<dyn UserRequests>(
+        speedyspec_wp_privacy_contracts::USER_REQUESTS,
+        |_, _| Ok(Rc::new(Requests) as Rc<dyn UserRequests>),
+    );
+    let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
+    let admin_handle = admin.clone();
+    let classic = PhpClassicEnvironment::from_container(&container);
+    let areas: Vec<Rc<dyn NativeArea>> = vec![Rc::new(hooks), Rc::new(admin)];
+    let php = match Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    }) {
+        Ok(php) => php,
+        Err(err) => {
+            println!("FAILED: boot: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let env = Env {
+        screens,
+        bulk: PhpBulkActions::new(Rc::new(classic)),
+        admin: admin_handle,
+        pages,
+    };
+    let mut failed = 0;
+    for (name, case) in CASES {
+        match case(&php, &env) {
+            Ok(()) => println!("ok: {name}"),
+            Err(why) => {
+                failed += 1;
+                println!("FAILED: {name}: {why}");
+            }
+        }
+    }
+    drop(php);
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

@@ -2,6 +2,9 @@
   "app": "admin-api",
   "version": "@VERSION@",
   "kind": "php",
+  "requires": {
+    "server": ">=0.5.0"
+  },
   "php": {
     "document_root": ".",
     "entry": "index.php",
@@ -16,6 +19,9 @@
       "live": "/healthz",
       "ready": "/readyz"
     },
-    "internal": ["/ss-admin-api/v1/gate/changes"]
+    "internal": ["/ss-admin-api/v1/gate/changes"],
+    "live": {
+      "protocols": ["ss-jsonrpc.v1"]
+    }
   }
 }

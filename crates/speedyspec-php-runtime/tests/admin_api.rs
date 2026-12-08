@@ -1538,3 +1538,235 @@ async fn plugin_screens_signed_in_without_a_screen() {
         assert_eq!(data["notices"], serde_json::json!([]), "{segment}: {got}");
     }
 }
+
+// ---- The People routes (phase 8): users and privacy -------------------------------------------------------------
+
+/// Every route `users_registrar` and `privacy_registrar` register: method, then the route with ids filled in.
+const PEOPLE_ROUTES: [(&str, &str); 19] = [
+    ("POST", "/ss-admin-api/v1/users"),
+    ("POST", "/ss-admin-api/v1/users/bulk"),
+    ("POST", "/ss-admin-api/v1/users/delete"),
+    ("POST", "/ss-admin-api/v1/users/remove"),
+    ("POST", "/ss-admin-api/v1/users/existing"),
+    ("GET", "/ss-admin-api/v1/users/suggest"),
+    ("GET", "/ss-admin-api/v1/users/generate-password"),
+    ("POST", "/ss-admin-api/v1/users/7"),
+    ("DELETE", "/ss-admin-api/v1/users/7/sessions"),
+    ("POST", "/ss-admin-api/v1/users/7/password-reset"),
+    ("GET", "/ss-admin-api/v1/users/7/application-passwords"),
+    ("DELETE", "/ss-admin-api/v1/users/me/email-change"),
+    ("POST", "/ss-admin-api/v1/users/me/color-scheme"),
+    ("POST", "/ss-admin-api/v1/application-passwords/authorize"),
+    ("POST", "/ss-admin-api/v1/privacy/requests"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/bulk"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/7/retry"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/7/export"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/7/erase"),
+];
+
+/// A script dispatching each of `requests` (method, route, JSON body) through one `WP_REST_Server`, printed as a JSON
+/// list of `{status, data}`.
+fn probe_many(requests: &[(&str, &str, &str)], prelude: &str) -> String {
+    let first = probe_request("GET", "/", "{}", prelude);
+    let head = first
+        .split("$server")
+        .next()
+        .expect("the probe starts with its prelude");
+    let mut script = format!("{head}$server = new WP_REST_Server();\n$all = [];\n");
+    for (method, route, body) in requests {
+        script.push_str(&format!(
+            "$request = new WP_REST_Request( '{method}', '{route}' );\n$request->set_body_params( json_decode( '{body}', true ) );\n$response = $server->dispatch( $request );\n$all[] = [ 'status' => $response->get_status(), 'data' => $response->get_data() ];\n"
+        ));
+    }
+    script.push_str("echo json_encode( $all );\n");
+    script
+}
+
+/// The answers of `requests` on a worker with `env`.
+async fn dispatch_many(
+    env: &[(String, String)],
+    requests: &[(&str, &str, &str)],
+    prelude: &str,
+) -> Vec<serde_json::Value> {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", &probe_many(requests, prelude));
+    let mut worker = support::spawn(dir.path(), &app, None, env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()))
+}
+
+/// A signed-in administrator 7 who may do anything, with the WordPress functions the People routes' PHP adapters call
+/// as small stand-ins, and the user meta in memory.
+const SIGNED_IN_ADMIN: &str = r#"
+function get_current_user_id() { return 7; }
+function is_user_logged_in() { return true; }
+function user_can( $user, $cap ) { return true; }
+function current_user_can( $cap ) { return true; }
+if ( ! function_exists( '__' ) ) { function __( $text, $domain = 'default' ) { return $text; } }
+if ( ! function_exists( 'sanitize_key' ) ) { function sanitize_key( $key ) { return strtolower( preg_replace( '/[^a-zA-Z0-9_\-]/', '', (string) $key ) ); } }
+if ( ! function_exists( 'is_multisite' ) ) { function is_multisite() { return false; } }
+if ( ! function_exists( 'home_url' ) ) { function home_url( $path = '' ) { return 'https://site.test' . $path; } }
+if ( ! function_exists( 'site_url' ) ) { function site_url( $path = '' ) { return 'https://site.test' . $path; } }
+$GLOBALS['probe_meta'] = [];
+if ( ! function_exists( 'get_user_meta' ) ) { function get_user_meta( $id, $key = '', $single = false ) { return $GLOBALS['probe_meta'][ $id ][ $key ] ?? ''; } }
+if ( ! function_exists( 'update_user_meta' ) ) { function update_user_meta( $id, $key, $value, $prev = '' ) { $GLOBALS['probe_meta'][ $id ][ $key ] = $value; return true; } }
+if ( ! function_exists( 'get_metadata' ) ) { function get_metadata( $type, $id, $key = '', $single = false ) { return $GLOBALS['probe_meta'][ $id ][ $key ] ?? ( $single ? '' : [] ); } }
+if ( ! function_exists( 'update_metadata' ) ) { function update_metadata( $type, $id, $key, $value, $prev = '' ) { $GLOBALS['probe_meta'][ $id ][ $key ] = $value; return true; } }
+$GLOBALS['_wp_admin_css_colors'] = [ 'fresh' => (object) [ 'name' => 'Default' ], 'light' => (object) [ 'name' => 'Light' ] ];
+"#;
+
+#[tokio::test(flavor = "current_thread")]
+async fn people_routes_registered() {
+    let requests: Vec<(&str, &str, &str)> = PEOPLE_ROUTES
+        .iter()
+        .map(|(method, route)| (*method, *route, "{}"))
+        .collect();
+    let got = dispatch_many(&admin_role(), &requests, "").await;
+    assert_eq!(got.len(), 19, "{got:?}");
+    let missing: Vec<String> = PEOPLE_ROUTES
+        .iter()
+        .zip(&got)
+        .filter(|(_, answer)| answer["data"]["code"] == "rest_no_route")
+        .map(|((method, route), answer)| format!("{method} {route}: {answer}"))
+        .collect();
+    assert!(missing.is_empty(), "not registered: {missing:#?}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn people_routes_hidden_on_public_worker() {
+    let requests: Vec<(&str, &str, &str)> = PEOPLE_ROUTES
+        .iter()
+        .map(|(method, route)| (*method, *route, "{}"))
+        .collect();
+    let got = dispatch_many(&[], &requests, "").await;
+    for ((method, route), answer) in PEOPLE_ROUTES.iter().zip(&got) {
+        assert_eq!(answer["status"], 404, "{method} {route}: {answer}");
+        assert_eq!(
+            answer["data"]["code"], "rest_no_route",
+            "{method} {route}: {answer}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn users_create_501_users_until_writes_bound() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/users",
+            r#"{"user_login":"ada","email":"ada@example.com","role":"subscriber"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "users", "{}", got[0]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn color_scheme_works_end_to_end() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[
+            (
+                "POST",
+                "/ss-admin-api/v1/users/me/color-scheme",
+                r#"{"scheme":"light"}"#,
+            ),
+            (
+                "POST",
+                "/ss-admin-api/v1/users/me/color-scheme",
+                r#"{"scheme":"nope"}"#,
+            ),
+        ],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 200, "{}", got[0]);
+    assert_eq!(
+        got[0]["data"]["currentScheme"], "admin-color-light",
+        "{}",
+        got[0]
+    );
+    assert_eq!(got[1]["status"], 400, "{}", got[1]);
+    assert_eq!(got[1]["data"]["code"], "invalid_color_scheme", "{}", got[1]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn privacy_add_501_privacy() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/privacy/requests",
+            r#"{"type":"export_personal_data","user":"ada@example.com"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "privacy", "{}", got[0]);
+}
+
+/// The phase 8 operations are not abilities: the abilities transport's native listing, which the worker always has
+/// (it needs no WordPress), names none of them, nor any other `ss-admin-api/` operation. Their specs also declare
+/// the `rest` transport only.
+#[tokio::test(flavor = "current_thread")]
+async fn operations_not_exposed_as_abilities() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"<?php
+do_action( 'init' );
+$exists = function_exists( 'SpeedySpec\Abilities\Native\operation_abilities' );
+$names  = $exists ? array_map( function ( $row ) { return $row[0]; }, \SpeedySpec\Abilities\Native\operation_abilities() ) : [];
+echo json_encode( [ 'exists' => $exists, 'admin' => array_values( array_filter( $names, function ( $n ) { return 0 === strpos( $n, 'ss-admin-api/' ); } ) ) ] );
+"#;
+    let app = support::release(dir.path(), "app", script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["exists"], true, "the native listing exists: {got}");
+    assert_eq!(got["admin"], serde_json::json!([]), "{got}");
+
+    let users: speedyspec_admin_users::UsersPortsFactory =
+        std::rc::Rc::new(|| unreachable!("listing operations builds no ports"));
+    let privacy: speedyspec_admin_privacy::PrivacyPortsFactory =
+        std::rc::Rc::new(|| unreachable!("listing operations builds no ports"));
+    let operations: Vec<_> = speedyspec_admin_users::users_operations(users)
+        .into_iter()
+        .chain(speedyspec_admin_privacy::privacy_operations(privacy))
+        .collect();
+    assert!(operations.len() >= 9, "{} operations", operations.len());
+    for operation in operations {
+        let name = operation.spec.name.as_str();
+        assert!(operation.spec.exposed_on("rest"), "{name} is on REST");
+        assert!(
+            !operation.spec.exposed_on("abilities"),
+            "{name} is an ability"
+        );
+    }
+}
+
+/// Without a database the posts area is unbound: Retry answers 501 `posts` after the permission check.
+#[tokio::test(flavor = "current_thread")]
+async fn privacy_retry_501_posts_on_a_default_worker() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/privacy/requests/7/retry",
+            r#"{"type":"export_personal_data"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "posts", "{}", got[0]);
+}

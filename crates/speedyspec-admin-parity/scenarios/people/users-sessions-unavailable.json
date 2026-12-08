@@ -1,0 +1,26 @@
+{
+  "name": "users-sessions-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)/sessions",
+  "method": "DELETE",
+  "path_params": {
+    "id": "3"
+  },
+  "user": "subscriber",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "users",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

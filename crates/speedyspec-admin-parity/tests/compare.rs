@@ -1,14 +1,13 @@
 //! The comparison's pieces: ignored pointers (with `*` and escaped segments), masks, route filling, and reading HTTP
-//! and CGI answers; and replay refusing a signed-in scenario it cannot sign in for.
+//! and CGI answers.
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use speedyspec_admin_parity::replay::{Outcome, replay, replay_one};
 use speedyspec_admin_parity::scenario::{
-    Mask, Recorded, Scenario, ScenarioFile, compare, compare_masked, fill_route,
+    IGNORED, Mask, Recorded, compare, compare_masked, fill_route, scrubbed,
 };
-use speedyspec_admin_parity::transport::{HttpTarget, parse_cgi, parse_http};
+use speedyspec_admin_parity::transport::{parse_cgi, parse_http};
 
 fn answer(body: serde_json::Value) -> Recorded {
     Recorded {
@@ -91,35 +90,43 @@ fn http_and_cgi_answers() {
     assert_eq!(parse_cgi(b"Content-Type: text/plain\r\n\r\nok").status, 200);
 }
 
-/// An enabled scenario signed in as a user is never replayed signed out: with no session source it is skipped, and
-/// `replay_one` refuses it, so it cannot pass by accident.
+/// A recording is stored scrubbed: masks applied to every string, ignored values replaced, and it still compares equal
+/// to the raw answer it came from.
 #[test]
-fn signed_in_scenarios_are_not_replayed_signed_out() {
-    let scenario: Scenario = serde_json::from_value(json!({
-        "name": "session-get-administrator",
-        "route": "/session",
-        "method": "GET",
-        "user": "administrator",
-        "expect": {"status": 200, "body": {}}
-    }))
-    .unwrap();
-    assert!(scenario.enabled);
-    // Nothing is listening: nothing may be sent.
-    let target = HttpTarget::new("http://127.0.0.1:9").unwrap();
-    assert!(
-        replay_one(&target, &scenario, "x", None)
-            .unwrap_err()
-            .contains("no session source")
+fn recordings_are_stored_scrubbed() {
+    let mut raw = answer(
+        json!({"password": "s3cret", "location": "https://a.test/?password=s3cret&x=1", "n": 3}),
     );
-    let files = [ScenarioFile {
-        path: "x.json".into(),
-        scenario,
-    }];
-    let report = replay(&target, &files, None);
-    assert!(matches!(
-        &report.outcomes[0].outcome,
-        Outcome::Skipped(why) if why.contains("no session source for administrator")
-    ));
+    raw.db_changes =
+        vec!["row usermeta umeta_id=9 meta_value = \"0123456789abcdef0123456789abcdef\"".into()];
+    let ignore = vec!["/body/password".to_owned()];
+    let masks = [
+        Mask {
+            pattern: "password=[^&\"]+".into(),
+            replace: "password={password}".into(),
+        },
+        Mask {
+            pattern: "[0-9a-f]{32}".into(),
+            replace: "{hash}".into(),
+        },
+    ];
+    let stored = scrubbed(&raw, &ignore, &masks).unwrap();
+    assert_eq!(stored.body["password"], IGNORED);
+    assert_eq!(
+        stored.body["location"],
+        "https://a.test/?password={password}&x=1"
+    );
+    assert_eq!(stored.body["n"], 3);
+    assert_eq!(
+        stored.db_changes,
+        ["row usermeta umeta_id=9 meta_value = \"{hash}\""]
+    );
+    assert!(!serde_json::to_string(&stored).unwrap().contains("s3cret"));
+    assert!(
+        compare_masked(&stored, &raw, &ignore, &masks, &[])
+            .unwrap()
+            .is_empty()
+    );
 }
 
 fn extra() -> Vec<String> {

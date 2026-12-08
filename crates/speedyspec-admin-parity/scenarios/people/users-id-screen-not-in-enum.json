@@ -1,0 +1,45 @@
+{
+  "name": "users-id-screen-not-in-enum",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "7"
+  },
+  "body": {
+    "fields": {},
+    "screen": "other"
+  },
+  "user": "administrator",
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "screen": {
+            "code": "rest_not_in_enum",
+            "data": null,
+            "message": "screen is not one of profile and user-edit."
+          }
+        },
+        "params": {
+          "screen": "screen is not one of profile and user-edit."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): screen"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

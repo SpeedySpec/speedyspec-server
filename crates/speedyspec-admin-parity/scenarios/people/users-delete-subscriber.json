@@ -1,0 +1,58 @@
+{
+  "name": "users-delete-subscriber",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/delete",
+  "method": "POST",
+  "body": {
+    "ids": [
+      5
+    ],
+    "options": {
+      "5": "reassign"
+    },
+    "reassign": {
+      "5": 1
+    }
+  },
+  "user": "subscriber",
+  "watch": {
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "user_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to list users."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

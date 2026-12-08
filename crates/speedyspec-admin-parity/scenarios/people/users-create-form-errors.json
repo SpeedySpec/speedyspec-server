@@ -1,0 +1,108 @@
+{
+  "name": "users-create-form-errors",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users",
+  "method": "POST",
+  "body": {
+    "fields": {
+      "email": "not-an-email",
+      "pass1": "a",
+      "pass2": "b",
+      "user_login": ""
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "additional_data": [
+        {
+          "status": 400
+        }
+      ],
+      "code": "invalid_email",
+      "data": {
+        "errors": [
+          {
+            "code": "invalid_email",
+            "field": "email",
+            "message": "<strong>Error:</strong> The email address is not correct."
+          },
+          {
+            "code": "user_login",
+            "field": null,
+            "message": "<strong>Error:</strong> Please enter a username."
+          },
+          {
+            "code": "user_login",
+            "field": null,
+            "message": "<strong>Error:</strong> This username is invalid because it uses illegal characters. Please enter a valid username."
+          },
+          {
+            "code": "pass",
+            "field": "pass1",
+            "message": "<strong>Error:</strong> Passwords do not match. Please enter the same password in both password fields."
+          },
+          {
+            "code": "empty_email",
+            "field": "email",
+            "message": "<strong>Error:</strong> Please enter an email address."
+          }
+        ],
+        "field": "email",
+        "status": 400
+      },
+      "message": "Error: The email address is not correct."
+    },
+    "headers": [],
+    "hooks": [
+      "check_passwords",
+      "user_profile_update_errors"
+    ],
+    "db_changes": []
+  }
+}

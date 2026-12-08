@@ -1,0 +1,10 @@
+services:
+  wordpress-develop:
+    ports:
+      - 127.0.0.1:8992:80
+  php:
+    environment:
+      PARITY_TRACE_DIR: /var/www/parity-trace
+  mysql:
+    volumes:
+      - ./parity-mysql-init.sql:/docker-entrypoint-initdb.d/parity-mysql-init.sql
