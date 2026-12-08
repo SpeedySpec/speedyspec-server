@@ -8,45 +8,21 @@
     },
     {
       "scenario": "keys_default_phrase",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_default_phrase_all",
       "step": 1,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_default_phrase_all",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_default_phrase_all",
@@ -56,33 +32,15 @@
     },
     {
       "scenario": "keys_default_phrase_all",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_default_phrase_all",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_duplicated",
@@ -92,33 +50,15 @@
     },
     {
       "scenario": "keys_duplicated",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_duplicated",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_duplicated",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_duplicated",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_duplicated",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_empty_and_zero",
@@ -127,22 +67,10 @@
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
-      "scenario": "keys_empty_and_zero",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
       "scenario": "keys_fixed",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_fixed",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_import",
@@ -152,21 +80,9 @@
     },
     {
       "scenario": "keys_import",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_import",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_import",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_import",
@@ -176,21 +92,9 @@
     },
     {
       "scenario": "keys_import",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_import",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_import",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_none",
@@ -200,21 +104,9 @@
     },
     {
       "scenario": "keys_none",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_none",
@@ -224,33 +116,15 @@
     },
     {
       "scenario": "keys_none",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_none",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_secret_key_is_nonce_salt",
@@ -260,33 +134,15 @@
     },
     {
       "scenario": "keys_secret_key_is_nonce_salt",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_secret_only",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_secret_only",
@@ -296,24 +152,6 @@
     },
     {
       "scenario": "keys_secret_only",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_translated_phrase",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
@@ -321,20 +159,14 @@
     {
       "scenario": "keys_translated_phrase",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_translated_phrase",
-      "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_translated_phrase",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_default_phrase_all_multisite",
@@ -344,21 +176,9 @@
     },
     {
       "scenario": "keys_default_phrase_all_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_default_phrase_all_multisite",
@@ -368,33 +188,15 @@
     },
     {
       "scenario": "keys_default_phrase_all_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_default_phrase_all_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_default_phrase_multisite",
@@ -404,33 +206,15 @@
     },
     {
       "scenario": "keys_default_phrase_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_multisite",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_duplicated_multisite",
       "step": 1,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_duplicated_multisite",
@@ -440,21 +224,9 @@
     },
     {
       "scenario": "keys_duplicated_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_empty_and_zero_multisite",
@@ -463,22 +235,10 @@
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
-      "scenario": "keys_empty_and_zero_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
       "scenario": "keys_fixed_multisite",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_fixed_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_import_multisite",
@@ -488,21 +248,9 @@
     },
     {
       "scenario": "keys_import_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_import_multisite",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_import_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_import_multisite",
@@ -512,21 +260,9 @@
     },
     {
       "scenario": "keys_import_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_import_multisite",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_import_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_none_multisite",
@@ -536,21 +272,9 @@
     },
     {
       "scenario": "keys_none_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_none_multisite",
@@ -560,33 +284,15 @@
     },
     {
       "scenario": "keys_none_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_none_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_secret_key_is_nonce_salt_multisite",
@@ -596,21 +302,9 @@
     },
     {
       "scenario": "keys_secret_key_is_nonce_salt_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt_multisite",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
     },
     {
       "scenario": "keys_secret_only_multisite",
@@ -620,36 +314,12 @@
     },
     {
       "scenario": "keys_secret_only_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
       "step": 9,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_secret_only_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_translated_phrase_multisite",
       "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
@@ -657,20 +327,14 @@
     {
       "scenario": "keys_translated_phrase_multisite",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_translated_phrase_multisite",
-      "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
       "scenario": "keys_translated_phrase_multisite",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     }
   ],
   "wordpress_tests": []

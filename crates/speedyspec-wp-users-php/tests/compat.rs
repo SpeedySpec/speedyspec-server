@@ -33,6 +33,58 @@ fn without_php_errors(step: &StepResult) -> StepResult {
     step
 }
 
+/// The step with the `random_password` filter's entries taken out of its hook `log` (and the rest renumbered): RC2's
+/// `wp_generate_password()` fires it for each key it generates, the port draws from `getrandom` and fires none (a
+/// documented break). Every other entry of the log is still compared, in order.
+fn without_random_password(step: &StepResult) -> StepResult {
+    let mut step = step.clone();
+    let Some(Json::Array(fields)) = step.returned.get_mut("array") else {
+        return step;
+    };
+    for field in fields.iter_mut() {
+        if field.get(0).and_then(Json::as_str) != Some("log") {
+            continue;
+        }
+        let Some(Json::Array(entries)) = field.get_mut(1).and_then(|log| log.get_mut("array"))
+        else {
+            continue;
+        };
+        entries.retain(|entry| !is_hook(entry, "random_password"));
+        for (i, entry) in entries.iter_mut().enumerate() {
+            if let Some(index) = entry.get_mut(0) {
+                *index = Json::from(i);
+            }
+        }
+    }
+    step
+}
+
+/// Whether a `log` entry (`[index, {"array": [["hook", name], ...]}]`) is a call of the hook `name`.
+fn is_hook(entry: &Json, name: &str) -> bool {
+    entry
+        .get(1)
+        .and_then(|e| e.get("array"))
+        .and_then(Json::as_array)
+        .is_some_and(|pairs| {
+            pairs.iter().any(|pair| {
+                pair.get(0).and_then(Json::as_str) == Some("hook")
+                    && pair.get(1).and_then(Json::as_str) == Some(name)
+            })
+        })
+}
+
+/// What the replay compares of a step: without `php_errors`, without the fields `breaks.json` names for it, and for
+/// `users-keys`, without `random_password` in its log.
+fn compared(area: &str, step: &StepResult, fields: &[&str]) -> StepResult {
+    let step = without_php_errors(step);
+    let step = if area == "users-keys" {
+        without_random_password(&step)
+    } else {
+        step
+    };
+    without_fields(&step, fields)
+}
+
 /// Whether `wp_salt()` is the area's (keys.php), not pluggable.php's, in a request with users-keys' setup: without it,
 /// the replay would pass against WordPress's own copies.
 fn keys_are_native(
@@ -135,10 +187,8 @@ fn main() {
                 for field in &fields {
                     *field_breaks.entry((*field).to_owned()).or_default() += 1;
                 }
-                let want = without_fields(&without_php_errors(want), &fields);
-                let got = actual
-                    .get(i)
-                    .map(|step| without_fields(&without_php_errors(step), &fields));
+                let want = compared(name, want, &fields);
+                let got = actual.get(i).map(|step| compared(name, step, &fields));
                 if got.as_ref() == Some(&want) {
                     equal += 1;
                     continue;
