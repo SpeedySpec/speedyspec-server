@@ -10,15 +10,19 @@
 //!
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
-//! port; PHP callables behind the contracts' ports); Registry (the page and route registries in the container);
-//! Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic
-//! menu sets and puts back, and everything entering a classic screen changes).
+//! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports,
+//! [`PhpShellHelpers`] behind `TextHelpers`, and [`PhpPeopleHelpers`], [`PhpColorSchemes`] and [`PhpProfilePage`]
+//! behind the users routes' ports, which [`AdminArea::users_ports`] builds; PHP callables behind the contracts'
+//! ports); Registry (the page and route registries in the container); Factory Method (the runtime's request-object
+//! builder for data callbacks); Memento (the screen globals the classic menu sets and puts back, everything entering
+//! a classic screen changes, and the posted body a write withholds).
 
 mod admin_init_guard;
 mod admin_request;
 mod admit;
 mod auth;
 mod blog;
+mod bulk_actions;
 mod callables;
 mod classic;
 mod classic_admin;
@@ -36,13 +40,20 @@ mod members;
 mod menu_functions;
 mod metadata;
 mod pages;
+mod people;
+mod people_form;
 mod php_array;
+mod privacy;
+mod privacy_step;
 mod redirect_class;
 mod release;
+mod settings;
+mod settings_ports;
 mod shell;
 mod stubs;
 mod wordpress_files;
 mod wp;
+mod write_scope;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -58,14 +69,17 @@ use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
 pub use admit::{FrontKey, front_key_from_env, seal_launch_secret, verify_proof};
+pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
+// The plugins' bulk adapter, apart from the generic `wp_admin_bulk_in_screen()` one above.
+pub use extensions::PhpBulkActions as PhpPluginBulkActions;
 pub use extensions::{
-    PhpAnswerBuilders, PhpBulkActions, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers,
+    PhpAnswerBuilders, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers,
     PhpLoopbackCookies, PhpRequestFiles, PhpWriteRunner, thrown_error,
 };
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
@@ -77,11 +91,21 @@ pub use members::{
     installation_from_env,
 };
 pub use metadata::PhpMetadata;
-pub use release::{PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
+pub use people::{PhpColorSchemes, PhpPeopleHelpers, PhpProfilePage};
+pub use people_form::PhpFormHooks;
+pub use privacy::PhpPrivacyHelpers;
+pub use privacy_step::PhpPrivacyStep;
+pub use release::{
+    PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, SETTINGS_FUNCTIONS, prepare_release, strip_ported,
+    strip_settings,
+};
+pub use settings::{ExitAwareSections, GuardedPrivacyPolicy, PhpSettingsHelpers};
+pub use settings_ports::{GuardedAllowedOptions, GuardedOptions};
 pub use shell::{
     PhpDatabaseHealth, PhpNetworkOptions, PhpOptions, PhpResponseCookies, PhpShellHelpers,
     PhpShellHooks,
 };
+pub use write_scope::PhpWriteScope;
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -161,6 +185,11 @@ impl AdminArea {
         "_ss_admin_restore_blog",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
+        "_ss_admin_privacy_export_page",
+        "_ss_admin_privacy_erasure_page",
+        "_ss_admin_privacy_default_first_exporters",
+        "_ss_admin_privacy_default_exporters",
+        "_ss_admin_privacy_default_erasers",
         "_ss_admin_gate_dispatch",
         "_ss_admin_core_page_data_callback",
         "_ss_admin_guard_after_switch_theme",
@@ -373,6 +402,8 @@ impl AdminArea {
         use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
         use speedyspec_wp_scripts_contracts::keys::{SCRIPT_MODULES, SCRIPTS, STYLES};
         use speedyspec_wp_scripts_contracts::{Dependencies, ScriptModules};
+        use speedyspec_wp_settings_contracts::keys::{ALLOWED_OPTIONS, SETTINGS_ERRORS};
+        use speedyspec_wp_settings_contracts::{AllowedOptions, SettingsErrors};
         use speedyspec_wp_sites_contracts::{MySites, keys::MY_SITES};
         use speedyspec_wp_users_contracts as users;
 
@@ -388,6 +419,18 @@ impl AdminArea {
         let scripts = port!(dyn Dependencies, SCRIPTS);
         let styles = port!(dyn Dependencies, STYLES);
         let hosting = self.state.hosting.borrow().clone();
+        // One helpers instance: the guarded settings port keeps a die where `take_failure()` reads it.
+        let helpers = Rc::new(
+            PhpShellHelpers::new(hosting)
+                .with_classic_admin(self.classic_admin())
+                .with_dependencies(scripts.clone(), styles.clone()),
+        );
+        let settings_allowed = port!(dyn AllowedOptions, ALLOWED_OPTIONS).map(|inner| {
+            Rc::new(GuardedAllowedOptions {
+                inner,
+                helpers: helpers.clone(),
+            }) as Rc<dyn AllowedOptions>
+        });
         speedyspec_admin_shell::ShellPorts {
             identity,
             pages: self.pages(),
@@ -404,6 +447,8 @@ impl AdminArea {
             changes: port!(dyn users::SessionChanges, users::SESSION_CHANGES),
             nonces: port!(dyn users::Nonces, users::NONCES),
             sites: port!(dyn MySites, MY_SITES),
+            settings_allowed,
+            settings_errors: port!(dyn SettingsErrors, SETTINGS_ERRORS),
             text_domains: port!(dyn TextDomainDirectories, TEXT_DOMAIN_DIRECTORIES),
             translation_files,
             screens: screens.clone(),
@@ -416,11 +461,7 @@ impl AdminArea {
             ),
             classic_admin: Rc::new(self.classic_admin()),
             cookies: Rc::new(PhpResponseCookies),
-            helpers: Rc::new(
-                PhpShellHelpers::new(hosting)
-                    .with_classic_admin(self.classic_admin())
-                    .with_dependencies(scripts, styles),
-            ),
+            helpers,
             hooks: Rc::new(PhpShellHooks),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
             runtime_version,
@@ -477,7 +518,7 @@ impl AdminArea {
             guard: Rc::new(PhpExtensionGuard::new()),
             files: Rc::new(PhpRequestFiles),
             loopback: Rc::new(PhpLoopbackCookies),
-            bulk: Rc::new(PhpBulkActions),
+            bulk: Rc::new(PhpPluginBulkActions),
             classic: Rc::new(
                 PhpClassicEnvironment::new(screens.clone(), scripts, styles)
                     .with_admin_origin(request_admin_origin()),
@@ -501,6 +542,18 @@ impl AdminArea {
             ),
             multisite: wp::call("is_multisite", &[]).is_ok_and(|v| wp::truthy(&v)),
         }
+    }
+
+    /// The settings screens' ports for the current request, over `shell` (the shell's ports for the same request) and
+    /// `hooks` (the Hook API PHP's `add_filter()` uses): the settings helpers in PHP, every area resolved from the
+    /// container (`None` where nothing is bound), and a fresh collector of the areas a save skipped. The shell's helpers
+    /// are replaced by the ones the settings helpers keep their failures in, so `take_failure()` sees them all.
+    pub fn settings_ports(
+        &self,
+        shell: speedyspec_admin_shell::ShellPorts,
+        hooks: Rc<dyn speedyspec_wp_hooks_contracts::HookApi>,
+    ) -> speedyspec_admin_settings::SettingsPorts {
+        settings::settings_ports(self, shell, hooks)
     }
 
     /// The PHP functions' declarations, for PHPStorm stubs.
@@ -618,6 +671,22 @@ impl AdminArea {
             }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
+            (people_form::TEXT_FILTER, |_, a| people_form::filter_text(a)),
+            (privacy::EXPORT_PAGE_FILTER, |s, a| {
+                privacy::export_page_filter(&s.container, a)
+            }),
+            (privacy::ERASURE_PAGE_FILTER, |s, a| {
+                privacy::erasure_page_filter(&s.container, a)
+            }),
+            (privacy::FIRST_EXPORTERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::FirstExporters, a)
+            }),
+            (privacy::DEFAULT_EXPORTERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::Exporters, a)
+            }),
+            (privacy::DEFAULT_ERASERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::Erasers, a)
+            }),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
                 let ports = s.gate.borrow().clone();
                 let cors = s.hosting.borrow().cors();
@@ -732,6 +801,7 @@ impl NativeArea for AdminArea {
         // The addressed blog, entered once the user is known (after the member's own guards).
         blog::request_start(is_member);
         shell::request_start();
+        privacy::request_start(&self.state.container);
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }
@@ -781,6 +851,7 @@ fn forget_request_locals() {
     member::request_end();
     gate_dispatch::request_end();
     shell::request_end();
+    write_scope::request_end();
 }
 
 #[cfg(test)]
@@ -800,6 +871,7 @@ mod tests {
             ("die", classic::die::soil(dirty)),
             ("gate_dispatch", gate_dispatch::soil(dirty)),
             ("shell", shell::soil(dirty)),
+            ("write_scope", write_scope::soil(dirty)),
         ]
     }
 

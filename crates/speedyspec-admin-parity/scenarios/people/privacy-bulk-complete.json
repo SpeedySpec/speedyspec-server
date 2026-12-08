@@ -1,0 +1,84 @@
+{
+  "name": "privacy-bulk-complete",
+  "enabled": false,
+  "note": "posts: unbound on the replay's worker, which has no database, so the route answers 501 posts",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/bulk",
+  "method": "POST",
+  "body": {
+    "action": "complete",
+    "ids": [
+      7
+    ],
+    "type": "remove_personal_data"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_request_action_confirmed",
+      "wp_privacy_personal_data_exporters",
+      "wp_privacy_personal_data_erasers",
+      "wp_privacy_personal_data_export_page",
+      "wp_privacy_personal_data_erased",
+      "wp_mail"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'user_request'",
+        "mask": [
+          "post_date",
+          "post_date_gmt",
+          "post_modified",
+          "post_modified_gmt",
+          "post_password"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "post_id IN (SELECT ID FROM wp_posts WHERE post_type = 'user_request')",
+        "mask": [
+          "meta_value"
+        ]
+      }
+    ]
+  },
+  "ignore": [
+    "/body/list"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "list": "(ignored)",
+      "notices": [
+        {
+          "code": "bulk_action",
+          "markup": "1 request marked as complete.",
+          "type": "success"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [
+      "wp_privacy_personal_data_erasers"
+    ],
+    "db_changes": [
+      "row postmeta meta_id=3 inserted",
+      "row postmeta meta_id=3 meta_key = \"_wp_user_request_completed_timestamp\"",
+      "row postmeta meta_id=3 meta_value = \"(masked)\"",
+      "row postmeta meta_id=3 post_id = \"7\"",
+      "row posts ID=7 post_modified = \"(masked)\"",
+      "row posts ID=7 post_modified_gmt = \"(masked)\"",
+      "row posts ID=7 post_status = \"request-completed\""
+    ]
+  }
+}

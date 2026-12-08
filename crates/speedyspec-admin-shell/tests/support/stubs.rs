@@ -14,15 +14,6 @@ macro_rules! helper_stubs {
         ) -> bool {
             unimplemented!()
         }
-        fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-            unimplemented!()
-        }
-        fn add_settings_error(&self, _: &str, _: &str, _: &str, _: &str) {
-            unimplemented!()
-        }
-        fn get_settings_errors(&self) -> Vec<speedyspec_admin_shell::SettingsError> {
-            unimplemented!()
-        }
         fn load_default_textdomain(&self, _: &str) -> bool {
             unimplemented!()
         }

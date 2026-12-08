@@ -12,7 +12,7 @@ use std::rc::Rc;
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
     MemberNetwork, MemberNetworkRoot, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
-    SettingsError, ShellFailure, ShellHelpers, ShellHooks,
+    ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
@@ -58,21 +58,43 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
+/// Either is also reported to the write or privacy step running it ([`crate::write_scope::report`]).
 pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
+    match intercepted(&format!("{name}()"), || call(name, args)) {
+        (Ok(value), None) => Ok(value),
+        (_, failure) => {
+            let failure = failure.unwrap_or_else(|| thrown(format!("{name}() failed")));
+            crate::write_scope::report(&failure);
+            Err(failure)
+        }
+    }
+}
+
+/// `run` with `wp_die()` intercepted: its answer, and the failure it met (a die as [`ShellFailure::Died`], an
+/// interruption or an error as [`ShellFailure::Thrown`], logged). `what` names `run` for the log.
+pub(crate) fn intercepted<T, E: std::fmt::Debug>(
+    what: &str,
+    run: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<ShellFailure>) {
     let die = Interception::begin(false).ok();
-    let result = call(name, args);
+    let result = run();
     let died = die.as_ref().and_then(Interception::take);
     drop(die);
-    let failure = match (result, died) {
-        (Ok(value), None) => return Ok(value),
+    let failure = match (&result, died) {
+        (Ok(_), None) => None,
         (_, Some(Interrupted::Died { message, status })) => {
-            return Err(ShellFailure::Died { message, status });
+            Some(ShellFailure::Died { message, status })
         }
-        (_, Some(other)) => format!("{name}() was interrupted: {other:?}"),
-        (Err(err), None) => format!("{name}() failed: {err:?}"),
+        (_, Some(other)) => Some(thrown(format!("{what} was interrupted: {other:?}"))),
+        (Err(err), None) => Some(thrown(format!("{what} failed: {err:?}"))),
     };
-    crate::wp::error_log(&format!("speedyspec admin shell: {failure}"));
-    Err(ShellFailure::Thrown { detail: failure })
+    (result, failure)
+}
+
+/// A failure that was not a die, logged: the route answers WordPress's fatal error.
+pub(crate) fn thrown(detail: String) -> ShellFailure {
+    crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+    ShellFailure::Thrown { detail }
 }
 
 /// `name( args… )` with no plugin code in it (PHP built-ins and existence checks): truthy, false when it fails.
@@ -139,7 +161,32 @@ impl PhpShellHelpers {
         self
     }
 
-    fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
+    /// A port call whose plugin code (filters run through the Hook API) may die or throw, guarded as the helpers'
+    /// own calls are (Decorator support): a die or a failure is kept for [`ShellHelpers::take_failure`], and `run`'s
+    /// answer is still given. While the script is ending (an `exit` answered), nothing runs: `ending()` is the answer.
+    pub(crate) fn guard_port<T, E: std::fmt::Debug>(
+        &self,
+        what: &str,
+        ending: impl FnOnce() -> E,
+        run: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        if crate::exit_answer::exiting() {
+            return Err(ending());
+        }
+        let (result, failure) = intercepted(what, run);
+        if let Some(failure) = failure {
+            self.failure.borrow_mut().get_or_insert(failure);
+        }
+        result
+    }
+
+    /// Keeps `failure` for [`ShellHelpers::take_failure`], unless one is kept already (the first wins).
+    pub(crate) fn keep_failure(&self, failure: ShellFailure) {
+        self.failure.borrow_mut().get_or_insert(failure);
+    }
+
+    /// `name( args… )` with `wp_die()` intercepted: its answer, or `None` with the failure kept.
+    pub(crate) fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
         match guarded(name, args) {
             Ok(value) => Some(value),
             Err(failure) => {
@@ -149,13 +196,13 @@ impl PhpShellHelpers {
         }
     }
 
-    fn text(&self, name: &str, args: &[Php]) -> String {
+    pub(crate) fn text(&self, name: &str, args: &[Php]) -> String {
         self.run(name, args)
             .map(|v| text_of(&v))
             .unwrap_or_default()
     }
 
-    fn yes(&self, name: &str, args: &[Php]) -> bool {
+    pub(crate) fn yes(&self, name: &str, args: &[Php]) -> bool {
         self.run(name, args).is_some_and(|v| truthy(&v))
     }
 
@@ -165,6 +212,42 @@ impl PhpShellHelpers {
             Some(Php::Array(items)) => items.iter().map(|(k, _)| key_text(k)).collect(),
             _ => Vec::new(),
         }
+    }
+}
+
+/// The text helpers' WordPress functions, failing as the other helpers do (empty, the first failure kept).
+impl speedyspec_admin::text::TextHelpers for PhpShellHelpers {
+    fn kses_inline(&self, html: &str) -> String {
+        ShellHelpers::kses(
+            self,
+            html,
+            &[
+                ("a", &["href"]),
+                ("code", &[]),
+                ("strong", &[]),
+                ("em", &[]),
+            ],
+        )
+    }
+
+    fn strip_all_tags(&self, s: &str) -> String {
+        ShellHelpers::strip_tags(self, s)
+    }
+
+    fn entity_decode(&self, s: &str) -> String {
+        // ENT_QUOTES | ENT_HTML5, as `_wp_admin_list_table_text()`.
+        self.text(
+            "html_entity_decode",
+            &[self::s(s), Php::Int(3 | 48), self::s("UTF-8")],
+        )
+    }
+
+    fn admin_url(&self, path: &str) -> String {
+        self.text("admin_url", &[self::s(path)])
+    }
+
+    fn validate_redirect(&self, url: &str, fallback: &str) -> String {
+        self.text("wp_validate_redirect", &[self::s(url), self::s(fallback)])
     }
 }
 
@@ -600,69 +683,6 @@ impl ShellHelpers for PhpShellHelpers {
             return false;
         }
         self.yes("set_transient", &[s(name), value, Php::Int(expiration)])
-    }
-
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        if crate::exit_answer::exiting() {
-            return Vec::new();
-        }
-        match self
-            .run("wp_get_allowed_options", &[])
-            .map(|v| v.read().into_owned())
-        {
-            Some(Php::Array(groups)) => groups
-                .iter()
-                .map(|(group, options)| {
-                    let names = match &*options.read() {
-                        Php::Array(names) => names.iter().map(|(_, name)| text_of(name)).collect(),
-                        _ => Vec::new(),
-                    };
-                    (key_text(group), names)
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str) {
-        if crate::exit_answer::exiting() {
-            return;
-        }
-        self.run(
-            "add_settings_error",
-            &[s(setting), s(code), s(message), s(kind)],
-        );
-    }
-
-    fn get_settings_errors(&self) -> Vec<SettingsError> {
-        if crate::exit_answer::exiting() {
-            return Vec::new();
-        }
-        let Some(Php::Array(errors)) = self
-            .run("get_settings_errors", &[])
-            .map(|v| v.read().into_owned())
-        else {
-            return Vec::new();
-        };
-        errors
-            .iter()
-            .filter_map(|(_, error)| {
-                let Php::Array(fields) = &*error.read() else {
-                    return None;
-                };
-                let field = |name: &str| {
-                    crate::php_array::get(fields, &key_of_str(name))
-                        .map(text_of)
-                        .unwrap_or_default()
-                };
-                Some(SettingsError {
-                    setting: field("setting"),
-                    code: field("code"),
-                    message: field("message"),
-                    kind: field("type"),
-                })
-            })
-            .collect()
     }
 
     fn load_default_textdomain(&self, locale: &str) -> bool {

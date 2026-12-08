@@ -1,0 +1,41 @@
+{
+  "name": "media-update-invalid-size",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/media",
+  "method": "POST",
+  "body": {
+    "thumbnail_size_w": "abc"
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "thumbnail_size_w": {
+            "code": "rest_invalid_pattern",
+            "data": null,
+            "message": "thumbnail_size_w does not match pattern ^$."
+          }
+        },
+        "params": {
+          "thumbnail_size_w": "thumbnail_size_w does not match pattern ^$."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): thumbnail_size_w"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

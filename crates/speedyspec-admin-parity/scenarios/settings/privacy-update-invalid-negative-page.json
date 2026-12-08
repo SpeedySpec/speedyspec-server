@@ -1,0 +1,41 @@
+{
+  "name": "privacy-update-invalid-negative-page",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/privacy",
+  "method": "POST",
+  "body": {
+    "page": -1
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "page": {
+            "code": "rest_out_of_bounds",
+            "data": null,
+            "message": "page must be greater than or equal to 0"
+          }
+        },
+        "params": {
+          "page": "page must be greater than or equal to 0"
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): page"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

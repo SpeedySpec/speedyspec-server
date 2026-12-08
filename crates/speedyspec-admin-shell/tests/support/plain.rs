@@ -677,6 +677,8 @@ impl World {
             changes: None,
             nonces: None,
             sites: self.my_sites.clone().map(|s| s as Rc<dyn MySites>),
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: self
                 .dirs
                 .clone()

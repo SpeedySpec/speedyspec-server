@@ -26,15 +26,20 @@ speedyspec-live-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
+# `X-SS-Live`, the header a live call carries (`sites` answers its unavailable areas in the body there).
+speedyspec-runtime-contract.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-i18n-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-screen-contracts.workspace = true
 speedyspec-wp-scripts-contracts.workspace = true
+speedyspec-wp-settings-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
+# The release manifest's server requirement is a SemVer range (tests/release_manifest.rs).
+semver = "1"
 # The admin-api release manifest is checked against the server's own manifest type (tests/release_manifest.rs).
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }

@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
+use speedyspec_admin::text::urlencode;
 use speedyspec_admin_contracts::{
     AdminError, CapturedAssets, CapturedOutput, ClassicEnvironment, FormPost, Interrupted,
     ScreenEntry, ScreenScope,
@@ -143,7 +144,7 @@ fn strip_slashes(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// `wp_slash( $value )`: every string in it slashed, keys kept.
-fn wp_slash(value: &Value) -> Value {
+pub(crate) fn wp_slash(value: &Value) -> Value {
     match &*value.read() {
         Value::Array(items) => Value::Array(
             items
@@ -164,19 +165,6 @@ fn query_array(query: &BTreeMap<String, String>) -> Vec<(Key, Value)> {
         .collect()
 }
 
-/// PHP's `urlencode()`.
-fn urlencode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b as char),
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 /// `build_query( urlencode_deep( $query ) )`: values encoded, keys as given.
 fn build_query(query: &BTreeMap<String, String>) -> String {
     query
@@ -187,7 +175,11 @@ fn build_query(query: &BTreeMap<String, String>) -> String {
 }
 
 /// `_wp_admin_screen_request_uri()`: the path of the screen's file in its admin area, with its query.
-fn screen_request_uri(screen_id: &str, pagenow: &str, query: &BTreeMap<String, String>) -> String {
+pub(crate) fn screen_request_uri(
+    screen_id: &str,
+    pagenow: &str,
+    query: &BTreeMap<String, String>,
+) -> String {
     let area = if screen_id.ends_with("-network") {
         "network_admin_url"
     } else if screen_id.ends_with("-user") {
@@ -215,7 +207,7 @@ fn php_true(name: &str, argument: &str) -> bool {
 }
 
 /// `_wp_admin_screen_globals()`: the `$pagenow` and `$hook_suffix` of a screen ID's classic screen.
-fn screen_globals(screen_id: &str) -> (String, String) {
+pub(crate) fn screen_globals(screen_id: &str) -> (String, String) {
     let id = screen_id
         .strip_suffix("-network")
         .or_else(|| screen_id.strip_suffix("-user"))
@@ -625,7 +617,14 @@ impl ScreenScope for PhpScreenScope {
 
 impl Drop for PhpScreenScope {
     fn drop(&mut self) {
-        if let Some(hook) = self.exited.borrow_mut().take() {
+        // A Settings API callback the settings screens rendered under this scope exited: the scope's answer, with no
+        // hook part. Any other exit noted while the scope was open (an extension's bulk handler) keeps its own answer.
+        let exited = self
+            .exited
+            .borrow_mut()
+            .take()
+            .or_else(|| crate::exit_answer::take_section_exit().then_some(None));
+        if let Some(hook) = exited {
             // PHP refuses to run while the exit unwinds: the shutdown function answers, then the request ends and
             // takes its globals with it.
             // The route's own answer, when the route running the screen set one.

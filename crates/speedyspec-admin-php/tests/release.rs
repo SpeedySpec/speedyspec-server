@@ -36,3 +36,50 @@ fn a_missing_function_is_an_error() {
     let err = strip_ported("<?php\nfunction get_plugin_data() {\n}\n").unwrap_err();
     assert!(err.contains("add_menu_page"), "{err}");
 }
+
+fn declared(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("function "))
+        .map(|l| l.split('(').next().unwrap().trim().to_string())
+        .collect()
+}
+
+/// The pinned release's `template.php` and `plugin.php` lose exactly the settings functions the settings area
+/// declares, and keep everything else.
+#[test]
+fn settings_functions_stripped_from_the_pinned_release() {
+    use speedyspec_admin_php::{SETTINGS_FUNCTIONS, strip_settings};
+    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::pinned_wordpress())
+        .expect("the pinned release");
+    for (file, names) in SETTINGS_FUNCTIONS {
+        let path = release.join("wp-admin/includes").join(file);
+        let source = std::fs::read_to_string(&path).unwrap();
+        let before = declared(&source);
+        let stripped = strip_settings(&source, names);
+        let after = declared(&stripped);
+        for name in *names {
+            assert!(
+                !after.iter().any(|n| n == name),
+                "{file} still declares {name}"
+            );
+        }
+        let kept: Vec<&String> = before
+            .iter()
+            .filter(|n| !names.contains(&n.as_str()))
+            .collect();
+        assert_eq!(
+            after.iter().collect::<Vec<_>>(),
+            kept,
+            "{file} keeps the rest"
+        );
+    }
+}
+
+#[test]
+fn settings_strip_leaves_a_file_without_them_unchanged() {
+    let source = "<?php\nfunction get_plugin_data() {\n}\n";
+    assert_eq!(
+        speedyspec_admin_php::strip_settings(source, &["settings_fields"]),
+        source
+    );
+}

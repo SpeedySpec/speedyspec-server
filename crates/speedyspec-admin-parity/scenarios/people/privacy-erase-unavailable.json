@@ -1,0 +1,30 @@
+{
+  "name": "privacy-erase-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/privacy/requests/(?P<id>[\\d]+)/erase",
+  "method": "POST",
+  "path_params": {
+    "id": "6"
+  },
+  "body": {
+    "eraser": 1,
+    "page": 1
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "posts",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

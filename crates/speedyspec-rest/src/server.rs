@@ -18,9 +18,9 @@ use speedyspec_transport::Exposure;
 use speedyspec_transport_contracts::Authenticator;
 
 use crate::middleware::{DispatchRequestMiddleware, Dispatching};
-use crate::native::NativeRoutes;
-use crate::transport::REST;
 use crate::{RouteMatch, RouteTable, coerce, decode, encode, errors, fields, index, links, query};
+use speedyspec_rest_contracts::NativeRoutes;
+use speedyspec_rest_contracts::REST;
 
 /// Serves REST requests in WordPress trunk's order:
 ///

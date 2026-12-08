@@ -10,7 +10,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/all"
     },
     {
       "controller": "comments",
@@ -97,7 +98,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/discussion"
     },
     {
       "controller": "file-editor",
@@ -135,7 +137,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/general"
     },
     {
       "controller": "general-settings",
@@ -143,7 +146,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/general/preview"
     },
     {
       "controller": "general-settings",
@@ -151,7 +155,8 @@
       "methods": [
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/general/pending-admin-email"
     },
     {
       "controller": "links",
@@ -211,7 +216,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/media"
     },
     {
       "controller": "notices",
@@ -386,7 +392,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/privacy/requests"
     },
     {
       "controller": "privacy-requests",
@@ -394,7 +401,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/privacy/requests/bulk"
     },
     {
       "controller": "privacy-requests",
@@ -402,7 +410,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/privacy/requests/(?P<id>[\\d]+)/retry"
     },
     {
       "controller": "privacy-requests",
@@ -410,7 +419,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/privacy/requests/(?P<id>[\\d]+)/export"
     },
     {
       "controller": "privacy-requests",
@@ -418,7 +428,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/privacy/requests/(?P<id>[\\d]+)/erase"
     },
     {
       "controller": "privacy-settings",
@@ -427,7 +438,8 @@
         "GET",
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/privacy"
     },
     {
       "controller": "privacy-settings",
@@ -435,7 +447,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/privacy/page"
     },
     {
       "controller": "reading-settings",
@@ -446,7 +459,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/reading"
     },
     {
       "controller": "router",
@@ -651,7 +665,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/bulk"
     },
     {
       "controller": "users",
@@ -659,7 +674,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/delete"
     },
     {
       "controller": "users",
@@ -667,7 +683,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/remove"
     },
     {
       "controller": "users",
@@ -675,7 +692,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/application-passwords/authorize"
     },
     {
       "controller": "users",
@@ -683,7 +701,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/(?P<id>[\\d]+)"
     },
     {
       "controller": "users",
@@ -691,7 +710,8 @@
       "methods": [
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/(?P<id>[\\d]+)/sessions"
     },
     {
       "controller": "users",
@@ -699,7 +719,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/(?P<id>[\\d]+)/password-reset"
     },
     {
       "controller": "users",
@@ -707,7 +728,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/(?P<id>[\\d]+)/application-passwords"
     },
     {
       "controller": "users",
@@ -715,7 +737,8 @@
       "methods": [
         "DELETE"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/me/email-change"
     },
     {
       "controller": "users",
@@ -723,7 +746,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/me/color-scheme"
     },
     {
       "controller": "users",
@@ -731,7 +755,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users"
     },
     {
       "controller": "users",
@@ -739,7 +764,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/existing"
     },
     {
       "controller": "users",
@@ -747,7 +773,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/suggest"
     },
     {
       "controller": "users",
@@ -755,7 +782,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/users/generate-password"
     },
     {
       "controller": "writing-settings",
@@ -766,7 +794,8 @@
         "PUT",
         "PATCH"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/settings/writing"
     }
   ]
 }

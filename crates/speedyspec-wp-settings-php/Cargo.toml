@@ -1,0 +1,32 @@
+[package]
+name = "speedyspec-wp-settings-php"
+version = "0.1.0"
+publish = false
+description = "WordPress's settings API functions (add_settings_section and the rest) as native PHP functions over the Rust settings API."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "options"
+role = "php"
+
+[dependencies]
+speedyspec-container.workspace = true
+speedyspec-hooks.workspace = true
+speedyspec-php.workspace = true
+speedyspec-php-stubs.workspace = true
+speedyspec-wp-hooks.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-settings = { path = "../speedyspec-wp-settings" }
+speedyspec-wp-settings-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-compat.workspace = true
+speedyspec-hooks-memory.workspace = true
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-hooks-php.workspace = true
+
+[[test]]
+name = "php"
+harness = false

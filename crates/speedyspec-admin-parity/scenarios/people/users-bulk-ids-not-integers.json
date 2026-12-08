@@ -1,0 +1,48 @@
+{
+  "name": "users-bulk-ids-not-integers",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/bulk",
+  "method": "POST",
+  "body": {
+    "action": "promote",
+    "ids": [
+      8,
+      "x"
+    ],
+    "role": "author"
+  },
+  "user": "administrator",
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "ids": {
+            "code": "rest_invalid_type",
+            "data": {
+              "param": "ids[1]"
+            },
+            "message": "ids[1] is not of type integer."
+          }
+        },
+        "params": {
+          "ids": "ids[1] is not of type integer."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): ids"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
