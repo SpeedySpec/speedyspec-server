@@ -1161,6 +1161,7 @@ impl ScreenRoute {
             multisite: false,
             runtime_version: "0.0.0-test",
             database: Rc::new(Unreached),
+            members: None,
         }
     }
 }

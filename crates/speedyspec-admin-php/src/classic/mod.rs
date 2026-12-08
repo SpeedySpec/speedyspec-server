@@ -15,7 +15,7 @@
 pub(crate) mod assets;
 pub(crate) mod capture;
 pub(crate) mod die;
-mod snapshot;
+pub(crate) mod snapshot;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

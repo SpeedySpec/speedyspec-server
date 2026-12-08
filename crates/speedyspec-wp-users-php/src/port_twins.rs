@@ -35,6 +35,10 @@ use speedyspec_wp_users_contracts::{
     NewUserNotification, PasswordSetter, Passwords, RequestValues, Urls, UserPostTypeFacts,
     UserPosts, UserWriteError, UserWriteResult, UserWrites,
 };
+use speedyspec_wp_users_contracts::{
+    AdminRefererCheck, AjaxRefererCheck, Die, HashHmac, KeyedHasher, NonceCreator, NonceTick,
+    NonceVerifier, Redirects, SaltSource, SessionTokenSource,
+};
 
 #[php_port(name = "SpeedySpec\\WpUsers\\RoleStore")]
 pub trait RoleStoreTwin {
@@ -107,6 +111,8 @@ pub trait FileModsTwin {
 pub trait ConstantsTwin {
     fn is_true(&self, name: Value) -> Result<Value, PortError>;
     fn is_defined(&self, name: Value) -> Result<Value, PortError>;
+    /// `constant( $name )`, or `null` (or `false`) when it isn't defined.
+    fn value(&self, name: Value) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\Sites")]
@@ -128,6 +134,7 @@ pub trait SitesTwin {
     fn sites(&self, ids: Value, all: Value) -> Result<Value, PortError>;
     fn is_main_site(&self) -> Result<Value, PortError>;
     fn is_large_network_users(&self) -> Result<Value, PortError>;
+    fn current_network_id(&self) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\UserLookup")]
@@ -628,6 +635,10 @@ impl Constants for PhpBound {
     fn is_defined(&self, name: &str) -> Result<bool, UserError> {
         self.yes("is_defined", vec![Value::Str(name.into())])
     }
+
+    fn value(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        self.maybe("value", vec![Value::Str(name.into())])
+    }
 }
 
 impl Sites for PhpBound {
@@ -694,6 +705,10 @@ impl Sites for PhpBound {
 
     fn is_large_network_users(&self) -> Result<bool, UserError> {
         self.yes("is_large_network_users", Vec::new())
+    }
+
+    fn current_network_id(&self) -> Result<u64, UserError> {
+        Ok(to_php_int(&self.call("current_network_id", Vec::new())?).max(0) as u64)
     }
 }
 
@@ -1553,6 +1568,8 @@ pub trait RequestValuesTwin {
     fn cookie(&self, key: Value) -> Result<Value, PortError>;
     fn global(&self, name: Value) -> Result<Value, PortError>;
     fn set_global(&self, name: Value, value: Value) -> Result<Value, PortError>;
+    /// `array( isset( $_REQUEST[ $key ] ), $_REQUEST[ $key ] ?? null )`.
+    fn request(&self, key: Value) -> Result<Value, PortError>;
 }
 
 /// `wp_admin_notice()`.
@@ -1810,6 +1827,11 @@ impl RequestValues for PhpBound {
             vec![Value::Str(name.to_owned()), value.clone()],
         )
     }
+    fn request(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(pair(
+            self.call("request", vec![Value::Str(key.to_owned())])?,
+        ))
+    }
 }
 
 impl AdminNotices for PhpBound {
@@ -1906,5 +1928,242 @@ pub(crate) fn auth_cookie_refresh(object: PhpObject) -> Rc<dyn AuthCookieRefresh
 }
 
 pub(crate) fn new_user_notification(object: PhpObject) -> Rc<dyn NewUserNotification> {
+    Rc::new(PhpBound::new(object))
+}
+
+// ----- The keys, the nonces and the referer checks (pluggable.php), and the ports they reach unported code through.
+
+/// `wp_salt()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\SaltSource")]
+pub trait SaltSourceTwin {
+    fn wp_salt(&self, scheme: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_hash()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\KeyedHasher")]
+pub trait KeyedHasherTwin {
+    fn wp_hash(&self, data: Value, scheme: Value, algo: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_nonce_tick()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\NonceTick")]
+pub trait NonceTickTwin {
+    fn wp_nonce_tick(&self, action: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_create_nonce()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\NonceCreator")]
+pub trait NonceCreatorTwin {
+    fn wp_create_nonce(&self, action: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_verify_nonce()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\NonceVerifier")]
+pub trait NonceVerifierTwin {
+    fn wp_verify_nonce(&self, nonce: Value, action: Value) -> Result<Value, PortError>;
+}
+
+/// `check_admin_referer()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AdminRefererCheck")]
+pub trait AdminRefererCheckTwin {
+    fn check_admin_referer(&self, action: Value, query_arg: Value) -> Result<Value, PortError>;
+}
+
+/// `check_ajax_referer()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AjaxRefererCheck")]
+pub trait AjaxRefererCheckTwin {
+    fn check_ajax_referer(
+        &self,
+        action: Value,
+        query_arg: Value,
+        stop: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// `wp_get_session_token()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\SessionTokenSource")]
+pub trait SessionTokenSourceTwin {
+    fn token(&self) -> Result<Value, PortError>;
+}
+
+/// PHP's `hash_hmac_algos()` and `hash_hmac()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\HashHmac")]
+pub trait HashHmacTwin {
+    fn algos(&self) -> Result<Value, PortError>;
+    fn hmac(&self, algo: Value, data: Value, key: Value) -> Result<Value, PortError>;
+}
+
+/// `admin_url()` and `wp_get_referer()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Redirects")]
+pub trait RedirectsTwin {
+    fn admin_url(&self) -> Result<Value, PortError>;
+    fn referer(&self) -> Result<Value, PortError>;
+}
+
+/// `wp_nonce_ays()`, `wp_die()`, `die` and `wp_doing_ajax()`.
+/// The contract's `Die`, bound at its key (`SpeedySpec\WpUsers\Die`). PHP reserves `die` as a class and method
+/// name, so the interface a PHP object implements is `SpeedySpec\WpUsers\Stops`, and its `die()` is `stop()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Stops")]
+pub trait DieTwin {
+    fn nonce_ays(&self, action: Value) -> Result<Value, PortError>;
+    fn wp_die(&self, message: Value, status: Value) -> Result<Value, PortError>;
+    fn stop(&self, status: Value) -> Result<Value, PortError>;
+    fn doing_ajax(&self) -> Result<Value, PortError>;
+}
+
+impl SaltSource for PhpBound {
+    fn wp_salt(&self, scheme: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("wp_salt", vec![scheme.clone()])
+    }
+}
+
+impl KeyedHasher for PhpBound {
+    fn wp_hash(
+        &self,
+        data: &HookValue,
+        scheme: &HookValue,
+        algo: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw("wp_hash", vec![data.clone(), scheme.clone(), algo.clone()])
+    }
+}
+
+impl NonceTick for PhpBound {
+    fn wp_nonce_tick(&self, action: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("wp_nonce_tick", vec![action.clone()])
+    }
+}
+
+impl NonceCreator for PhpBound {
+    fn wp_create_nonce(&self, action: &HookValue) -> Result<HookValue, UserError> {
+        self.raw("wp_create_nonce", vec![action.clone()])
+    }
+}
+
+impl NonceVerifier for PhpBound {
+    fn wp_verify_nonce(
+        &self,
+        nonce: &HookValue,
+        action: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw("wp_verify_nonce", vec![nonce.clone(), action.clone()])
+    }
+}
+
+impl AdminRefererCheck for PhpBound {
+    fn check_admin_referer(
+        &self,
+        action: &HookValue,
+        query_arg: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw(
+            "check_admin_referer",
+            vec![action.clone(), query_arg.clone()],
+        )
+    }
+}
+
+impl AjaxRefererCheck for PhpBound {
+    fn check_ajax_referer(
+        &self,
+        action: &HookValue,
+        query_arg: &HookValue,
+        stop: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw(
+            "check_ajax_referer",
+            vec![action.clone(), query_arg.clone(), stop.clone()],
+        )
+    }
+}
+
+impl SessionTokenSource for PhpBound {
+    fn token(&self) -> Result<PhpValue, UserError> {
+        self.call("token", Vec::new())
+    }
+}
+
+impl HashHmac for PhpBound {
+    fn algos(&self) -> Result<Vec<Vec<u8>>, UserError> {
+        Ok(match self.call("algos", Vec::new())? {
+            PhpValue::Array(items) => items.iter().map(|(_, v)| to_php_string(v)).collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    fn hmac(&self, algo: &[u8], data: &PhpValue, key: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("hmac", vec![string(algo), php(data)?, php(key)?])
+    }
+}
+
+impl Redirects for PhpBound {
+    fn admin_url(&self) -> Result<PhpValue, UserError> {
+        self.call("admin_url", Vec::new())
+    }
+
+    fn referer(&self) -> Result<PhpValue, UserError> {
+        self.call("referer", Vec::new())
+    }
+}
+
+impl Die for PhpBound {
+    fn nonce_ays(&self, action: &HookValue) -> Result<(), UserError> {
+        self.none("nonce_ays", vec![action.clone()])
+    }
+
+    fn wp_die(&self, message: &PhpValue, status: i64) -> Result<(), UserError> {
+        self.none("wp_die", vec![php(message)?, Value::Int(status)])
+    }
+
+    fn die(&self, status: &PhpValue) -> Result<(), UserError> {
+        self.none("stop", vec![php(status)?])
+    }
+
+    fn doing_ajax(&self) -> Result<bool, UserError> {
+        self.yes("doing_ajax", Vec::new())
+    }
+}
+
+pub(crate) fn salt_source(object: PhpObject) -> Rc<dyn SaltSource> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn keyed_hasher(object: PhpObject) -> Rc<dyn KeyedHasher> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn nonce_tick(object: PhpObject) -> Rc<dyn NonceTick> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn nonce_creator(object: PhpObject) -> Rc<dyn NonceCreator> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn nonce_verifier(object: PhpObject) -> Rc<dyn NonceVerifier> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn admin_referer_check(object: PhpObject) -> Rc<dyn AdminRefererCheck> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn ajax_referer_check(object: PhpObject) -> Rc<dyn AjaxRefererCheck> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn session_token_source(object: PhpObject) -> Rc<dyn SessionTokenSource> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn hash_hmac(object: PhpObject) -> Rc<dyn HashHmac> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn redirects(object: PhpObject) -> Rc<dyn Redirects> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn die(object: PhpObject) -> Rc<dyn Die> {
     Rc::new(PhpBound::new(object))
 }

@@ -14,8 +14,8 @@ use speedyspec_admin_contracts::{
     PageData, PageRegistry, RouteHandler, RouteName, RouteRegistry, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_shell::{
-    DataExitAnswer, DatabaseHealth, ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers,
-    ShellHooks, ShellPorts, shell_registrar,
+    DataExitAnswer, DatabaseHealth, MemberSite, MemberSites, MemberSitesError, ResponseCookies,
+    RestoreGlobals, ShellFailure, ShellHelpers, ShellHooks, ShellPorts, shell_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
@@ -521,6 +521,58 @@ impl ShellHelpers for FakeHelpers {
     }
 }
 
+// ---- Connected installations -----------------------------------------------------------------------------------
+
+/// The member listing: rows by user (`None` is every member, for a super admin), recording what the route asked.
+#[derive(Default)]
+pub struct FakeMembers {
+    /// Rows shown to a super admin.
+    pub all: RefCell<Vec<MemberSite>>,
+    /// Rows shown to a user who is not a super admin, by user.
+    pub granted: RefCell<HashMap<u64, Vec<MemberSite>>>,
+    pub failure: RefCell<Option<MemberSitesError>>,
+    /// `(user, super_admin, admin_base)` per call.
+    pub asked: RefCell<Vec<(u64, bool, String)>>,
+}
+
+/// A row as the adapter shapes it.
+pub fn member_site(id: u64, kind: &'static str, access: &'static str) -> MemberSite {
+    MemberSite {
+        id,
+        name: format!("M{id}"),
+        home: format!("https://member{id}.test/"),
+        rest_root: format!("https://member{id}.test/wp-json/"),
+        kind,
+        access,
+        admin_root: format!("https://site.test/wp-json/ss-admin-api/v1/sites/{id}/"),
+    }
+}
+
+impl MemberSites for FakeMembers {
+    fn visible_to(
+        &self,
+        user: u64,
+        super_admin: bool,
+        admin_base: &str,
+    ) -> Result<Vec<MemberSite>, MemberSitesError> {
+        self.asked
+            .borrow_mut()
+            .push((user, super_admin, admin_base.to_owned()));
+        if let Some(e) = self.failure.borrow().clone() {
+            return Err(e);
+        }
+        Ok(if super_admin {
+            self.all.borrow().clone()
+        } else {
+            self.granted
+                .borrow()
+                .get(&user)
+                .cloned()
+                .unwrap_or_default()
+        })
+    }
+}
+
 // ---- The world --------------------------------------------------------------------------------------------------
 
 pub struct World {
@@ -530,6 +582,7 @@ pub struct World {
     pub scripts: Option<Rc<FakeScripts>>,
     pub capabilities: Option<Rc<FakeCapabilities>>,
     pub my_sites: Option<Rc<FakeMySites>>,
+    pub members: Option<Rc<FakeMembers>>,
     pub helpers: Rc<FakeHelpers>,
     pub multisite: bool,
     pub blogname: String,
@@ -544,6 +597,7 @@ impl World {
             scripts: Some(Rc::new(FakeScripts::default())),
             capabilities: Some(Rc::new(FakeCapabilities::default())),
             my_sites: Some(Rc::new(FakeMySites::default())),
+            members: Some(Rc::new(FakeMembers::default())),
             helpers: Rc::new(FakeHelpers::default()),
             multisite: false,
             blogname: "My Site".into(),
@@ -634,6 +688,7 @@ impl World {
             multisite: self.multisite,
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
+            members: self.members.clone().map(|m| m as Rc<dyn MemberSites>),
         }
     }
 

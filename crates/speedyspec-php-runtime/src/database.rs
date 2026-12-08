@@ -25,13 +25,13 @@ use crate::scheduling::CronScheduling;
 /// other areas build on (the Secrets API's options storage).
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
+    /// The native wpdb, for the hub's members tables and the settings screens' option rows (`SqlOptionRows`).
+    pub wpdb: Rc<speedyspec_wp_db::NativeWpdb>,
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
     /// The metadata API, for the admin shell's user meta.
     pub meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
     pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
     pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
-    /// wpdb, for the settings screens' option rows (`SqlOptionRows`).
-    pub wpdb: Rc<dyn speedyspec_wp_db_contracts::Wpdb>,
 }
 
 /// Why a worker with database credentials cannot boot.
@@ -81,11 +81,14 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 /// query and identity users keys, its request start adds the `user_has_cap` defaults and the users `last_changed`
 /// actions, and its natives call the others' functions). The engine must answer
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
+/// `log` is the worker's JSON log, `(event, message)`: the users area writes `users_keys_unavailable`,
+/// `users_nonce_failed` and `users_keys_install_failed` there, never with key material.
 pub fn boot_database(
     config: WpDbConfig,
     container: &Rc<Container>,
     hook_api: &Rc<WpHookApi>,
     wake: Rc<crate::wake::NextWake>,
+    log: impl Fn(&str, &str) + 'static,
 ) -> Result<(WorkerDatabase, Vec<Rc<dyn NativeArea>>), BootFailure> {
     let registry = Rc::new(EngineRegistry::new());
     registry.register_factory(Rc::new(MySqlEngineFactory));
@@ -147,16 +150,17 @@ pub fn boot_database(
         cache.api(),
         wpdb.api(),
         meta.api(),
-    );
+    )
+    .with_log(log);
     // The rewrite API reads its options through the options contracts.
     let rewrite = crate::ports::rewrite_area(container, hook_api, Some(options.api()));
     let database = WorkerDatabase {
         registry,
+        wpdb: wpdb.api(),
         options: options.api(),
         meta: meta.api(),
         network_options: options.network_api(),
         sitemeta: options.sitemeta(),
-        wpdb: wpdb.api(),
     };
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         Rc::new(wpdb),

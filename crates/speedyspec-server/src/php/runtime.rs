@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use semver::Version;
 use speedyspec_server_domain::{AppId, AppRuntime, Prepared, ReleaseManifest};
-use speedyspec_server_presentation::{AppHandle, LiveApps};
+use speedyspec_server_presentation::{AppHandle, LiveApps, LiveEndpoint};
 
 use super::handler::PhpRequestHandler;
+use super::live::FastCgiLiveRelay;
 use super::pool::{EmbeddedPhpPool, PoolSettings, prepare_socket_dir};
 use super::runtime_kind::{RuntimeBinaries, check_contracts};
 use crate::config::PhpConfig;
@@ -310,7 +311,9 @@ impl AppRuntime for PhpRuntime {
             .insert((prepared.app.clone(), prepared.version.clone()), ready.pool);
         self.live
             .set_internal_paths(&prepared.app, internal_paths(&ready.manifest));
-        let access = ready.manifest.php_section().unwrap_or_default().access;
+        let section = ready.manifest.php_section().unwrap_or_default();
+        let declares_live = section.live.is_some();
+        let access = section.access;
         if let Ok(rules) = speedyspec_server_gate::AccessRules::compile(&access) {
             self.live.set_rules(&prepared.app, rules);
         }
@@ -323,7 +326,15 @@ impl AppRuntime for PhpRuntime {
             .lock()
             .unwrap()
             .insert(prepared.app.clone(), handler.clone());
-        self.live.swap(&prepared.app, AppHandle::Php(handler));
+        let live = declares_live
+            .then(|| Arc::new(FastCgiLiveRelay::new(handler.clone())) as Arc<dyn LiveEndpoint>);
+        self.live.swap(
+            &prepared.app,
+            AppHandle::Php {
+                endpoint: handler,
+                live,
+            },
+        );
         // A reactivation of the live version (or a runtime switch) replaces its pool: the old one drains, only once
         // new requests already go to the new one.
         if let Some(old) = replaced {

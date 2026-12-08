@@ -186,6 +186,8 @@ fn fill_nonces(
 }
 
 fn fill_value(target: &dyn Target, session: &Session, value: &mut Value) -> Result<(), String> {
+    // The action travels in the recorder's query unencoded, so it is kept to `[A-Za-z0-9_-]`: `.` and `/` are written
+    // `-DOT-` and `-SLASH-`, and the recorder maps them back (see `Scenario::body`).
     static NONCE: OnceLock<Regex> = OnceLock::new();
     let re =
         NONCE.get_or_init(|| Regex::new(r"^\{nonce:([A-Za-z0-9_-]+)\}$").expect("a valid pattern"));

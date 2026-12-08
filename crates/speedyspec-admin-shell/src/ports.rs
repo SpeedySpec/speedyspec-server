@@ -72,6 +72,8 @@ pub struct ShellPorts {
     pub runtime_version: &'static str,
     /// Whether the database answers, for `/readyz`.
     pub database: Rc<dyn DatabaseHealth>,
+    /// The connected installations `My Sites` lists; `None` when the members area is unbound.
+    pub members: Option<Rc<dyn MemberSites>>,
 }
 
 /// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and
@@ -85,6 +87,54 @@ pub type ScreenExitAnswer = Rc<dyn Fn(&[(String, String)]) -> (u16, Value)>;
 
 /// Puts back the globals a [`ShellHelpers::snapshot_globals`] call kept.
 pub type RestoreGlobals = Box<dyn FnOnce()>;
+
+/// One connected installation as `My Sites` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberSite {
+    /// The hub's id for the member.
+    pub id: u64,
+    /// Its display name.
+    pub name: String,
+    /// Its home URL.
+    pub home: String,
+    /// Its own REST root, for information only.
+    pub rest_root: String,
+    /// `installation`, `network` or `token`.
+    pub kind: &'static str,
+    /// `read-write`, `read-only` or `token`.
+    pub access: &'static str,
+    /// Where the hub serves the member's admin API.
+    pub admin_root: String,
+}
+
+/// Why the member listing failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MemberSitesError {
+    /// The area behind the listing is not bound; the answer names it in `X-SS-Admin-Unavailable`.
+    Unavailable {
+        /// The area.
+        area: &'static str,
+    },
+    /// Anything else; the caller answers 500 without saying what.
+    Failed,
+}
+
+/// The connected installations a hub user may enter (a port owned by the shell, implemented where the members area
+/// is composed).
+pub trait MemberSites {
+    /// The members visible to `user`, ascending by id: all of them for a super admin, else those they hold a grant
+    /// for. `admin_base` is the hub's `{rest url}ss-admin-api/v1/`, which each row's `admin_root` extends.
+    ///
+    /// # Errors
+    ///
+    /// [`MemberSitesError::Unavailable`] when the member area is not bound, else [`MemberSitesError::Failed`].
+    fn visible_to(
+        &self,
+        user: u64,
+        super_admin: bool,
+        admin_base: &str,
+    ) -> Result<Vec<MemberSite>, MemberSitesError>;
+}
 
 /// Whether the database answers right now: a trivial query on the connection, never a cached value (`/readyz`).
 pub trait DatabaseHealth {

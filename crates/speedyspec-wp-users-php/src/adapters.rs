@@ -379,6 +379,16 @@ impl Constants for PhpConstants {
     fn is_defined(&self, name: &str) -> Result<bool, UserError> {
         Ok(truthy(&call_php("defined", &[Value::Str(name.into())])?))
     }
+
+    fn value(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        match rust_value(&crate::keys_adapters::constant_value(name)?)? {
+            PhpValue::Array(items) => match items.as_slice() {
+                [(_, PhpValue::Bool(true)), (_, value)] => Ok(Some(value.clone())),
+                _ => Ok(None),
+            },
+            _ => Ok(None),
+        }
+    }
 }
 
 /// The site and network: `is_multisite()`, `get_current_blog_id()`, `$wpdb->get_blog_prefix()` and the blog
@@ -483,6 +493,14 @@ impl Sites for PhpSites {
             return Ok(!self.is_multisite()? || self.current_blog_id()? == 1);
         }
         Ok(truthy(&call_php("is_main_site", &[])?))
+    }
+
+    fn current_network_id(&self) -> Result<u64, UserError> {
+        not_parked()?;
+        if !exists("get_current_network_id") {
+            return Ok(1);
+        }
+        Ok(to_php_int(&rust_value(&call_php("get_current_network_id", &[])?)?).max(0) as u64)
     }
 
     fn is_large_network_users(&self) -> Result<bool, UserError> {
@@ -629,6 +647,21 @@ impl Notices for PhpNotices {
     }
     fn trigger_error(&self, function: &str, message: &str, level: i64) -> Result<(), UserError> {
         not_parked()?;
+        if matches!(level, E_WARNING | E_NOTICE | E_DEPRECATED) {
+            // An engine level (a PHP warning or deprecation the rules raise as PHP would, such as "A non-numeric
+            // value encountered"): raised by the engine, as PHP raises its own. `wp_trigger_error()` passes its level
+            // to `trigger_error()`, which takes only the `E_USER_*` levels.
+            let message = if function.is_empty() {
+                message.to_owned()
+            } else {
+                format!("{function}(): {message}")
+            };
+            call_php(
+                &format!("{}engine_error", crate::NATIVE),
+                &[Value::Int(level), Value::Str(message)],
+            )?;
+            return Ok(());
+        }
         if exists("wp_trigger_error") {
             call_php(
                 "wp_trigger_error",
@@ -642,6 +675,11 @@ impl Notices for PhpNotices {
         Ok(())
     }
 }
+
+/// PHP's `E_WARNING`, `E_NOTICE` and `E_DEPRECATED`: the engine's own levels.
+const E_WARNING: i64 = 2;
+const E_NOTICE: i64 = 8;
+const E_DEPRECATED: i64 = 8192;
 
 /// A hook failure's PHP exception, parked for the native function to rethrow.
 pub(crate) fn park_hook(error: &HookError) {
@@ -1092,6 +1130,16 @@ impl<P: ?Sized + 'static> Resolved<P> {
         }
     }
 
+    /// The port bound at `key`, or `fallback` while nothing is; unlike [`Resolved::bind`], binds nothing, so a
+    /// composition root may bind the key before or after the area is made.
+    pub fn unbound(container: &Rc<Container>, key: &'static str, fallback: Rc<P>) -> Resolved<P> {
+        Resolved {
+            container: Rc::downgrade(container),
+            key,
+            fallback,
+        }
+    }
+
     pub(crate) fn port(&self) -> Rc<P> {
         self.container
             .upgrade()
@@ -1243,6 +1291,10 @@ impl Constants for Resolved<dyn Constants> {
     fn is_defined(&self, name: &str) -> Result<bool, UserError> {
         self.port().is_defined(name)
     }
+
+    fn value(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        self.port().value(name)
+    }
 }
 
 impl Sites for Resolved<dyn Sites> {
@@ -1302,6 +1354,10 @@ impl Sites for Resolved<dyn Sites> {
 
     fn is_large_network_users(&self) -> Result<bool, UserError> {
         self.port().is_large_network_users()
+    }
+
+    fn current_network_id(&self) -> Result<u64, UserError> {
+        self.port().current_network_id()
     }
 }
 

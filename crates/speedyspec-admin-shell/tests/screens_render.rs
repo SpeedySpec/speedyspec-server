@@ -831,6 +831,7 @@ impl World {
             multisite: false,
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
+            members: None,
         }
     }
 

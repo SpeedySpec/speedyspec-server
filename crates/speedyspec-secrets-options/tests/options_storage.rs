@@ -23,7 +23,7 @@ use speedyspec_secrets::{CurrentScope, LocalKeyring, ResolvedKeys, SecretsApi, S
 use speedyspec_secrets_contracts::conformance::storage_suite;
 use speedyspec_secrets_contracts::{
     DataKey, Scope, SealedRecord, SealedSecret, SecretName, SecretStorage, SecretVersion,
-    SecretsError, WrappedKey,
+    SecretsError, SecretsStore, WrappedKey, Zeroizing,
 };
 use speedyspec_secrets_options::{
     NETWORK_PREFIX, NetworkOptionCache, OptionNames, OptionsSecretStorage, SITE_PREFIX,
@@ -228,24 +228,28 @@ fn site(
     networks: Option<&Networks>,
     persistent: Option<Rc<dyn CachingStore>>,
 ) -> (Site, Option<Networks>) {
-    site_on(registry, at, networks, persistent, true)
+    site_on(registry, at, networks, persistent, true, true)
 }
 
-/// [`site`], on a multisite or a single site.
+/// [`site`], on a multisite or a single site, over fresh tables or (`fresh` false) the ones already there: a second
+/// connection to the same site.
 fn site_on(
     registry: &EngineRegistry,
     (network, blog): (u64, u64),
     networks: Option<&Networks>,
     persistent: Option<Rc<dyn CachingStore>>,
     multisite: bool,
+    fresh: bool,
 ) -> (Site, Option<Networks>) {
     let prefix = format!("{BASE}{network}_{blog}_");
     let db = wpdb(registry, &prefix);
-    fresh_table(
-        &db,
-        &format!("{prefix}options"),
-        options_schema(&format!("{prefix}options")),
-    );
+    if fresh {
+        fresh_table(
+            &db,
+            &format!("{prefix}options"),
+            options_schema(&format!("{prefix}options")),
+        );
+    }
     let hooks = Rc::new(WpHookApi::new(
         Rc::new(MemoryHookStore::new()),
         Rc::new(IgnoreDeprecations),
@@ -256,12 +260,14 @@ fn site_on(
     ));
     let repo = Rc::new(SqlOptionRepository::new(db, "default".into()));
     // An installed site always has autoloaded options; with none, `wp_load_alloptions()` loads every row.
-    repo.add(&speedyspec_wp_options::Option {
-        name: option("siteurl"),
-        value: SerializedValue::new(b"https://example.test".to_vec()),
-        autoload: Autoload::On,
-    })
-    .unwrap();
+    if fresh {
+        repo.add(&speedyspec_wp_options::Option {
+            name: option("siteurl"),
+            value: SerializedValue::new(b"https://example.test".to_vec()),
+            autoload: Autoload::On,
+        })
+        .unwrap();
+    }
     let api = Rc::new(OptionsApi::new(OptionsDeps::rust(
         hooks.clone(),
         cache.clone(),
@@ -715,7 +721,7 @@ fn network_swap_compares_the_row() {
 #[test]
 fn single_site_network_is_conditional() {
     let registry = registry(Engine::Sqlite).unwrap();
-    let (s, networks) = site_on(&registry, (1, 1), None, None, false);
+    let (s, networks) = site_on(&registry, (1, 1), None, None, false, true);
     let networks = networks.unwrap();
     let network = Scope::Network { network: 1 };
     let key = name("api_key");
@@ -866,4 +872,48 @@ fn stale_cache_holding_the_new_record_conflicts() {
         .store_if(&SITE, &key, Some(&record(1)), &record(2))
         .unwrap();
     assert_eq!(s.storage.load(&SITE, &key).unwrap(), Some(record(2)));
+}
+
+/// Two replicas, each with its own connection and caches, creating the same secret with different values: the one
+/// that lost the compare-and-swap drops its value, and both answer what is stored.
+#[test]
+fn racing_creates_converge() {
+    let _one = TABLES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(registry) = registry(Engine::MySql) else {
+        skipped("the engine's test URL is unset");
+        return;
+    };
+    let (first, networks) = site(&registry, (1, 1), None, None);
+    let networks = networks.unwrap();
+    let (second, _) = site_on(&registry, (1, 1), Some(&networks), None, true, false);
+    let a = secrets(first.storage.clone());
+    let b = secrets(second.storage.clone());
+    let key = name("keys.nonce");
+
+    // `b` creates the secret while `a` is generating its own: `a` has already seen no record, so only the
+    // compare-and-swap stands between it and overwriting `b`'s.
+    let from_b: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
+    let a_value = a
+        .get_or_create(&SITE, &key, &|| {
+            let won =
+                b.get_or_create(&SITE, &key, &|| Ok(Zeroizing::new(b"replica-b".to_vec())))?;
+            *from_b.borrow_mut() = Some(won.reveal().to_vec());
+            Ok(Zeroizing::new(b"replica-a".to_vec()))
+        })
+        .unwrap();
+    let b_value = b
+        .get_or_create(&SITE, &key, &|| Ok(Zeroizing::new(b"replica-c".to_vec())))
+        .unwrap();
+
+    assert_eq!(from_b.borrow().as_deref(), Some(&b"replica-b"[..]));
+    assert_eq!(
+        a_value.reveal(),
+        b"replica-b",
+        "the loser answers the winner"
+    );
+    assert_eq!(b_value.reveal(), b"replica-b");
+    assert_eq!(a_value.fingerprint(), b_value.fingerprint());
+    let stored = first.storage.load(&SITE, &key).unwrap().unwrap();
+    assert_eq!(stored.current().fingerprint(), b_value.fingerprint());
+    assert!(stored.previous().is_none(), "a loser writes nothing");
 }

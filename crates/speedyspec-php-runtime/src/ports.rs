@@ -16,6 +16,9 @@
 //!   `SESSION_TOKENS`, bound as each request starts and only for that request, only when an
 //!   `Authentication` is bound (none is until the users area implements it), keyed by `wp_salt( 'auth' )` and issued
 //!   as `home_url( '/' )`.
+//! - [`serve_members`]: connected installations: in the admin API app the members tables over the worker's wpdb and
+//!   their connection secrets in the Secrets API's network scope; in every worker with a database, a deleted user's
+//!   grants and links removed.
 
 use std::rc::Rc;
 
@@ -77,13 +80,15 @@ fn rest_base_url() -> String {
 
 /// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) and
 /// the admin's own operations, `admin_operations`, when `serves_admin`: only the admin API app does. Its responses'
-/// CORS headers come from `cors` in every app.
+/// CORS headers come from `cors` in every app. The REST service is put in `live` once built, for the live
+/// transports' dispatch.
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
     admin_operations: Vec<OperationSpec>,
     serves_admin: bool,
     cors: CorsPolicy,
+    live: &crate::live::RestSlot,
 ) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> =
         Rc::new(IdentityProxy::new(container, Rc::new(PhpIdentity::new())));
@@ -126,6 +131,8 @@ pub fn transport_areas(
         // A worker that is not the admin API serves nothing under its namespace, whatever binds there.
         rest = rest.with_hidden_namespace(speedyspec_admin_contracts::NAMESPACE);
     }
+    let rest = Rc::new(rest);
+    let _ = live.set(rest.clone());
     let xmlrpc = XmlRpcService::new(
         container.clone(),
         operations.clone(),
@@ -135,7 +142,7 @@ pub fn transport_areas(
     vec![
         operations,
         Rc::new(AbilitiesArea::new(bindings.clone()).with_service(Rc::new(abilities))),
-        Rc::new(RestArea::new(bindings.clone()).with_service(Rc::new(rest))),
+        Rc::new(RestArea::new(bindings.clone()).with_service(rest)),
         Rc::new(XmlRpcArea::new(bindings).with_service(Rc::new(xmlrpc))),
     ]
 }
@@ -151,6 +158,43 @@ pub fn rewrite_area(
         None => Rc::new(PhpRewriteOptions),
     };
     RewriteArea::new(container.clone(), hooks.clone(), options)
+}
+
+/// Connected installations (`admin.serve_members` decides from `env`). In every worker with a database, a deleted
+/// user's grants and links are removed. Only the admin API app binds the members repositories over the worker's wpdb
+/// (none without a database, so every members route answers 501), the connection secrets over `secrets`, and the
+/// current network and multisite from PHP, and serves the routes.
+///
+/// # Errors
+///
+/// A message naming `SPEEDYSPEC_INSTALLATION_ID` when it is set but not a lowercase hyphenated UUID.
+pub fn serve_members(
+    admin: &speedyspec_admin_php::AdminArea,
+    env: &[(String, String)],
+    database: Option<&crate::database::WorkerDatabase>,
+    secrets: crate::members_secrets::SecretsApiSource,
+) -> Result<(), String> {
+    use speedyspec_admin_php::{BlogSequence, MembersDatabase, MembersServices};
+    admin.serve_members(
+        env,
+        MembersServices {
+            database: database.map(|db| MembersDatabase {
+                wpdb: db.wpdb.clone(),
+                network_options: db.network_options.clone(),
+                // The worker registers only the MySQL engine (`database::boot_database`).
+                engine: BlogSequence::MySql,
+            }),
+            secrets: Rc::new(crate::members_secrets::SecretsConnectionSecrets::new(
+                secrets,
+                Rc::new(speedyspec_secrets_php::PhpCurrentScope),
+            )),
+            multisite: Rc::new(|| {
+                speedyspec_secrets::CurrentScope::is_multisite(
+                    &speedyspec_secrets_php::PhpCurrentScope,
+                )
+            }),
+        },
+    )
 }
 
 /// Where the session tokens' secret, issuer and time come from.
