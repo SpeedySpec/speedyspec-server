@@ -14,6 +14,7 @@ use crate::routes::{LIVE_FRAME_ROUTE, LIVE_ROUTE};
 pub struct CallResolver {
     routes: Rc<dyn RouteRegistry>,
     router: AdminRouter,
+    hub: Option<String>,
 }
 
 impl CallResolver {
@@ -22,11 +23,20 @@ impl CallResolver {
         CallResolver {
             router: AdminRouter::new(routes.clone()),
             routes,
+            hub: None,
         }
     }
 
+    /// The resolver, accepting `params.site` when it names `hub`: the hub's own installation id, when the worker has
+    /// one. Until connected installations answer live, every other site is refused (ruling L9).
+    pub fn with_hub(mut self, hub: Option<String>) -> Self {
+        self.hub = hub;
+        self
+    }
+
     /// The route `call` names. Unknown routes, and the live routes themselves, are [`codes::METHOD_NOT_FOUND`]; a
-    /// method, path or site the route cannot take is [`codes::INVALID_PARAMS`] with `data.reason` naming which.
+    /// method, path or site the route cannot take is [`codes::INVALID_PARAMS`] with `data.reason` naming which. A
+    /// `params.site` that is absent, `null` or the hub's installation id is the hub; any other is refused.
     pub fn resolve(&self, call: &RpcCall) -> Result<ResolvedCall, RpcError> {
         let not_found = || rpc_error(codes::METHOD_NOT_FOUND, "Method not found", None);
         if call.method == LIVE_ROUTE || call.method == LIVE_FRAME_ROUTE {
@@ -40,7 +50,9 @@ impl CallResolver {
             .find(|r| r.name == name)
             .ok_or_else(not_found)?;
         let params = &call.params;
-        if params.site.is_some() {
+        if let Some(site) = &params.site
+            && self.hub.as_deref() != Some(site.as_str())
+        {
             return Err(invalid("site"));
         }
         let method = choose_method(&route, params.method)?;

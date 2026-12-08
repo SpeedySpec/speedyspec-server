@@ -452,12 +452,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
                 &container,
                 Rc::new(speedyspec_operation_php::PhpIdentity::new()),
             ));
+        let (shell_options, shell_meta) = (shell_options.clone(), shell_meta.clone());
         let database_health = database_health.clone();
         // The translation files as WordPress reads them: the Rust readers, and PHP's `include` for a `.l10n.php` file
         // outside their grammar.
         let translation_files: Rc<dyn speedyspec_wp_i18n_contracts::TranslationFileReader> =
             Rc::new(speedyspec_wp_i18n_php::PhpFallbackReader::default());
-        let (shell_options, shell_meta) = (shell_options.clone(), shell_meta.clone());
         Rc::new(move || {
             admin.shell_ports(
                 identity.clone(),
@@ -469,7 +469,43 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             )
         })
     };
+    // The People routes: users over the same identity, options and metadata; privacy over the posts API (none, without
+    // a database: they answer 501 `posts` then). An area bound to nothing answers 501 `ss_admin_unavailable`.
+    let users_ports: speedyspec_admin_users::UsersPortsFactory = {
+        let admin = admin.clone();
+        // The same identity as the shell's: the users key's, else `user_can()` through PHP.
+        let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
+            Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+                &container,
+                Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+            ));
+        let (options, meta) = (shell_options.clone(), shell_meta.clone());
+        Rc::new(move || admin.users_ports(identity.clone(), options.clone(), meta.clone()))
+    };
+    let privacy_ports: speedyspec_admin_privacy::PrivacyPortsFactory = {
+        let admin = admin.clone();
+        // The same identity as the shell's: the users key's, else `user_can()` through PHP.
+        let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
+            Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+                &container,
+                Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+            ));
+        // The posts area is the database's: without one, the privacy routes that read a post answer 501 `posts`.
+        let (posts, post_writes): (Option<Rc<dyn speedyspec_wp_posts_contracts::Posts>>, _) =
+            match &database {
+                Some(database) => (
+                    Some(database.posts.clone()),
+                    Some(database.post_writes.clone()),
+                ),
+                None => (None, None),
+            };
+        Rc::new(move || admin.privacy_ports(identity.clone(), posts.clone(), post_writes.clone()))
+    };
     admin.add_registrar(speedyspec_admin_shell::shell_registrar(shell_ports.clone()));
+    admin.add_registrar(speedyspec_admin_users::users_registrar(users_ports.clone()));
+    admin.add_registrar(speedyspec_admin_privacy::privacy_registrar(
+        privacy_ports.clone(),
+    ));
     // Connected installations: the members routes and ports, in the admin API app only.
     if let Err(err) = crate::ports::serve_members(&admin, &spec.env, database.as_ref(), secrets_api)
     {
@@ -477,7 +513,11 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         return 1;
     }
     let mut admin_operations = Vec::new();
-    for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone()) {
+    for operation in speedyspec_admin_shell::shell_operations(shell_ports.clone())
+        .into_iter()
+        .chain(speedyspec_admin_users::users_operations(users_ports))
+        .chain(speedyspec_admin_privacy::privacy_operations(privacy_ports))
+    {
         crate::admin_operations::bind_admin_operation(
             &container,
             operation.spec.name.as_str(),
@@ -564,6 +604,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         admin.add_registrar(crate::live::live_registrar(
             &container,
             admin.routes(),
+            admin.hub_installation().map(|id| id.to_string()),
             rest_slot.clone(),
             cors.origins.clone(),
         ));

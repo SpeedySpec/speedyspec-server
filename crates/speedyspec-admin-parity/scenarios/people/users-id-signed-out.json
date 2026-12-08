@@ -1,0 +1,36 @@
+{
+  "name": "users-id-signed-out",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "7"
+  },
+  "body": {
+    "fields": {
+      "first_name": "Pat"
+    }
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

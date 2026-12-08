@@ -30,6 +30,9 @@ pub struct WorkerDatabase {
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
     /// The metadata API, for the admin shell's user meta.
     pub meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+    /// The post read and write APIs, for the privacy routes' `get_post()` and `wp_delete_post()`.
+    pub posts: Rc<dyn speedyspec_wp_posts_contracts::Posts>,
+    pub post_writes: Rc<dyn speedyspec_wp_posts_contracts::PostWrites>,
     pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
     pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
 }
@@ -133,11 +136,13 @@ pub fn boot_database(
     // is bound here, once both areas are built, to the query area's one native instance (the one it binds at
     // `STICKY_POSTS` too).
     let post_query = query.post_query();
+    let (post_reads, post_writes) = (posts.api(), posts.writes());
     container.bind_port::<dyn PostQuery>(POST_QUERY, move |_, _| Ok(post_query.clone()));
     // The settings screens' post writes (the Reading screen's front page and posts page), from the posts area's one
     // write surface; bound here because the posts area lives only in this composition.
-    let post_writes: Rc<dyn PostWrites> = posts.writes();
-    container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(post_writes.clone()));
+    // The privacy routes read and delete posts through the same surfaces (`post_reads`, `post_writes`).
+    let bound_writes: Rc<dyn PostWrites> = post_writes.clone();
+    container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(bound_writes.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // Roles, capability mapping, `WP_User` and the user read functions, over the Hook API, the options and network
@@ -159,6 +164,8 @@ pub fn boot_database(
         wpdb: wpdb.api(),
         options: options.api(),
         meta: meta.api(),
+        posts: post_reads,
+        post_writes,
         network_options: options.network_api(),
         sitemeta: options.sitemeta(),
     };

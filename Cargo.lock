@@ -5024,9 +5024,11 @@ dependencies = [
  "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
  "speedyspec-admin-members-sql",
+ "speedyspec-admin-privacy",
  "speedyspec-admin-rest",
  "speedyspec-admin-settings",
  "speedyspec-admin-shell",
+ "speedyspec-admin-users",
  "speedyspec-compat",
  "speedyspec-container",
  "speedyspec-data",
@@ -5074,6 +5076,24 @@ dependencies = [
  "speedyspec-wp-themes-contracts",
  "speedyspec-wp-updates-contracts",
  "speedyspec-wp-upgrader-contracts",
+ "speedyspec-wp-users-contracts",
+]
+
+[[package]]
+name = "speedyspec-admin-privacy"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-admin",
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-shell",
+ "speedyspec-operation-contracts",
+ "speedyspec-php-serialize",
+ "speedyspec-rest-contracts",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-posts-contracts",
+ "speedyspec-wp-privacy-contracts",
+ "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-users-contracts",
 ]
 
@@ -5130,6 +5150,7 @@ dependencies = [
  "indexmap",
  "md-5",
  "regex",
+ "semver",
  "serde",
  "serde_json",
  "speedyspec-admin",
@@ -5138,6 +5159,7 @@ dependencies = [
  "speedyspec-operation-contracts",
  "speedyspec-php-serialize",
  "speedyspec-rest-contracts",
+ "speedyspec-runtime-contract",
  "speedyspec-server-domain",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-i18n-contracts",
@@ -5146,6 +5168,25 @@ dependencies = [
  "speedyspec-wp-screen-contracts",
  "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-settings-contracts",
+ "speedyspec-wp-sites-contracts",
+ "speedyspec-wp-users-contracts",
+]
+
+[[package]]
+name = "speedyspec-admin-users"
+version = "0.1.0"
+dependencies = [
+ "md-5",
+ "speedyspec-admin",
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-shell",
+ "speedyspec-operation-contracts",
+ "speedyspec-php-serialize",
+ "speedyspec-rest-contracts",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-meta-contracts",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-sites-contracts",
  "speedyspec-wp-users-contracts",
 ]
@@ -5712,9 +5753,11 @@ dependencies = [
  "speedyspec-admin-members-contracts",
  "speedyspec-admin-parity",
  "speedyspec-admin-php",
+ "speedyspec-admin-privacy",
  "speedyspec-admin-rest",
  "speedyspec-admin-settings",
  "speedyspec-admin-shell",
+ "speedyspec-admin-users",
  "speedyspec-cache",
  "speedyspec-cache-file",
  "speedyspec-cache-memory",

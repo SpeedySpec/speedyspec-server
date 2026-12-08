@@ -9,13 +9,17 @@
 //!
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
-//! port; PHP callables behind the contracts' ports); Registry (the page and route registries in the container);
-//! Factory Method (the runtime's request-object builder for data callbacks); Memento (the screen globals the classic
-//! menu sets and puts back, and everything entering a classic screen changes).
+//! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports,
+//! [`PhpShellHelpers`] behind `TextHelpers`, and [`PhpPeopleHelpers`], [`PhpColorSchemes`] and [`PhpProfilePage`]
+//! behind the users routes' ports, which [`AdminArea::users_ports`] builds; PHP callables behind the contracts'
+//! ports); Registry (the page and route registries in the container); Factory Method (the runtime's request-object
+//! builder for data callbacks); Memento (the screen globals the classic menu sets and puts back, everything entering
+//! a classic screen changes, and the posted body a write withholds).
 
 mod admin_init_guard;
 mod admin_request;
 mod auth;
+mod bulk_actions;
 mod callables;
 mod classic;
 mod classic_admin;
@@ -32,7 +36,11 @@ mod members;
 mod menu_functions;
 mod metadata;
 mod pages;
+mod people;
+mod people_form;
 mod php_array;
+mod privacy;
+mod privacy_step;
 mod redirect_class;
 mod release;
 mod settings;
@@ -41,6 +49,7 @@ mod shell;
 mod stubs;
 mod wordpress_files;
 mod wp;
+mod write_scope;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -55,14 +64,17 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
+// The plugins' bulk adapter, apart from the generic `wp_admin_bulk_in_screen()` one above.
+pub use extensions::PhpBulkActions as PhpPluginBulkActions;
 pub use extensions::{
-    PhpAnswerBuilders, PhpBulkActions, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers,
+    PhpAnswerBuilders, PhpCallableBuilder, PhpExtensionGuard, PhpExtensionHelpers,
     PhpLoopbackCookies, PhpRequestFiles, PhpWriteRunner, thrown_error,
 };
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
@@ -73,6 +85,10 @@ pub use members::{
     installation_from_env,
 };
 pub use metadata::PhpMetadata;
+pub use people::{PhpColorSchemes, PhpPeopleHelpers, PhpProfilePage};
+pub use people_form::PhpFormHooks;
+pub use privacy::PhpPrivacyHelpers;
+pub use privacy_step::PhpPrivacyStep;
 pub use release::{
     PAGE_REDIRECT_CLASS_FILE, PORTED_FUNCTIONS, SETTINGS_FUNCTIONS, prepare_release, strip_ported,
     strip_settings,
@@ -83,6 +99,7 @@ pub use shell::{
     PhpDatabaseHealth, PhpNetworkOptions, PhpOptions, PhpResponseCookies, PhpShellHelpers,
     PhpShellHooks,
 };
+pub use write_scope::PhpWriteScope;
 
 /// Capabilities from PHP's `current_user_can()`, for menu pruning.
 struct PhpCurrentUser;
@@ -154,6 +171,11 @@ impl AdminArea {
         "_ss_admin_bearer_authentication_errors",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
+        "_ss_admin_privacy_export_page",
+        "_ss_admin_privacy_erasure_page",
+        "_ss_admin_privacy_default_first_exporters",
+        "_ss_admin_privacy_default_exporters",
+        "_ss_admin_privacy_default_erasers",
         "_ss_admin_gate_dispatch",
         "_ss_admin_core_page_data_callback",
         "_ss_admin_guard_after_switch_theme",
@@ -445,7 +467,7 @@ impl AdminArea {
             guard: Rc::new(PhpExtensionGuard::new()),
             files: Rc::new(PhpRequestFiles),
             loopback: Rc::new(PhpLoopbackCookies),
-            bulk: Rc::new(PhpBulkActions),
+            bulk: Rc::new(PhpPluginBulkActions),
             classic: Rc::new(
                 PhpClassicEnvironment::new(screens.clone(), scripts, styles)
                     .with_admin_origin(request_admin_origin()),
@@ -558,6 +580,22 @@ impl AdminArea {
             }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
+            (people_form::TEXT_FILTER, |_, a| people_form::filter_text(a)),
+            (privacy::EXPORT_PAGE_FILTER, |s, a| {
+                privacy::export_page_filter(&s.container, a)
+            }),
+            (privacy::ERASURE_PAGE_FILTER, |s, a| {
+                privacy::erasure_page_filter(&s.container, a)
+            }),
+            (privacy::FIRST_EXPORTERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::FirstExporters, a)
+            }),
+            (privacy::DEFAULT_EXPORTERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::Exporters, a)
+            }),
+            (privacy::DEFAULT_ERASERS_FILTER, |s, a| {
+                privacy::default_registrations(&s.container, privacy::Defaults::Erasers, a)
+            }),
             (gate_dispatch::GATE_DISPATCH, |s, _| {
                 let ports = s.gate.borrow().clone();
                 let cors = s.hosting.borrow().cors();
@@ -664,6 +702,7 @@ impl NativeArea for AdminArea {
         hosting::request_start(&self.state.hosting.borrow());
         auth::request_start();
         shell::request_start();
+        privacy::request_start(&self.state.container);
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }
@@ -710,6 +749,7 @@ fn forget_request_locals() {
     auth::request_end();
     gate_dispatch::request_end();
     shell::request_end();
+    write_scope::request_end();
 }
 
 #[cfg(test)]
@@ -727,6 +767,7 @@ mod tests {
             ("die", classic::die::soil(dirty)),
             ("gate_dispatch", gate_dispatch::soil(dirty)),
             ("shell", shell::soil(dirty)),
+            ("write_scope", write_scope::soil(dirty)),
         ]
     }
 
