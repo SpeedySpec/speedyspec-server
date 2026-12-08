@@ -530,6 +530,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         admin.add_registrar(crate::live::live_registrar(
             &container,
             admin.routes(),
+            admin.hub_installation().map(|id| id.to_string()),
             rest_slot.clone(),
             cors.origins.clone(),
         ));
