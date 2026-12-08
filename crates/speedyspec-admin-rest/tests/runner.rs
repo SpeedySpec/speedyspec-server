@@ -21,7 +21,7 @@ use speedyspec_operation::{Operation, Registries, S};
 use speedyspec_operation_contracts::{Caller, Category, Identity, OperationError, Value};
 use speedyspec_operation_contracts::{RawInput, RawOutput};
 use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
-use speedyspec_rest::{RestServer, RestTransport, current_request};
+use speedyspec_rest::{DispatchStack, RestServer, RestTransport, current_request};
 use speedyspec_rest_contracts::{RestHooks, RestMethod, RestOutcome, RestResponse, SharedRequest};
 use speedyspec_transport::{MemoryBindingStore, TransportRegistry};
 use speedyspec_transport_contracts::Authenticator;
@@ -285,6 +285,7 @@ impl World {
         let operation: Rc<dyn OperationHandler> = Rc::new(Dispatched(AdminOperationRoute::new(
             name(OPERATION),
             Rc::new(PlainAsOperation(shell.clone())),
+            Rc::new(DispatchStack),
         )));
         bind_handler(&container, OPERATION, move |_, _| Ok(operation.clone()));
         let items: SeenInputs = Rc::new(RefCell::new(Vec::new()));
@@ -653,8 +654,11 @@ fn scope_cleared_after_run() {
         Some(7),
     ))
     .unwrap();
-    let route =
-        AdminOperationRoute::new(name(OPERATION), Rc::new(PlainAsOperation(w.shell.clone())));
+    let route = AdminOperationRoute::new(
+        name(OPERATION),
+        Rc::new(PlainAsOperation(w.shell.clone())),
+        Rc::new(DispatchStack),
+    );
     let caller = Caller::new(Some(7), "rest", Rc::new(Fake { allow: true }));
     assert_eq!(
         route.answer(&caller).unwrap_err().code,
@@ -666,7 +670,11 @@ fn scope_cleared_after_run() {
 #[test]
 fn scope_returns_the_reply_and_ends_even_on_panic() {
     let shell = Rc::new(Created::default());
-    let route = AdminOperationRoute::new(name(OPERATION), Rc::new(PlainAsOperation(shell)));
+    let route = AdminOperationRoute::new(
+        name(OPERATION),
+        Rc::new(PlainAsOperation(shell)),
+        Rc::new(DispatchStack),
+    );
     let caller = Caller::new(Some(7), "rest", Rc::new(Fake { allow: true }));
     let scoped = call(OPERATION, RestMethod::Post, &[("page", "general")], Some(7));
     let (body, reply) = with_admin_call(scoped.clone(), || route.answer(&caller));
@@ -760,10 +768,14 @@ fn nested_scopes_keep_their_own_replies() {
         Rc::new(PlainAsOperation(Rc::new(Created {
             seen: RefCell::new(Vec::new()),
         }))),
+        Rc::new(DispatchStack),
     );
     let inner_shell = Rc::new(Recorder::default());
-    let inner =
-        AdminOperationRoute::new(name(ITEM), Rc::new(PlainAsOperation(inner_shell.clone())));
+    let inner = AdminOperationRoute::new(
+        name(ITEM),
+        Rc::new(PlainAsOperation(inner_shell.clone())),
+        Rc::new(DispatchStack),
+    );
     let caller = Caller::new(Some(7), "rest", Rc::new(Fake { allow: true }));
     let outer_call = call(OPERATION, RestMethod::Post, &[("page", "general")], Some(7));
     let inner_call = call(ITEM, RestMethod::Post, &[("id", "9")], Some(7));

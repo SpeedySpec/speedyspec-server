@@ -18,9 +18,9 @@ use speedyspec_admin_contracts::{
     RouteName, RouteRegistry, unavailable_reply,
 };
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
-use speedyspec_rest::{NativeRoutes, answer, current_request};
 use speedyspec_rest_contracts::{
-    RestBinding, RestMethod, RestRequest, RestResponse, SharedRequest,
+    DispatchingRequests, NativeRoutes, REST, RestBinding, RestMethod, RestRequest, RestResponse,
+    SharedRequest,
 };
 use speedyspec_transport_contracts::BindingStore;
 
@@ -186,12 +186,22 @@ impl AdminOperationHandler for PlainAsOperation {
 pub struct AdminOperationRoute {
     route: RouteName,
     handler: Rc<dyn AdminOperationHandler>,
+    dispatching: Rc<dyn DispatchingRequests>,
 }
 
 impl AdminOperationRoute {
-    /// The handler of `route` (named in its [`AdminCall`]), answered by `handler`.
-    pub fn new(route: RouteName, handler: Rc<dyn AdminOperationHandler>) -> Self {
-        AdminOperationRoute { route, handler }
+    /// The handler of `route` (named in its [`AdminCall`]), answered by `handler`; `dispatching` is the REST server's
+    /// requests being dispatched, which the route reads its request from and answers in full.
+    pub fn new(
+        route: RouteName,
+        handler: Rc<dyn AdminOperationHandler>,
+        dispatching: Rc<dyn DispatchingRequests>,
+    ) -> Self {
+        AdminOperationRoute {
+            route,
+            handler,
+            dispatching,
+        }
     }
 }
 
@@ -214,7 +224,7 @@ impl AdminOperationRoute {
                 Err(error) => Err(operation_error(error)),
             };
         }
-        let Some(request) = current_request() else {
+        let Some(request) = self.dispatching.current() else {
             return Err(OperationError::new(
                 "ss_admin_no_request",
                 Category::Internal,
@@ -226,7 +236,7 @@ impl AdminOperationRoute {
             Ok(reply) => {
                 let body = reply.body.clone();
                 if reply.status != 200 || !reply.headers.is_empty() {
-                    answer(reply_response(reply));
+                    self.dispatching.answer(reply_response(reply));
                 }
                 Ok(body)
             }
@@ -396,12 +406,12 @@ pub fn bind_operation_routes(
             route: route.route.clone(),
             methods: route.methods.clone(),
         };
-        bindings.bind(operation, speedyspec_rest::REST, binding.to_value());
+        bindings.bind(operation, REST, binding.to_value());
         bound.push(operation.clone());
     }
     for (operation, transport, config) in bindings.bindings() {
         let admin = config.get("namespace") == Some(&Value::from(NAMESPACE));
-        if transport == speedyspec_rest::REST && admin && !bound.contains(&operation) {
+        if transport == REST && admin && !bound.contains(&operation) {
             bindings.unbind(&operation, &transport);
         }
     }

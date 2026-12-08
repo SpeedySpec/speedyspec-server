@@ -14,8 +14,9 @@ use speedyspec_admin_rest::{
     operation_call,
 };
 use speedyspec_operation_contracts::{Caller, Identity, Value};
-use speedyspec_rest::NativeRoutes;
-use speedyspec_rest_contracts::{RestMethod, RestRequest, SharedRequest};
+use speedyspec_rest_contracts::{
+    DispatchingRequests, NativeRoutes, RestMethod, RestRequest, RestResponse, SharedRequest,
+};
 use speedyspec_transport::MemoryBindingStore;
 use speedyspec_transport_contracts::BindingStore;
 
@@ -460,11 +461,60 @@ fn operation_handler_needs_a_dispatching_request() {
     let route = AdminOperationRoute::new(
         RouteName::new("ss-admin-api/settings-update").unwrap(),
         Rc::new(Never),
+        Rc::new(Dispatching::default()),
     );
     let error = route
         .answer(&caller())
         .expect_err("outside a REST dispatch");
     assert_eq!(error.code, "ss_admin_no_request");
+}
+
+/// A REST dispatch in progress, as the [`DispatchingRequests`] port shows it to the route.
+#[derive(Default)]
+struct Dispatching {
+    request: Option<SharedRequest>,
+    answered: RefCell<Option<RestResponse>>,
+}
+
+impl DispatchingRequests for Dispatching {
+    fn current(&self) -> Option<SharedRequest> {
+        self.request.clone()
+    }
+    fn answer(&self, response: RestResponse) {
+        *self.answered.borrow_mut() = Some(response);
+    }
+}
+
+#[test]
+fn operation_route_reads_and_answers_through_the_dispatching_port() {
+    struct Created;
+    impl AdminOperationHandler for Created {
+        fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+            let mut reply = AdminReply::ok(Value::from(call.route.to_string()));
+            reply.status = 201;
+            Ok(reply)
+        }
+    }
+    let dispatching = Rc::new(Dispatching {
+        request: Some(request(
+            RestMethod::Post,
+            "/ss-admin-api/v1/settings/general",
+        )),
+        ..Dispatching::default()
+    });
+    let route = AdminOperationRoute::new(
+        RouteName::new("ss-admin-api/settings-update").unwrap(),
+        Rc::new(Created),
+        dispatching.clone(),
+    );
+    let body = route.answer(&caller()).expect("answered");
+    let answered = dispatching
+        .answered
+        .borrow_mut()
+        .take()
+        .expect("a full response");
+    assert_eq!(answered.status, 201);
+    assert_eq!(answered.data, body);
 }
 
 fn operation_route(name: &str, pattern: &str) -> AdminRoute {
