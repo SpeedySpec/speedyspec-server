@@ -252,6 +252,7 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         Rc::new(options) as Rc<dyn NativeArea>,
         Rc::new(taxonomy),
         Rc::new(secrets),
+        Rc::new(Preamble),
         Rc::new(users),
     ]);
     let php = Php::boot(BootOptions {
@@ -264,6 +265,31 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         php,
         container,
         log,
+    }
+}
+
+thread_local! {
+    /// The code [`Preamble`] evaluates at the start of every request: empty for none.
+    static PREAMBLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Sets the code evaluated at the start of every later request, just before the users area installs its files (empty
+/// for none): a test declares there what makes one of those files fail to install.
+pub fn preamble(code: &str) {
+    PREAMBLE.with(|p| *p.borrow_mut() = code.to_owned());
+}
+
+/// The area that evaluates [`preamble`]'s code, booted just before the users area.
+struct Preamble;
+
+impl NativeArea for Preamble {
+    fn request_start(&self) {
+        let code = PREAMBLE.with(|p| p.borrow().clone());
+        if !code.is_empty()
+            && let Err(e) = speedyspec_php::eval("speedyspec://tests/preamble", &code)
+        {
+            eprintln!("the test's preamble failed: {e}");
+        }
     }
 }
 

@@ -456,5 +456,22 @@ fn main() {
             &code,
         );
     }
+    // A `speedyspec_secret_changed` callback that throws while the first wp_salt() creates a key: the one Secrets
+    // path that doesn't fail closed. The very object reaches the caller, and the created secret stays stored.
+    support::fresh_secrets(&booted.container);
+    support::yes(
+        php,
+        &keys_setup,
+        &mut failures,
+        "speedyspec_secret_changed_throws_from_the_first_salt",
+        "class Guide_Thrown extends RuntimeException {} \
+         function guide_throw(...$a) { throw $GLOBALS['guide_thrown'] = new Guide_Thrown('from speedyspec_secret_changed'); } \
+         add_action('speedyspec_secret_changed', 'guide_throw', 10, 6); \
+         try { wp_salt('auth'); return 'returned'; } \
+         catch (Guide_Thrown $e) { remove_action('speedyspec_secret_changed', 'guide_throw', 10); \
+             return $GLOBALS['guide_thrown'] === $e && 'from speedyspec_secret_changed' === $e->getMessage() \
+                 && null !== SpeedySpec\\Secrets\\get_secret('speedyspec.salt.auth_key') \
+                 ?: 'the secret is not stored'; }",
+    );
     support::finish(failures);
 }
