@@ -2,7 +2,7 @@
 //! registered taxonomies the term screens read (`show_ui`, `hierarchical`, `cap`, `labels->not_found`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_taxonomy_contracts::{
@@ -111,6 +111,8 @@ pub struct FakeTerms {
     pub terms: RefCell<BTreeMap<u64, Term>>,
     /// What `get` answers instead of a lookup.
     pub refusal: RefCell<Option<TermRefusal>>,
+    /// What the next `get` calls answer, in order, before `refusal` and the stored terms.
+    pub lookups: RefCell<VecDeque<TermLookup>>,
     pub ancestors: RefCell<BTreeMap<u64, Vec<u64>>>,
     /// The names the search looks in.
     pub names: RefCell<Vec<String>>,
@@ -148,6 +150,9 @@ impl FakeTerms {
 impl Terms for FakeTerms {
     fn get(&self, term_id: u64, taxonomy: &str) -> Result<TermLookup, TaxonomyError> {
         self.record(format!("get:{term_id}:{taxonomy}"))?;
+        if let Some(lookup) = self.lookups.borrow_mut().pop_front() {
+            return Ok(lookup);
+        }
         if let Some(refusal) = self.refusal.borrow().clone() {
             return Ok(TermLookup::Refused(refusal));
         }

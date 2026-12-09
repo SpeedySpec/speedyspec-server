@@ -17,7 +17,7 @@ use speedyspec_wp_taxonomy_contracts::{Term, TermLookup, TermWriteError, TermWri
 use crate::answers::{AnswerArgs, answer};
 use crate::args::{INLINE_FIELDS, TermRoute, fields, parse_args, slashed};
 use crate::errors::{refusal_error, term_forbidden};
-use crate::permissions::check_inline;
+use crate::permissions::{check_inline, id_arg};
 use crate::taxonomy::taxonomy_facts;
 use crate::write::write;
 
@@ -145,9 +145,4 @@ impl PlainRouteHandler for InlineTerm {
             },
         )
     }
-}
-
-/// `$term_id` as the capability's argument.
-fn id_arg(id: u64) -> Value {
-    Value::Int(i64::try_from(id).unwrap_or(i64::MAX))
 }

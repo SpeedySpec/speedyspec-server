@@ -155,6 +155,6 @@ pub fn check_search(p: &ContentPorts, user: Option<u64>) -> Result<(), AdminErro
 }
 
 /// `(int) $request['id']` as the capability's argument.
-fn id_arg(id: u64) -> Value {
+pub(crate) fn id_arg(id: u64) -> Value {
     Value::Int(i64::try_from(id).unwrap_or(i64::MAX))
 }

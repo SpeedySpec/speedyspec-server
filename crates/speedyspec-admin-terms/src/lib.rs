@@ -14,6 +14,7 @@
 //! - [`create`] is `terms` POST: `create_item()` over `wp_admin_insert_term()` ([`create::insert_term`]).
 //! - [`inline`] is `terms/{id}/inline` POST: `inline_item()` over `wp_admin_inline_save_term()`
 //!   ([`inline::inline_save_term`]).
+//! - [`update`] is `terms/{id}` POST: `update_item()` over `wp_admin_update_term()` ([`update::update_term`]).
 //! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
 //!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
 //!   term screens' messages.
@@ -34,6 +35,7 @@ pub mod permissions;
 pub mod redirect;
 mod routes;
 pub mod taxonomy;
+pub mod update;
 pub mod write;
 
 use std::rc::Rc;
@@ -49,6 +51,7 @@ use args::TermRoute;
 use create::CreateTerm;
 use inline::InlineTerm;
 use routes::Pending;
+use update::UpdateTerm;
 
 /// `POST terms`: the add form.
 pub const TERMS_CREATE: &str = "ss-admin-api/terms-create";
@@ -215,6 +218,9 @@ fn handler(
             ports: ports.clone(),
         }),
         TERMS_INLINE => Rc::new(InlineTerm {
+            ports: ports.clone(),
+        }),
+        TERMS_UPDATE => Rc::new(UpdateTerm {
             ports: ports.clone(),
         }),
         _ => Rc::new(Pending {
