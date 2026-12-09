@@ -10,7 +10,8 @@
 # - Restores the seed and records scenarios/settings, in file-name order.
 # - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
 #
-# PARITY names the parity binary (default: `cargo run --quiet -p speedyspec-admin-parity --`).
+# PARITY names the parity binary, a path that may hold spaces (default: `cargo run --quiet -p
+# speedyspec-admin-parity --`).
 set -eu
 
 if [ $# -ne 3 ]; then
@@ -22,7 +23,16 @@ CRATE=$(cd "$HERE/../../.." && pwd)
 REF=$(cd "$1" && pwd)
 PIN=$2
 SITE=$3
-PARITY=${PARITY:-cargo run --quiet -p speedyspec-admin-parity --}
+PARITY=${PARITY:-}
+
+# parity runs the parity binary, quoted so a path with spaces stays one word.
+parity() {
+	if [ -n "$PARITY" ]; then
+		"$PARITY" "$@"
+	else
+		cargo run --quiet -p speedyspec-admin-parity -- "$@"
+	fi
+}
 
 if [ -e "$SITE" ]; then
 	echo "$SITE exists: record from scratch into a new folder" >&2
@@ -62,7 +72,7 @@ compose exec -T mysql sh -c 'mysqldump -uroot -ppassword --skip-dump-date --data
 # `all-*` read the whole options table, and record first, from the seed; the privacy page creation adds a page, and
 # records last of the privacy scenarios (no screen after it lists draft pages).
 reset
-(cd "$CRATE" && PARITY_TRACE_DIR="$SITE/parity-trace" $PARITY record http://localhost:8996 "$CRATE/scenarios/settings")
+(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record http://localhost:8996 "$CRATE/scenarios/settings")
 
 if [ "${KEEP:-}" != 1 ]; then
 	compose down -v
