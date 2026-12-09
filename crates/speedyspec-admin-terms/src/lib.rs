@@ -10,17 +10,26 @@
 //! - [`permissions`] holds the controller's checks (`check_taxonomy`, `check`, `check_manage_terms`) and each
 //!   route's.
 //! - [`errors`] gives the routes' errors (`term_forbidden`, a refusal, a write's failure, a hook's failure).
+//! - [`write`] is the controller's `write()` bracket (`WriteScope::run( "term", .. )`).
+//! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
+//!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
+//!   term screens' messages.
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Interpreter (each route's argument list, read
 //! by `speedyspec_admin_content::parse_args`); Strategy (the answer builder per screen, `CORE_BUILDERS` and the
-//! plugins' behind `AnswerBuilders`).
+//! plugins' behind `AnswerBuilders`); Template Method (the write bracket, [`write::write`]).
 
+pub mod answers;
 pub mod args;
 pub mod errors;
+pub mod list;
+pub mod messages;
 pub mod permissions;
+pub mod redirect;
 mod routes;
 pub mod taxonomy;
+pub mod write;
 
 use std::rc::Rc;
 

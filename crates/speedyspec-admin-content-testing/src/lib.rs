@@ -33,7 +33,9 @@ use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
-use speedyspec_wp_list_tables_contracts::{ListParts, ListRequest, ListTableError, ListTables};
+use speedyspec_wp_list_tables_contracts::{
+    ListPart, ListParts, ListRequest, ListTableError, ListTables,
+};
 use speedyspec_wp_media_contracts::{AttachmentError, AttachmentWrites, UploadOutcome, Uploads};
 use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
@@ -281,6 +283,9 @@ pub struct FakeAnswers {
     pub plugins: RefCell<Vec<(String, Value)>>,
     /// Every `build`: the screen, the fallback and the arguments.
     pub built: RefCell<Vec<(String, String, Value)>>,
+    /// What `build` answers instead, as the adapter answers a plugin builder that died or threw (`wp_die` with its
+    /// status, `internal_server_error` 500).
+    pub fail: RefCell<Option<AdminError>>,
     pub journal: Journal,
 }
 
@@ -317,6 +322,9 @@ impl AnswerBuilders for FakeAnswers {
         self.built
             .borrow_mut()
             .push((screen.to_owned(), fallback.to_owned(), args.clone()));
+        if let Some(failure) = self.fail.borrow().clone() {
+            return Err(failure);
+        }
         if let Some((_, answer)) = self.plugins.borrow().iter().find(|(s, _)| s == screen) {
             return Ok(BuiltAnswer::Plugin(answer.clone()));
         }
@@ -760,6 +768,9 @@ impl Options for FakeOptions {
 #[derive(Default)]
 pub struct FakeWriteScope {
     pub used: RefCell<Vec<String>>,
+    /// A `wp_die( $message, '', $response )` met inside a `run` write: answered as `PhpWriteScope` answers it,
+    /// `{prefix}_write_died` with the message's tags stripped and the response when it is 400 or more, else 500.
+    pub die: RefCell<Option<(String, u16)>>,
     pub journal: Journal,
 }
 
@@ -783,7 +794,15 @@ impl WriteScope for FakeWriteScope {
         prefix: &str,
         write: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError> {
-        self.bracket(format!("run:{prefix}"), write)
+        let answer = self.bracket(format!("run:{prefix}"), write);
+        match self.die.borrow().clone() {
+            Some((message, status)) => Err(AdminError::Handler {
+                code: format!("{prefix}_write_died"),
+                message: FakeHelpers::default().strip_all_tags(&message),
+                status: if status >= 400 { status } else { 500 },
+            }),
+            None => answer,
+        }
     }
     fn without_posted_body(
         &self,
@@ -1181,12 +1200,29 @@ pub fn post_row(id: i64, post_type: &str, title: &str, status: &str, date: &str)
     }
 }
 
-/// The list tables: every request recorded; `row` answers the `row` part, `fail` refuses to prepare the table.
+/// The list tables: every request recorded; `row` answers the `row` part, `parts` any requested part by its key
+/// (`row`, `parentOptions`, `pagination`, an `Extra`'s name, ...), `fail` refuses to prepare the table.
 #[derive(Default)]
 pub struct FakeListTables {
     pub requests: RefCell<Vec<ListRequest>>,
     pub row: RefCell<Option<Value>>,
+    pub parts: RefCell<BTreeMap<String, Value>>,
     pub fail: Cell<bool>,
+}
+
+/// The key a part answers under.
+fn part_key(part: &ListPart) -> String {
+    match part {
+        ListPart::Row { .. } => "row",
+        ListPart::Rows { .. } => "rows",
+        ListPart::Items => "items",
+        ListPart::Pagination { .. } => "pagination",
+        ListPart::Views => "views",
+        ListPart::ParentOptions { .. } => "parentOptions",
+        ListPart::Columns => "columns",
+        ListPart::Extra(name) => name,
+    }
+    .to_owned()
 }
 
 impl ListTables for FakeListTables {
@@ -1200,6 +1236,12 @@ impl ListTables for FakeListTables {
         let mut parts = BTreeMap::new();
         if let Some(row) = self.row.borrow().clone() {
             parts.insert("row".to_owned(), row);
+        }
+        for part in &request.parts {
+            let key = part_key(part);
+            if let Some(value) = self.parts.borrow().get(&key) {
+                parts.insert(key, value.clone());
+            }
         }
         Ok(ListParts(parts))
     }

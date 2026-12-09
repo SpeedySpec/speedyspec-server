@@ -21,6 +21,7 @@ speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-wp-list-tables-contracts.workspace = true
 speedyspec-wp-taxonomy-contracts.workspace = true
 
 [dev-dependencies]
