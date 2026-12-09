@@ -1,16 +1,16 @@
 {
   "name": "attach-parent-forbidden-403",
   "enabled": false,
-  "note": "screen: no Screens port is bound in the worker today. The reference refuses the parent inside the upload screen, so `current_screen` fires first; the route refuses it before entering the screen (R-7A6), so replayed with Screens bound this hook still differs (raised for a ruling). media-attach-forbidden-before-501 pins the refusal itself.",
+  "note": "screen, then media: no Screens port is bound and AttachmentWrites is unbound in the worker today. With media bound the route refuses the parent inside the upload screen, after `current_screen`, as the reference does; while media is unbound it refuses it before the screen (R-7A6), which media-attach-forbidden-before-501 pins.",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/media/attach",
   "method": "POST",
   "body": {
+    "parentId": 1,
     "ids": [
       36
-    ],
-    "parentId": 1
+    ]
   },
   "user": "author",
   "plugins": [

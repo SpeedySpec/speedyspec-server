@@ -30,15 +30,63 @@ foreach ( array( 'class-wp-error.php', 'class-wp-http-response.php', 'class-wp-r
 require_once $parity_crates . 'speedyspec-php-runtime/tests/fixtures/wordpress-stubs.php';
 require_once __DIR__ . '/../admin-api/wordpress.php';
 require_once __DIR__ . '/wordpress.php';
-// The classes the native posts area builds its objects with, from the recording site's own files at the reference
-// commit (`PARITY_WORDPRESS`: its `src/`; replay.sh passes it).
-$parity_wordpress = getenv( 'PARITY_WORDPRESS' );
-foreach ( array( 'WP_Post' => 'class-wp-post.php', 'WP_Post_Type' => 'class-wp-post-type.php' ) as $parity_class => $parity_file ) {
-	if ( ! class_exists( $parity_class ) && is_string( $parity_wordpress ) && '' !== $parity_wordpress ) {
-		require_once $parity_wordpress . '/wp-includes/' . $parity_file;
+/**
+ * Loads a WordPress file from the recording site's `src/` (`PARITY_WORDPRESS`, which replay.sh passes) as a prepared
+ * release holds it: a file of functions without the ones already declared (the runtime's native areas declare them,
+ * and the release preparations strip them, e.g. speedyspec-wp-taxonomy-php's `strip_ported()`: a line
+ * `function <name>(` through the next line that is `}` alone); a class file only when the class is not declared; a file
+ * that guards each declaration itself (`cache-compat.php`) as it is.
+ *
+ * @param string $file  The file under `wp-includes/`.
+ * @param string $class The class the file declares, '' for a file of functions, or 'guarded' for a guarded file.
+ */
+function parity_load_wordpress_file( $file, $class = '' ) {
+	$root = getenv( 'PARITY_WORDPRESS' );
+	if ( ! is_string( $root ) || '' === $root ) {
+		return;
 	}
+	$path = $root . '/wp-includes/' . $file;
+	if ( 'guarded' === $class ) {
+		require_once $path;
+		return;
+	}
+	if ( '' !== $class ) {
+		if ( ! class_exists( $class, false ) ) {
+			require_once $path;
+		}
+		return;
+	}
+	$lines = preg_split( '/(?<=\n)/', (string) file_get_contents( $path ) );
+	$kept  = array();
+	$skip  = false;
+	foreach ( $lines as $line ) {
+		if ( ! $skip && preg_match( '/^function &?([A-Za-z0-9_]+)\(/', $line, $match ) && function_exists( $match[1] ) ) {
+			$skip = true;
+		}
+		if ( ! $skip ) {
+			$kept[] = $line;
+		} elseif ( '}' === rtrim( $line ) ) {
+			$skip = false;
+		}
+	}
+	$prepared = implode( '', $kept );
+	$copy     = sys_get_temp_dir() . '/parity-' . md5( $path . $prepared ) . '-' . basename( $file );
+	if ( ! is_file( $copy ) ) {
+		file_put_contents( $copy, $prepared );
+	}
+	require_once $copy;
 }
-unset( $parity_wordpress, $parity_class, $parity_file );
+
+// The classes the native posts area builds its objects with, and the term functions the posts area's unported
+// Taxonomy adapter calls by name (a prepared release keeps them: only the registry is native).
+parity_load_wordpress_file( 'class-wp-post.php', 'WP_Post' );
+parity_load_wordpress_file( 'class-wp-post-type.php', 'WP_Post_Type' );
+parity_load_wordpress_file( 'class-wp-term.php', 'WP_Term' );
+parity_load_wordpress_file( 'class-wp-term-query.php', 'WP_Term_Query' );
+parity_load_wordpress_file( 'class-wp-list-util.php', 'WP_List_Util' );
+parity_load_wordpress_file( 'cache-compat.php', 'guarded' );
+parity_load_wordpress_file( 'taxonomy.php' );
+parity_load_wordpress_file( 'category-template.php' );
 
 // As wp-settings.php sets them up.
 global $wpdb;

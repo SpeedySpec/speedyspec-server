@@ -1,14 +1,13 @@
 {
   "name": "action-referer-offsite",
-  "enabled": false,
-  "note": "terms: the native posts writes call WordPress's term functions (get_the_terms(), wp_get_object_terms()), which nothing declares in the worker today",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/posts/(?P<id>[\\d]+)/(?P<action>trash|untrash|delete)",
   "method": "POST",
   "path_params": {
-    "action": "untrash",
-    "id": "19"
+    "id": "19",
+    "action": "untrash"
   },
   "body": {
     "referer": "//evil.example/x"

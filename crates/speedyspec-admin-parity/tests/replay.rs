@@ -146,7 +146,6 @@ const DISABLED_BECAUSE: &[&str] = &[
     "post-editing",
     "media",
     "uploads",
-    "terms",
     "screen",
     // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
     "stand-in",

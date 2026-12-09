@@ -1,7 +1,7 @@
 {
   "name": "inline-row-unavailable",
   "enabled": false,
-  "note": "post-editing (posts lane), then list-tables: design twin of inline-save for when PostEditing is bound and ListTables is not: the save runs and the row is null. Enabled once post-editing is bound, with the save's db_changes.",
+  "note": "post-editing (posts lane), then list-tables: design twin of inline-save for when PostEditing is bound and ListTables is not: the save runs (inline-save's hooks and rows, copied from its recording) and the row is null.",
   "origin": "design",
   "mount": "rest",
   "route": "/posts/(?P<id>[\\d]+)/inline",
@@ -81,7 +81,21 @@
       ]
     },
     "headers": [],
-    "hooks": [],
-    "db_changes": []
+    "hooks": [
+      "wp_admin_post_answer_builders",
+      "is_sticky",
+      "editable_slug",
+      "quick_edit_show_taxonomy"
+    ],
+    "db_changes": [
+      "row postmeta meta_id={id} inserted",
+      "row postmeta meta_id={id} meta_key = \"_edit_last\"",
+      "row postmeta meta_id={id} meta_value = \"1\"",
+      "row postmeta meta_id={id} post_id = \"20\"",
+      "row postmeta meta_id={id} inserted",
+      "row postmeta meta_id={id} meta_key = \"_edit_lock\"",
+      "row postmeta meta_id={id} meta_value = \"{time}:1\"",
+      "row postmeta meta_id={id} post_id = \"20\""
+    ]
   }
 }

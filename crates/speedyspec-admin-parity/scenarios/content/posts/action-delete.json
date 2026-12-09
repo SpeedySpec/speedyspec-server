@@ -1,14 +1,13 @@
 {
   "name": "action-delete",
-  "enabled": false,
-  "note": "terms: the native posts writes call WordPress's term functions (get_the_terms(), wp_get_object_terms()), which nothing declares in the worker today",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/posts/(?P<id>[\\d]+)/(?P<action>trash|untrash|delete)",
   "method": "POST",
   "path_params": {
-    "action": "delete",
-    "id": "18"
+    "id": "18",
+    "action": "delete"
   },
   "body": {},
   "user": "administrator",

@@ -1,7 +1,6 @@
 {
   "name": "locks-attachment-400",
-  "enabled": false,
-  "note": "post-editing (posts lane): PostEditing and PostLocks are unbound in the worker today",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/posts/locks",

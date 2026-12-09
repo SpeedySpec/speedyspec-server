@@ -20,7 +20,8 @@ expect() {
 	fi
 }
 
-# The next post's id, created with `wp post create` and the arguments given, on day $DAY of November 2026.
+# The next post's id, created with `wp post create` and the arguments given, dated November 2026: each `expect`
+# group below runs in its own subshell, so the day counts from 1 again in each (still the same dates every run).
 DAY=0
 post() {
 	DAY=$((DAY + 1))
